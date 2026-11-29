@@ -17,6 +17,8 @@ import (
 
 // accessState is one content_access_history snapshot.
 type accessState struct {
+	// Released is open from LiveFrom, or since an unknown time without one.
+	Released bool       `json:"released"`
 	LiveFrom *time.Time `json:"live_from"`
 	Deleted  bool       `json:"deleted"`
 	// Listing is set only on snapshots from before listing policies were
@@ -98,11 +100,13 @@ func (e *Engine) gatedDays(ctx context.Context, language string, from, until tim
 			}
 			begin := later(s.at, from)
 			st := s.state
-			if st.Deleted || st.LiveFrom == nil || st.Listing != "" && st.Listing != "listed" ||
+			if st.Deleted || !st.Released || st.Listing != "" && st.Listing != "listed" ||
 				language != "" && !slices.Contains(st.Languages, language) {
 				continue
 			}
-			begin = later(begin, *st.LiveFrom)
+			if st.LiveFrom != nil {
+				begin = later(begin, *st.LiveFrom)
+			}
 			if !begin.Before(end) {
 				continue
 			}

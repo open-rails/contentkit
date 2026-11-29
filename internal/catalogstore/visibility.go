@@ -15,6 +15,7 @@ import (
 	catalog "github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/contentref"
 	"github.com/open-rails/contentkit/internal/domainpolicy"
+	"github.com/open-rails/contentkit/internal/edition"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	"github.com/open-rails/contentkit/internal/gate"
 	"github.com/open-rails/contentkit/internal/locationpolicy"
@@ -290,7 +291,7 @@ func (v *Viewer) listed(alias string, language bool) (string, pgx.NamedArgs) {
 	for k, a := range accessArgs {
 		args[k] = a
 	}
-	live := f("live_from") + " <= @cv_now::timestamptz"
+	live := edition.Open(alias, "@cv_now::timestamptz")
 	scope, scopeArgs := v.policies.SQL(alias, "cv_domain")
 	if !v.management {
 		location, locationArgs := v.locations.SQL(alias, "cv_location")
@@ -358,12 +359,13 @@ func (v *Viewer) Indexable(alias string) (string, pgx.NamedArgs) {
 		args[k] = a
 	}
 	args["ci_now"] = v.now
-	return "(NOT " + alias + ".deleted AND " + alias + ".live_from <= @ci_now::timestamptz AND " + scope + " AND " + v.channelReady(alias) + ")", args
+	return "(NOT " + alias + ".deleted AND " + edition.Open(alias, "@ci_now::timestamptz") + " AND " + scope + " AND " + v.channelReady(alias) + ")", args
 }
 
 // facetRow is one version as the visibility rule reads it.
 type facetRow struct {
 	contentID, versionID, kind string
+	released                   bool
 	liveFrom                   *time.Time
 	// deleted is the version's own deletion; contentDeleted its content's.
 	deleted, contentDeleted bool
@@ -374,7 +376,10 @@ type facetRow struct {
 	position                int
 }
 
-func (v *Viewer) live(r facetRow) bool { return r.liveFrom != nil && !r.liveFrom.After(v.now) }
+// live: released, from live_from or since an unknown time.
+func (v *Viewer) live(r facetRow) bool {
+	return r.released && (r.liveFrom == nil || !r.liveFrom.After(v.now))
+}
 
 func (v *Viewer) inScope(r facetRow) bool {
 	return (v.management || v.locations.Allows(r.contentID, r.entityIDs, r.ownerEntity)) && v.policies.Allows(r.kind, r.entityIDs)
@@ -401,7 +406,7 @@ func (v *Viewer) decide(ctx context.Context, ids []string, every bool) (map[stri
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := s.pool.Query(ctx, `SELECT f.content_id, f.version_id, f.kind, f.live_from, c.state = 'deleted', ver.state = 'deleted',
+	rows, err := s.pool.Query(ctx, `SELECT f.content_id, f.version_id, f.kind, f.released, f.live_from, c.state = 'deleted', ver.state = 'deleted',
  f.languages, c.access, CASE WHEN ver.released THEN ver.released_access ELSE ver.access END, f.restrictions, f.entity_ids, coalesce(f.owner_entity_id, ''), f.position,
  (coalesce(c.created_by, '') = $3 AND $3 <> '')
  FROM `+s.t.facets+` f JOIN `+s.t.items+` c ON c.tenant_id = f.tenant_id AND c.id = f.content_id
@@ -417,7 +422,7 @@ func (v *Viewer) decide(ctx context.Context, ids []string, every bool) (map[stri
 		var r facetRow
 		var isCreator bool
 		var crule, vrule []byte
-		if err := rows.Scan(&r.contentID, &r.versionID, &r.kind, &r.liveFrom, &r.contentDeleted, &r.deleted, &r.languages,
+		if err := rows.Scan(&r.contentID, &r.versionID, &r.kind, &r.released, &r.liveFrom, &r.contentDeleted, &r.deleted, &r.languages,
 			&crule, &vrule, &r.restrictions, &r.entityIDs, &r.ownerEntity, &r.position, &isCreator); err != nil {
 			rows.Close()
 			return nil, err

@@ -17,8 +17,9 @@ type SitemapEntry struct {
 	Code string `json:"code"`
 	// Path is the page in the first of the site's languages it serves;
 	// Languages are its page in each, for hreflang alternates.
-	Path      string         `json:"path"`
-	LastMod   time.Time      `json:"lastmod"`
+	Path string `json:"path"`
+	// LastMod is absent when the page's last change is unknown.
+	LastMod   *time.Time     `json:"lastmod,omitempty"`
 	Languages []SitemapAlias `json:"languages"`
 }
 

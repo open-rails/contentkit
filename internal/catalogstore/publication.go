@@ -47,20 +47,21 @@ func (s *Store) schedulePublicationTx(ctx context.Context, tx pgx.Tx, targets []
 // CompletePublicationTx records actual availability after the publisher has
 // committed its completed release in this transaction. Chapter/request
 // idempotency belongs to that set; this method records first-publication facts
-// only on the corresponding row transition and refreshes discovery atomically.
+// (published, published_at and their events) only on a row's own first
+// publication, never over an imported one, and refreshes discovery atomically.
 func (s *Store) CompletePublicationTx(ctx context.Context, tx pgx.Tx, target versions.Target, at time.Time) error {
 	if tx == nil || target.Content == "" || target.Version == "" || at.IsZero() || at.After(s.now()) {
 		return invalid("publication completion needs a transaction, version and actual completion time")
 	}
 	var kind, parentState, state string
-	var released bool
-	var parentAt, versionAt, parentPublished, versionPublished *time.Time
-	if err := tx.QueryRow(ctx, `SELECT kind,state,publish_at,published_at FROM `+s.t.items+`
+	var released, parentPublished, versionPublished bool
+	var parentAt, versionAt *time.Time
+	if err := tx.QueryRow(ctx, `SELECT kind,state,publish_at,published FROM `+s.t.items+`
  WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, s.tenant, target.Content).
 		Scan(&kind, &parentState, &parentAt, &parentPublished); err != nil {
 		return missing(err)
 	}
-	if err := tx.QueryRow(ctx, `SELECT state,publish_at,published_at,released FROM `+s.t.versions+`
+	if err := tx.QueryRow(ctx, `SELECT state,publish_at,published,released FROM `+s.t.versions+`
  WHERE tenant_id=$1 AND content_id=$2 AND id=$3 FOR UPDATE`, s.tenant, target.Content, target.Version).
 		Scan(&state, &versionAt, &versionPublished, &released); err != nil {
 		return missing(err)
@@ -69,20 +70,19 @@ func (s *Store) CompletePublicationTx(ctx context.Context, tx pgx.Tx, target ver
 		!released && (parentAt != nil && parentAt.After(at) || versionAt != nil && versionAt.After(at)) {
 		return ErrConflict
 	}
-	if _, err := tx.Exec(ctx, `UPDATE `+s.t.versions+` SET released=true,published_at=coalesce(published_at,$4),
- revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND content_id=$2 AND id=$3`,
-		s.tenant, target.Content, target.Version, at); err != nil {
+	const first = `published=true,published_at=CASE WHEN published THEN published_at ELSE $3::timestamptz END,revision=revision+1,updated_at=clock_timestamp()`
+	if _, err := tx.Exec(ctx, `UPDATE `+s.t.versions+` SET released=true,`+first+` WHERE tenant_id=$1 AND id=$2`,
+		s.tenant, target.Version, at); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE `+s.t.items+` SET published_at=coalesce(published_at,$3),
- revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2`, s.tenant, target.Content, at); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE `+s.t.items+` SET `+first+` WHERE tenant_id=$1 AND id=$2`, s.tenant, target.Content, at); err != nil {
 		return err
 	}
 	var events []catalog.Event
-	if parentPublished == nil {
+	if !parentPublished {
 		events = append(events, catalog.Event{Type: catalog.EventContentPublished, Kind: kind, ContentID: target.Content, OccurredAt: at})
 	}
-	if versionPublished == nil {
+	if !versionPublished {
 		events = append(events, catalog.Event{Type: catalog.EventVersionPublished, Kind: kind, ContentID: target.Content, VersionID: target.Version, OccurredAt: at})
 	}
 	if err := s.emit(ctx, tx, events...); err != nil {

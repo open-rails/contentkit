@@ -337,7 +337,7 @@ type itemRow struct {
 	restrictions                      []string
 	attributes                        map[string]any
 	publishAt, publishedAt, deletedAt *time.Time
-	createdAt, updatedAt              time.Time
+	createdAt, updatedAt              *time.Time
 	revision                          int64
 }
 
@@ -397,7 +397,7 @@ func (s *Store) readCreators(ctx context.Context, ids []string) (map[string][]ca
 func (s *Store) readVersions(ctx context.Context, ids []string, vid string, reader map[string][]catalog.Segment) (map[string]*catalog.Version, error) {
 	q := `SELECT id, code, position, languages, traits, label, state, publish_at, published_at, access, attributes,
  pages, duration_ms, width, height, has_audio, ordinal, coalesce(cover->>'image', ''),coalesce(original_title,''),coalesce(original_language,''),
- CASE WHEN v.released THEN jsonb_build_object('id','','state','completed','scheduled_at',coalesce(v.published_at,v.updated_at),'completed_at',v.published_at)
+ CASE WHEN v.released THEN jsonb_build_object('id','','state','completed','scheduled_at',v.published_at,'completed_at',v.published_at)
       WHEN v.state='published' THEN jsonb_build_object('id','','state','pending','scheduled_at',
         greatest(coalesce(v.publish_at,v.updated_at),coalesce((SELECT c.publish_at FROM ` + s.t.items + ` c WHERE c.tenant_id=v.tenant_id AND c.id=v.content_id),v.updated_at))) END,
  (SELECT jsonb_agg(jsonb_build_object('id',g.id,'position',g.position,'title',g.title,'start',coalesce(g.start_index,0),'end',coalesce(g.end_index,0),

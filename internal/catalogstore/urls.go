@@ -32,7 +32,7 @@ func (s *Store) Visibility(r *http.Request, links []contenturl.Link) ([]contentu
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := s.pool.Query(r.Context(), `SELECT c.id, c.state = 'deleted' AND c.published_at IS NOT NULL FROM unnest($2::text[], $3::text[]) AS l(id, kind)
+	rows, err := s.pool.Query(r.Context(), `SELECT c.id, c.state = 'deleted' AND c.published FROM unnest($2::text[], $3::text[]) AS l(id, kind)
  JOIN `+s.t.items+` c ON c.tenant_id = $1 AND c.id = l.id AND c.kind = l.kind`, s.tenant, ids, kinds)
 	if err != nil {
 		return nil, err

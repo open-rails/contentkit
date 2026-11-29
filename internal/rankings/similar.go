@@ -68,7 +68,7 @@ func (e *Engine) Similar(ctx context.Context, kind, anchor string) ([]string, er
  GROUP BY c.content_id
 ) SELECT s.content_id FROM shared s
  WHERE EXISTS (SELECT 1 FROM `+facets+` f WHERE f.tenant_id = $1 AND f.content_id = s.content_id AND f.kind = $8
-  AND NOT f.deleted AND f.live_from IS NOT NULL)
+  AND NOT f.deleted AND f.released)
  ORDER BY s.score DESC, s.content_id DESC LIMIT $9`,
 		e.o.Tenant, anchor, float64(n), artists, artistWeight, similarEntities, similarPerEntity, kind, similarDepth)
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	discovery "github.com/open-rails/contentkit/discovery"
+	"github.com/open-rails/contentkit/internal/edition"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 )
 
@@ -121,7 +122,7 @@ type releasePick struct {
 // releasePicks applies feed-only publication and language constraints even to
 // privileged readers, then selects the same preferred edition as card lists.
 func (s *Service) releasePicks(ctx context.Context, q *sel, from, until, now time.Time) ([]releasePick, error) {
-	q = q.with("f.published_at >= @r_from AND f.published_at < @r_until AND f.published_at <= @r_now AND f.live_from <= @r_now AND NOT f.deleted AND (@r_language = '' OR @r_language = ANY(f.languages))",
+	q = q.with("f.published_at >= @r_from AND f.published_at < @r_until AND f.published_at <= @r_now AND "+edition.Open("f", "@r_now::timestamptz")+" AND NOT f.deleted AND (@r_language = '' OR @r_language = ANY(f.languages))",
 		pgx.NamedArgs{"r_from": from, "r_until": until, "r_now": now, "r_language": q.reader.Language})
 	rows, err := s.o.Pool.Query(ctx, fmt.Sprintf(`SELECT p.content_id, p.version_id, p.published_at FROM (
  SELECT DISTINCT ON (f.content_id) f.content_id, f.version_id, f.published_at

@@ -94,7 +94,6 @@ func (s *Store) readEditors(ctx context.Context, actor access.Actor, entityIDs [
 // owned is what authorizing a write learned about one content item.
 type owned struct {
 	id, kind, state, ownerEntity string
-	publishedAt, publishAt       bool
 }
 
 // grants are the provider's answers a write needs, asked before its
@@ -139,7 +138,7 @@ func (s *Store) grantsFor(ctx context.Context, actor access.Actor, ids []string)
 // so refuses. A missing id is ErrNotFound.
 func (s *Store) authorize(ctx context.Context, q Querier, actor access.Actor, ids []string, g grants) (map[string]owned, error) {
 	ids = slices.Compact(slices.Sorted(slices.Values(ids)))
-	rows, err := q.Query(ctx, `SELECT c.id, c.kind, c.state, coalesce(c.owner_entity_id, ''), c.published_at IS NOT NULL, c.publish_at IS NOT NULL,
+	rows, err := q.Query(ctx, `SELECT c.id, c.kind, c.state, coalesce(c.owner_entity_id, ''),
  (coalesce(c.created_by, '') = $3 AND $3 <> '')
  FROM `+s.t.items+` c WHERE c.tenant_id = $1 AND c.id = ANY($2) ORDER BY c.id FOR UPDATE`, s.tenant, ids, viewerID(actor))
 	if err != nil {
@@ -150,7 +149,7 @@ func (s *Store) authorize(ctx context.Context, q Querier, actor access.Actor, id
 	for rows.Next() {
 		var o owned
 		var isCreator bool
-		if err := rows.Scan(&o.id, &o.kind, &o.state, &o.ownerEntity, &o.publishedAt, &o.publishAt, &isCreator); err != nil {
+		if err := rows.Scan(&o.id, &o.kind, &o.state, &o.ownerEntity, &isCreator); err != nil {
 			rows.Close()
 			return nil, err
 		}

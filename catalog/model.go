@@ -146,7 +146,9 @@ type Version struct {
 type PublicationStatus struct {
 	ID          string     `json:"id"`
 	State       string     `json:"state"`
-	ScheduledAt time.Time  `json:"scheduled_at"`
+	// ScheduledAt is absent for an edition an import published at an
+	// unknown time.
+	ScheduledAt *time.Time `json:"scheduled_at,omitempty"`
 	CompletedAt *time.Time `json:"completed_at,omitempty"`
 	Error       string     `json:"error,omitempty"`
 }
@@ -251,8 +253,10 @@ type Content struct {
 	// Editor: the viewer may edit it; the fields below are theirs.
 	Editor    bool       `json:"editor"`
 	Revision  int64      `json:"revision"`
-	CreatedAt time.Time  `json:"created_at"`
-	UpdatedAt time.Time  `json:"updated_at"`
+	// CreatedAt, UpdatedAt and the publication and deletion times are absent
+	// when unknown: an import that did not know them.
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
 	DeletedAt *time.Time `json:"deleted_at,omitempty"`
 }
 

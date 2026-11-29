@@ -20,7 +20,8 @@ type catalogContent struct {
 	kind string
 	// liveFrom is when its first version went live, which a re-publication
 	// never moves; opens is when its earliest open version opens now;
-	// published orders ties.
+	// published orders ties. An unknown one is the zero time: open, and
+	// live for a whole window.
 	liveFrom, opens, published time.Time
 	entities                   []string
 }
@@ -40,24 +41,23 @@ func (e *Engine) loadCatalog(ctx context.Context) (*catalog, error) {
 		return e.catalog, nil
 	}
 	c := &catalog{fingerprint: fingerprint, contents: map[string]catalogContent{}, entityKind: map[string]string{}}
-	rows, err := e.o.Pool.Query(ctx, `SELECT f.content_id, f.kind, min(f.published_at), min(f.live_from), max(f.published_at),
+	// An unknown time is earlier than every known one.
+	rows, err := e.o.Pool.Query(ctx, `SELECT f.content_id, f.kind, min(f.published_at),
+ CASE WHEN bool_or(f.live_from IS NULL) THEN NULL ELSE min(f.live_from) END, max(f.published_at),
  coalesce(array_agg(DISTINCT m.entity_id) FILTER (WHERE m.entity_id IS NOT NULL), '{}')
  FROM `+e.table("content_facets")+` f LEFT JOIN LATERAL unnest(array_append(f.entity_ids, f.owner_entity_id)) m(entity_id) ON true
- WHERE f.tenant_id = $1 AND NOT f.deleted AND f.live_from IS NOT NULL
+ WHERE f.tenant_id = $1 AND NOT f.deleted AND f.released
  GROUP BY f.content_id, f.kind`, e.o.Tenant)
 	if err != nil {
 		return nil, err
 	}
 	interned := map[string]string{}
 	var id, kind string
-	var liveFrom, opens time.Time
-	var published *time.Time
+	var liveFrom, opens, published *time.Time
 	var members []string
 	_, err = pgx.ForEachRow(rows, []any{&id, &kind, &liveFrom, &opens, &published, &members}, func() error {
-		x := catalogContent{kind: kind, liveFrom: liveFrom.UTC(), opens: opens.UTC(), entities: make([]string, len(members))}
-		if published != nil {
-			x.published = published.UTC()
-		}
+		x := catalogContent{kind: kind, liveFrom: utcOrZero(liveFrom), opens: utcOrZero(opens), published: utcOrZero(published),
+			entities: make([]string, len(members))}
 		for i, m := range members {
 			if s, ok := interned[m]; ok {
 				m = s
@@ -85,4 +85,13 @@ func (e *Engine) loadCatalog(ctx context.Context) (*catalog, error) {
 	}
 	e.catalog = c
 	return c, nil
+}
+
+// utcOrZero is t in UTC, or the zero time, earlier than every known one,
+// when t is unknown.
+func utcOrZero(t *time.Time) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return t.UTC()
 }

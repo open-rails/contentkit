@@ -78,9 +78,11 @@ export function formatDate(m: Translator, iso: string, time = true): string {
   return new Intl.DateTimeFormat(m.language, time ? { dateStyle: "medium", timeStyle: "short" } : { dateStyle: "medium" }).format(new Date(iso));
 }
 
-/** A relative time with the full date as its title. */
-export function RelativeTime({ at, className }: { at: string; className?: string }) {
+/** A relative time with the full date as its title; nothing when the time is
+ * unknown (an import that did not know it). */
+export function RelativeTime({ at, className }: { at?: string; className?: string }) {
   const m = useMessages();
+  if (!at) return null;
   return (
     <time dateTime={at} title={formatDate(m, at)} className={className}>
       {relativeTime(m, at)}

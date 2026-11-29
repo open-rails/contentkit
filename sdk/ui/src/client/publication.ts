@@ -3,15 +3,15 @@ import type { Content, Version } from "./generated/wire.js";
 /** Editor-only status of the accepted publication operation. Older responses
  * may omit it; reader availability is always the separate version.live value.
  */
-export function publicationOf(version: Version): { state: string; scheduled_at: string; error?: string } | undefined {
-  return (version as Version & { publication?: { state: string; scheduled_at: string; error?: string } }).publication;
+export function publicationOf(version: Version): { state: string; scheduled_at?: string; error?: string } | undefined {
+  return (version as Version & { publication?: { state: string; scheduled_at?: string; error?: string } }).publication;
 }
 
 export function publicationPhase(version: Version, now = Date.now()): "scheduled" | "pending" | "waiting" | "running" | "failed" | null {
   const publication = publicationOf(version);
   if (!publication || publication.state === "completed" || publication.state === "cancelled") return null;
   if (publication.state === "failed") return "failed";
-  if (Date.parse(publication.scheduled_at) > now) return "scheduled";
+  if (Date.parse(publication.scheduled_at ?? "") > now) return "scheduled";
   if (publication.state === "waiting" || publication.state === "running") return publication.state;
   return "pending";
 }
@@ -45,7 +45,7 @@ export function nextPublicationRefresh(content: (Pick<Content, "versions"> & Par
       return [scheduled > now ? scheduled : now + 2000];
     }
     if (phase === null || phase === "failed") return [];
-    return [phase === "scheduled" ? Date.parse(publication.scheduled_at) : now + 2000];
+    return [phase === "scheduled" ? Date.parse(publication.scheduled_at ?? "") : now + 2000];
   });
   return due.length ? Math.min(...due) : null;
 }

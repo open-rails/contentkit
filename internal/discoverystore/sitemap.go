@@ -65,7 +65,7 @@ func (h handler) sitemapEntities(w http.ResponseWriter, r *http.Request) {
 type sitemapRow struct {
 	id, code, slug string
 	slugs          map[string]string
-	lastMod        time.Time
+	lastMod        *time.Time
 	languages      []string
 }
 
@@ -171,7 +171,7 @@ func (s *Service) sitemap(ctx context.Context, o discovery.SitemapOptions, route
 			break
 		}
 		link := contenturl.Link{Code: contenturl.Code(x.code), Slug: x.slug, Slugs: x.slugs}
-		e := discovery.SitemapEntry{ID: x.id, Code: x.code, LastMod: x.lastMod.UTC(), Languages: []discovery.SitemapAlias{}}
+		e := discovery.SitemapEntry{ID: x.id, Code: x.code, LastMod: utc(x.lastMod), Languages: []discovery.SitemapAlias{}}
 		for _, l := range langs {
 			if slices.Contains(x.languages, l) {
 				e.Languages = append(e.Languages, discovery.SitemapAlias{Language: l, Path: urlstore.Path(langs, l, route, link.Code, link.SlugFor(l))})
@@ -195,4 +195,13 @@ func decodeSitemapCursor(raw string) (string, error) {
 		return "", fmt.Errorf("%w: cursor", ErrInvalid)
 	}
 	return string(b), nil
+}
+
+// utc is t in UTC; nil stays unknown.
+func utc(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	u := t.UTC()
+	return &u
 }

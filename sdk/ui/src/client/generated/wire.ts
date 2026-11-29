@@ -484,8 +484,8 @@ export interface Content {
   viewer?: ViewerState;
   editor: boolean;
   revision: number;
-  created_at: string;
-  updated_at: string;
+  created_at?: string;
+  updated_at?: string;
   deleted_at?: string;
 }
 
@@ -1695,7 +1695,7 @@ export interface PublicUser {
 export interface PublicationStatus {
   id: string;
   state: string;
-  scheduled_at: string;
+  scheduled_at?: string;
   completed_at?: string;
   error?: string;
 }
@@ -1936,7 +1936,7 @@ export interface SitemapEntry {
   id: string;
   code: string;
   path: string;
-  lastmod: string;
+  lastmod?: string;
   languages: SitemapAlias[];
 }
 
@@ -2089,6 +2089,7 @@ export interface VersionStatus {
   languages: string[];
   deleted: boolean;
   live: boolean;
+  released: boolean;
   live_from?: string;
 }
 
