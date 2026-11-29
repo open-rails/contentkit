@@ -20371,6 +20371,9 @@
           "ip": {
             "type": "string"
           },
+          "key": {
+            "type": "string"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"

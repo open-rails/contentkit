@@ -2135,6 +2135,7 @@ export interface VoteRecord {
   option: Ref;
   user_id?: string;
   ip?: string;
+  key?: string;
   created_at?: string;
 }
 
