@@ -70,7 +70,9 @@ func (s *Store) CompletePublicationTx(ctx context.Context, tx pgx.Tx, target ver
 		!released && (parentAt != nil && parentAt.After(at) || versionAt != nil && versionAt.After(at)) {
 		return ErrConflict
 	}
-	const first = `published=true,published_at=CASE WHEN published THEN published_at ELSE $3::timestamptz END,revision=revision+1,updated_at=clock_timestamp()`
+	// Completion is a publication fact, not an edit: updated_at stays the
+	// record's own.
+	const first = `published=true,published_at=CASE WHEN published THEN published_at ELSE $3::timestamptz END,revision=revision+1`
 	if _, err := tx.Exec(ctx, `UPDATE `+s.t.versions+` SET released=true,`+first+` WHERE tenant_id=$1 AND id=$2`,
 		s.tenant, target.Version, at); err != nil {
 		return err

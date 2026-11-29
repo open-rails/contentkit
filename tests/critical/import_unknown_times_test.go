@@ -50,14 +50,17 @@ func TestImportUnknownTimes(t *testing.T) {
 	})
 	// Assertions read columns and wire fields, which exist whether or not a
 	// time can be unknown.
-	type times struct{ created, updated, publish, published, deleted, versionPublish, versionPublished, liveFrom *time.Time }
+	type times struct {
+		created, updated, publish, published, deleted                              *time.Time
+		versionCreated, versionUpdated, versionPublish, versionPublished, liveFrom *time.Time
+	}
 	stored := func(t *testing.T, id string) times {
 		t.Helper()
 		var x times
-		must(t, w.pool.QueryRow(ctx, `SELECT c.created_at, c.updated_at, c.publish_at, c.published_at, c.deleted_at, v.publish_at, v.published_at, f.live_from
+		must(t, w.pool.QueryRow(ctx, `SELECT c.created_at, c.updated_at, c.publish_at, c.published_at, c.deleted_at, v.created_at, v.updated_at, v.publish_at, v.published_at, f.live_from
  FROM `+qs+`.content_items c JOIN `+qs+`.content_versions v ON v.tenant_id = c.tenant_id AND v.content_id = c.id
  JOIN `+qs+`.content_facets f ON f.tenant_id = v.tenant_id AND f.version_id = v.id WHERE c.tenant_id = $1 AND c.id = $2`, app, id).
-			Scan(&x.created, &x.updated, &x.publish, &x.published, &x.deleted, &x.versionPublish, &x.versionPublished, &x.liveFrom))
+			Scan(&x.created, &x.updated, &x.publish, &x.published, &x.deleted, &x.versionCreated, &x.versionUpdated, &x.versionPublish, &x.versionPublished, &x.liveFrom))
 		return x
 	}
 	wire := func(t *testing.T, v any) map[string]any {
@@ -100,7 +103,7 @@ func TestImportUnknownTimes(t *testing.T) {
 		}
 		// A dated record's version, which gives no time, opens at its content's.
 		if x := stored(t, datedID); x.created == nil || !x.created.Equal(dated) || x.published == nil || !x.published.Equal(dated) ||
-			x.updated != nil || x.versionPublished != nil || x.liveFrom == nil || !x.liveFrom.Equal(dated) {
+			x.updated != nil || x.versionCreated != nil || x.versionUpdated != nil || x.versionPublished != nil || x.liveFrom == nil || !x.liveFrom.Equal(dated) {
 			t.Fatalf("dated import: %+v; want created, published and live_from %v, the rest unknown", x, dated)
 		}
 		if x := stored(t, deletedID); x != (times{}) {

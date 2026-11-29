@@ -202,7 +202,7 @@ func (s *Store) Import(ctx context.Context, tx pgx.Tx, in []catalog.ImportConten
 	// Channel audience intent belongs to the parent, including versions omitted
 	// from this import batch. Reader release snapshots remain unchanged until
 	// the normal publication operation completes.
-	channelRows, err := tx.Query(ctx, `UPDATE `+s.t.versions+` v SET access=c.access,revision=v.revision+1,updated_at=clock_timestamp() FROM `+s.t.items+` c WHERE c.tenant_id=$1 AND c.id=ANY($2::text[]) AND c.owner_entity_id IS NOT NULL AND v.tenant_id=c.tenant_id AND v.content_id=c.id AND v.state<>'deleted' AND v.access IS DISTINCT FROM c.access RETURNING v.content_id`, s.tenant, ids)
+	channelRows, err := tx.Query(ctx, `UPDATE `+s.t.versions+` v SET access=c.access,revision=v.revision+1 FROM `+s.t.items+` c WHERE c.tenant_id=$1 AND c.id=ANY($2::text[]) AND c.owner_entity_id IS NOT NULL AND v.tenant_id=c.tenant_id AND v.content_id=c.id AND v.state<>'deleted' AND v.access IS DISTINCT FROM c.access RETURNING v.content_id`, s.tenant, ids)
 	if err != nil {
 		return err
 	}
