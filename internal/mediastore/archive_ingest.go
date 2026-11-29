@@ -186,7 +186,8 @@ func (m *Manifests) ingestArchive(ctx context.Context, item Item, source media.F
 	if len(pages) == 0 {
 		return uploadErr(media.CodeInvalid, "ZIP contains no supported images")
 	}
-	if err := archiveFolders(pages); err != nil {
+	uploaded, _ := source.Meta["source_name"].(string)
+	if err := archiveFolders(pages, uploaded); err != nil {
 		return err
 	}
 	// Folders become directories in the order the archive first lists them.
@@ -605,9 +606,11 @@ func archiveContentType(body []byte) string {
 
 // archiveFolders sets each page's folder: its archive directory's names,
 // cleaned. A traversal or a name that cleans to nothing refuses the
-// archive. A ZIP whose images all sit in one folder is that folder's
-// contents, as an archive of a folder is.
-func archiveFolders(pages []archivePageSource) error {
+// archive. A ZIP whose images all sit in one folder named as the uploaded
+// file is ("My Title.zip" holding "My Title/") is that folder's contents,
+// an editor's archive of a folder; any other folder is kept, so a
+// downloaded ZIP, named for its content, uploads back to the same tree.
+func archiveFolders(pages []archivePageSource, uploaded string) error {
 	for i := range pages {
 		name := strings.ReplaceAll(pages[i].entry.Name, "\\", "/")
 		var folder []string
@@ -626,9 +629,13 @@ func archiveFolders(pages []archivePageSource) error {
 		}
 		pages[i].folder = folder
 	}
-	wrapped := len(pages[0].folder) > 0
+	stem := "" // an upload of unknown name keeps its folder
+	if uploaded != "" {
+		stem = CleanName(strings.TrimSuffix(path.Base(uploaded), path.Ext(uploaded)))
+	}
+	wrapped := stem != "" && stem != "." && len(pages[0].folder) > 0 && strings.EqualFold(pages[0].folder[0], stem)
 	for _, page := range pages {
-		wrapped = wrapped && len(page.folder) > 0 && strings.EqualFold(page.folder[0], pages[0].folder[0])
+		wrapped = wrapped && len(page.folder) > 0 && strings.EqualFold(page.folder[0], stem)
 	}
 	if wrapped {
 		for i := range pages {

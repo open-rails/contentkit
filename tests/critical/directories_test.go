@@ -165,6 +165,7 @@ func TestVersionDirectories(t *testing.T) {
 			must(t, reply.Decode(&grant))
 			return grant.URL != ""
 		})
+		name := grant.Name
 		base, err := url.Parse(a.server.URL + "/content/v1/contents/" + ref.ID + "/versions/" + ref.Version + "/download")
 		must(t, err)
 		relative, err := url.Parse(grant.URL)
@@ -190,7 +191,7 @@ func TestVersionDirectories(t *testing.T) {
 			out[entry.Name] = data
 			order = append(order, entry.Name)
 		}
-		out["\x00order"], out["\x00raw"] = []byte(strings.Join(order, "|")), body
+		out["\x00order"], out["\x00raw"], out["\x00name"] = []byte(strings.Join(order, "|")), body, []byte(name)
 		return out
 	}
 	publish := func(t *testing.T, ref media.RefBody) {
@@ -454,7 +455,13 @@ func TestVersionDirectories(t *testing.T) {
 		}
 		first := download(t, a.client(""), imported)
 		ref := galleryRef(t, admin, "Gallery uploaded from a download")
-		_, err := admin.IngestMedia(t.Context(), nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "import/download.zip", Type: "application/zip", Body: bytes.NewReader(first["\x00raw"])}})
+		reupload := func(ref media.RefBody, archive map[string][]byte) media.ReadResult {
+			t.Helper()
+			_, err := admin.IngestMedia(t.Context(), nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "import/" + string(archive["\x00name"]), Type: "application/zip", Body: bytes.NewReader(archive["\x00raw"])}})
+			must(t, err)
+			return awaitMediaReady(t, admin, ref)
+		}
+		_, err := admin.IngestMedia(t.Context(), nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "import/" + string(first["\x00name"]), Type: "application/zip", Body: bytes.NewReader(first["\x00raw"])}})
 		must(t, err)
 		expect(t, awaitMediaReady(t, admin, ref), []string{"001", "002", "Bonus/001", "Bonus/002", "Bonus/omake/001"}, []string{"Bonus", "Bonus/omake"})
 		publish(t, ref)
@@ -467,12 +474,25 @@ func TestVersionDirectories(t *testing.T) {
 				t.Fatalf("entry %s changed on the way back", name)
 			}
 		}
-		// A ZIP uploaded into a directory files its folders under it, and a
-		// ZIP of one folder is that folder's contents.
+		// A version holding one directory and nothing else keeps it: its
+		// download is named for the content, not the directory.
+		single := galleryRef(t, admin, "Gallery of one folder")
+		only := uuid.NewString()
+		_, err = commit(single, media.Op{Op: media.OpDirectory, Directory: &media.Directory{ID: only, Name: "Extras"}}, put(single, "01", only, "single/01"), put(single, "02", only, "single/02"))
+		must(t, err)
+		awaitMediaReady(t, admin, single)
+		publish(t, single)
+		folder := download(t, a.client(""), single)
+		if string(folder["\x00order"]) != "Extras/01.png|Extras/02.png" {
+			t.Fatalf("one-folder archive %s", folder["\x00order"])
+		}
+		expect(t, reupload(galleryRef(t, admin, "Gallery of one folder, uploaded again"), folder), []string{"Extras/01", "Extras/02"}, []string{"Extras"})
+		// An editor's ZIP of a folder, named as the folder, is its contents;
+		// uploaded into a directory, its folders go under it.
 		inside := uuid.NewString()
 		var wrapped bytes.Buffer
 		zw := zip.NewWriter(&wrapped)
-		for _, entry := range []string{"Title/01.png", "Title/Omake/01.png", "Title/omake/02.png"} {
+		for _, entry := range []string{"My Title/01.png", "My Title/Omake/01.png", "My Title/omake/02.png"} {
 			w, err := zw.Create(entry)
 			must(t, err)
 			_, err = w.Write(page("upload/" + entry))
@@ -480,7 +500,7 @@ func TestVersionDirectories(t *testing.T) {
 		}
 		must(t, zw.Close())
 		upload := galleryRef(t, admin, "Gallery uploaded as a folder")
-		staged := uploadPlan(t, admin, upload, "import/title.zip", "application/zip", wrapped.Bytes())
+		staged := uploadPlan(t, admin, upload, "import/My Title.zip", "application/zip", wrapped.Bytes())
 		if !staged.Exists {
 			if code, body := transfer(t, *staged.Put, wrapped.Bytes()); code != http.StatusOK {
 				t.Fatalf("S3 PUT: %d %s", code, body)
