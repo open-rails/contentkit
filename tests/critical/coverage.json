@@ -1494,6 +1494,20 @@
       ]
     },
     {
+      "id": "CK-J12-S12",
+      "journey": "CK-J12",
+      "behavior": "A video upload whose meta says default_subs plays its first subtitle track by default: its master playlist marks that track DEFAULT=YES; without it every subtitle track is off by default",
+      "status": "verified",
+      "cases": [
+        "TestMediaDefaultSubtitles/CK-J12-S12_an_upload_that_says_so_plays_its_first_subtitle_track_by_default",
+        "TestMediaDefaultSubtitles/CK-J12-S12_without_it_every_subtitle_track_is_off_by_default"
+      ],
+      "evidence": [
+        "The stock worker encodes an H.264 clip with an embedded mov_text track; uploaded with default_subs its master lists the track DEFAULT=YES, uploaded without it DEFAULT=NO.",
+        "Fails on the base, which marks every subtitle track DEFAULT=NO (run 46313345663). contentkit#317: reviewed executable scenario, focused green run 46314772597; exact integrated execution is required."
+      ]
+    },
+    {
       "id": "CK-J13-S01",
       "journey": "CK-J13",
       "behavior": "An item token opens its own item's private files and no other item's",
@@ -3297,6 +3311,19 @@
       "evidence": [
         "Three keyed votes from one address on one choice, one from another address and one without an address count 3, 1 and 1 and store five keyed rows; the same batch re-sent changes nothing; a key re-sent with another choice moves only its own vote. A keyed vote naming an account and a key over 256 bytes fail invalid while a sibling writes. A live signed-out vote from the shared address answers its keyed choice and changes no count or row; the other address reads its own; a new address votes once. Two unkeyed votes from one address in a batch keep the last, and a later one replaces it.",
         "Fails on the base, which keeps one vote per address per poll and refuses a vote without an address. contentkit#316: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J27-S20",
+      "journey": "CK-J27",
+      "behavior": "A legacy reading without first_read_at keeps its first day unknown, never its last read's, and a later read with a known first day leaves it unknown",
+      "status": "verified",
+      "cases": [
+        "TestImportLegacyReadingKeepsAnUnknownFirstRead/CK-J27-S20_a_legacy_reading_without_its_first_read_keeps_an_unknown_first_day"
+      ],
+      "evidence": [
+        "Of two readings, the one without first_read_at stores a NULL first_day beside its last_seen_at; the one with it stores that day; re-importing the first with an earlier first read keeps it NULL and merges its progress.",
+        "Fails on the base, which stored the last read's day as the first (run 46313345663, as S19 before renumbering). contentkit#317: reviewed executable scenario, focused green run 46314772597; exact integrated execution is required."
       ]
     },
     {
