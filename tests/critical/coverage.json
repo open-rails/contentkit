@@ -3177,6 +3177,22 @@
       ]
     },
     {
+      "id": "CK-J27-S11",
+      "journey": "CK-J27",
+      "behavior": "An imported record's missing times stay unknown, never the import's instant: it is live, lists after dated items newest and oldest first, falls in no dated window and its release emits no publication event",
+      "status": "verified",
+      "cases": [
+        "TestImportUnknownTimes/CK-J27-S11_missing_times_stay_unknown",
+        "TestImportUnknownTimes/CK-J27-S11_undated_lists_after_dated_items",
+        "TestImportUnknownTimes/CK-J27-S11_undated_falls_in_no_dated_window",
+        "TestImportUnknownTimes/CK-J27-S11_imported_publication_emits_no_published_event"
+      ],
+      "evidence": [
+        "A published article imported without times stores no created, updated, publish or published time on content or version and no live_from, is live (released with no live_from) and stays so on replay; a dated one's version opens at its content's time; a deleted one stays deleted without a deletion time. Newest and oldest cursors list it after the dated items, released_on and today's releases leave it out, and neither import emits content.published or version.published.",
+        "Fails on the base, which dates every missing time with the import's instant. contentkit#313: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
       "id": "CK-J16-S13",
       "journey": "CK-J16",
       "behavior": "A channel's authorization group is its own id: the import wire cannot name one and storage refuses another",
