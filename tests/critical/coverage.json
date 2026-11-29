@@ -3271,6 +3271,20 @@
       ]
     },
     {
+      "id": "CK-J27-S18",
+      "journey": "CK-J27",
+      "behavior": "A deletion an import brings without its time keeps no deletion time, and its retention counts from when ContentKit recorded it: content, versions and a channel's media are purged once it has passed, never before",
+      "status": "verified",
+      "cases": [
+        "TestImportedDeletionRetention/CK-J27-S18_channel_deleted_by_an_import_loses_its_media_after_retention",
+        "TestImportedDeletionRetention/CK-J27-S18_content_and_version_deletions_of_unknown_time_are_purged_after_retention"
+      ],
+      "evidence": [
+        "An article imported deleted and a gallery version imported deleted keep NULL deleted_at; a purge an hour before retention from the import keeps both, one after it erases both and leaves the draft gallery. A channel deleted by an import keeps NULL deleted_at and its media until its recorded deletion is a day past entity retention, then the purge retires its media.",
+        "Fails on the base, which purges only by deleted_at, so an unknown deletion time is never purged. contentkit#313: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
       "id": "CK-J16-S13",
       "journey": "CK-J16",
       "behavior": "A channel's authorization group is its own id: the import wire cannot name one and storage refuses another",
