@@ -3,6 +3,7 @@ package discoverystore
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -47,7 +48,8 @@ func (s *Service) ImportLegacyReading(ctx context.Context, tx pgx.Tx, in []disco
 			removedSubjects, removedContents = append(removedSubjects, who), append(removedContents, content)
 			continue
 		}
-		first := row.LastReadAt
+		// Without its first read the first day stays unknown, never the last read's.
+		var first time.Time
 		if row.FirstReadAt != nil {
 			first = *row.FirstReadAt
 		}

@@ -575,6 +575,9 @@ fullscreen and a mini player.
 - **Remembered per browser:** volume and mute (`ckui.player.volume`), the
   audio and subtitle languages (`ckui.player.tracks`) and a fixed quality
   (`ckui.player.quality`); each `*Key` option renames or disables one.
+- **Subtitles:** the viewer's choice (a language, or off), else
+  `subtitleLanguage` (`null`: none), else the playlist's default track (a
+  video upload whose meta says `default_subs`).
 - **Mini player:** `onMiniPlayer` gets a `PlayerHandoff` (position, playing,
   languages, size, poster). `VideoMiniPlayer` docks it in a corner and calls
   `onExpand({ time, playing })` or `onClose({ time })`; where it lives and

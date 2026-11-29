@@ -48,7 +48,8 @@ func (g *Grant) playlistURI(dir, filePath string) string {
 }
 
 // ladder lists the tracks of the HLS output directory dir this viewer may
-// play, in manifest order.
+// play, in manifest order; the first subtitle track is the default when the
+// video upload's meta says so (MetaDefaultSubs).
 func (g *Grant) ladder(dir string) (video, audio, subs []media.File, sprite *media.File) {
 	for _, f := range g.Manifest.Files {
 		if f.Track == nil || path.Dir(f.Path)+"/" != dir || !g.Allowed(f) {
@@ -67,6 +68,11 @@ func (g *Grant) ladder(dir string) (video, audio, subs []media.File, sprite *med
 	}
 	if len(video) > 0 {
 		subs = append(subs, g.sidecars(video[0].From, subs)...)
+		if src, ok := g.Manifest.Get(video[0].From); ok && src.Meta[media.MetaDefaultSubs] == true && len(subs) > 0 {
+			t := *subs[0].Track
+			t.Default = true
+			subs[0].Track = &t
+		}
 	}
 	return video, audio, subs, sprite
 }
@@ -130,9 +136,10 @@ func (g *Grant) MasterPlaylist(dir string, o MasterOptions) ([]byte, error) {
 			audioGroup, uniqueName(names, a.Track), language(a.Track.Lang), yesNo(i == max(def, 0)), g.playlistURI(dir, a.Path))
 	}
 	names = map[string]bool{}
-	for _, s := range subs {
-		fmt.Fprintf(&b, "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=%q,NAME=%q%s,DEFAULT=NO,AUTOSELECT=YES,FORCED=%s,URI=%q\n",
-			subsGroup, uniqueName(names, s.Track), language(s.Track.Lang), yesNo(s.Track.Forced), g.playlistURI(dir, s.Path))
+	defSub := slices.IndexFunc(subs, func(s media.File) bool { return s.Track.Default })
+	for i, s := range subs {
+		fmt.Fprintf(&b, "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=%q,NAME=%q%s,DEFAULT=%s,AUTOSELECT=YES,FORCED=%s,URI=%q\n",
+			subsGroup, uniqueName(names, s.Track), language(s.Track.Lang), yesNo(i == defSub), yesNo(s.Track.Forced), g.playlistURI(dir, s.Path))
 	}
 	var codecs []string
 	for _, v := range video {

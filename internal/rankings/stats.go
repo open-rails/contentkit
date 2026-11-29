@@ -18,7 +18,7 @@ func (e *Engine) Exploration(ctx context.Context, ids []string) (map[string]Expl
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := e.o.Pool.Query(ctx, `SELECT content_id::text, count(*) FILTER (WHERE first_day IS NOT NULL)::int, count(*) FILTER (WHERE best_outcome >= 3)::int
+	rows, err := e.o.Pool.Query(ctx, `SELECT content_id::text, count(*) FILTER (WHERE last_seen_at IS NOT NULL)::int, count(*) FILTER (WHERE best_outcome >= 3)::int
  FROM `+e.table("reading_state")+` WHERE app_id = $1::uuid AND content_id = ANY($2::uuid[]) GROUP BY content_id`, e.o.Tenant, ids)
 	if err != nil {
 		return nil, err
