@@ -124,7 +124,8 @@ func (rt *Runtime) ListHeld(ctx context.Context, kind, cursor string, limit int)
 }
 
 // heldComments pages held comments, of g and the content it owns when set,
-// oldest first: an unknown creation time (an imported comment) first, by id.
+// oldest first: an unknown creation time (an imported comment) after every
+// known one, by id.
 func (rt *Runtime) heldComments(ctx context.Context, page *content.HeldPage, after *time.Time, afterID string, limit int, g *resolve.Channel) error {
 	var kind, id string
 	if g != nil {
@@ -133,10 +134,10 @@ func (rt *Runtime) heldComments(ctx context.Context, page *content.HeldPage, aft
 	rows, err := rt.store.pool.Query(ctx, `SELECT id::text, `+keyCols+`, coalesce(user_id, ''), coalesce(anon_name, ''), body,
 			coalesce(moderation_reason, ''), moderation_verdict, updated_at, created_at, moderation_revision
 			FROM `+rt.store.t.comments+` c WHERE tenant_id = $1 AND moderation = 'held' AND deleted_at IS NULL
-			AND ($3 = '' OR CASE WHEN $2::timestamptz IS NULL THEN created_at IS NOT NULL OR id::text > $3 ELSE (created_at, id::text) > ($2, $3) END)
+			AND ($3 = '' OR CASE WHEN $2::timestamptz IS NULL THEN created_at IS NULL AND id::text > $3 ELSE (created_at, id::text) > ($2, $3) OR created_at IS NULL END)
 			AND ($5 = '' OR c.content_kind = $5 AND c.content_id = $6 OR (c.content_kind, c.content_id) IN (
 			 SELECT i.kind, i.id FROM `+rt.store.t.items+` i WHERE i.tenant_id = $1 AND i.owner_entity_id = $6))
-			ORDER BY created_at NULLS FIRST, id LIMIT $4`, rt.tenant, after, afterID, limit, kind, id)
+			ORDER BY created_at NULLS LAST, id LIMIT $4`, rt.tenant, after, afterID, limit, kind, id)
 	if err != nil {
 		return err
 	}

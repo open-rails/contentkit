@@ -191,6 +191,6 @@ ownership. Native writes record their marker.
 For legacy reading, send the same target and account with `removed: true` to
 clear that reading; a later record with progress restores it.
 
-Comment, reaction, favorite, poll, vote, entity and channel times follow the same rule as content: one a record omits is unknown and stays empty, never the import's instant. Lists order an unknown time as earlier than every known one: after dated records newest first, before them oldest first (replies, the review queue), on every cursor page. A poll without `live_at` is live since an unknown time: listed and votable, never scheduled and in no date archive. An entity imported `deleted` keeps an unknown deletion time and is never purged by age; a `deletes` record is a deletion ContentKit performs and dates.
+Comment, reaction, favorite, poll, vote, entity and channel times follow the same rule as content: one a record omits is unknown and stays empty, never the import's instant. Lists put an unknown time after every dated record, newest or oldest first (replies, the review queue), on every cursor page. A poll without `live_at` is live since an unknown time: listed and votable, never scheduled and in no date archive. An entity imported `deleted` keeps an unknown deletion time and is never purged by age; a `deletes` record is a deletion ContentKit performs and dates.
 
 A `legacy_reading` record without `last_read_at` is refused (`invalid`): reading state has no read of unknown time.

@@ -1,6 +1,6 @@
 -- An imported interaction, poll, entity or channel's missing time is unknown
 -- (NULL), never the import's instant. Native writes still default to now().
--- Reads order an unknown time as earlier than every known one.
+-- Lists order an unknown time after every known one, either way.
 ALTER TABLE content_comments ALTER COLUMN created_at DROP NOT NULL, ALTER COLUMN updated_at DROP NOT NULL;
 ALTER TABLE content_reactions ALTER COLUMN created_at DROP NOT NULL, ALTER COLUMN updated_at DROP NOT NULL;
 ALTER TABLE content_favorites ALTER COLUMN created_at DROP NOT NULL, ALTER COLUMN updated_at DROP NOT NULL;
@@ -15,12 +15,8 @@ DROP INDEX content_comments_admin_idx;
 CREATE INDEX content_comments_admin_idx ON content_comments USING btree (tenant_id, created_at DESC NULLS LAST, id DESC);
 DROP INDEX content_comments_author_idx;
 CREATE INDEX content_comments_author_idx ON content_comments USING btree (tenant_id, user_id, created_at DESC NULLS LAST, id DESC) WHERE (user_id IS NOT NULL);
-DROP INDEX content_comments_held_idx;
-CREATE INDEX content_comments_held_idx ON content_comments USING btree (tenant_id, created_at NULLS FIRST, id) WHERE (moderation = 'held'::text);
 DROP INDEX content_comments_latest_idx;
 CREATE INDEX content_comments_latest_idx ON content_comments USING btree (tenant_id, created_at DESC NULLS LAST) WHERE (deleted_at IS NULL);
-DROP INDEX content_comments_reply_idx;
-CREATE INDEX content_comments_reply_idx ON content_comments USING btree (tenant_id, reply_to_id, created_at NULLS FIRST) WHERE (reply_to_id IS NOT NULL);
 DROP INDEX content_comments_toplevel_idx;
 CREATE INDEX content_comments_toplevel_idx ON content_comments USING btree (tenant_id, content_kind, content_id, content_version_id, language, created_at DESC NULLS LAST) WHERE (reply_to_id IS NULL);
 DROP INDEX content_poll_questions_live_idx;

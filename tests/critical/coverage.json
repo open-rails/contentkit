@@ -3195,13 +3195,13 @@
     {
       "id": "CK-J27-S12",
       "journey": "CK-J27",
-      "behavior": "Imported comments without times keep them unknown and list after dated ones: newest-first threads, feeds and staff lists put them last, oldest-first replies and the review queue first, and the queue's cursor pages them all",
+      "behavior": "Imported comments without times keep them unknown and list after dated ones: newest-first threads, feeds and staff lists and oldest-first replies and the review queue all put them last, and the queue's cursor pages them all",
       "status": "verified",
       "cases": [
         "TestImportUnknownInteractionTimes/CK-J27-S12_comments_of_unknown_time_list_after_dated_ones"
       ],
       "evidence": [
-        "Six imported comments, two dated and four without times; the stored created_at and updated_at stay NULL and the API omits them; offset pages, replies, the latest feed and the staff list order them as earlier than every dated one; three held comments paged one at a time come back unknown first, none lost.",
+        "Six imported comments, two dated and four without times; the stored created_at and updated_at stay NULL and the API omits them; offset pages, replies, the latest feed and the staff list put them after every dated one; three held comments paged one at a time come back dated first, unknown last, none lost.",
         "Fails on the base, which stored the import's instant: the unknown comments carried created_at and sorted first. contentkit#313: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
       ]
     },

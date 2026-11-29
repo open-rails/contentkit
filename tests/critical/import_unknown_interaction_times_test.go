@@ -41,9 +41,10 @@ func TestImportUnknownInteractionTimes(t *testing.T) {
 		}
 		return res
 	}
-	unknownFirst := func(ids ...string) []string { return slices.Sorted(slices.Values(ids)) }
+	// Unknown times list after the dated ones, by id in the list's direction.
+	ascending := func(ids ...string) []string { return slices.Sorted(slices.Values(ids)) }
 	unknownLast := func(ids ...string) []string {
-		out := unknownFirst(ids...)
+		out := ascending(ids...)
 		slices.Reverse(out)
 		return out
 	}
@@ -92,8 +93,8 @@ func TestImportUnknownInteractionTimes(t *testing.T) {
 		}
 		replies, err := a.client("").GetCommentReplies(ctx, older, ck.GetCommentRepliesQuery{Limit: 10})
 		must(t, err)
-		if len(replies) != 2 || replies[0].ID != replyUnknown || replies[1].ID != replyDated {
-			t.Fatalf("oldest-first replies must put the unknown time first: %+v", replies)
+		if len(replies) != 2 || replies[0].ID != replyDated || replies[1].ID != replyUnknown {
+			t.Fatalf("oldest-first replies must put the unknown time last: %+v", replies)
 		}
 		mine := func(ids []string) []string {
 			return slices.DeleteFunc(ids, func(id string) bool {
@@ -120,7 +121,7 @@ func TestImportUnknownInteractionTimes(t *testing.T) {
 			t.Fatalf("staff list %v, want %v", got, want)
 		}
 
-		// The review queue pages oldest first: unknown times first, none lost
+		// The review queue pages oldest first: unknown times last, none lost
 		// between pages.
 		_, err = w.pool.Exec(ctx, `UPDATE `+qs+`.content_comments SET moderation='held' WHERE tenant_id=$1 AND id::text = ANY($2::text[])`, app, []string{older, ua, ub})
 		must(t, err)
@@ -139,7 +140,7 @@ func TestImportUnknownInteractionTimes(t *testing.T) {
 				break
 			}
 		}
-		if want := append(unknownFirst(ua, ub), older); !reflect.DeepEqual(mine(held), want) {
+		if want := append([]string{older}, ascending(ua, ub)...); !reflect.DeepEqual(mine(held), want) {
 			t.Fatalf("held queue %v, want %v", held, want)
 		}
 	})
