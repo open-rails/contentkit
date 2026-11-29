@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	"github.com/open-rails/contentkit/access"
 	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/contentref"
+	mediastore "github.com/open-rails/contentkit/internal/mediastore"
 	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/versions"
 	"github.com/open-rails/openrails/billing"
@@ -31,7 +33,7 @@ func TestVersionDirectories(t *testing.T) {
 	w := newWorld(t)
 	a := w.apps[0]
 	b := attachBilling(t, w, a)
-	attachMedia(t, w, a, func(c *ck.Config) {
+	storage := attachMedia(t, w, a, func(c *ck.Config) {
 		k := &c.Media.Kinds[0]
 		k.Uploads[0].Max = 40
 		k.Publish = &media.Publish{Pages: "pages/{name}", Renditions: []string{"reader"}}
@@ -383,6 +385,56 @@ func TestVersionDirectories(t *testing.T) {
 		entries := download(t, buyer, ref)
 		if !bytes.Equal(entries["1.png"], bodies["paid/1"]) || !bytes.Equal(entries["Extra/2.png"], bodies["paid/extra/2"]) {
 			t.Fatalf("the buyer's archive %s", entries["\x00order"])
+		}
+	})
+
+	t.Run("CK-J42-S07_a_page_name_that_is_not_a_file_name_is_refused", func(t *testing.T) {
+		ref := galleryRef(t, admin, "Gallery with a page named out of its folder")
+		for _, name := range []string{"../../../escaped", "a/b", "..", ""} {
+			op := put(ref, "1", "", "refused/1")
+			op.Meta = map[string]any{"page": map[string]any{"name": name}}
+			refused(t, media.CodeInvalid, ref, op)
+		}
+	})
+
+	t.Run("CK-J42-S08_a_stored_page_name_never_leaves_its_directory_in_the_download", func(t *testing.T) {
+		ref := galleryRef(t, admin, "Gallery whose stored page name escapes")
+		inside := uuid.NewString()
+		_, err := commit(ref, media.Op{Op: media.OpDirectory, Directory: &media.Directory{ID: inside, Name: "Inside"}}, put(ref, "1", inside, "stored/1"))
+		must(t, err)
+		awaitMediaReady(t, admin, ref)
+		// An earlier writer's manifest, edited past the commit API.
+		config, err := a.cfg.MediaKinds()
+		must(t, err)
+		registry, err := mediastore.NewRegistry(config, mediastore.Hooks{})
+		must(t, err)
+		target, err := registry.VersionRef(ref.Kind, ref.ID, ref.Version)
+		must(t, err)
+		_, err = mustManifests(t, storage.store, registry).Edit(t.Context(), target, func(m *mediastore.Manifest) error {
+			for i, f := range m.Files {
+				if f.IsUpload() && f.Dir == inside {
+					meta, page := maps.Clone(f.Meta), map[string]any{}
+					if stored, ok := meta["page"].(map[string]any); ok {
+						page = maps.Clone(stored)
+					}
+					page["name"] = "../../../escaped"
+					meta["page"] = page
+					m.Files[i].Meta = meta
+				}
+			}
+			return nil
+		})
+		must(t, err)
+		// A commit through the engine moves its cache to that revision.
+		_, err = commit(ref, media.Op{Op: media.OpMeta, Meta: map[string]any{"title": "Stored name"}})
+		must(t, err)
+		publish(t, ref)
+		entries := download(t, a.client(""), ref)
+		if order := string(entries["\x00order"]); order != "Inside/escaped.png" || !bytes.Equal(entries["Inside/escaped.png"], bodies["stored/1"]) {
+			t.Fatalf("archive entries %s, want Inside/escaped.png", order)
+		}
+		if names := planPages(plan(t, a.client(""), ref)); !slices.Equal(names, []string{"escaped"}) {
+			t.Fatalf("plan pages %q", names)
 		}
 	})
 }

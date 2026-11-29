@@ -4235,6 +4235,32 @@
       ]
     },
     {
+      "id": "CK-J42-S07",
+      "journey": "CK-J42",
+      "behavior": "A commit naming a page with something that is not a clean file name (a traversal, a slash, dots, empty) is refused, so no client name can reach a download entry",
+      "status": "verified",
+      "cases": [
+        "TestVersionDirectories/CK-J42-S07_a_page_name_that_is_not_a_file_name_is_refused"
+      ],
+      "evidence": [
+        "Puts whose meta.page.name is ../../../escaped, a/b, .. or empty are each refused invalid_request.",
+        "contentkit#315 zip-slip follow-up: fails first on 1d65989a; reviewed executable scenario, exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J42-S08",
+      "journey": "CK-J42",
+      "behavior": "A page name an earlier writer stored past the commit API downloads and reads cleaned, inside its directory",
+      "status": "verified",
+      "cases": [
+        "TestVersionDirectories/CK-J42-S08_a_stored_page_name_never_leaves_its_directory_in_the_download"
+      ],
+      "evidence": [
+        "A manifest edited to name a page in Inside ../../../escaped downloads as the single entry Inside/escaped.png with that page's bytes, and the reader plan names it escaped.",
+        "contentkit#315 zip-slip follow-up: fails first on 1d65989a; reviewed executable scenario, exact integrated execution is required."
+      ]
+    },
+    {
       "id": "CK-J09-S52",
       "journey": "CK-J09",
       "behavior": "A video hook's master (FFV1 in Matroska, its own object, released to private/) re-derives everything made from the video: every HLS rendition and the seek sprite record its hash, the grabbed poster is grabbed again from it and its thumbnail rendered again, readers stream the new renditions, and a repeat regeneration writes nothing",
