@@ -232,7 +232,11 @@ func TestVersionDirectories(t *testing.T) {
 					uploads = append(uploads, f.Path)
 				}
 			}
-			return uploads[slices.Index(pages, want)]
+			i := slices.Index(pages, want)
+			if i < 0 {
+				t.Fatalf("no page %s among %q", want, pages)
+			}
+			return uploads[i]
 		}
 		sketch, second := pathOf("Bonus/Sketches/01"), pathOf("02")
 		_, err := commit(gallery,
