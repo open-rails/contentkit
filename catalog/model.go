@@ -144,8 +144,8 @@ type Version struct {
 // PublicationStatus is the latest accepted edition publication operation.
 // Its state describes work; Version.Live describes current reader availability.
 type PublicationStatus struct {
-	ID          string     `json:"id"`
-	State       string     `json:"state"`
+	ID    string `json:"id"`
+	State string `json:"state"`
 	// ScheduledAt is absent for an edition an import published at an
 	// unknown time.
 	ScheduledAt *time.Time `json:"scheduled_at,omitempty"`
@@ -251,8 +251,8 @@ type Content struct {
 	// it; each version carries its own.
 	Viewer *ViewerState `json:"viewer,omitempty"`
 	// Editor: the viewer may edit it; the fields below are theirs.
-	Editor    bool       `json:"editor"`
-	Revision  int64      `json:"revision"`
+	Editor   bool  `json:"editor"`
+	Revision int64 `json:"revision"`
 	// CreatedAt, UpdatedAt and the publication and deletion times are absent
 	// when unknown: an import that did not know them.
 	CreatedAt *time.Time `json:"created_at,omitempty"`
