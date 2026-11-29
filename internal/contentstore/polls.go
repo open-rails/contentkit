@@ -433,8 +433,10 @@ func (p *polls) votesFor(ctx context.Context, q querier, actor access.Actor, ids
 	if !ok {
 		return map[string]string{}, nil
 	}
-	rows, err := q.Query(ctx, `SELECT question_id::text, option_id::text FROM `+p.s.t.pollVotes+`
-		WHERE tenant_id = $1 AND question_id = ANY($2::uuid[]) AND `+voterPred(userID, 3), p.s.tenant, ids, voterArg(userID, ip))
+	// An address's own vote, else the latest of its imported keyed votes.
+	rows, err := q.Query(ctx, `SELECT DISTINCT ON (question_id) question_id::text, option_id::text FROM `+p.s.t.pollVotes+`
+		WHERE tenant_id = $1 AND question_id = ANY($2::uuid[]) AND `+voterPred(userID, 3)+`
+		ORDER BY question_id, import_key IS NOT NULL, created_at DESC NULLS LAST, id DESC`, p.s.tenant, ids, voterArg(userID, ip))
 	if err != nil {
 		return nil, err
 	}
@@ -490,13 +492,18 @@ func (p *polls) vote(ctx context.Context, actor access.Actor, pollID, optionID s
 		return content.Poll{}, err
 	}
 
+	target, voted := pollVoteUser, ""
 	if userID != "" {
 		ip = ""
+	} else {
+		// An address holding imported keyed votes on this poll has voted.
+		target, voted = pollVoteIP, ` WHERE NOT EXISTS (SELECT 1 FROM `+p.s.t.pollVotes+`
+		WHERE tenant_id = $5 AND question_id = $1 AND user_id IS NULL AND ip = $4 AND import_key IS NOT NULL)`
 	}
 	// ON CONFLICT DO NOTHING makes a duplicate voter BLOCK then no-op (0 rows) —
 	// a bare INSERT would raise 23505, aborting the whole tx (25P02).
-	tag, err := tx.Exec(ctx, `INSERT INTO `+p.s.t.pollVotes+`
-		(tenant_id, question_id, option_id, user_id, ip) VALUES ($5, $1, $2, $3, $4)`+pollVoteConflict(userID),
+	tag, err := tx.Exec(ctx, `INSERT INTO `+p.s.t.pollVotes+` (tenant_id, question_id, option_id, user_id, ip)
+		SELECT $5::text, $1::uuid, $2::uuid, $3::text, $4::text`+voted+` ON CONFLICT `+target+` DO NOTHING`,
 		pollID, optionID, nullIf(userID), nullIf(ip), p.s.tenant)
 	if err != nil {
 		return content.Poll{}, err
@@ -555,13 +562,12 @@ func (p *polls) lockChoices(ctx context.Context, tx pgx.Tx, id string) error {
 	return nil
 }
 
-// pollVoteConflict targets the partial unique index for the voter's dedup key.
-func pollVoteConflict(userID string) string {
-	if userID != "" {
-		return ` ON CONFLICT (tenant_id, question_id, user_id) WHERE user_id IS NOT NULL DO NOTHING`
-	}
-	return ` ON CONFLICT (tenant_id, question_id, ip) WHERE user_id IS NULL AND ip IS NOT NULL DO NOTHING`
-}
+// pollVoteUser and pollVoteIP target the partial unique indexes of a voter:
+// one vote per account, and one unkeyed vote per address (import_key NULL).
+const (
+	pollVoteUser = `(tenant_id, question_id, user_id) WHERE user_id IS NOT NULL`
+	pollVoteIP   = `(tenant_id, question_id, ip, import_key) WHERE user_id IS NULL AND ip IS NOT NULL`
+)
 
 var pollRoutes = []httpapi.Route[*polls]{
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/polls", Resource: "polls", Auth: httpapi.Public,

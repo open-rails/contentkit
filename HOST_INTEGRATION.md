@@ -727,7 +727,9 @@ Create a poll with two to ten options in one of the site's languages (a
 question of at most 300 characters, options of at most 200), then vote through
 `POST /polls/{id}/vote`. A vote is final: concurrent retries never add another
 vote. A signed-in vote stores no IP address. Signed-out voting follows
-`Config.anonymous.votes`.
+`Config.anonymous.votes`. An address holding imported keyed votes on a poll
+([bulk import](docs/import.md)) has voted there: its signed-out vote adds
+nothing and answers the latest of those choices as its own.
 
 Imports through `PostImport` can replace choices after voting: kept IDs keep
 votes, removed choices lose their votes, and counts settle in the same
