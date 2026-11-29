@@ -205,7 +205,6 @@ func (o *opRun) directory(op media.Op) error {
 		to = others[place]
 	}
 	m.Directories = preorder(slices.Insert(list, to, d))
-	o.orderPages()
 	return nil
 }
 
@@ -297,33 +296,6 @@ func pageDisplayName(k *RegisteredKind, f media.File) string {
 		return name
 	}
 	return k.NameOf(f.Path)
-}
-
-// orderPages keeps each filed Upload's uploads in reading order: a
-// directory's own before its subdirectories', each keeping its order.
-func (o *opRun) orderPages() {
-	m := o.m
-	if len(m.Directories) == 0 {
-		return
-	}
-	rank := DirectoryRanks(m.Directories)
-	groups := map[int][]int{}
-	for i, f := range m.Files {
-		if g, _, _, _, ok := o.k.upload(f.Path); ok && f.IsUpload() && o.k.Filed(f) {
-			groups[g] = append(groups[g], i)
-		}
-	}
-	for _, at := range groups {
-		files := make([]media.File, len(at))
-		for j, i := range at {
-			files[j] = m.Files[i]
-		}
-		slices.SortStableFunc(files, func(a, b media.File) int { return rank[a.Dir] - rank[b.Dir] })
-		for j, i := range at {
-			m.Files[i] = files[j]
-		}
-	}
-	m.index = nil
 }
 
 func uploadStem(p string) string {

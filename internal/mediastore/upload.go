@@ -488,7 +488,6 @@ func (u *Uploads) Commit(ctx context.Context, actor access.Actor, ref contentref
 				return err
 			}
 		}
-		o.orderPages()
 		renames = map[string]string{}
 		for before, after := range o.renames {
 			if before != after {

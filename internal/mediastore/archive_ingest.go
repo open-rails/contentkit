@@ -368,7 +368,6 @@ func (m *Manifests) ingestArchive(ctx context.Context, item Item, source media.F
 					cur.Files[j].Admission = &copy
 				}
 			}
-			runner.orderPages()
 			i = cur.Find(source.Path)
 			meta := maps.Clone(cur.Files[i].Meta)
 			if meta == nil {
