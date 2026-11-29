@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -47,7 +48,8 @@ const (
 	OutcomeComplete
 )
 
-// StateUpdate is one person × gallery × day merged into reading_state.
+// StateUpdate is one person × gallery × day merged into reading_state. A
+// zero Day is a read whose first day is unknown.
 type StateUpdate struct {
 	Subject, ContentID uuid.UUID
 	Day, LastSeen      time.Time
@@ -62,8 +64,10 @@ func (s *Store) notErased(subject string) string {
 	return `NOT EXISTS (SELECT 1 FROM ` + s.t.erased + ` e WHERE e.tenant_id = $1 AND e.actor_id = (` + subject + `)::text)`
 }
 
-// mergeSet is the max/latest merge every write of a read uses.
-const mergeSet = `first_day = LEAST(r.first_day, EXCLUDED.first_day), last_seen_at = GREATEST(r.last_seen_at, EXCLUDED.last_seen_at),
+// mergeSet is the max/latest merge every write of a read uses. A first day
+// once unknown stays unknown: the earliest read may be the unknown one.
+const mergeSet = `first_day = CASE WHEN r.first_day IS NULL AND r.last_seen_at IS NOT NULL OR EXCLUDED.first_day IS NULL AND EXCLUDED.last_seen_at IS NOT NULL
+  THEN NULL ELSE LEAST(r.first_day, EXCLUDED.first_day) END, last_seen_at = GREATEST(r.last_seen_at, EXCLUDED.last_seen_at),
  best_outcome = GREATEST(r.best_outcome, EXCLUDED.best_outcome), furthest = GREATEST(r.furthest, EXCLUDED.furthest),
  "position" = CASE WHEN EXCLUDED."position" IS NOT NULL AND (r."position" IS NULL OR r.last_seen_at IS NULL OR EXCLUDED.last_seen_at >= r.last_seen_at)
   THEN EXCLUDED."position" ELSE r."position" END`
@@ -86,7 +90,7 @@ func collapse(ups []StateUpdate) []StateUpdate {
 		if u.Position != nil && (a.Position == nil || !u.LastSeen.Before(a.LastSeen)) {
 			a.Position = u.Position
 		}
-		if u.Day.Before(a.Day) {
+		if u.Day.IsZero() || u.Day.Before(a.Day) {
 			a.Day = u.Day
 		}
 		if u.LastSeen.After(a.LastSeen) {
@@ -116,10 +120,13 @@ func (s *Store) MergeTx(ctx context.Context, q execer, ups []StateUpdate) error 
 	ups = collapse(ups)
 	n := len(ups)
 	subjects, contents := make([]uuid.UUID, n), make([]uuid.UUID, n)
-	days, seen := make([]time.Time, n), make([]time.Time, n)
+	days, seen := make([]pgtype.Date, n), make([]time.Time, n)
 	outcomes, furthest, positions := make([]int16, n), make([]int32, n), make([]*int32, n)
 	for i, u := range ups {
-		subjects[i], contents[i], days[i], seen[i], outcomes[i], furthest[i] = u.Subject, u.ContentID, utcDay(u.Day), u.LastSeen.UTC(), u.Outcome, clampInt32(u.Furthest)
+		subjects[i], contents[i], seen[i], outcomes[i], furthest[i] = u.Subject, u.ContentID, u.LastSeen.UTC(), u.Outcome, clampInt32(u.Furthest)
+		if !u.Day.IsZero() {
+			days[i] = pgtype.Date{Time: utcDay(u.Day), Valid: true}
+		}
 		if u.Position != nil {
 			p := clampInt32(*u.Position)
 			positions[i] = &p

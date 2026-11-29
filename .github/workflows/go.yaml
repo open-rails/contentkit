@@ -117,7 +117,7 @@ jobs:
       run: |
         pnpm install --frozen-lockfile --ignore-scripts
         pnpm contract:check
-        pnpm typecheck && pnpm lint && pnpm test:read-refresh && pnpm test:activity && pnpm build
+        pnpm typecheck && pnpm lint && pnpm test:read-refresh && pnpm test:activity && pnpm test:player-tracks && pnpm build
         pnpm pack --pack-destination "$RUNNER_TEMP"
         python3 ../../.github/scripts/check-npm-package.py "$RUNNER_TEMP/openrails-contentkit-ui-0.0.0.tgz" 0.0.0
         # These three are independent (two configs write to two different

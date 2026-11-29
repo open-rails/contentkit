@@ -31,10 +31,11 @@ ContentKit's tables. The body is an `importer.Batch`; its wire types are in
   `not_found` (unknown or hidden) or `gone` (removed), following merges.
 - Raw opens and legacy aggregate counters are not importable. Preserve existing
   bookmarks in `legacy_reading`: target a content item or version, name the
-  account, and send the source's last-read time and progress (of
+  account, and send the source's first and last read times and progress (of
   `progress_max`). They merge into the account's reading state by maximum and
   latest; progress reaching `progress_max`, or `completed`, is a finished read.
-  They never count toward popularity.
+  Without `first_read_at` the first day is unknown, never the last read's, and
+  stays unknown as later reads merge. They never count toward popularity.
 - A record is the whole truth: a content record's `access` and each version's `state` are required, and a record without them is refused (`invalid`), never defaulted, so a replay cannot drop a paywall. `comments` defaults to the kind's.
 - Times are the source's. One a record leaves out is unknown and stays unknown, never the import's instant; a re-sent record that leaves one out keeps the stored time. A published content item or version with neither `publish_at` nor `published_at` was published at an unknown time: once released it is live (`released` with no `live_from`), it lists after every dated item, newest or oldest first, and it falls in no dated window (release days, date filters, the releases feed; trending treats it as live for the whole window). Its first publication is the source's, so its release emits no `content.published` or `version.published`. A deleted record without `deleted_at` is deleted all the same and keeps no deletion time; its retention counts from when ContentKit recorded the deletion.
 - Imported content is trusted: not screened, approved. Its bodies are not trusted HTML: version bodies run through `Deps.BodySanitizer` (default: every tag stripped) and comment bodies through `Deps.TextProcessor`, as authored ones do. 

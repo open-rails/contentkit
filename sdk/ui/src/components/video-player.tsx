@@ -420,7 +420,8 @@ export function VideoPlayer({
       duration: dur || undefined,
       poster,
       audioLanguage: a?.lang,
-      subtitleLanguage: s?.lang ?? null,
+      // A shown track without a language carries on as the playlist's default.
+      subtitleLanguage: s ? s.lang : null,
     };
     video.pause();
     if (fs.active) fs.toggle();

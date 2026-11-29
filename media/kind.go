@@ -47,6 +47,10 @@ const (
 )
 
 const (
+	MetaDefaultSubs = "default_subs" // bool: a video upload's first subtitle track plays by default
+)
+
+const (
 	MetaCharset = "charset" // a subtitle's IANA charset, overriding detection
 )
 

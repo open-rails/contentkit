@@ -1108,7 +1108,10 @@ worker, _ := cfg.MediaRegistry() // the stock worker's MEDIA_KINDS_FILE
 - **Private presets** have one producer: `Image` (with `Shapes`, below),
   `HLS` (byte-range fMP4 ladder, audio and subtitle tracks, seek sprite; each
   track's segment table is its own blob) or `Subtitles` (clean WebVTT; a
-  video lists them after its own tracks). A video's original is kept as
+  video lists them after its own tracks). A video upload whose meta says
+  `default_subs` (`media.MetaDefaultSubs`) plays its first subtitle track by
+  default (`DEFAULT=YES`), and the shipped player shows it until the viewer
+  chooses. A video's original is kept as
   uploaded and is what its download serves. Nothing is upscaled. An HDR
   upload (PQ or HLG transfer) keeps its range in 10-bit AV1 with its
   primaries and HDR10 static metadata; its H.264 rungs, sprite and frames

@@ -19,7 +19,7 @@ import {
   type ConnectionHint,
   type PlaybackError,
 } from "../client/playback.js";
-import { PLAYER_TRACKS_KEY, PLAYER_VOLUME_KEY, pickTrack, readTrackPrefs, readVolume, writeTrackPrefs, type PlayerTrack } from "../client/player.js";
+import { PLAYER_TRACKS_KEY, PLAYER_VOLUME_KEY, pickSubtitles, pickTrack, readTrackPrefs, readVolume, writeTrackPrefs, type PlayerTrack } from "../client/player.js";
 
 export const GALLERY_VIEW_KEY = "ckui.media-gallery.view";
 
@@ -596,13 +596,12 @@ export function useHlsPlayer({
         setStatus((s) => (s === "error" ? s : startedRef.current ? "paused" : "idle"));
       });
     const prefs = () => readTrackPrefs(opts.current.trackKey);
-    const wantedSubs = (tracks: readonly { lang?: string; language?: string }[]) => {
-      const p = prefs().subtitles;
-      return pickTrack(
-        tracks.map((t) => ({ lang: t.lang || t.language })),
-        p === "off" ? null : (p ?? opts.current.subtitleLanguage),
+    const wantedSubs = (tracks: readonly { lang?: string; language?: string; default?: boolean }[]) =>
+      pickSubtitles(
+        tracks.map((t) => ({ lang: t.lang || t.language, default: t.default })),
+        prefs().subtitles,
+        opts.current.subtitleLanguage,
       );
-    };
     el.addEventListener("error", onMediaError);
     import("hls.js").then(
       ({ default: Hls }) => {
@@ -768,7 +767,9 @@ export function useHlsPlayer({
             syncTracks();
           };
           // Safari lists text tracks as it finds them: the wanted language applies until the viewer chooses.
+          // It shows a playlist's default track by itself; remember which, before choosing.
           let chosen = false;
+          const nativeDefaults = new Set<TextTrack>();
           const showSubs = (i: number) => {
             subtitleTracks(el).forEach((t, j) => (t.mode = j === i ? "hidden" : "disabled"));
             syncTracks();
@@ -779,7 +780,9 @@ export function useHlsPlayer({
           };
           const wantedNative = () => {
             if (chosen || previewAt.current !== null) return syncTracks();
-            showSubs(wantedSubs(asTracks(subtitleTracks(el))));
+            const tracks = subtitleTracks(el);
+            for (const t of tracks) if (t.mode === "showing") nativeDefaults.add(t);
+            showSubs(wantedSubs(tracks.map((t) => ({ lang: t.language, default: nativeDefaults.has(t) }))));
           };
           const firstTracks = () => {
             const a = audioTracks ? Array.from(audioTracks) : [];

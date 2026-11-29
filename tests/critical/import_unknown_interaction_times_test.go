@@ -303,3 +303,40 @@ func TestImportLegacyReadingNeedsItsTime(t *testing.T) {
 		}
 	})
 }
+
+// A legacy reading without its first read keeps its first day unknown, never
+// its last read's, and a later read with a known first day leaves it so: the
+// unknown one may be the earliest.
+func TestImportLegacyReadingKeepsAnUnknownFirstRead(t *testing.T) {
+	x := newAnalyticsWorld(t)
+	item := x.article(t, "Legacy reading without its first read", 10)
+	unknown, known := uuid.New(), uuid.New()
+	target := importer.TargetRef{Content: &importer.Ref{ID: item.ID}}
+	last := x.clock.now().Add(-48 * time.Hour)
+	first := x.clock.now().Add(-96 * time.Hour)
+	t.Run("CK-J27-S20_a_legacy_reading_without_its_first_read_keeps_an_unknown_first_day", func(t *testing.T) {
+		res, err := x.a.engine.Client().PostImport(t.Context(), importer.Batch{Source: "legacy-first-read", LegacyReading: []importer.LegacyReadingRecord{
+			{Target: target, UserID: unknown.String(), LastReadAt: last, Progress: 3, ProgressMax: 10},
+			{Target: target, UserID: known.String(), FirstReadAt: &first, LastReadAt: last, Progress: 3, ProgressMax: 10},
+		}})
+		must(t, err)
+		if len(res.Failed) != 0 {
+			t.Fatalf("import failed: %+v", res.Failed)
+		}
+		if got, ok := x.state(t, unknown, item.ID); !ok || got.firstDay != nil || got.lastSeen == nil || !got.lastSeen.Equal(last.Truncate(time.Microsecond)) {
+			t.Fatalf("a reading without its first read stored %+v", got)
+		}
+		day := first.UTC()
+		if got, ok := x.state(t, known, item.ID); !ok || got.firstDay == nil || !got.firstDay.Equal(time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)) {
+			t.Fatalf("a reading with its first read stored %+v", got)
+		}
+		earlier := x.clock.now().Add(-200 * time.Hour)
+		_, err = x.a.engine.Client().PostImport(t.Context(), importer.Batch{Source: "legacy-first-read", LegacyReading: []importer.LegacyReadingRecord{
+			{Target: target, UserID: unknown.String(), FirstReadAt: &earlier, LastReadAt: x.clock.now().Add(-24 * time.Hour), Progress: 4, ProgressMax: 10},
+		}})
+		must(t, err)
+		if got, _ := x.state(t, unknown, item.ID); got.firstDay != nil || got.furthest != 4 {
+			t.Fatalf("a later read dated the unknown first day: %+v", got)
+		}
+	})
+}
