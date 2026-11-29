@@ -18,8 +18,8 @@ import (
 )
 
 // An import's missing interaction, poll, entity or channel time stays
-// unknown: nothing is dated by the import's clock, and every list orders an
-// unknown time as earlier than every known one, outside every window.
+// unknown: nothing is dated by the import's clock, and every list puts an
+// unknown time after every known one; it falls in no window.
 func TestImportUnknownInteractionTimes(t *testing.T) {
 	w := newWorld(t, func(c *ck.Config) {
 		c.Interactions.Limits.Disabled = true

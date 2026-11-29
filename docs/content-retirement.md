@@ -6,6 +6,8 @@ soft-deletes its parent. Once retention expires,
 `contentkit_content_purge_deleted` owns both physical media erasure and
 removal of the corresponding catalog records.
 
+Retention counts from `deleted_at`. A deletion an import brought without its time keeps `deleted_at` empty and counts from `deletion_recorded_at`, when ContentKit recorded it; deleted entities' media follow the same rule.
+
 The purge first claims each version's erasure (`purge_claimed_at`) in a short
 transaction under the same parent/version locks used by restoration, and
 commits it before any storage call; from then on restoring that version is

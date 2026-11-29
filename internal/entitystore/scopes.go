@@ -211,8 +211,9 @@ func (s *Store) userKinds() []string {
 	return nil
 }
 
-// PurgeFolders claims expired entity media, runs the shared retirement pass,
-// and marks only physically completed folders. Domain rows remain retryable
+// PurgeFolders claims expired entity media (deleted longer than the retention
+// ago, from deleted_at, else from when the deletion was recorded), runs the
+// shared retirement pass, and marks only physically completed folders. Domain rows remain retryable
 // after a storage failure. The catalog deletion sweep is its sole scheduler.
 func (s *Store) PurgeFolders(ctx context.Context, limit int) (int, error) {
 	if limit <= 0 {
@@ -230,7 +231,7 @@ func (s *Store) PurgeFolders(ctx context.Context, limit int) (int, error) {
 		after := ""
 		for {
 			rows, err := s.pool.Query(ctx, fmt.Sprintf(`SELECT id,kind FROM %s WHERE tenant_id=$1 AND state='deleted' AND media_purged_at IS NULL
-AND deleted_at<$2 AND kind=ANY($3::text[]) AND id>$4 ORDER BY id LIMIT %d`, s.table("content_entities"), batch), s.tenant, cutoff, s.userKinds(), after)
+AND coalesce(deleted_at, deletion_recorded_at)<$2 AND kind=ANY($3::text[]) AND id>$4 ORDER BY id LIMIT %d`, s.table("content_entities"), batch), s.tenant, cutoff, s.userKinds(), after)
 			if err != nil {
 				return err
 			}
@@ -256,7 +257,7 @@ AND deleted_at<$2 AND kind=ANY($3::text[]) AND id>$4 ORDER BY id LIMIT %d`, s.ta
 		for _, ref := range refs {
 			err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 				var one int
-				err := tx.QueryRow(ctx, fmt.Sprintf(`SELECT 1 FROM %s WHERE tenant_id=$1 AND id=$2 AND state='deleted' AND media_purged_at IS NULL AND deleted_at<$3 FOR UPDATE SKIP LOCKED`, s.table("content_entities")), s.tenant, string(ref.ID), cutoff).Scan(&one)
+				err := tx.QueryRow(ctx, fmt.Sprintf(`SELECT 1 FROM %s WHERE tenant_id=$1 AND id=$2 AND state='deleted' AND media_purged_at IS NULL AND coalesce(deleted_at, deletion_recorded_at)<$3 FOR UPDATE SKIP LOCKED`, s.table("content_entities")), s.tenant, string(ref.ID), cutoff).Scan(&one)
 				if errors.Is(err, pgx.ErrNoRows) {
 					return nil
 				}
@@ -300,7 +301,7 @@ AND deleted_at<$2 AND kind=ANY($3::text[]) AND id>$4 ORDER BY id LIMIT %d`, s.ta
 		if len(complete) == 0 {
 			return ctx.Err()
 		}
-		result, err := s.pool.Exec(ctx, fmt.Sprintf(`UPDATE %s SET media_purged_at=now() WHERE tenant_id=$1 AND id=ANY($2::text[]) AND state='deleted' AND media_purged_at IS NULL AND deleted_at<$3`, s.table("content_entities")), s.tenant, complete, cutoff)
+		result, err := s.pool.Exec(ctx, fmt.Sprintf(`UPDATE %s SET media_purged_at=now() WHERE tenant_id=$1 AND id=ANY($2::text[]) AND state='deleted' AND media_purged_at IS NULL AND coalesce(deleted_at, deletion_recorded_at)<$3`, s.table("content_entities")), s.tenant, complete, cutoff)
 		if err != nil {
 			return err
 		}
