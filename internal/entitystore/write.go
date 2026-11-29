@@ -594,7 +594,8 @@ func (s *Store) UpdateEntities(ctx context.Context, updates []entities.EntityUpd
 			return err
 		}
 		if _, err := q.Exec(ctx, fmt.Sprintf(`UPDATE %s g SET slug = r.slug, internal = r.internal, scope_id = r.scope_id, parent_id = r.parent_id, state = r.state,
- attributes = coalesce(r.attributes, '{}'), cover = r.cover, avatar = r.avatar, owner_user_id = r.owner_user_id, auth_scope = r.auth_scope, updated_at = now(), revision = g.revision + 1
+ attributes = coalesce(r.attributes, '{}'), cover = r.cover, avatar = r.avatar, owner_user_id = r.owner_user_id, auth_scope = r.auth_scope,
+ deleted_at = CASE WHEN r.state = 'deleted' AND g.state <> 'deleted' THEN now() ELSE g.deleted_at END, updated_at = now(), revision = g.revision + 1
  FROM jsonb_to_recordset($2::jsonb) AS r(id text, slug text, internal boolean, scope_id text, parent_id text, state text, attributes jsonb, cover jsonb, avatar text, owner_user_id text, auth_scope text)
  WHERE g.tenant_id = $1 AND g.id = r.id`, s.table("content_entities")), s.tenant, data); err != nil {
 			return err

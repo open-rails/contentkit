@@ -72,7 +72,7 @@ func (e *Engine) ReadThrough(ctx context.Context, artists []string) (map[string]
 	rows, err := e.o.Pool.Query(ctx, `WITH galleries AS (
  SELECT DISTINCT a.id AS artist, f.content_id::uuid AS content_id
  FROM unnest($2::text[]) a(id) JOIN `+e.table("content_facets")+` f ON f.tenant_id = $1 AND (f.entity_ids @> ARRAY[a.id] OR f.owner_entity_id = a.id)
- WHERE NOT f.deleted AND f.live_from IS NOT NULL
+ WHERE NOT f.deleted AND f.released
 ), firsts AS (
  SELECT DISTINCT ON (g.artist, r.subject) g.artist, r.subject, r.content_id, r.first_day
  FROM galleries g JOIN `+state+` r ON r.app_id = $3::uuid AND r.content_id = g.content_id

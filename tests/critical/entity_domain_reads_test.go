@@ -57,7 +57,7 @@ func TestEntityPublicReadsFollowHardDomainCatalogRules(t *testing.T) {
 			ids[i] = string(id)
 		}
 		result, err := w.pool.Exec(t.Context(), `UPDATE `+pgx.Identifier{w.schema, "content_facets"}.Sanitize()+`
- SET live_from=now()-interval '1 hour', published_at=now()-interval '1 hour', access_level='public', entity_ids=$3::text[]
+ SET released=true, live_from=now()-interval '1 hour', published_at=now()-interval '1 hour', access_level='public', entity_ids=$3::text[]
  WHERE tenant_id=$1 AND content_id=$2`, a.cfg.Scope.AppID.String(), item.ID, ids)
 		must(t, err)
 		if result.RowsAffected() != 1 {
@@ -224,7 +224,7 @@ func TestAdminLocationRules(t *testing.T) {
 		if i == 1 {
 			ids = []string{string(tags[0].ID)}
 		}
-		_, err = w.pool.Exec(t.Context(), `UPDATE `+pgx.Identifier{w.schema, "content_facets"}.Sanitize()+` SET live_from=now()-interval '1 hour',published_at=now()-interval '1 hour',access_level='public',entity_ids=$3 WHERE tenant_id=$1 AND content_id=$2`, a.cfg.Scope.AppID.String(), item.ID, ids)
+		_, err = w.pool.Exec(t.Context(), `UPDATE `+pgx.Identifier{w.schema, "content_facets"}.Sanitize()+` SET released=true, live_from=now()-interval '1 hour',published_at=now()-interval '1 hour',access_level='public',entity_ids=$3 WHERE tenant_id=$1 AND content_id=$2`, a.cfg.Scope.AppID.String(), item.ID, ids)
 		must(t, err)
 		items = append(items, item.ID)
 		versionIDs = append(versionIDs, item.Versions[0].ID)

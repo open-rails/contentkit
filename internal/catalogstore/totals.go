@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	catalog "github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/internal/domainpolicy"
+	"github.com/open-rails/contentkit/internal/edition"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	"github.com/open-rails/contentkit/kinds"
 	"github.com/open-rails/helpers/cache"
@@ -181,7 +182,7 @@ func (s *Store) countTotals(ctx context.Context, site kinds.Domain, kindNames []
  SELECT DISTINCT f.kind, f.content_id, l.language, au.audience FROM `+s.t.facets+` f
  CROSS JOIN LATERAL unnest(f.languages) AS l(language)
  CROSS JOIN LATERAL unnest(`+audiences+`) AS au(audience)
- WHERE f.tenant_id = @tenant AND f.kind = ANY(@kinds) AND NOT f.deleted AND f.live_from <= @now
+ WHERE f.tenant_id = @tenant AND f.kind = ANY(@kinds) AND NOT f.deleted AND `+edition.Open("f", "@now")+`
   AND `+hard+` AND `+soft+`
 ) a GROUP BY GROUPING SETS ((a.kind, a.audience, a.language), (a.kind, a.audience))`, named)
 	if err != nil {

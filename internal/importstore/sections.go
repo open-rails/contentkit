@@ -396,6 +396,10 @@ func (run *batchRun) legacyReading(r *resolver, i int) (any, string, error) {
 	if user == "" {
 		return nil, row.UserID, fmt.Errorf("%w: legacy reading names a user_id", errInvalid)
 	}
+	// Reading state has no read of unknown time: refused, never dated now.
+	if !row.Removed && row.LastReadAt.IsZero() {
+		return nil, row.UserID, fmt.Errorf("%w: legacy reading needs its last_read_at", errInvalid)
+	}
 	key := user + "/" + target.content
 	return discovery.ImportLegacyReading{ContentID: target.content, AccountID: user, FirstReadAt: row.FirstReadAt,
 		LastReadAt: row.LastReadAt, Removed: row.Removed, Progress: row.Progress, ProgressMax: row.ProgressMax, Completed: row.Completed}, key, nil

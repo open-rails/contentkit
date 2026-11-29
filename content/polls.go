@@ -18,13 +18,15 @@ const PollMultipleChoice = "multiple_choice"
 
 // Poll is a question, its predefined options and the caller's own vote.
 type Poll struct {
-	ID         string       `json:"id"`
-	Kind       string       `json:"kind"`
-	Question   string       `json:"question"`
-	Language   string       `json:"language"`
-	IsActive   bool         `json:"is_active"`
-	ImageURL   string       `json:"image_url,omitempty"`
-	LiveAt     time.Time    `json:"live_at"`
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	Question string `json:"question"`
+	Language string `json:"language"`
+	IsActive bool   `json:"is_active"`
+	ImageURL string `json:"image_url,omitempty"`
+	// LiveAt is absent for an imported poll whose source did not record it:
+	// live since an unknown time.
+	LiveAt     *time.Time   `json:"live_at,omitempty"`
 	ClosesAt   *time.Time   `json:"closes_at,omitempty"`
 	Closed     bool         `json:"closed"` // inactive or past closes_at: no more votes
 	TotalVotes int          `json:"total_votes"`

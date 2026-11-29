@@ -8,6 +8,7 @@ import (
 	"github.com/open-rails/contentkit/access"
 	discovery "github.com/open-rails/contentkit/discovery"
 	"github.com/open-rails/contentkit/internal/domainpolicy"
+	"github.com/open-rails/contentkit/internal/edition"
 	"github.com/open-rails/contentkit/internal/gate"
 	"github.com/open-rails/contentkit/internal/locationpolicy"
 	"github.com/open-rails/contentkit/kinds"
@@ -96,7 +97,7 @@ func (s *Service) Library(ctx context.Context, actor access.Actor, q discovery.L
   WHERE v.tenant_id=c.tenant_id AND v.content_id=c.id
    AND EXISTS (SELECT 1 FROM unnest(@versions::text[], @version_parents::text[]) held(version_id, content_id)
     WHERE held.version_id=v.id AND held.content_id=c.id)
-   AND f.live_from <= @now::timestamptz
+   AND `+edition.Open("f", "@now::timestamptz")+`
    AND `+scope+`
   HAVING count(*)>0
  ) ed ON true

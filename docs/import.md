@@ -36,6 +36,7 @@ ContentKit's tables. The body is an `importer.Batch`; its wire types are in
   latest; progress reaching `progress_max`, or `completed`, is a finished read.
   They never count toward popularity.
 - A record is the whole truth: a content record's `access` and each version's `state` are required, and a record without them is refused (`invalid`), never defaulted, so a replay cannot drop a paywall. `comments` defaults to the kind's.
+- Times are the source's. One a record leaves out is unknown and stays unknown, never the import's instant; a re-sent record that leaves one out keeps the stored time. A published content item or version with neither `publish_at` nor `published_at` was published at an unknown time: once released it is live (`released` with no `live_from`), it lists after every dated item, newest or oldest first, and it falls in no dated window (release days, date filters, the releases feed; trending treats it as live for the whole window). Its first publication is the source's, so its release emits no `content.published` or `version.published`. A deleted record without `deleted_at` is deleted all the same, and is never purged by age.
 - Imported content is trusted: not screened, approved. Its bodies are not trusted HTML: version bodies run through `Deps.BodySanitizer` (default: every tag stripped) and comment bodies through `Deps.TextProcessor`, as authored ones do. 
 - Account ids (`user_id`, `owner_user_id`, creators) are stored as an authenticated subject carries them: trimmed, a UUID in its canonical lowercase form. A favorite's `user_id` must be a UUID; another is `invalid`. An anonymous vote's `ip` is stored as a live anonymous vote keys it, so they dedupe: its IPv4 address (an IPv4-mapped one unmapped) or its IPv6 /64; one that is not an address is `invalid`. A signed-out reaction carries `anonymous_key`, the source's stable key for that reactor (at most 256 bytes; a keyed hash of its address, not the address): only its hash is stored, as the reaction's `anonymous_actor_id`, so a record re-sent with the same key updates the same reaction. Live signed-out reactions are keyed by the browser's anonymous id, so an imported one never merges with one.
 - Import authoring channels through `channels`, separately from descriptive `entities`. A channel's AuthKit group is always its own id: an import never names or moves it. After committing channel identity, ContentKit provisions the group synchronously, or verifies the live one; a provider failure is reported for that record. Retry the same external ID to finish without creating another channel or group.
@@ -153,7 +154,7 @@ Each edition's body resolves inline images only from that edition's uploads.
 | `favorites` | `FavoriteRecord` | `target` (content, version), `user_id`, `removed` |
 | `polls` | `PollRecord` | `external_id`, `kind`, `question`, `language`, `image`, `active`, `live_at`, `closes_at`, `deleted_at`, `options` |
 | `votes` | `VoteRecord` | `poll`, `option`, `user_id` / `ip` |
-| `legacy_reading` | `LegacyReadingRecord` | `target` (content, version), `user_id`, `first_read_at`, `last_read_at`, `progress`, `progress_max`, `completed`, `removed` |
+| `legacy_reading` | `LegacyReadingRecord` | `target` (content, version), `user_id`, `first_read_at`, `last_read_at` (required), `progress`, `progress_max`, `completed`, `removed` |
 | `deletes` | `DeleteRecord` | `entity` (content, version, group, comment, poll), `external_id` |
 
 Poll imports support `multiple_choice` only. Import options with the poll,
@@ -189,3 +190,7 @@ ownership. Native writes record their marker.
 
 For legacy reading, send the same target and account with `removed: true` to
 clear that reading; a later record with progress restores it.
+
+Comment, reaction, favorite, poll, vote, entity and channel times follow the same rule as content: one a record omits is unknown and stays empty, never the import's instant. Lists put an unknown time after every dated record, newest or oldest first (replies, the review queue), on every cursor page. A poll without `live_at` is live since an unknown time: listed and votable, never scheduled and in no date archive. An entity imported `deleted` keeps an unknown deletion time and is never purged by age; a `deletes` record is a deletion ContentKit performs and dates.
+
+A `legacy_reading` record without `last_read_at` is refused (`invalid`): reading state has no read of unknown time.

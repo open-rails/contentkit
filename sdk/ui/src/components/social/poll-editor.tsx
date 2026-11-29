@@ -54,10 +54,10 @@ const toISO = (local: string) => (local ? new Date(local).toISOString() : undefi
 let seq = 0;
 const draft = (): Draft => ({ key: `o${++seq}`, label: "", image: null });
 
-/** A poll's state as the staff list names it. */
+/** A poll's state as the staff list names it; one of unknown live time (imported) is live. */
 export function pollState(p: Pick<Poll, "is_active" | "live_at" | "closes_at">, now = Date.now()): PollState {
   if (!p.is_active) return "inactive";
-  if (Date.parse(p.live_at) > now) return "scheduled";
+  if (p.live_at && Date.parse(p.live_at) > now) return "scheduled";
   if (p.closes_at && Date.parse(p.closes_at) <= now) return "closed";
   return "live";
 }
@@ -399,9 +399,10 @@ function EditFields(p: {
   const ids = useId();
   const { poll, editor } = p;
   const choicesLocked = poll.total_votes > 0;
-  const wentLive = Date.parse(poll.live_at) <= Date.now();
+  const wentLive = !poll.live_at || Date.parse(poll.live_at) <= Date.now();
+  const storedLiveAt = poll.live_at ? localInput(new Date(poll.live_at)) : "";
   const [question, setQuestion] = useState(poll.question);
-  const [liveAt, setLiveAt] = useState(localInput(new Date(poll.live_at)));
+  const [liveAt, setLiveAt] = useState(storedLiveAt);
   const [closesAt, setClosesAt] = useState(poll.closes_at ? localInput(new Date(poll.closes_at)) : "");
   const [active, setActive] = useState(poll.is_active);
   const [added, setAdded] = useState("");
@@ -412,7 +413,7 @@ function EditFields(p: {
   const options = [...poll.options].sort((a, b) => a.position - b.position);
   const patch: PollUpdate = {};
   if (question.trim() !== poll.question) patch.question = question.trim();
-  if (toISO(liveAt) !== new Date(localInput(new Date(poll.live_at))).toISOString()) patch.live_at = toISO(liveAt);
+  if (liveAt && liveAt !== storedLiveAt) patch.live_at = toISO(liveAt);
   if (closesAt && toISO(closesAt) !== (poll.closes_at && new Date(localInput(new Date(poll.closes_at))).toISOString())) patch.closes_at = toISO(closesAt);
   else if (!closesAt && poll.closes_at) patch.closes_at = null;
   if (active !== poll.is_active) patch.is_active = active;

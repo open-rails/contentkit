@@ -10,6 +10,13 @@ import "fmt"
 // language an SQL text expression: live first, then serving language, then
 // position and id. A content without live versions falls to its first.
 func Order(f, language string) string {
-	return fmt.Sprintf(`(coalesce(%[1]s.live_from <= now(), false) AND NOT %[1]s.deleted) DESC, (%[2]s = ANY(%[1]s.languages)) DESC, %[1]s.position, %[1]s.version_id`,
-		f, language)
+	return fmt.Sprintf(`(%[3]s AND NOT %[1]s.deleted) DESC, (%[2]s = ANY(%[1]s.languages)) DESC, %[1]s.position, %[1]s.version_id`,
+		f, language, Open(f, "now()"))
+}
+
+// Open is the SQL test that the content_facets row aliased f is open to its
+// audience at the timestamptz expression at: released, from live_from or
+// since an unknown time when that is null. Deletion is the caller's to test.
+func Open(f, at string) string {
+	return fmt.Sprintf(`(%[1]s.released AND (%[1]s.live_from IS NULL OR %[1]s.live_from <= %[2]s))`, f, at)
 }

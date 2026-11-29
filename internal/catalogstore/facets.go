@@ -17,11 +17,13 @@ import (
 
 // RefreshFacets rewrites the content_facets rows of every version of the
 // content items, and queues their search documents, in q's transaction.
-// live_from is when a version opens to readers: the later of its first
-// completed release and its scheduled publication, so a re-schedule hides it
-// at once while the earlier release's withdrawal is still queued. It is kept through
-// deletion so holders of a deleted item still read what was live; deleted
-// marks either deletion. Availability comes only from a completed publication.
+// released marks a version open to its audience from live_from: the latest
+// known of its and its content's first publication and scheduled times, so a
+// re-schedule hides it at once while the earlier release's withdrawal is still
+// queued, and null when none is known (open since an unknown time). Both are
+// kept through deletion so holders of a deleted item still read what was
+// live; deleted marks either deletion. Availability comes only from a
+// completed publication.
 // Every
 // write to a content item, its versions, memberships, access, listing,
 // restrictions, traits or attributes calls it before committing; the entities
@@ -83,22 +85,22 @@ func (s *Store) RefreshFacets(ctx context.Context, q Querier, contentIDs []strin
 	if err != nil {
 		return err
 	}
-	if _, err := q.Exec(ctx, `INSERT INTO `+s.t.facets+` AS f (tenant_id, content_id, version_id, kind, live_from, deleted, languages,
+	if _, err := q.Exec(ctx, `INSERT INTO `+s.t.facets+` AS f (tenant_id, content_id, version_id, kind, released, live_from, deleted, languages,
  access_level, access_tiers, access_entity_id, access_releases, restrictions, entity_ids, traits, owner_entity_id, position, published_at, attributes,
  updated_at)
- SELECT c.tenant_id, c.id, v.id, c.kind,
-  CASE WHEN (c.state = 'published' OR (c.state = 'deleted' AND c.published_at IS NOT NULL))
-   AND (v.state = 'published' OR (v.state = 'deleted' AND v.published_at IS NOT NULL))
-   AND v.released AND c.published_at IS NOT NULL AND v.published_at IS NOT NULL
-   THEN greatest(c.published_at, v.published_at, c.publish_at, v.publish_at) END,
+ SELECT c.tenant_id, c.id, v.id, c.kind, r.released,
+  CASE WHEN r.released THEN greatest(c.published_at, v.published_at, c.publish_at, v.publish_at) END,
   c.state = 'deleted' OR v.state = 'deleted', v.languages,
   a.level, a.tiers, a.entity_id, coalesce(a.releases, '[]'::jsonb), c.restrictions, a.entities, v.traits, c.owner_entity_id, v.position, c.published_at,
   c.attributes || v.attributes, now()
  FROM jsonb_to_recordset($3::jsonb) AS a(version_id text, level text, tiers text[], entity_id text, releases jsonb, entities text[])
  JOIN `+s.t.versions+` v ON v.tenant_id = $1 AND v.id = a.version_id
  JOIN `+s.t.items+` c ON c.tenant_id = v.tenant_id AND c.id = v.content_id
+ CROSS JOIN LATERAL (SELECT c.state IN ('published', 'deleted') AND v.state IN ('published', 'deleted') AND c.published AND v.published
+  AND v.released AS released) r
  WHERE c.id = ANY($2)
- ON CONFLICT (tenant_id, version_id) DO UPDATE SET content_id = EXCLUDED.content_id, kind = EXCLUDED.kind, live_from = EXCLUDED.live_from,
+ ON CONFLICT (tenant_id, version_id) DO UPDATE SET content_id = EXCLUDED.content_id, kind = EXCLUDED.kind, released = EXCLUDED.released,
+  live_from = EXCLUDED.live_from,
   deleted = EXCLUDED.deleted, languages = EXCLUDED.languages, access_level = EXCLUDED.access_level,
   access_tiers = EXCLUDED.access_tiers, access_entity_id = EXCLUDED.access_entity_id, access_releases = EXCLUDED.access_releases,
   restrictions = EXCLUDED.restrictions, entity_ids = EXCLUDED.entity_ids, traits = EXCLUDED.traits, owner_entity_id = EXCLUDED.owner_entity_id,

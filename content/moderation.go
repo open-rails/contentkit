@@ -45,8 +45,9 @@ type HeldItem struct {
 	PromptVersion string                `json:"prompt_version,omitempty"`
 	Confidence    float64               `json:"confidence,omitempty"`
 	Error         string                `json:"error,omitempty"` // moderator failure that forced the hold
-	HeldAt        time.Time             `json:"held_at"`
-	CreatedAt     time.Time             `json:"created_at"`
+	// HeldAt and CreatedAt are absent when unknown (an imported comment).
+	HeldAt    *time.Time `json:"held_at,omitempty"`
+	CreatedAt *time.Time `json:"created_at,omitempty"`
 }
 
 // HeldPage is one page of the review queue; Next resumes after the last item.

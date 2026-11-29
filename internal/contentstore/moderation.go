@@ -123,18 +123,21 @@ func (rt *Runtime) ListHeld(ctx context.Context, kind, cursor string, limit int)
 	return page, nil
 }
 
-// heldComments pages held comments, of g and the content it owns when set.
-func (rt *Runtime) heldComments(ctx context.Context, page *content.HeldPage, after time.Time, afterID string, limit int, g *resolve.Channel) error {
+// heldComments pages held comments, of g and the content it owns when set,
+// oldest first: an unknown creation time (an imported comment) after every
+// known one, by id.
+func (rt *Runtime) heldComments(ctx context.Context, page *content.HeldPage, after *time.Time, afterID string, limit int, g *resolve.Channel) error {
 	var kind, id string
 	if g != nil {
 		kind, id = g.Kind, g.ID
 	}
 	rows, err := rt.store.pool.Query(ctx, `SELECT id::text, `+keyCols+`, coalesce(user_id, ''), coalesce(anon_name, ''), body,
 			coalesce(moderation_reason, ''), moderation_verdict, updated_at, created_at, moderation_revision
-			FROM `+rt.store.t.comments+` c WHERE tenant_id = $1 AND moderation = 'held' AND deleted_at IS NULL AND (created_at, id::text) > ($2, $3)
+			FROM `+rt.store.t.comments+` c WHERE tenant_id = $1 AND moderation = 'held' AND deleted_at IS NULL
+			AND ($3 = '' OR CASE WHEN $2::timestamptz IS NULL THEN created_at IS NULL AND id::text > $3 ELSE (created_at, id::text) > ($2, $3) OR created_at IS NULL END)
 			AND ($5 = '' OR c.content_kind = $5 AND c.content_id = $6 OR (c.content_kind, c.content_id) IN (
 			 SELECT i.kind, i.id FROM `+rt.store.t.items+` i WHERE i.tenant_id = $1 AND i.owner_entity_id = $6))
-			ORDER BY created_at, id LIMIT $4`, rt.tenant, after, afterID, limit, kind, id)
+			ORDER BY created_at NULLS LAST, id LIMIT $4`, rt.tenant, after, afterID, limit, kind, id)
 	if err != nil {
 		return err
 	}
@@ -169,17 +172,33 @@ func (rt *Runtime) enrichHeld(ctx context.Context, items []content.HeldItem) {
 	}
 }
 
-// parseHeldCursor decodes "<unix micros>:<id>"; "" starts from the beginning.
-func parseHeldCursor(cursor string) (time.Time, string, error) {
+// heldCursor encodes the position after it: "<unix micros>:<id>", or ":<id>"
+// when its creation time is unknown.
+func heldCursor(it content.HeldItem) string {
+	if it.CreatedAt == nil {
+		return ":" + it.ID
+	}
+	return strconv.FormatInt(it.CreatedAt.UnixMicro(), 10) + ":" + it.ID
+}
+
+// parseHeldCursor decodes heldCursor; "" starts from the beginning.
+func parseHeldCursor(cursor string) (*time.Time, string, error) {
 	if cursor == "" {
-		return time.Time{}, "", nil
+		return nil, "", nil
 	}
 	micros, id, ok := strings.Cut(cursor, ":")
-	n, err := strconv.ParseInt(micros, 10, 64)
-	if !ok || err != nil || id == "" {
-		return time.Time{}, "", badRequest("invalid cursor")
+	if !ok || id == "" {
+		return nil, "", badRequest("invalid cursor")
 	}
-	return time.UnixMicro(n).UTC(), id, nil
+	if micros == "" {
+		return nil, id, nil
+	}
+	n, err := strconv.ParseInt(micros, 10, 64)
+	if err != nil {
+		return nil, "", badRequest("invalid cursor")
+	}
+	at := time.UnixMicro(n).UTC()
+	return &at, id, nil
 }
 
 // Resolve writes a reviewer's final decision on a held item. Approve publishes

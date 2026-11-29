@@ -3177,6 +3177,100 @@
       ]
     },
     {
+      "id": "CK-J27-S11",
+      "journey": "CK-J27",
+      "behavior": "An imported record's missing times stay unknown, never the import's instant: it is live, lists after dated items newest and oldest first, falls in no dated window and its release emits no publication event",
+      "status": "verified",
+      "cases": [
+        "TestImportUnknownTimes/CK-J27-S11_missing_times_stay_unknown",
+        "TestImportUnknownTimes/CK-J27-S11_undated_lists_after_dated_items",
+        "TestImportUnknownTimes/CK-J27-S11_undated_falls_in_no_dated_window",
+        "TestImportUnknownTimes/CK-J27-S11_imported_publication_emits_no_published_event"
+      ],
+      "evidence": [
+        "A published article imported without times stores no created, updated, publish or published time on content or version and no live_from, is live (released with no live_from) and stays so on replay; a dated one's version opens at its content's time; a deleted one stays deleted without a deletion time. Newest and oldest cursors list it after the dated items, released_on and today's releases leave it out, and neither import emits content.published or version.published.",
+        "Fails on the base, which dates every missing time with the import's instant. contentkit#313: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J27-S12",
+      "journey": "CK-J27",
+      "behavior": "Imported comments without times keep them unknown and list after dated ones: newest-first threads, feeds and staff lists and oldest-first replies and the review queue all put them last, and the queue's cursor pages them all",
+      "status": "verified",
+      "cases": [
+        "TestImportUnknownInteractionTimes/CK-J27-S12_comments_of_unknown_time_list_after_dated_ones"
+      ],
+      "evidence": [
+        "Six imported comments, two dated and four without times; the stored created_at and updated_at stay NULL and the API omits them; offset pages, replies, the latest feed and the staff list put them after every dated one; three held comments paged one at a time come back dated first, unknown last, none lost.",
+        "Fails on the base, which stored the import's instant: the unknown comments carried created_at and sorted first. contentkit#313: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J27-S13",
+      "journey": "CK-J27",
+      "behavior": "An imported favorite without a time keeps it unknown and pages after dated favorites",
+      "status": "verified",
+      "cases": [
+        "TestImportUnknownInteractionTimes/CK-J27-S13_favorites_of_unknown_time_page_after_dated_ones"
+      ],
+      "evidence": [
+        "Three favorites, two dated and one without a time, paged one at a time: most recent first, the unknown one last with no at, none lost across cursors.",
+        "Fails on the base, which dated it by the import and listed it first. contentkit#313: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J27-S14",
+      "journey": "CK-J27",
+      "behavior": "An imported poll without live_at is live since an unknown time: listed and votable, outside every date window and never scheduled",
+      "status": "verified",
+      "cases": [
+        "TestImportUnknownInteractionTimes/CK-J27-S14_a_poll_of_unknown_live_time_is_live_and_outside_every_window"
+      ],
+      "evidence": [
+        "live_at, created_at and updated_at stay NULL; the public list shows it after the dated poll without live_at; the dated poll's day archive leaves it out; staff live includes it and scheduled does not; a vote is accepted.",
+        "Fails on the base, which set live_at to the import's instant. contentkit#313: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J27-S15",
+      "journey": "CK-J27",
+      "behavior": "Imported reactions and votes without times store them unknown",
+      "status": "verified",
+      "cases": [
+        "TestImportUnknownInteractionTimes/CK-J27-S15_reactions_and_votes_keep_unknown_times"
+      ],
+      "evidence": [
+        "A signed-in reaction and an anonymous vote imported without times keep NULL created_at (and updated_at).",
+        "Fails on the base, which stored the import's instant. contentkit#313: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J27-S16",
+      "journey": "CK-J27",
+      "behavior": "Imported entities and channels without times keep them unknown and list after dated ones; an imported deletion keeps its unknown time while a delete record is dated by ContentKit",
+      "status": "verified",
+      "cases": [
+        "TestImportUnknownInteractionTimes/CK-J27-S16_entities_and_channels_of_unknown_time_list_after_dated_ones"
+      ],
+      "evidence": [
+        "Four tags, two dated and two without times, page newest first one at a time with the unknown ones last and no created_at; a tag imported deleted has state deleted and NULL deleted_at; a deletes record stamps deleted_at; an imported channel has no created_at.",
+        "Fails on the base, which dated them by the import and the deletion trigger. contentkit#313: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J27-S17",
+      "journey": "CK-J27",
+      "behavior": "A legacy reading without last_read_at is refused per record, never dated by the import",
+      "status": "verified",
+      "cases": [
+        "TestImportLegacyReadingNeedsItsTime/CK-J27-S17_a_legacy_reading_without_its_time_is_refused"
+      ],
+      "evidence": [
+        "Of two records, the one without last_read_at fails invalid and stores no reading state; the dated one is written.",
+        "Fails on the base, which stored the reading at 0001-01-01. contentkit#313: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
       "id": "CK-J16-S13",
       "journey": "CK-J16",
       "behavior": "A channel's authorization group is its own id: the import wire cannot name one and storage refuses another",

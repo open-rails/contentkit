@@ -37,10 +37,12 @@ type Comment struct {
 	Author     *PublicUser `json:"author,omitempty"`
 	// Moderation is "held" or "rejected" on the author's own unpublished
 	// comments (with the reason); absent on published ones.
-	Moderation       string    `json:"moderation,omitempty"`
-	ModerationReason string    `json:"moderation_reason,omitempty"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	Moderation       string `json:"moderation,omitempty"`
+	ModerationReason string `json:"moderation_reason,omitempty"`
+	// CreatedAt and UpdatedAt are absent when unknown: an imported comment
+	// whose source did not record them.
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
 }
 
 // FeedItem is a Comment plus its canonical content reference, for the

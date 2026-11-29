@@ -71,14 +71,14 @@ allowed, and the host repairs its links.
 | --- | --- |
 | Entities by id, in every state | `GET /v1/manage/entities?ids=` (`GetManageEntities`), at most 100: each with `state`, a merged one with its final survivor `merged_into`; unknown ids are absent. |
 | Names to entities | `GET /v1/manage/entities/match?kind=&scope=&language=&normalized=&name=` (`GetManageEntitiesMatch`), at most 100 repeated `name`s: one result per name with at most two active, public ids (two is ambiguous). Literal by default; `normalized=true` folds case, accents and whitespace. An empty `scope` matches unscoped entities. |
-| Edition status | `GET /v1/versions?ids=` (`GetVersions`), at most 100: `version_id`, `content_id`, `kind`, `languages`, `deleted`, `live`, `live_from`; a purged edition is absent. |
+| Edition status | `GET /v1/versions?ids=` (`GetVersions`), at most 100: `version_id`, `content_id`, `kind`, `languages`, `deleted`, `live`, `released`, `live_from`; a purged edition is absent. |
 | Changes | `GET /v1/events` (`EventReader`): `entity.created`, `entity.updated`, `entity.deleted`, `entity.restored` and `entity.merged` beside the content and version events ([docs/events.md](docs/events.md)). |
 
 The host reads the log with its own cursor and repairs what an event names:
 links to a merged entity move to its `merged_into`, links to a deleted entity
-or a purged edition are the host's to drop or keep. Whether an edition is
-published now is `live_from` compared with the time; no event fires when it
-passes. Queries that joined ContentKit tables read statuses in batches and
+or a purged edition are the host's to drop or keep. An edition is published
+now when it is `released` and its `live_from` has passed or is absent (an
+import that did not know it); no event fires when it passes. Queries that joined ContentKit tables read statuses in batches and
 join in the host.
 
 ## Public surface
