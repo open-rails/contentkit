@@ -154,7 +154,7 @@ Each edition's body resolves inline images only from that edition's uploads.
 | `favorites` | `FavoriteRecord` | `target` (content, version), `user_id`, `removed` |
 | `polls` | `PollRecord` | `external_id`, `kind`, `question`, `language`, `image`, `active`, `live_at`, `closes_at`, `deleted_at`, `options` |
 | `votes` | `VoteRecord` | `poll`, `option`, `user_id` / `ip` |
-| `legacy_reading` | `LegacyReadingRecord` | `target` (content, version), `user_id`, `first_read_at`, `last_read_at`, `progress`, `progress_max`, `completed`, `removed` |
+| `legacy_reading` | `LegacyReadingRecord` | `target` (content, version), `user_id`, `first_read_at`, `last_read_at` (required), `progress`, `progress_max`, `completed`, `removed` |
 | `deletes` | `DeleteRecord` | `entity` (content, version, group, comment, poll), `external_id` |
 
 Poll imports support `multiple_choice` only. Import options with the poll,
@@ -190,3 +190,7 @@ ownership. Native writes record their marker.
 
 For legacy reading, send the same target and account with `removed: true` to
 clear that reading; a later record with progress restores it.
+
+Comment, reaction, favorite, poll, vote, entity and channel times follow the same rule as content: one a record omits is unknown and stays empty, never the import's instant. Lists order an unknown time as earlier than every known one: after dated records newest first, before them oldest first (replies, the review queue), on every cursor page. A poll without `live_at` is live since an unknown time: listed and votable, never scheduled and in no date archive. An entity imported `deleted` keeps an unknown deletion time and is never purged by age; a `deletes` record is a deletion ContentKit performs and dates.
+
+A `legacy_reading` record without `last_read_at` is refused (`invalid`): reading state has no read of unknown time.

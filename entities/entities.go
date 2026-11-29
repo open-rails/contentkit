@@ -131,10 +131,12 @@ type Entity struct {
 	// AuthScope is the AuthKit group whose holders of
 	// access.EntitySettingsManage edit it; ContentKit provisions it for a
 	// kind with auth_scope (Options.Scopes).
-	AuthScope string    `json:"-"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-	Revision  int64     `json:"revision"`
+	AuthScope string `json:"-"`
+	// CreatedAt and UpdatedAt are absent when unknown: an import whose
+	// source did not record them.
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+	Revision  int64      `json:"revision"`
 }
 
 // DefaultDeletedRetention is how long a deleted user-owned entity keeps its

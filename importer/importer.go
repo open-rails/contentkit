@@ -308,7 +308,8 @@ type VoteRecord struct {
 // LegacyReadingRecord merges an account's source bookmark and progress into
 // its reading state, by maximum and latest; it is never popularity
 // evidence. Progress reaching ProgressMax, or Completed, is a complete read.
-// Removed clears that reading.
+// Removed clears that reading. A reading without LastReadAt is refused:
+// reading state has no read of unknown time.
 type LegacyReadingRecord struct {
 	Target      TargetRef  `json:"target"`
 	Removed     bool       `json:"removed,omitempty"`

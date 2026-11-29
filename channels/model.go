@@ -20,7 +20,8 @@ type Card struct {
 	Avatar       *entities.Avatar       `json:"avatar,omitempty"`
 	Count        int                    `json:"count"`
 	Access       *entities.EntityAccess `json:"access,omitempty"`
-	CreatedAt    time.Time              `json:"created_at"`
+	// CreatedAt is absent when unknown (an import's).
+	CreatedAt *time.Time `json:"created_at,omitempty"`
 }
 
 // Channel includes editable identity and metadata. Metadata grants no authority.
@@ -30,7 +31,7 @@ type Channel struct {
 	OwnerUserID string                `json:"owner_user_id,omitempty"`
 	AuthScope   string                `json:"auth_scope,omitempty"`
 	Revision    int64                 `json:"revision"`
-	UpdatedAt   time.Time             `json:"updated_at"`
+	UpdatedAt   *time.Time            `json:"updated_at,omitempty"`
 	Names       []entities.Name       `json:"names"`
 	Text        []entities.Text       `json:"text"`
 	Counts      []entities.Count      `json:"counts"`

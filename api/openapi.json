@@ -13297,8 +13297,6 @@
           "dislikes",
           "mine",
           "reply_count",
-          "created_at",
-          "updated_at",
           "tenant_id",
           "content_kind",
           "content_id",
@@ -13996,10 +13994,8 @@
           "slug",
           "name",
           "count",
-          "created_at",
           "state",
           "revision",
-          "updated_at",
           "names",
           "text",
           "counts",
@@ -14048,8 +14044,7 @@
           "id",
           "slug",
           "name",
-          "count",
-          "created_at"
+          "count"
         ]
       },
       "ChannelInput": {
@@ -14328,9 +14323,7 @@
           "likes",
           "dislikes",
           "mine",
-          "reply_count",
-          "created_at",
-          "updated_at"
+          "reply_count"
         ]
       },
       "CommentBan": {
@@ -15463,8 +15456,6 @@
           "internal",
           "state",
           "attributes",
-          "created_at",
-          "updated_at",
           "revision"
         ]
       },
@@ -15565,8 +15556,7 @@
           "state",
           "name",
           "count",
-          "attributes",
-          "created_at"
+          "attributes"
         ]
       },
       "EntityDetail": {
@@ -15675,8 +15665,6 @@
           "internal",
           "state",
           "attributes",
-          "created_at",
-          "updated_at",
           "revision",
           "name",
           "names",
@@ -16354,8 +16342,6 @@
           "dislikes",
           "mine",
           "reply_count",
-          "created_at",
-          "updated_at",
           "tenant_id",
           "content_kind",
           "content_id"
@@ -16731,9 +16717,7 @@
           "id",
           "ref",
           "body",
-          "reason",
-          "held_at",
-          "created_at"
+          "reason"
         ]
       },
       "HeldPage": {
@@ -16854,8 +16838,7 @@
           }
         },
         "required": [
-          "value",
-          "at"
+          "value"
         ]
       },
       "InteractionPage": {
@@ -17701,7 +17684,6 @@
           "slug",
           "name",
           "count",
-          "created_at",
           "owner",
           "editor",
           "can_post",
@@ -18250,7 +18232,6 @@
           "question",
           "language",
           "is_active",
-          "live_at",
           "closed",
           "total_votes",
           "options",

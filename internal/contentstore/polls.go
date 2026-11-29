@@ -135,8 +135,7 @@ func (p *polls) update(ctx context.Context, actor access.Actor, id string, in co
 		return content.Poll{}, err
 	}
 	defer tx.Rollback(ctx)
-	var liveAt time.Time
-	var closesAt *time.Time
+	var liveAt, closesAt *time.Time
 	err = tx.QueryRow(ctx, `SELECT live_at, closes_at FROM `+p.s.t.pollQuestions+`
 		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL FOR NO KEY UPDATE`, id, p.s.tenant).Scan(&liveAt, &closesAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -146,12 +145,12 @@ func (p *polls) update(ctx context.Context, actor access.Actor, id string, in co
 		return content.Poll{}, err
 	}
 	if in.LiveAt != nil {
-		liveAt = *in.LiveAt
+		liveAt = in.LiveAt
 	}
 	if in.ClosesAt.Set {
 		closesAt = in.ClosesAt.Value
 	}
-	if (in.LiveAt != nil || in.ClosesAt.Set) && closesAt != nil && !closesAt.After(liveAt) {
+	if (in.LiveAt != nil || in.ClosesAt.Set) && closesAt != nil && liveAt != nil && !closesAt.After(*liveAt) {
 		return content.Poll{}, badRequest("closes_at must be after live_at")
 	}
 	_, err = tx.Exec(ctx, `UPDATE `+p.s.t.pollQuestions+`
@@ -225,11 +224,15 @@ type listFilter struct {
 	limit, offset int
 }
 
+// pollLive: live_at has passed, or is unknown (an imported poll, live since
+// an unknown time).
+const pollLive = `(live_at IS NULL OR live_at <= now())`
+
 // pollStates are the staff list's state filters.
 var pollStates = map[string]string{
-	"live":      `is_active AND live_at <= now() AND (closes_at IS NULL OR closes_at > now())`,
+	"live":      `is_active AND ` + pollLive + ` AND (closes_at IS NULL OR closes_at > now())`,
 	"scheduled": `is_active AND live_at > now()`,
-	"closed":    `is_active AND live_at <= now() AND closes_at <= now()`,
+	"closed":    `is_active AND ` + pollLive + ` AND closes_at <= now()`,
 	"inactive":  `NOT is_active`,
 }
 
@@ -243,7 +246,7 @@ func (p *polls) list(ctx context.Context, actor access.Actor, f listFilter) ([]c
 	from, to, hasWindow := parseWindow(f.month, f.date)
 	sql := `SELECT ` + pollCols + ` FROM ` + p.s.t.pollQuestions + ` WHERE tenant_id = $1 AND deleted_at IS NULL`
 	if !f.admin {
-		sql += ` AND live_at <= now()`
+		sql += ` AND ` + pollLive
 		// Only the default (windowless) view is restricted to the active poll;
 		// an explicit month/date archive shows all live polls in that window.
 		if !hasWindow {
@@ -271,7 +274,7 @@ func (p *polls) list(ctx context.Context, actor access.Actor, f listFilter) ([]c
 	if q := strings.TrimSpace(f.query); q != "" {
 		sql += ` AND strpos(lower(question), lower(` + arg(q) + `)) > 0`
 	}
-	sql += ` ORDER BY live_at DESC, id DESC LIMIT ` + arg(f.limit) + ` OFFSET ` + arg(f.offset)
+	sql += ` ORDER BY live_at DESC NULLS LAST, id DESC LIMIT ` + arg(f.limit) + ` OFFSET ` + arg(f.offset)
 
 	rows, err := p.s.pool.Query(ctx, sql, args...)
 	if err != nil {
@@ -314,7 +317,7 @@ func parseWindow(month, date string) (from, to time.Time, ok bool) {
 	return time.Time{}, time.Time{}, false
 }
 
-const pollCols = `id::text, question, language, is_active, coalesce(image_name,''), live_at, closes_at, live_at > now(), closes_at IS NOT NULL AND closes_at <= now()`
+const pollCols = `id::text, question, language, is_active, coalesce(image_name,''), live_at, closes_at, coalesce(live_at > now(), false), closes_at IS NOT NULL AND closes_at <= now()`
 
 // scan reads pollCols and derives Closed by the database clock, as open
 // does, and whether live_at is still ahead. ImageURL holds the image name
@@ -521,7 +524,7 @@ func (p *polls) open(ctx context.Context, q querier, pollID string) error {
 	}
 	var active, closed bool
 	err := q.QueryRow(ctx, `SELECT is_active, closes_at IS NOT NULL AND closes_at <= now() FROM `+p.s.t.pollQuestions+`
-		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL AND live_at <= now() FOR SHARE`, pollID, p.s.tenant).Scan(&active, &closed)
+		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL AND `+pollLive+` FOR SHARE`, pollID, p.s.tenant).Scan(&active, &closed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}

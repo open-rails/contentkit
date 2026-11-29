@@ -256,7 +256,7 @@ function List({ loc, client, languages: offered, pageSize = 20, onError }: Inner
                   {count.format(poll.total_votes)}
                 </div>
                 <div className="grid text-muted-foreground">
-                  <span>{s === "closed" && poll.closes_at ? t("pollManager.closedOn", { date: formatDate(m, poll.closes_at, false) }) : t(Date.parse(poll.live_at) > now ? "pollManager.goesLive" : "pollManager.wentLive", { date: formatDate(m, poll.live_at, false) })}</span>
+                  <span>{s === "closed" && poll.closes_at ? t("pollManager.closedOn", { date: formatDate(m, poll.closes_at, false) }) : poll.live_at ? t(Date.parse(poll.live_at) > now ? "pollManager.goesLive" : "pollManager.wentLive", { date: formatDate(m, poll.live_at, false) }) : null}</span>
                   {(s === "live" || s === "scheduled") && poll.closes_at && <span className="text-xs">{t("poll.closes", { date: formatDate(m, poll.closes_at, false) })}</span>}
                 </div>
                 <div className="ms-auto flex items-center justify-end gap-1">

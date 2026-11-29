@@ -15,9 +15,10 @@ import (
 	"github.com/open-rails/contentkit/internal/httpapi"
 )
 
-// Favorites pages what the signed-in reader favorited, most recent first: the
-// content items their listing shows (one card per item, whichever version
-// they favorited) or the channels. Favorites are keyed by app_id and uuids.
+// Favorites pages what the signed-in reader favorited, most recent first and
+// those of unknown time (imported) last: the content items their listing
+// shows (one card per item, whichever version they favorited) or the
+// channels. Favorites are keyed by app_id and uuids.
 func (s *Service) Favorites(ctx context.Context, o discovery.MineOptions) (discovery.InteractionPage, error) {
 	return s.mine(ctx, o, s.t.favorites, "x.value = 1", "x.created_at")
 }
@@ -95,15 +96,17 @@ func (s *Service) mine(ctx context.Context, o discovery.MineOptions, table, valu
 	rows, err := s.o.Pool.Query(ctx, fmt.Sprintf(`SELECT id, value, at FROM (
  SELECT DISTINCT ON (x.content_id) x.content_id::text AS id, x.value, %[1]s AS at FROM %[2]s x
  WHERE x.app_id = @d_app::uuid AND x.user_id = @d_user::uuid AND x.content_kind = ANY(@d_kinds) AND %[3]s AND %[4]s
- ORDER BY x.content_id, %[1]s DESC) m
-WHERE @d_after_id = '' OR (at, id) < (@d_after_at, @d_after_id) ORDER BY at DESC, id DESC LIMIT @d_limit`, at, table, value, exists), args)
+ ORDER BY x.content_id, %[1]s DESC NULLS LAST) m
+WHERE @d_after_id = '' OR CASE WHEN @d_after_at::timestamptz IS NULL THEN at IS NULL AND id < @d_after_id
+ ELSE at IS NULL OR (at, id) < (@d_after_at::timestamptz, @d_after_id) END
+ORDER BY at DESC NULLS LAST, id DESC LIMIT @d_limit`, at, table, value, exists), args)
 	if err != nil {
 		return out, err
 	}
 	type row struct {
 		id    string
 		value int16
-		at    time.Time
+		at    *time.Time
 	}
 	got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
 		var x row
@@ -116,7 +119,11 @@ WHERE @d_after_id = '' OR (at, id) < (@d_after_at, @d_after_id) ORDER BY at DESC
 	if len(got) > limit {
 		got = got[:limit]
 		last := got[limit-1]
-		out.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(last.at.UTC().Format(time.RFC3339Nano) + "|" + last.id))
+		at := ""
+		if last.at != nil {
+			at = last.at.UTC().Format(time.RFC3339Nano)
+		}
+		out.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(at + "|" + last.id))
 	}
 	ids := make([]string, len(got))
 	for i, x := range got {
@@ -158,20 +165,24 @@ WHERE @d_after_id = '' OR (at, id) < (@d_after_at, @d_after_id) ORDER BY at DESC
 	return out, nil
 }
 
-func decodeMineCursor(raw string) (time.Time, string, error) {
+// decodeMineCursor reads "<RFC 3339 time>|<id>", the time empty when unknown.
+func decodeMineCursor(raw string) (*time.Time, string, error) {
 	if raw == "" {
-		return time.Time{}, "", nil
+		return nil, "", nil
 	}
 	b, err := base64.RawURLEncoding.DecodeString(raw)
 	at, id, ok := strings.Cut(string(b), "|")
 	if err != nil || !ok || id == "" || !textValue(id) {
-		return time.Time{}, "", fmt.Errorf("%w: cursor", ErrInvalid)
+		return nil, "", fmt.Errorf("%w: cursor", ErrInvalid)
+	}
+	if at == "" {
+		return nil, id, nil
 	}
 	t, err := time.Parse(time.RFC3339Nano, at)
 	if err != nil {
-		return time.Time{}, "", fmt.Errorf("%w: cursor", ErrInvalid)
+		return nil, "", fmt.Errorf("%w: cursor", ErrInvalid)
 	}
-	return t, id, nil
+	return &t, id, nil
 }
 
 var mineParams = []httpapi.Param{

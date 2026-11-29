@@ -76,11 +76,13 @@ type ListOptions struct {
 // maxPageOffset bounds numbered pages; deeper reading pages by cursor.
 const maxPageOffset = 10_000
 
+// listCursor resumes a listing after an entity; a newest listing's Time is
+// absent after one of unknown creation time.
 type listCursor struct {
-	Name  string    `json:"s,omitempty"`
-	Count int       `json:"n,omitempty"`
-	Time  time.Time `json:"t,omitzero"`
-	ID    string    `json:"id"`
+	Name  string     `json:"s,omitempty"`
+	Count int        `json:"n,omitempty"`
+	Time  *time.Time `json:"t,omitempty"`
+	ID    string     `json:"id"`
 }
 
 var letterRE = regexp.MustCompile(`^([a-z]|#)$`)
@@ -102,7 +104,7 @@ func (s *Store) compile(opts ListOptions, ids []string, bound readScope) (cardQu
 	if c.sort == "" {
 		c.sort = entities.SortName
 	}
-	order := map[entities.Sort]string{entities.SortName: sortName + ", g.id", entities.SortCount: "coalesce(cc.n, 0) DESC, g.id", entities.SortNewest: "g.created_at DESC, g.id DESC"}[c.sort]
+	order := map[entities.Sort]string{entities.SortName: sortName + ", g.id", entities.SortCount: "coalesce(cc.n, 0) DESC, g.id", entities.SortNewest: "g.created_at DESC NULLS LAST, g.id DESC"}[c.sort]
 	if order == "" {
 		return c, fmt.Errorf("%w: sort %q", entities.ErrInvalid, opts.Sort)
 	}
@@ -226,7 +228,8 @@ func (s *Store) compile(opts ListOptions, ids []string, bound readScope) (cardQu
 		case entities.SortCount:
 			where, c.args["cn"] = append(where, "(coalesce(cc.n, 0) < @cn OR (coalesce(cc.n, 0) = @cn AND g.id > @cid))"), cur.Count
 		case entities.SortNewest:
-			where, c.args["ct"] = append(where, "(g.created_at, g.id) < (@ct, @cid)"), cur.Time
+			// Unknown creation times follow every known one.
+			where, c.args["ct"] = append(where, "CASE WHEN @ct::timestamptz IS NULL THEN g.created_at IS NULL AND g.id < @cid ELSE g.created_at IS NULL OR (g.created_at, g.id) < (@ct, @cid) END"), cur.Time
 		}
 	}
 	c.args["limit"] = c.limit + 1

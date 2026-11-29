@@ -56,8 +56,9 @@ type EntityCard struct {
 	Attributes map[string]any `json:"attributes"`
 	// Access is an entitlement-backed entity's key and the
 	// viewer's standing.
-	Access    *EntityAccess `json:"access,omitempty"`
-	CreatedAt time.Time     `json:"created_at"`
+	Access *EntityAccess `json:"access,omitempty"`
+	// CreatedAt is absent when unknown (an import's).
+	CreatedAt *time.Time `json:"created_at,omitempty"`
 	// Popularity is the entity's standing in a popular listing's window;
 	// absent elsewhere and for an entity without activity in it.
 	Popularity *EntityPopularity `json:"popularity,omitempty"`

@@ -36,8 +36,9 @@ type Interaction struct {
 	Content *Card          `json:"content,omitempty"`
 	// Value is 1 for a favorite.
 	Value int16 `json:"value"`
-	// At is when the reader favorited or last reacted.
-	At time.Time `json:"at"`
+	// At is when the reader favorited or last reacted; absent when unknown
+	// (an imported favorite whose source did not record it).
+	At *time.Time `json:"at,omitempty"`
 }
 
 // InteractionPage is one page of the reader's favorites, most

@@ -73,8 +73,8 @@ export interface AdminComment {
   author?: PublicUser;
   moderation?: ModerationState;
   moderation_reason?: string;
-  created_at: string;
-  updated_at: string;
+  created_at?: string;
+  updated_at?: string;
   tenant_id: string;
   content_kind: string;
   content_id: string;
@@ -268,12 +268,12 @@ export interface Channel {
   avatar?: Avatar;
   count: number;
   access?: EntityAccess;
-  created_at: string;
+  created_at?: string;
   state: ChannelState;
   owner_user_id?: string;
   auth_scope?: string;
   revision: number;
-  updated_at: string;
+  updated_at?: string;
   names: Name[];
   text: EntitiesText[];
   counts: Count[];
@@ -291,7 +291,7 @@ export interface ChannelCard {
   avatar?: Avatar;
   count: number;
   access?: EntityAccess;
-  created_at: string;
+  created_at?: string;
 }
 
 export interface ChannelInput {
@@ -377,8 +377,8 @@ export interface Comment {
   author?: PublicUser;
   moderation?: ModerationState;
   moderation_reason?: string;
-  created_at: string;
-  updated_at: string;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface CommentBan {
@@ -714,8 +714,8 @@ export interface Entity {
   attributes: Record<string, unknown>;
   cover?: EntitiesCover;
   avatar?: Avatar;
-  created_at: string;
-  updated_at: string;
+  created_at?: string;
+  updated_at?: string;
   revision: number;
 }
 
@@ -744,7 +744,7 @@ export interface EntityCard {
   count: number;
   attributes: Record<string, unknown>;
   access?: EntityAccess;
-  created_at: string;
+  created_at?: string;
   popularity?: EntityPopularity;
 }
 
@@ -760,8 +760,8 @@ export interface EntityDetail {
   attributes: Record<string, unknown>;
   cover?: EntitiesCover;
   avatar?: Avatar;
-  created_at: string;
-  updated_at: string;
+  created_at?: string;
+  updated_at?: string;
   revision: number;
   name: string;
   name_language?: string;
@@ -973,8 +973,8 @@ export interface FeedItem {
   author?: PublicUser;
   moderation?: ModerationState;
   moderation_reason?: string;
-  created_at: string;
-  updated_at: string;
+  created_at?: string;
+  updated_at?: string;
   tenant_id: string;
   content_kind: string;
   content_id: string;
@@ -1083,8 +1083,8 @@ export interface HeldItem {
   prompt_version?: string;
   confidence?: number;
   error?: string;
-  held_at: string;
-  created_at: string;
+  held_at?: string;
+  created_at?: string;
 }
 
 export interface HeldPage {
@@ -1120,7 +1120,7 @@ export interface Interaction {
   channel?: ChannelCard;
   content?: Card;
   value: number;
-  at: string;
+  at?: string;
 }
 
 export interface InteractionPage {
@@ -1354,7 +1354,7 @@ export interface MyChannel {
   avatar?: Avatar;
   count: number;
   access?: EntityAccess;
-  created_at: string;
+  created_at?: string;
   owner: boolean;
   editor: boolean;
   can_post: boolean;
@@ -1523,7 +1523,7 @@ export interface Poll {
   language: string;
   is_active: boolean;
   image_url?: string;
-  live_at: string;
+  live_at?: string;
   closes_at?: string;
   closed: boolean;
   total_votes: number;

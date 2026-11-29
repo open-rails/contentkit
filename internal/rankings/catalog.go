@@ -27,13 +27,14 @@ type catalogContent struct {
 }
 
 // loadCatalog returns the mapping, reloaded when a content or entity row
-// changed since it was read.
+// changed since it was read: every entity write bumps its revision, while an
+// imported updated_at may be old or unknown.
 func (e *Engine) loadCatalog(ctx context.Context) (*catalog, error) {
 	e.catalogMu.Lock()
 	defer e.catalogMu.Unlock()
 	var fingerprint string
 	err := e.o.Pool.QueryRow(ctx, `SELECT (SELECT count(*)::text || '/' || coalesce(max(updated_at)::text, '') FROM `+e.table("content_facets")+` WHERE tenant_id = $1)
- || ';' || (SELECT count(*)::text || '/' || coalesce(max(updated_at)::text, '') FROM `+e.table("content_entities")+` WHERE tenant_id = $1)`, e.o.Tenant).Scan(&fingerprint)
+ || ';' || (SELECT count(*)::text || '/' || coalesce(sum(revision), 0)::text FROM `+e.table("content_entities")+` WHERE tenant_id = $1)`, e.o.Tenant).Scan(&fingerprint)
 	if err != nil {
 		return nil, err
 	}

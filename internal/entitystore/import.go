@@ -16,9 +16,9 @@ import (
 
 type importRow struct {
 	entityRow
-	State     string    `json:"state"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	State     string     `json:"state"`
+	CreatedAt *time.Time `json:"created_at"`
+	UpdatedAt *time.Time `json:"updated_at"`
 }
 
 // bound is the store running in tx, the import's.
@@ -38,7 +38,6 @@ func (s *Store) ImportEntities(ctx context.Context, q pgx.Tx, in []entities.Impo
 	if len(in) == 0 {
 		return nil
 	}
-	now := time.Now()
 	ids := make([]string, 0, len(in))
 	rows := make([]importRow, 0, len(in))
 	names := map[string][]nameRow{}
@@ -71,15 +70,9 @@ func (s *Store) ImportEntities(ctx context.Context, q pgx.Tx, in []entities.Impo
 			}
 			keep[codes.Key{Kind: row.Kind, ID: row.ID}] = g.Code
 		}
-		rows[i].CreatedAt, rows[i].UpdatedAt = now, now
-		if g.CreatedAt != nil {
-			rows[i].CreatedAt = *g.CreatedAt
-		}
-		if g.UpdatedAt != nil {
-			rows[i].UpdatedAt = *g.UpdatedAt
-		} else if g.CreatedAt != nil {
-			rows[i].UpdatedAt = *g.CreatedAt
-		}
+		// A missing time is unknown, never the import's: created_at keeps the
+		// stored one (below), updated_at stays unknown.
+		rows[i].CreatedAt, rows[i].UpdatedAt = g.CreatedAt, g.UpdatedAt
 	}
 	return mapPGError(s.importEntities(ctx, q, in, ids, rows, names, texts, keep))
 }
