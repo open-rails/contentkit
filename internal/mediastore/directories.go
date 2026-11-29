@@ -270,6 +270,9 @@ func (o *opRun) freeName(f *media.File) {
 	}
 	page["name"] = UniquePageName(name, taken)
 	f.Meta = maps.Clone(f.Meta)
+	if f.Meta == nil {
+		f.Meta = map[string]any{}
+	}
 	f.Meta["page"] = page
 }
 
@@ -286,10 +289,12 @@ func (o *opRun) named(dir, name string) int {
 // pageDisplayName is a page's name in its directory: its recorded name,
 // else its path's.
 func pageDisplayName(k *RegisteredKind, f media.File) string {
-	if page, err := pageMetadata(f.Meta); err == nil {
-		if name, ok := page["name"].(string); ok && name != "" {
-			return name
-		}
+	page, ok := f.Meta["page"].(map[string]any)
+	if !ok {
+		page, _ = pageMetadata(f.Meta)
+	}
+	if name, ok := page["name"].(string); ok && name != "" {
+		return name
 	}
 	return k.NameOf(f.Path)
 }
