@@ -107,6 +107,7 @@ func (m *Manifests) FailIngest(ctx context.Context, ref contentref.ContentRef, c
 
 type archivePageSource struct {
 	entry                      *zip.File
+	folder                     []string // its folder in the archive, cleaned, under the ZIP's directory
 	name, typ                  string
 	sum                        []byte
 	size                       int64
@@ -185,6 +186,16 @@ func (m *Manifests) ingestArchive(ctx context.Context, item Item, source media.F
 	if len(pages) == 0 {
 		return uploadErr(media.CodeInvalid, "ZIP contains no supported images")
 	}
+	if err := archiveFolders(pages); err != nil {
+		return err
+	}
+	// Folders become directories in the order the archive first lists them.
+	var folders [][]string
+	for _, page := range pages {
+		if !slices.ContainsFunc(folders, func(f []string) bool { return folderKey(f) == folderKey(page.folder) }) {
+			folders = append(folders, page.folder)
+		}
+	}
 	slices.SortStableFunc(pages, func(a, b archivePageSource) int {
 		if natLess(a.entry.Name, b.entry.Name) {
 			return -1
@@ -194,11 +205,20 @@ func (m *Manifests) ingestArchive(ctx context.Context, item Item, source media.F
 		}
 		return strings.Compare(a.entry.Name, b.entry.Name)
 	})
-	names := make([]string, len(pages))
-	for i := range pages {
-		names[i] = path.Base(pages[i].entry.Name)
+	// Names are cleaned per folder: each folder is its own batch of pages.
+	cleaned := make([]string, len(pages))
+	for _, folder := range folders {
+		var at []int
+		var names []string
+		for i := range pages {
+			if folderKey(pages[i].folder) == folderKey(folder) {
+				at, names = append(at, i), append(names, path.Base(pages[i].entry.Name))
+			}
+		}
+		for j, name := range CleanPageBatchNames(names) {
+			cleaned[at[j]] = name
+		}
 	}
-	cleaned := CleanPageBatchNames(names)
 	var expanded int64
 	// Complete validation precedes every blob write and manifest edit. One
 	// streaming pass hashes each image, detecting a late CRC/type failure,
@@ -260,6 +280,9 @@ func (m *Manifests) ingestArchive(ctx context.Context, item Item, source media.F
 	if current.uploads()+newPages > media.MaxUploads {
 		return tooManyFiles(media.MaxUploads, "archive exceeds item upload limit")
 	}
+	if err := fitFolders(current.Directories, source.Dir, folders); err != nil {
+		return err
+	}
 	operation := uuidv7.Name(item.at(), uuid.NameSpaceOID, "contentkit:archive-ingest:v2:"+item.Ref().String()+":"+source.Blob+":"+source.Path+":"+admission.Generation)
 	for batchStart := 0; batchStart < len(pages); batchStart += archiveCommitBatch {
 		batchEnd := min(batchStart+archiveCommitBatch, len(pages))
@@ -294,7 +317,16 @@ func (m *Manifests) ingestArchive(ctx context.Context, item Item, source media.F
 				objects[page.blob] = media.Object{Size: page.size, ContentType: page.typ}
 			}
 			runner := &opRun{k: k, m: cur, ref: item.Ref(), objects: objects, trusted: true}
+			within := map[string]string{} // folder key: directory id
+			for _, folder := range folders {
+				id, err := runner.folder(operation, dir, folder)
+				if err != nil {
+					return err
+				}
+				within[folderKey(folder)] = id
+			}
 			taken := map[string]bool{}
+			named := map[string]map[string]bool{} // directory: its pages' names
 			existing := map[int]media.File{}
 			for _, file := range cur.Files {
 				if !file.IsUpload() {
@@ -305,6 +337,10 @@ func (m *Manifests) ingestArchive(ctx context.Context, item Item, source media.F
 					continue
 				}
 				taken[k.NameOf(file.Path)] = true
+				if named[file.Dir] == nil {
+					named[file.Dir] = map[string]bool{}
+				}
+				named[file.Dir][pageDisplayName(k, file)] = true
 				pm, _ := pageMetadata(file.Meta)
 				if name, ok := pm["name"].(string); ok {
 					taken[name] = true
@@ -334,20 +370,27 @@ func (m *Manifests) ingestArchive(ctx context.Context, item Item, source media.F
 				if page.blob == "" {
 					return errArchiveChanged
 				}
-				stem := UniquePageName(strings.TrimSuffix(page.name, path.Ext(page.name)), taken)
-				taken[stem] = true
+				// Its name is unique in its directory; its path, in the version.
+				in := within[folderKey(page.folder)]
+				if named[in] == nil {
+					named[in] = map[string]bool{}
+				}
+				name := UniquePageName(strings.TrimSuffix(page.name, path.Ext(page.name)), named[in])
+				stem := UniquePageName(name, taken)
+				named[in][name], taken[stem] = true, true
 				createID := uuidv7.Child(operation, strconv.Itoa(n)+":"+page.entry.Name).String()
 				if rule.Named {
 					stem = media.NamedPrefix + createID
+					name = stem
 				}
 				targetPath := strings.TrimSuffix(destination, "{name}") + stem + strings.ToLower(path.Ext(page.name))
-				meta := withPageSource(nil, stem, page.entry.Name)
+				meta := withPageSource(nil, name, page.entry.Name)
 				pm, _ := pageMetadata(meta)
 				if _, from, to, ok := CanonicalPageName(page.name); ok {
 					pm["span"] = map[string]int{"from": from, "to": to}
 					delete(pm, "flags")
 				}
-				if stem != CleanName(strings.TrimSuffix(page.name, path.Ext(page.name))) {
+				if name != CleanName(strings.TrimSuffix(page.name, path.Ext(page.name))) {
 					flags, _ := pm["flags"].([]string)
 					pm["flags"] = append(flags, "duplicate_source_name")
 				}
@@ -360,7 +403,7 @@ func (m *Manifests) ingestArchive(ctx context.Context, item Item, source media.F
 				}
 				meta["page"] = pm
 				appendAt := media.MaxUploads
-				if err := runner.apply(-1, media.Op{Op: media.OpPut, Path: targetPath, Blob: page.blob, SourceName: path.Base(page.entry.Name), CreateID: createID, Meta: meta, Index: &appendAt, Unattached: archiveUnattached, Dir: &dir}); err != nil {
+				if err := runner.apply(-1, media.Op{Op: media.OpPut, Path: targetPath, Blob: page.blob, SourceName: path.Base(page.entry.Name), CreateID: createID, Meta: meta, Index: &appendAt, Unattached: archiveUnattached, Dir: &in}); err != nil {
 					return err
 				}
 				if j := cur.Find(targetPath); j >= 0 {
@@ -558,4 +601,98 @@ func archiveContentType(body []byte) string {
 		return "image/tiff"
 	}
 	return http.DetectContentType(body)
+}
+
+// archiveFolders sets each page's folder: its archive directory's names,
+// cleaned. A traversal or a name that cleans to nothing refuses the
+// archive. A ZIP whose images all sit in one folder is that folder's
+// contents, as an archive of a folder is.
+func archiveFolders(pages []archivePageSource) error {
+	for i := range pages {
+		name := strings.ReplaceAll(pages[i].entry.Name, "\\", "/")
+		var folder []string
+		for _, segment := range strings.Split(path.Dir(name), "/") {
+			switch segment {
+			case "", ".":
+				continue
+			case "..":
+				return uploadErr(media.CodeInvalid, "ZIP entry %q leaves its archive", pages[i].entry.Name)
+			}
+			clean := CleanName(segment)
+			if clean == "" || clean == "." {
+				return uploadErr(media.CodeInvalid, "ZIP folder %q of %q has no usable name", segment, pages[i].entry.Name)
+			}
+			folder = append(folder, clean)
+		}
+		pages[i].folder = folder
+	}
+	wrapped := len(pages[0].folder) > 0
+	for _, page := range pages {
+		wrapped = wrapped && len(page.folder) > 0 && strings.EqualFold(page.folder[0], pages[0].folder[0])
+	}
+	if wrapped {
+		for i := range pages {
+			pages[i].folder = pages[i].folder[1:]
+		}
+	}
+	return nil
+}
+
+// folderKey is a folder's identity: its names, ignoring case, as
+// directories' names are unique among their siblings.
+func folderKey(folder []string) string { return strings.ToLower(strings.Join(folder, "/")) }
+
+// fitFolders refuses folders that would nest past MaxDirectoryDepth under
+// parent or add more directories than a version holds.
+func fitFolders(dirs []media.Directory, parent string, folders [][]string) error {
+	o := &opRun{m: &Manifest{Directories: slices.Clone(dirs)}}
+	base := o.depth(parent)
+	added := 0
+	for _, folder := range folders {
+		if base+len(folder) > media.MaxDirectoryDepth {
+			return uploadErr(media.CodeInvalid, "ZIP folder %q nests deeper than %d directories", strings.Join(folder, "/"), media.MaxDirectoryDepth)
+		}
+		at := parent
+		for _, name := range folder {
+			child := o.child(at, name)
+			if child == "" {
+				child = fmt.Sprintf("new:%d", added)
+				o.m.Directories = append(o.m.Directories, media.Directory{ID: child, Name: name, Parent: at})
+				added++
+			}
+			at = child
+		}
+	}
+	if len(dirs)+added > media.MaxDirectories {
+		return tooManyFiles(media.MaxDirectories, "the ZIP's folders would pass the version's %d directories", media.MaxDirectories)
+	}
+	return nil
+}
+
+// child is parent's subdirectory named name, ignoring case, or "".
+func (o *opRun) child(parent, name string) string {
+	for _, d := range o.m.Directories {
+		if d.Parent == parent && strings.EqualFold(d.Name, name) {
+			return d.ID
+		}
+	}
+	return ""
+}
+
+// folder is the directory holding an archive folder under parent: each
+// level reused by name, else created, with an id the ingest derives so a
+// retry finds it.
+func (o *opRun) folder(operation uuid.UUID, parent string, folder []string) (string, error) {
+	at := parent
+	for j, name := range folder {
+		child := o.child(at, name)
+		if child == "" {
+			child = uuidv7.Child(operation, "directory:"+folderKey(folder[:j+1])).String()
+			if err := o.apply(-1, media.Op{Op: media.OpDirectory, Directory: &media.Directory{ID: child, Name: name, Parent: at}}); err != nil {
+				return "", err
+			}
+		}
+		at = child
+	}
+	return at, nil
 }
