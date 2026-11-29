@@ -324,7 +324,11 @@ func (run *batchRun) vote(r *resolver, i int) (any, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	return content.ImportVote{PollID: poll, OptionID: option, UserID: user, IP: ip, CreatedAt: v.CreatedAt}, "", nil
+	key := strings.TrimSpace(v.Key)
+	if len(key) > 256 {
+		return nil, "", fmt.Errorf("%w: a vote key is at most 256 bytes", errInvalid)
+	}
+	return content.ImportVote{PollID: poll, OptionID: option, UserID: user, IP: ip, Key: key, CreatedAt: v.CreatedAt}, "", nil
 }
 
 // deletion is one record to delete, resolved to its id.

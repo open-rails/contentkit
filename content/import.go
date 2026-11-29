@@ -68,11 +68,13 @@ type ImportPollOption struct {
 	Image    *string `json:"image"`
 }
 
-// ImportVote is one person's (or IP's) choice in a multiple-choice poll.
+// ImportVote is a choice in a multiple-choice poll: one person's (UserID) or
+// IP's, or, keyed, the source's own vote Key, stored once per poll and key.
 type ImportVote struct {
 	PollID    string
 	OptionID  string
 	UserID    string
 	IP        string
+	Key       string
 	CreatedAt *time.Time
 }

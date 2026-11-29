@@ -3285,6 +3285,21 @@
       ]
     },
     {
+      "id": "CK-J27-S19",
+      "journey": "CK-J27",
+      "behavior": "An imported keyed vote is stored once per poll and key, so a source that counted every vote keeps its tally: keyed votes may share an address, a replay updates each in place, and that address has already voted live; unkeyed votes stay one per address",
+      "status": "verified",
+      "cases": [
+        "TestImportKeyedVotes/CK-J27-S19_keyed_votes_count_every_source_vote",
+        "TestImportKeyedVotes/CK-J27-S19_an_address_with_keyed_votes_has_voted",
+        "TestImportKeyedVotes/CK-J27-S19_unkeyed_votes_stay_one_per_address"
+      ],
+      "evidence": [
+        "Three keyed votes from one address on one choice, one from another address and one without an address count 3, 1 and 1 and store five keyed rows; the same batch re-sent changes nothing; a key re-sent with another choice moves only its own vote. A keyed vote naming an account and a key over 256 bytes fail invalid while a sibling writes. A live signed-out vote from the shared address answers its keyed choice and changes no count or row; the other address reads its own; a new address votes once. Two unkeyed votes from one address in a batch keep the last, and a later one replaces it.",
+        "Fails on the base, which keeps one vote per address per poll and refuses a vote without an address. contentkit#316: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
       "id": "CK-J16-S13",
       "journey": "CK-J16",
       "behavior": "A channel's authorization group is its own id: the import wire cannot name one and storage refuses another",
