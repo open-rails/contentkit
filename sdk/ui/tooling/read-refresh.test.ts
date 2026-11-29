@@ -128,7 +128,7 @@ test("an overdue release or pending plan is re-read with a capped back-off", () 
   const past = new Date(now - 60_000).toISOString();
   const future = new Date(now + 3_600_000).toISOString();
   const plan = (release: string, next?: string) =>
-    ({ content_id: "c", version_id: "v", publication_id: release, segments: [], previews: [], next_release_at: next }) as ReaderPlan;
+    ({ content_id: "c", version_id: "v", publication_id: release, segments: [], previews: [], directories: [], next_release_at: next }) as ReaderPlan;
   const intervals = (answer: Parameters<typeof overdueAttempts>[0], count: number) => {
     let state = { mark: null as string | null, attempt: 0 };
     return Array.from({ length: count }, () => overdueDelay((state = overdueAttempts(answer, state, now)).attempt));
