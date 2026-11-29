@@ -4261,6 +4261,32 @@
       ]
     },
     {
+      "id": "CK-J42-S09",
+      "journey": "CK-J42",
+      "behavior": "A downloaded ZIP uploaded into another version gives the same tree, entries and bytes; a ZIP uploaded into a directory files its folders under it, reusing a folder whose name differs only in case, and a ZIP of one folder is that folder's contents",
+      "status": "verified",
+      "cases": [
+        "TestVersionDirectories/CK-J42-S09_a_downloaded_zip_uploads_back_to_the_same_tree"
+      ],
+      "evidence": [
+        "CK-J42-S05's download (001, 002, Bonus/001, Bonus/002, Bonus/omake/001) uploaded to a new gallery reads back as the same pages and directories and downloads to the same entries and bytes; Title/01, Title/Omake/01 and Title/omake/02 uploaded into Uploads read as Uploads/01, Uploads/Omake/01 and Uploads/Omake/02.",
+        "contentkit#315 ZIP folders follow-up: reviewed executable scenario, exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J42-S10",
+      "journey": "CK-J42",
+      "behavior": "A ZIP with a folder leaving the archive or nesting past the directory depth limit fails, filing no page and no directory",
+      "status": "verified",
+      "cases": [
+        "TestVersionDirectories/CK-J42-S10_a_zip_whose_folders_leave_it_or_nest_too_deep_is_refused"
+      ],
+      "evidence": [
+        "A ZIP with ../escaped.png, and one nine folders deep, each fail on the ZIP upload (leaves its archive; nests deeper than 8) with no page or directory filed.",
+        "contentkit#315 ZIP folders follow-up: reviewed executable scenario, exact integrated execution is required."
+      ]
+    },
+    {
       "id": "CK-J09-S52",
       "journey": "CK-J09",
       "behavior": "A video hook's master (FFV1 in Matroska, its own object, released to private/) re-derives everything made from the video: every HLS rendition and the seek sprite record its hash, the grabbed poster is grabbed again from it and its thumbnail rendered again, readers stream the new renditions, and a repeat regeneration writes nothing",
