@@ -299,26 +299,28 @@ func TestVersionDirectories(t *testing.T) {
 	t.Run("CK-J42-S05_an_import_files_legacy_pages_under_a_directory_in_one_commit", func(t *testing.T) {
 		ref := galleryRef(t, admin, "Imported gallery with a sub-folder")
 		folder := media.Directory{ID: contentref.LegacyID("legacy", "folder", 456, time.Time{}), Name: "Bonus"}
+		omake := media.Directory{ID: contentref.LegacyID("legacy", "folder", 457, time.Time{}), Name: "omake", Parent: folder.ID}
 		files := func() []ck.MediaFile {
 			return []ck.MediaFile{
 				{Path: "pages/001.png", Type: "image/png", Body: bytes.NewReader(bodies["import/001"])},
 				{Path: "pages/002.png", Type: "image/png", Body: bytes.NewReader(bodies["import/002"])},
 				{Path: "pages/001.png", Type: "image/png", Body: bytes.NewReader(bodies["import/bonus/001"]), Dir: folder.ID},
 				{Path: "pages/002.png", Type: "image/png", Body: bytes.NewReader(bodies["import/bonus/002"]), Dir: folder.ID},
+				{Path: "pages/001.png", Type: "image/png", Body: bytes.NewReader(bodies["import/bonus/omake/001"]), Dir: omake.ID},
 			}
 		}
-		for _, key := range []string{"import/001", "import/002", "import/bonus/001", "import/bonus/002"} {
+		for _, key := range []string{"import/001", "import/002", "import/bonus/001", "import/bonus/002", "import/bonus/omake/001"} {
 			page(key)
 		}
-		_, err := admin.IngestMedia(t.Context(), nil, ref, uuid.NewString(), files(), folder)
+		_, err := admin.IngestMedia(t.Context(), nil, ref, uuid.NewString(), files(), folder, omake)
 		must(t, err)
 		first := awaitMediaReady(t, admin, ref)
-		expect(t, first, []string{"001", "002", "Bonus/001", "Bonus/002"}, []string{"Bonus"})
+		expect(t, first, []string{"001", "002", "Bonus/001", "Bonus/002", "Bonus/omake/001"}, []string{"Bonus", "Bonus/omake"})
 		// Re-sent, the same import finds every page in its directory.
-		_, err = admin.IngestMedia(t.Context(), nil, ref, uuid.NewString(), files(), folder)
+		_, err = admin.IngestMedia(t.Context(), nil, ref, uuid.NewString(), files(), folder, omake)
 		must(t, err)
 		again := editor(ref)
-		expect(t, again, []string{"001", "002", "Bonus/001", "Bonus/002"}, []string{"Bonus"})
+		expect(t, again, []string{"001", "002", "Bonus/001", "Bonus/002", "Bonus/omake/001"}, []string{"Bonus", "Bonus/omake"})
 		uploads := func(read media.ReadResult) []string {
 			var out []string
 			for _, f := range read.Files {
@@ -332,8 +334,13 @@ func TestVersionDirectories(t *testing.T) {
 			t.Fatalf("a re-sent import changed the uploads: %q, then %q", uploads(first), uploads(again))
 		}
 		publish(t, ref)
+		// The ZIP has the version's folders, nested as they are.
 		entries := download(t, a.client(""), ref)
-		for name, key := range map[string]string{"001.png": "import/001", "002.png": "import/002", "Bonus/001.png": "import/bonus/001", "Bonus/002.png": "import/bonus/002"} {
+		want := "001.png|002.png|Bonus/001.png|Bonus/002.png|Bonus/omake/001.png"
+		if order := string(entries["\x00order"]); order != want {
+			t.Fatalf("archive entries %s, want %s", order, want)
+		}
+		for name, key := range map[string]string{"001.png": "import/001", "002.png": "import/002", "Bonus/001.png": "import/bonus/001", "Bonus/002.png": "import/bonus/002", "Bonus/omake/001.png": "import/bonus/omake/001"} {
 			if !bytes.Equal(entries[name], bodies[key]) {
 				t.Fatalf("archive entry %s is missing or holds another page: %s", name, entries["\x00order"])
 			}

@@ -4211,13 +4211,13 @@
     {
       "id": "CK-J42-S05",
       "journey": "CK-J42",
-      "behavior": "Client.IngestMedia declares a legacy sub-folder as a directory and files its pages under it in one commit beside top-level pages of the same names; re-sending the import changes nothing and the download lays the sub-folder out as a folder",
+      "behavior": "Client.IngestMedia declares a legacy sub-folder and a folder nested in it as directories and files their pages under them in one commit beside top-level pages of the same names; re-sending the import changes nothing and the download has the same nested folders",
       "status": "verified",
       "cases": [
         "TestVersionDirectories/CK-J42-S05_an_import_files_legacy_pages_under_a_directory_in_one_commit"
       ],
       "evidence": [
-        "001 and 002 at the top level and in Bonus (a contentref.LegacyID directory) from one IngestMedia call; a second call with a new operation id leaves every upload's path, page id and directory as they were; the ZIP holds 001.png, 002.png, Bonus/001.png and Bonus/002.png with their bytes.",
+        "001 and 002 at the top level and in Bonus, and 001 in Bonus/omake (contentref.LegacyID directories), from one IngestMedia call; a second call with a new operation id leaves every upload's path, page id and directory as they were; the ZIP holds exactly 001.png, 002.png, Bonus/001.png, Bonus/002.png and Bonus/omake/001.png in that order, with their bytes.",
         "Fails on the base with the wire types and no behaviour: run 46314169350, all six subtests (the directory op is refused). contentkit#315: focused green run 46315712064 on cb89a27c with every owner of the commit, release, plan, download and ingest paths (31 tests, 109 named passes); exact integrated execution is still required."
       ]
     },
