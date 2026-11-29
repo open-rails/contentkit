@@ -4157,6 +4157,84 @@
       ]
     },
     {
+      "id": "CK-J42-S01",
+      "journey": "CK-J42",
+      "behavior": "One media commit creates nested directories of a version and files pages under them; the manifest keeps the pages in the tree's reading order, a directory's own pages before its subdirectories', and a name another directory uses gets its own path, never another page's",
+      "status": "verified",
+      "cases": [
+        "TestVersionDirectories/CK-J42-S01_one_commit_creates_nested_directories_and_files_pages_in_reading_order"
+      ],
+      "evidence": [
+        "Pages put out of order into the top level, Bonus and Bonus/Sketches, two of them named 01, read back from the editor read as 01, 02, Bonus/01, Bonus/02, Bonus/Sketches/01 with distinct paths; the commit reply lists both directories.",
+        "Fails on the base, which has no directories: contentkit#315: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J42-S02",
+      "journey": "CK-J42",
+      "behavior": "Directory ops reorder, rename and re-parent directories and move pages between them in reading order; a page moved where its name is taken gets the next free name; removing a directory that holds pages, a sibling name differing only in case, a cycle, an unknown directory and a directory on a non-page upload are refused and change nothing; an empty directory is removed",
+      "status": "verified",
+      "cases": [
+        "TestVersionDirectories/CK-J42-S02_directory_edits_reorder_rename_and_move_pages_and_refuse_losing_any"
+      ],
+      "evidence": [
+        "Extras created first among the top level, a page moved into it, the top-level 02 moved into Bonus as 02 (2), Sketches renamed Sketch book and moved to the top level; conflict for removing Bonus and a second bonus, invalid for Bonus under itself, an unknown directory and a cover in Bonus; Sketch book then removed.",
+        "Fails on the base, which has no directories: contentkit#315: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J42-S03",
+      "journey": "CK-J42",
+      "behavior": "The reader plan lists each directory holding a page of the plan in pre-order with its own pages' range of the plan's positions, and a directory rename reaches readers without a republication",
+      "status": "verified",
+      "cases": [
+        "TestVersionDirectories/CK-J42-S03_the_reader_plan_returns_each_directory's_pages_in_reading_order"
+      ],
+      "evidence": [
+        "A signed-out reader of the published free gallery reads pages 01, 01, 01, 02, 02 (2) with Extras 1-2 and Bonus 2-5, then Bonus art 2-5 after the rename.",
+        "Fails on the base, which has no directories: contentkit#315: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J42-S04",
+      "journey": "CK-J42",
+      "behavior": "The ZIP download stores each page in reading order under its directory's path, named by its name in that directory",
+      "status": "verified",
+      "cases": [
+        "TestVersionDirectories/CK-J42-S04_the_download_lays_pages_out_in_their_directories"
+      ],
+      "evidence": [
+        "Entries 01.png, Extras/01.png, Bonus art/01.png, Bonus art/02.png, Bonus art/02 (2).png in that order, each holding the bytes uploaded for that page.",
+        "Fails on the base, which has no directories: contentkit#315: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J42-S05",
+      "journey": "CK-J42",
+      "behavior": "Client.IngestMedia declares a legacy sub-folder as a directory and files its pages under it in one commit beside top-level pages of the same names; re-sending the import changes nothing and the download lays the sub-folder out as a folder",
+      "status": "verified",
+      "cases": [
+        "TestVersionDirectories/CK-J42-S05_an_import_files_legacy_pages_under_a_directory_in_one_commit"
+      ],
+      "evidence": [
+        "001 and 002 at the top level and in Bonus (a contentref.LegacyID directory) from one IngestMedia call; a second call with a new operation id leaves every upload's path, page id and directory as they were; the ZIP holds 001.png, 002.png, Bonus/001.png and Bonus/002.png with their bytes.",
+        "Fails on the base, which has no directories: contentkit#315: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J42-S06",
+      "journey": "CK-J42",
+      "behavior": "A directory has no access of its own: a locked reader of a paid version gets its directories' ranges but no page of any directory and no download, and a buyer of the version opens every directory's pages and downloads them in their folders",
+      "status": "verified",
+      "cases": [
+        "TestVersionDirectories/CK-J42-S06_a_directory_has_no_access_of_its_own"
+      ],
+      "evidence": [
+        "A PPV gallery with a top-level page and one in Extra: signed out, no pages and Extra 1-2; after CreateProductAccess the buyer reads 1 and 2 and the ZIP holds 1.png and Extra/2.png.",
+        "Fails on the base, which has no directories: contentkit#315: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
       "id": "CK-J09-S52",
       "journey": "CK-J09",
       "behavior": "A video hook's master (FFV1 in Matroska, its own object, released to private/) re-derives everything made from the video: every HLS rendition and the seek sprite record its hash, the grabbed poster is grabbed again from it and its thumbnail rendered again, readers stream the new renditions, and a repeat regeneration writes nothing",

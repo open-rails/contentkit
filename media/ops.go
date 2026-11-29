@@ -46,6 +46,14 @@ const (
 	OpRegenerate = "regenerate" // redo stale outputs and retry failed uploads (of Preset), or every output with Force
 )
 
+const (
+	OpDirectory = "directory" // create or change a Directory: name, parent, Index among its siblings
+)
+
+const (
+	OpRemoveDirectory = "remove_directory" // remove an empty Directory
+)
+
 // Op is one commit op.
 type Op struct {
 	Op         string         `json:"op"`
@@ -54,7 +62,7 @@ type Op struct {
 	Blob       string         `json:"blob,omitempty"`      // put: the staged upload (u-{uuid}) or a blob in the folder
 	CreateID   string         `json:"create_id,omitempty"` // put: create-only UUID; repeat the same ID to retry
 	Replace    bool           `json:"replace,omitempty"`   // put: explicitly replace the target, including another source alias
-	Index      *int           `json:"index,omitempty"`     // put, move, attach: among the attached uploads of its Upload; put and attach without it go by file name (natural order), after the last upload that sorts before theirs
+	Index      *int           `json:"index,omitempty"`     // put, move, attach: among the attached uploads of its Upload in its directory; put and attach without it go by file name (natural order), after the last upload that sorts before theirs; directory: among its siblings
 	Meta       map[string]any `json:"meta,omitempty"`      // put, copy: upload meta; attach: merged; meta: item meta; remove: auto_cover guards ownership
 	Edit       *Edit          `json:"edit,omitempty"`      // put, edit, copy, frame
 	Unattached bool           `json:"unattached,omitempty"`
@@ -64,6 +72,12 @@ type Op struct {
 	Auto       bool           `json:"auto,omitempty"` // frame: the worker chooses
 	Preset     string         `json:"preset,omitempty"`
 	Force      bool           `json:"force,omitempty"`
+	// Dir is the page's directory for put, attach, copy and move ("" the
+	// top level). A put with it names the page by directory and name; one
+	// without it names the page by path, and a new page is top-level.
+	Dir *string `json:"dir,omitempty"`
+	// Directory is the directory a directory or remove_directory op names.
+	Directory *Directory `json:"directory,omitempty"`
 	// Takedown (remove) also removes the frames grabbed from the upload and
 	// the zips that bundled it, then deletes at once, not a grace period
 	// later, the blobs the commit dropped, the removed uploads' editor views

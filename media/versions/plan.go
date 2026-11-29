@@ -21,6 +21,9 @@ type ReaderPlan struct {
 	Playback      *PlanPlayback `json:"playback,omitempty"`
 	Reader        *ReaderMeta   `json:"reader,omitempty"`
 	Expires       int64         `json:"expires,omitempty"` // an inspection grant's expiry, Unix seconds
+	// Directories are the version's directories holding a page of the
+	// plan, in pre-order.
+	Directories []PlanDirectory `json:"directories"`
 }
 
 // PlanSegment is one span of pages: a segment's (Position set) or pages
@@ -36,6 +39,17 @@ type PlanSegment struct {
 	Inspection bool           `json:"inspection,omitempty"` // authorized prepared derivatives; fetch with explicit management read
 	Item       *media.RefBody `json:"item,omitempty"`       // read it at GET /media/{kind}/{id}
 	Pages      []PlanPage     `json:"pages,omitempty"`
+}
+
+// PlanDirectory is a directory of the version's pages: its own pages are
+// [Start, End) of the plan's page positions, its subdirectories' follow.
+// It has no access of its own; the version's governs its pages.
+type PlanDirectory struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Parent string `json:"parent,omitempty"`
+	Start  int    `json:"start"`
+	End    int    `json:"end"`
 }
 
 // PlanPage is one page of an open segment: its name, reading size and the
