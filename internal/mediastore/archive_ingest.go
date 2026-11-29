@@ -282,7 +282,7 @@ func (m *Manifests) ingestArchive(ctx context.Context, item Item, source media.F
 			if cur.Files[i].Admission == nil || *cur.Files[i].Admission != admission {
 				return errArchiveChanged
 			}
-			archiveUnattached := cur.Files[i].Unattached
+			archiveUnattached, dir := cur.Files[i].Unattached, cur.Files[i].Dir
 			objects := map[string]media.Object{}
 			for _, page := range pages[batchStart:batchEnd] {
 				if page.retainedPath != "" {
@@ -360,7 +360,7 @@ func (m *Manifests) ingestArchive(ctx context.Context, item Item, source media.F
 				}
 				meta["page"] = pm
 				appendAt := media.MaxUploads
-				if err := runner.apply(-1, media.Op{Op: media.OpPut, Path: targetPath, Blob: page.blob, SourceName: path.Base(page.entry.Name), CreateID: createID, Meta: meta, Index: &appendAt, Unattached: archiveUnattached}); err != nil {
+				if err := runner.apply(-1, media.Op{Op: media.OpPut, Path: targetPath, Blob: page.blob, SourceName: path.Base(page.entry.Name), CreateID: createID, Meta: meta, Index: &appendAt, Unattached: archiveUnattached, Dir: &dir}); err != nil {
 					return err
 				}
 				if j := cur.Find(targetPath); j >= 0 {
@@ -368,6 +368,7 @@ func (m *Manifests) ingestArchive(ctx context.Context, item Item, source media.F
 					cur.Files[j].Admission = &copy
 				}
 			}
+			runner.orderPages()
 			i = cur.Find(source.Path)
 			meta := maps.Clone(cur.Files[i].Meta)
 			if meta == nil {

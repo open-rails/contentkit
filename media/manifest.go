@@ -5,8 +5,13 @@ import (
 	"fmt"
 )
 
-// ManifestVersion is the manifest format.
-const ManifestVersion = 4
+// ManifestVersion is the manifest format. A manifest without directories
+// is written as version 4, which releases before directories read; one
+// with them is version 5, which they refuse rather than rewrite without them.
+const ManifestVersion = 5
+
+// ManifestVersionFlat is the format of a manifest without directories.
+const ManifestVersionFlat = 4
 
 // File is one file: an upload (no Preset) or a derived file.
 type File struct {

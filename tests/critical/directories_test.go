@@ -93,7 +93,8 @@ func TestVersionDirectories(t *testing.T) {
 			if !f.Upload || !strings.HasPrefix(f.Path, "pages/") {
 				continue
 			}
-			name, _ := f.Meta["page"].(map[string]any)["name"].(string)
+			meta, _ := f.Meta["page"].(map[string]any)
+			name, _ := meta["name"].(string)
 			if p := pathOf(f.Dir); p != "" {
 				name = p + "/" + name
 			}

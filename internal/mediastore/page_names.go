@@ -58,9 +58,10 @@ func (k *RegisteredKind) PageID(f media.File) string {
 	return hex.EncodeToString(digest)
 }
 
-func pageNameUsed(k *RegisteredKind, m *Manifest, name string) bool {
+// pageNameUsed reports a page in directory dir named name, ignoring case.
+func pageNameUsed(k *RegisteredKind, m *Manifest, dir, name string) bool {
 	for _, f := range m.Files {
-		if !k.IsPageUpload(f) {
+		if !k.IsPageUpload(f) || f.Dir != dir {
 			continue
 		}
 		id := k.NameOf(f.Path)

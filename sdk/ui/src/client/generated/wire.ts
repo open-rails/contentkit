@@ -438,6 +438,7 @@ export interface CommitBody {
 
 export interface CommitReply {
   files: FileInfo[];
+  directories?: Directory[];
 }
 
 export interface CompleteReply {
@@ -663,6 +664,12 @@ export interface Decision {
 export interface DeleteRecord {
   entity: string;
   external_id: string;
+}
+
+export interface Directory {
+  id: string;
+  name: string;
+  parent?: string;
 }
 
 export interface Download {
@@ -1043,6 +1050,7 @@ export interface FileInfo {
   frame?: Frame;
   meta?: Record<string, unknown>;
   unattached?: boolean;
+  dir?: string;
   pending?: string[];
   failed?: Failure;
   editor_url?: string;
@@ -1421,6 +1429,8 @@ export interface Op {
   auto?: boolean;
   preset?: string;
   force?: boolean;
+  dir?: string;
+  directory?: Directory;
   takedown?: boolean;
 }
 
@@ -1471,6 +1481,14 @@ export interface PartsReply {
 
 export interface Pending {
   status: string;
+}
+
+export interface PlanDirectory {
+  id: string;
+  name: string;
+  parent?: string;
+  start: number;
+  end: number;
 }
 
 export interface PlanPage {
@@ -1748,6 +1766,7 @@ export interface ReadResult {
   state?: ItemState;
   status?: MediaStatus;
   uploads?: UploadRule[];
+  directories?: Directory[];
   files: FileInfo[];
 }
 
@@ -1779,6 +1798,7 @@ export interface ReaderPlan {
   playback?: PlanPlayback;
   reader?: ReaderMeta;
   expires?: number;
+  directories: PlanDirectory[];
 }
 
 export interface RecentSearch {

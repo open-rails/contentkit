@@ -401,11 +401,15 @@ func (s *Service) zipEntries(k *mediastore.RegisteredKind, t versions.Target, vi
 		if err != nil {
 			return nil, err
 		}
-		name := path.Base(f.Path)
+		// Each page under its directory's path, by its name there.
+		name := pageName(k, f) + path.Ext(f.Path)
 		if src.Preset != "" {
 			name = strings.TrimSuffix(name, path.Ext(name)) + path.Ext(src.Path)
 		} else if src.Blob != f.Blob {
 			name = strings.TrimSuffix(name, path.Ext(name)) + layout.DownloadExt(src.Type)
+		}
+		if dir := mediastore.DirectoryPath(m.Directories, f.Dir); dir != "" {
+			name = dir + "/" + name
 		}
 		out = append(out, zipEntry{Name: name, Key: key, Blob: src.Blob, Size: src.Size, Type: src.Type})
 	}

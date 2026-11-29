@@ -22,8 +22,18 @@ func validateOp(op media.Op) error {
 	bad := func(format string, a ...any) error {
 		return uploadErr(media.CodeInvalid, "%s %q: "+format, append([]any{op.Op, op.Path}, a...)...)
 	}
-	if op.Path == "" && op.Op != media.OpMeta && op.Op != media.OpRegenerate && op.Op != media.OpCopy {
+	directoryOp := op.Op == media.OpDirectory || op.Op == media.OpRemoveDirectory
+	if op.Path == "" && op.Op != media.OpMeta && op.Op != media.OpRegenerate && op.Op != media.OpCopy && !directoryOp {
 		return bad("a path is required")
+	}
+	if directoryOp != (op.Directory != nil) || directoryOp && (op.Path != "" || !canonicalID(op.Directory.ID)) {
+		return bad("directory {id} (a canonical UUID), and no path, is for directory and remove_directory")
+	}
+	if op.Dir != nil && op.Op != media.OpPut && op.Op != media.OpAttach && op.Op != media.OpCopy && op.Op != media.OpMove {
+		return bad("only put, attach, copy and move take a dir")
+	}
+	if op.Dir != nil && *op.Dir != "" && !canonicalID(*op.Dir) {
+		return bad("dir is a directory id or empty")
 	}
 	switch op.Op {
 	case media.OpPut:
@@ -49,7 +59,11 @@ func validateOp(op media.Op) error {
 		if op.From != nil && (op.From.ID == "" || op.From.Path == "") {
 			return bad("from {id, path} names the video")
 		}
-	case media.OpEdit, media.OpRemove, media.OpAttach, media.OpMeta, media.OpRegenerate:
+	case media.OpRemoveDirectory:
+		if op.Index != nil {
+			return bad("remove_directory takes no index")
+		}
+	case media.OpEdit, media.OpRemove, media.OpAttach, media.OpMeta, media.OpRegenerate, media.OpDirectory:
 	default:
 		return uploadErr(media.CodeInvalid, "unknown op %q", op.Op)
 	}
@@ -141,6 +155,10 @@ func (o *opRun) apply(n int, op media.Op) error {
 			m.Files[i] = f
 		}
 		return nil
+	case media.OpDirectory:
+		return o.directory(op)
+	case media.OpRemoveDirectory:
+		return o.removeDirectory(op)
 	case media.OpPut:
 		return o.put(op)
 	case media.OpFrame:
@@ -182,6 +200,12 @@ func (o *opRun) apply(n int, op media.Op) error {
 	case media.OpMove:
 		g, _, _, _, _ := k.upload(f.Path)
 		m.Files = slices.Delete(m.Files, i, i+1)
+		if op.Dir != nil {
+			if err := o.fileIn(&f, *op.Dir); err != nil {
+				return err
+			}
+			o.freeName(&f)
+		}
 		o.insert(g, f, op.Index, !f.Unattached)
 	case media.OpAttach:
 		if !f.Unattached {
@@ -206,6 +230,12 @@ func (o *opRun) apply(n int, op media.Op) error {
 		}
 		g, _, _, _, _ := k.upload(f.Path)
 		m.Files = slices.Delete(m.Files, i, i+1)
+		if op.Dir != nil {
+			if err := o.fileIn(&f, *op.Dir); err != nil {
+				return err
+			}
+			o.freeName(&f)
+		}
 		o.insert(g, f, op.Index, true)
 	case media.OpRemove:
 		gone := append([]string{f.Path}, o.cancelledArchivePages(f)...)
@@ -245,18 +275,35 @@ func (o *opRun) put(op media.Op) error {
 	if source == "" {
 		source = requested
 	}
-	collision := false
+	collision, elsewhere := false, false
+	// A put with dir names the page by directory and name; without, by path.
+	dir, wanted := "", k.NameOf(op.Path)
+	if op.Dir != nil {
+		dir = *op.Dir
+	}
 	if k.IsPageUpload(media.File{Path: op.Path}) {
+		found := false
 		if op.CreateID != "" {
 			for _, f := range m.Files {
 				if k.IsPageUpload(f) && f.CreateID == op.CreateID {
-					op.Path = f.Path
+					op.Path, found = f.Path, true
 					break
 				}
 			}
 		}
+		if !found && op.Dir != nil {
+			if i := o.named(dir, wanted); i >= 0 {
+				op.Path, found = m.Files[i].Path, true
+				if _, ext := splitExt(requested); ext != "" {
+					stem, _ := splitExt(op.Path)
+					op.Path = stem + "." + ext
+				}
+			}
+		}
 		stem, _ := splitExt(op.Path)
-		if i := o.stem(stem); i >= 0 {
+		if i := o.stem(stem); i >= 0 && !found && op.Dir != nil && m.Files[i].Dir != dir && !op.Replace {
+			elsewhere = true // another directory's page has this path
+		} else if i >= 0 {
 			old := m.Files[i]
 			if op.SourceName == "" && (op.CreateID == "" || op.CreateID == old.CreateID) {
 				source = sourceName(old.Meta, old.Path)
@@ -264,9 +311,9 @@ func (o *opRun) put(op media.Op) error {
 			collision = !op.Replace && (sourceName(old.Meta, old.Path) != sourceName(nil, source) ||
 				op.CreateID != "" && op.CreateID != old.CreateID)
 		} else {
-			collision = pageNameUsed(k, m, k.NameOf(op.Path))
+			collision = pageNameUsed(k, m, dir, wanted)
 		}
-		if collision {
+		if collision || elsewhere {
 			op.Path = nextPagePath(k, m, op.Path)
 		}
 	}
@@ -302,6 +349,12 @@ func (o *opRun) put(op media.Op) error {
 		f.Blob = op.Blob
 	}
 	i := o.stem(stem)
+	if i >= 0 && op.Dir == nil {
+		dir = m.Files[i].Dir
+	}
+	if err := o.fileIn(&f, dir); err != nil {
+		return err
+	}
 	legacy := false
 	if i >= 0 {
 		old := m.Files[i]
@@ -335,7 +388,11 @@ func (o *opRun) put(op media.Op) error {
 		f.Unattached = old.Unattached && op.Unattached
 	}
 	if k.IsPageUpload(f) && !legacy {
-		f.Meta = withPageSource(f.Meta, k.NameOf(f.Path), source)
+		named := k.NameOf(f.Path)
+		if elsewhere {
+			named = wanted // its name in its directory; only its path differs
+		}
+		f.Meta = withPageSource(f.Meta, named, source)
 		if collision {
 			f.Meta = pageCollisionMeta(f.Meta, k.NameOf(f.Path))
 		}
@@ -606,9 +663,15 @@ func (o *opRun) copy(op media.Op, src []media.File) error {
 	if to == "" {
 		to = f.Path
 	}
+	dir := "" // a page copied within the item stays in its directory unless dir moves it
+	if op.Dir != nil {
+		dir = *op.Dir
+	} else if op.From.ID == o.ref.ContentID && op.From.Version == o.ref.Version() && k.IsPageUpload(media.File{Path: to}) {
+		dir = f.Dir
+	}
 	if k.IsPageUpload(media.File{Path: to}) {
 		stem, _ := splitExt(to)
-		if o.stem(stem) >= 0 || pageNameUsed(k, m, k.NameOf(to)) {
+		if o.stem(stem) >= 0 || pageNameUsed(k, m, dir, k.NameOf(to)) {
 			to = nextPagePath(k, m, to)
 		}
 	}
@@ -632,6 +695,9 @@ func (o *opRun) copy(op media.Op, src []media.File) error {
 	}
 	from := f.Path
 	f.Path, f.Unattached, f.CreateID = stem+"."+ext, false, ""
+	if err := o.fileIn(&f, dir); err != nil {
+		return err
+	}
 	if k.IsPageUpload(f) || f.Meta["page"] != nil {
 		// A copied page is a new source entry, not the old page's manual
 		// choice or logical identity. Its bytes remain traceable by digest.
@@ -738,6 +804,9 @@ func (o *opRun) rename(f media.File, to string) error {
 			}
 			if strings.EqualFold(k.NameOf(other.Path), name) {
 				return uploadErr(media.CodeConflict, "upload %q exists", to)
+			}
+			if other.Dir != f.Dir {
+				continue // names are unique within a directory
 			}
 			if page, err := pageMetadata(other.Meta); err == nil {
 				if prior, ok := page["name"].(string); ok && strings.EqualFold(prior, name) {
@@ -860,18 +929,35 @@ func (o *opRun) count(g int) int {
 // not draw f to it.
 func (o *opRun) insert(g int, f media.File, index *int, attached bool) {
 	m := o.m
-	var members []int
+	var group, members []int
 	for i, x := range m.Files {
 		if u, _, _, _, ok := o.k.upload(x.Path); x.IsUpload() && ok && u == g && x.Unattached != attached {
-			members = append(members, i)
+			group = append(group, i)
+			if x.Dir == f.Dir {
+				members = append(members, i)
+			}
 		}
 	}
 	at := len(m.Files)
-	if len(members) > 0 {
+	if len(group) > 0 {
+		at = group[len(group)-1] + 1
+	}
+	if len(members) == 0 && len(m.Directories) > 0 {
+		// The first of its directory: before the uploads of directories
+		// that read after it.
+		rank := DirectoryRanks(m.Directories)
+		for _, i := range group {
+			if rank[m.Files[i].Dir] > rank[f.Dir] {
+				at = i
+				break
+			}
+		}
+	} else if len(members) > 0 {
 		at = members[len(members)-1] + 1
 	}
 	name := path.Base(f.Path)
 	switch {
+	case len(members) == 0:
 	case index != nil:
 		if n := max(*index, 0); n < len(members) {
 			at = members[n]

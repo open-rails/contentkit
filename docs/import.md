@@ -112,6 +112,18 @@ export staged there) is copied server-side instead (`POST
 importer. Derivative processing follows upload commit. Publication is separate intent and
 waits for required media before making the completed version reader-visible.
 
+A legacy gallery's sub-folders become the version's directories in the same commit: pass them to `IngestMedia` and name each page's directory. A directory's id is the importer's to derive, so a re-import finds it again:
+
+```go
+bonus := media.Directory{ID: contentref.LegacyID("legacy", "folder", folderID, createdAt), Name: "Bonus"}
+out, err := client.IngestMedia(ctx, nil, ref, operationID, []contentkit.MediaFile{
+	{Path: "originals/01.png", Type: "image/png", Body: top},
+	{Path: "originals/01.png", Type: "image/png", Body: extra, Dir: bonus.ID},
+}, bonus)
+```
+
+The directories are created, or renamed and moved to match, before the files go in. A page is named by its directory and name, so the same name in two directories is two pages, and re-sending the import (a new operation id) replaces each page with itself. The download lays the pages out as `01.png` and `Bonus/01.png`.
+
 Import content and source media first, then write chapter start markers with
 `PUT /v1/contents/{id}/versions/{vid}/segments` (`Client.PutContentVersionSegments`).
 Each `start_page` is the source file's virtual manifest path; the chapter runs

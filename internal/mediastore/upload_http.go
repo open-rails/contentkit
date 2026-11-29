@@ -181,7 +181,7 @@ func (h uploadHandler) commit(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	out := media.CommitReply{Files: []media.FileInfo{}}
+	out := media.CommitReply{Files: []media.FileInfo{}, Directories: man.Directories}
 	kind, _ := h.u.reg.Kind(ref.ContentKind)
 	for _, f := range man.Files {
 		if f.IsUpload() {
@@ -202,7 +202,7 @@ func uploadInfo(f media.File, k *RegisteredKind) media.FileInfo {
 		failed = nil
 	}
 	return media.FileInfo{Path: f.Path, Type: f.Type, Size: f.Size, W: f.W, H: f.H, Dur: f.Dur, Upload: true,
-		PageID: k.PageID(f), CreateID: f.CreateID, Staged: f.Staged != "", Edit: f.Edit, Frame: f.Frame, Meta: f.Meta, Unattached: f.Unattached, Pending: pending, Failed: failed}
+		PageID: k.PageID(f), CreateID: f.CreateID, Staged: f.Staged != "", Edit: f.Edit, Frame: f.Frame, Meta: f.Meta, Unattached: f.Unattached, Dir: f.Dir, Pending: pending, Failed: failed}
 }
 
 func (h uploadHandler) read(w http.ResponseWriter, r *http.Request, v any) (access.Actor, bool) {

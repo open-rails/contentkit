@@ -532,7 +532,7 @@ func (r *Reader) read(ctx context.Context, ref contentref.ContentRef, actor acce
 		}
 	}
 	if editor {
-		out.State, out.Uploads = k.Readiness(g.Manifest).State, k.UploadRules()
+		out.State, out.Uploads, out.Directories = k.Readiness(g.Manifest).State, k.UploadRules(), g.Manifest.Directories
 		if (out.State == media.StateReady || out.State == media.StateMissing) && slices.ContainsFunc(g.Manifest.Files, func(f media.File) bool { return !f.Unattached && statusArchivePending(k, f) }) {
 			out.State = media.StateProcessing
 		}
