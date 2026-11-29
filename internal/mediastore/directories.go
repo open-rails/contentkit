@@ -292,10 +292,31 @@ func pageDisplayName(k *RegisteredKind, f media.File) string {
 	if !ok {
 		page, _ = pageMetadata(f.Meta)
 	}
-	if name, ok := page["name"].(string); ok && name != "" {
-		return name
+	if name, ok := page["name"].(string); ok && CleanName(name) != "" {
+		return CleanName(name)
 	}
 	return k.NameOf(f.Path)
+}
+
+// cleanPageName refuses an op naming a page with anything but a clean file
+// name, which download entries and readers use as given.
+func cleanPageName(op media.Op) error {
+	raw, ok := op.Meta["page"]
+	if !ok || raw == nil {
+		return nil
+	}
+	page, err := pageMetadata(op.Meta)
+	if err != nil {
+		return uploadErr(media.CodeInvalid, "%s %q: page metadata must be an object", op.Op, op.Path)
+	}
+	value, named := page["name"]
+	if !named {
+		return nil
+	}
+	if name, ok := value.(string); !ok || name == "" || CleanName(name) != name {
+		return uploadErr(media.CodeInvalid, "%s %q: a page's name is one file name, not %q", op.Op, op.Path, value)
+	}
+	return nil
 }
 
 func uploadStem(p string) string {

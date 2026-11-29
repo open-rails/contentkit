@@ -64,13 +64,7 @@ func pageNameUsed(k *RegisteredKind, m *Manifest, dir, name string) bool {
 		if !k.IsPageUpload(f) || f.Dir != dir {
 			continue
 		}
-		id := k.NameOf(f.Path)
-		if page, err := pageMetadata(f.Meta); err == nil {
-			if value, ok := page["name"].(string); ok && value != "" {
-				id = value
-			}
-		}
-		if strings.EqualFold(id, name) {
+		if strings.EqualFold(pageDisplayName(k, f), name) {
 			return true
 		}
 	}
