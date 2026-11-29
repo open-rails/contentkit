@@ -439,6 +439,9 @@ func (o *opRun) put(op media.Op) error {
 			return nil // unchanged source and edit
 		}
 	}
+	if i >= 0 && m.Files[i].Dir != f.Dir {
+		o.freeName(&f) // an explicit replace moved it to another directory
+	}
 	f.Pending = k.Presets(f.Path, false)
 	if err := o.place(g, i, f, op.Index); err != nil {
 		return err

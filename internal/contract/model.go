@@ -54,7 +54,7 @@ var enums = []enum{
 	{"ChannelState", []string{"active", "deleted"}, []string{"channels.Channel.state", "channels.Update.state"}},
 	{"ErrorCode", errorCodeNames(), []string{"contract.ErrorReply.code", "media.Failure.code"}},
 	{"OpName", []string{media.OpPut, media.OpEdit, media.OpMove, media.OpRename, media.OpRemove, media.OpAttach,
-		media.OpCopy, media.OpFrame, media.OpMeta, media.OpRegenerate}, []string{"media.Op.op"}},
+		media.OpCopy, media.OpFrame, media.OpMeta, media.OpRegenerate, media.OpDirectory, media.OpRemoveDirectory}, []string{"media.Op.op"}},
 	{"Access", []string{media.AccessFull, media.AccessPartial, media.AccessNone}, []string{"media.ReadResult.access"}},
 	{"ItemState", []string{media.StateReady, media.StateProcessing, media.StateFailed, media.StateMissing}, []string{"media.ReadResult.state"}},
 	{"EncodePhase", media.EncodePhases, []string{"media.EncodeProgress.phase"}},

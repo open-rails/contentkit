@@ -20528,7 +20528,9 @@
           "copy",
           "frame",
           "meta",
-          "regenerate"
+          "regenerate",
+          "directory",
+          "remove_directory"
         ]
       },
       "Access": {

@@ -250,10 +250,10 @@ func (o *opRun) freeName(f *media.File) {
 	if !o.k.IsPageUpload(*f) {
 		return
 	}
-	name := pageDisplayName(o.k, *f)
+	name, self := pageDisplayName(o.k, *f), uploadStem(f.Path)
 	taken := map[string]bool{}
 	for _, x := range o.m.Files {
-		if x.Path != f.Path && x.Dir == f.Dir && o.k.IsPageUpload(x) {
+		if uploadStem(x.Path) != self && x.Dir == f.Dir && o.k.IsPageUpload(x) {
 			taken[pageDisplayName(o.k, x)] = true
 		}
 	}
@@ -319,4 +319,9 @@ func (o *opRun) orderPages() {
 		}
 	}
 	m.index = nil
+}
+
+func uploadStem(p string) string {
+	stem, _ := splitExt(p)
+	return stem
 }

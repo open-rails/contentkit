@@ -10,7 +10,7 @@ export const MIN_PART_SIZE = 8388608;
 export const MAX_PART_SIZE = 16777216;
 
 export type ChannelState = "active" | "deleted";
-export type OpName = "put" | "edit" | "move" | "rename" | "remove" | "attach" | "copy" | "frame" | "meta" | "regenerate";
+export type OpName = "put" | "edit" | "move" | "rename" | "remove" | "attach" | "copy" | "frame" | "meta" | "regenerate" | "directory" | "remove_directory";
 export type Access = "full" | "partial" | "none";
 export type ItemState = "ready" | "processing" | "failed" | "missing";
 export type EncodePhase = "queued" | "downloading" | "probing" | "encoding" | "muxing" | "uploading" | "publishing" | "images";
