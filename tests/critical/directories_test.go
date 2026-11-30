@@ -530,22 +530,23 @@ func TestVersionDirectories(t *testing.T) {
 			ref := galleryRef(t, admin, "Refused ZIP: "+name)
 			_, err := admin.IngestMedia(t.Context(), nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "import/refused.zip", Type: "application/zip", Body: bytes.NewReader(body.Bytes())}})
 			must(t, err)
-			var failed *media.Failure
 			waitForWithin(t, 45*time.Second, func() bool {
-				read, err := admin.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true, Status: true})
+				read, err := admin.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Status: true})
 				must(t, err)
 				if read.Status != nil && read.Status.State == media.StateReady {
-					t.Fatalf("%s: the ZIP was ingested: %+v", name, read.Files)
+					t.Fatalf("%s: the ZIP was ingested", name)
 				}
-				for _, f := range read.Files {
-					if f.Path == "import/refused.zip" && f.Failed != nil {
-						failed = f.Failed
-					}
-				}
-				return failed != nil
+				return read.Status != nil && read.Status.FailureCount > 0
 			})
-			if !strings.Contains(failed.Message, reason) {
-				t.Fatalf("%s: the ZIP failed with %q, want: %s", name, failed.Message, reason)
+			// The status names a failure; the ZIP's own record says why.
+			var failed *media.Failure
+			for _, f := range editor(ref).Files {
+				if f.Path == "import/refused.zip" {
+					failed = f.Failed
+				}
+			}
+			if failed == nil || !strings.Contains(failed.Message, reason) {
+				t.Fatalf("%s: the ZIP failed with %+v, want: %s", name, failed, reason)
 			}
 			pages, dirs := tree(editor(ref))
 			if len(pages) != 0 || len(dirs) != 0 {
