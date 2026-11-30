@@ -4270,7 +4270,7 @@
       ],
       "evidence": [
         "CK-J42-S05's download (001, 002, Bonus/001, Bonus/002, Bonus/omake/001), uploaded under its download name, reads back as the same pages and directories and downloads to the same entries and bytes; a version holding only Extras/01 and Extras/02 uploads back with Extras kept; My Title.zip holding My Title/01, My Title/Omake/01 and My Title/omake/02, uploaded into Uploads, reads as Uploads/01, Uploads/Omake/01 and Uploads/Omake/02.",
-        "contentkit#315 ZIP folders follow-up: reviewed executable scenario, exact integrated execution is required."
+        "contentkit#315 ZIP folders follow-up: fails first on the RC d2c702e4 with only the scenarios, run 46328372998 (the download flattened to 001 (2) and 001 (3) with no directories; the traversal ZIP ingested). Focused run 46328380764 on the ingest change passed S09 and the 11 ingest, release and download owners; run 46331058018 on 073474ba green for every CK-J42 scenario; exact integrated execution is still required."
       ]
     },
     {
@@ -4283,7 +4283,7 @@
       ],
       "evidence": [
         "A ZIP with ../escaped.png, and one nine folders deep, each fail on the ZIP upload (leaves its archive; nests deeper than 8) with no page or directory filed.",
-        "contentkit#315 ZIP folders follow-up: reviewed executable scenario, exact integrated execution is required."
+        "contentkit#315 ZIP folders follow-up: fails first on the RC d2c702e4 with only the scenarios, run 46328372998 (the download flattened to 001 (2) and 001 (3) with no directories; the traversal ZIP ingested). Focused run 46328380764 on the ingest change passed S09 and the 11 ingest, release and download owners; run 46331058018 on 073474ba green for every CK-J42 scenario; exact integrated execution is still required."
       ]
     },
     {
