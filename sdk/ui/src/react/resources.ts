@@ -265,7 +265,8 @@ export class ResourceStore {
     switch (c.type) {
       case "media.committed":
       case "media.processed":
-        changed((t) => t.type === "page-notices" && t.id === c.ref.version);
+        // A version's plan lists its pages and their identities as processing settles them.
+        changed((t) => (t.type === "page-notices" || t.type === "reader-plan") && t.id === c.ref.version);
         break;
       case "comment.created": {
         const parent = c.comment.reply_to_id;

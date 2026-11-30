@@ -9,7 +9,11 @@ type HistoryOptions struct {
 	Status       string
 	CardEntities []string
 	Cursor       string
-	Summary      bool
+	// Page numbers pages from 1 instead of Cursor.
+	Page int
+	// Summary adds selection-wide counts on the first page, or on every
+	// numbered page.
+	Summary bool
 	// Limit defaults to 24 and is capped at 100.
 	Limit int
 }

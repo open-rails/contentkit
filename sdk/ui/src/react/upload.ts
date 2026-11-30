@@ -28,9 +28,9 @@ export interface UploadQueueOptions extends QueueOptions {
 }
 
 /**
- * A file queue for one item: another ref gets a fresh queue and the previous
- * one pauses (the other options are read once per queue). Unmounting pauses
- * running uploads.
+ * A file queue for one item: another ref gets a fresh queue (the other
+ * options are read once per queue). Unmounting, or another ref, disposes the
+ * queue: its uploads and processing polls stop and its files are released.
  */
 export function useUploadQueue({ client: own, ...options }: UploadQueueOptions): UseUploadQueue {
   const client = useContentKitClient(own);
@@ -41,8 +41,17 @@ export function useUploadQueue({ client: own, ...options }: UploadQueueOptions):
   const { queue } = current;
   const autoStart = options.autoStart ?? true;
   useEffect(() => {
-    if (autoStart) queue.start();
-    return () => queue.pause();
+    // A remount after dispose (React's StrictMode check) takes a fresh queue.
+    if (queue.isDisposed) return setCurrent(open());
+    return () => queue.dispose();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queue]);
+  useEffect(() => {
+    if (!autoStart || queue.isDisposed) return;
+    queue.start();
+    return () => {
+      if (!queue.isDisposed) queue.pause();
+    };
   }, [queue, autoStart]);
   const snap = useSyncExternalStore(queue.subscribe, queue.getSnapshot, queue.getSnapshot);
   return {

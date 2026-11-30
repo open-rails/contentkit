@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ContentQuery, SearchQuery } from "../../client/discovery.js";
 import { useMessages } from "../../i18n/context.js";
 import { useContentsPage, useLockedCount, useSearchPage, type UseContentsPage } from "../../react/discovery.js";
@@ -7,7 +7,8 @@ import { ContentKitUiRoot } from "../../scope.js";
 import { CardGrid, cardListMode, SearchEntities, type CardListProps, type SearchResultsProps } from "./grid.js";
 import { Pagination } from "./pagination.js";
 
-const NUMBERED_PAGE_SIZE = 24;
+/** A numbered page's cards unless the list's pageSize or query limit says otherwise; the API's default. */
+export const NUMBERED_PAGE_SIZE = 24;
 
 /** The page a list shows: the host's, else its own, which starts again when the query changes. */
 export function usePage(p: { page?: number; onPageChange?: (page: number) => void }, query: unknown): [number, (page: number) => void] {
@@ -24,7 +25,18 @@ export function usePage(p: { page?: number; onPageChange?: (page: number) => voi
   ];
 }
 
-function NumberedCards({
+/** A page the reader's own removals (or a clear-all) emptied steps back to the last page left. */
+export function useStepBack(result: UseContentsPage, page: number, setPage: (page: number) => void, pageSize: number): void {
+  const last = Math.max(1, Math.ceil((result.summary?.total ?? 0) / pageSize));
+  const emptied = !result.loading && !result.error && result.items.length === 0 && page > last;
+  useEffect(() => {
+    if (emptied) setPage(last);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [emptied, last]);
+}
+
+/** One numbered page of cards between page controls; a page change below the cards scrolls back to their top. */
+export function NumberedCards({
   result,
   page,
   setPage,

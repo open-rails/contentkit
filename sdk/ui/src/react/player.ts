@@ -167,7 +167,9 @@ export interface Sprite {
   height: number;
 }
 
+// The latest sprites, most recent last: hover previews and players reuse them.
 const sprites = new Map<string, Promise<Sprite | null>>();
+const SPRITES = 32;
 
 const fetchText = (url: string, loader?: HlsLoader): Promise<string> =>
   fetchPlaylist(loader, url).then(
@@ -175,10 +177,13 @@ const fetchText = (url: string, loader?: HlsLoader): Promise<string> =>
     () => "",
   );
 
-/** A ladder's sprite.vtt and its sheet, fetched once per URL (through the loader, like the playlists). */
+/** A ladder's sprite.vtt and its sheet, fetched once per URL while among the latest 32 (through the loader, like the playlists). */
 export function loadSprite(vtt: string, loader?: HlsLoader): Promise<Sprite | null> {
   let p = sprites.get(vtt);
-  if (!p) {
+  if (p) {
+    sprites.delete(vtt);
+    sprites.set(vtt, p);
+  } else {
     p = fetchText(vtt, loader).then((text) => {
       const cues = text ? parseSpriteVtt(text, new URL(vtt, globalThis.location?.href).href) : [];
       if (!cues.length) return null;
@@ -190,7 +195,9 @@ export function loadSprite(vtt: string, loader?: HlsLoader): Promise<Sprite | nu
       });
     });
     sprites.set(vtt, p);
-    void p.then((s) => s || sprites.delete(vtt));
+    if (sprites.size > SPRITES) sprites.delete(sprites.keys().next().value!);
+    const loading = p;
+    void p.then((s) => s || (sprites.get(vtt) === loading && sprites.delete(vtt)));
   }
   return p;
 }

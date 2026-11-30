@@ -6,6 +6,7 @@ import { isPending } from "../client/versions.js";
 import { sleep } from "../client/media/client.js";
 import { useMessages } from "../i18n/context.js";
 import type { Translator } from "../i18n/messages.js";
+import { usePageActive } from "./page-active.js";
 import { useMediaRead, type ReadWindow } from "./read.js";
 import { keyOf, useContentScope, useResource } from "./use-resource.js";
 
@@ -21,22 +22,29 @@ export interface UseReaderPlan {
 
 // setTimeout's longest delay.
 const MAX_DELAY = 2 ** 31 - 1;
+/** An overdue release is asked about this many times (about two and a half minutes), then again only when the page wakes. */
+const OVERDUE_TRIES = 6;
+/** A failed read is retried this many times (about a quarter of an hour), then again only when the page wakes. */
+const FAILURE_TRIES = 8;
 
-/** The next publication boundary to observe, including an overdue operation. */
-export function nextRelease(plan: ReaderPlan | null, now = Date.now(), overdue = 2000): number | null {
+/**
+ * The next publication boundary to observe: the earliest scheduled release,
+ * or now + overdue while one is past due (storage work may still be running).
+ * A null overdue skips past ones.
+ */
+export function nextRelease(plan: ReaderPlan | null, now = Date.now(), overdue: number | null = 2000): number | null {
   const next = (plan as ReaderPlan & { next_release_at?: string } | null)?.next_release_at;
   const at = [
     ...(next ? [Date.parse(next)] : []),
     ...(plan?.segments ?? []).flatMap((s) => (!s.released && s.release_at ? [Date.parse(s.release_at)] : [])),
   ].filter(Number.isFinite);
-  // Past dates mean storage work may still be running. Ask again without
-  // pretending the chapter has already become available in this plan.
-  if (at.some((time) => time <= now)) return now + overdue;
-  return at.length ? Math.min(...at) : null;
+  if (overdue !== null && at.some((time) => time <= now)) return now + overdue;
+  const ahead = at.filter((time) => time > now);
+  return ahead.length ? Math.min(...ahead) : null;
 }
 
 /** Refresh an inspection grant before expiry and observe durable chapter completion. */
-export function nextReaderRefresh(plan: ReaderPlan | null, now = Date.now(), overdue = 2000): number | null {
+export function nextReaderRefresh(plan: ReaderPlan | null, now = Date.now(), overdue: number | null = 2000): number | null {
   const release = nextRelease(plan, now, overdue);
   if (!plan?.expires) return release;
   const renewal = Math.max(now + 5000, plan.expires * 1000 - 60_000);
@@ -48,24 +56,79 @@ export function overdueDelay(attempt: number): number {
   return Math.min(60_000, 2500 * 2 ** attempt);
 }
 
+/** Retry interval after the nth failure in a row: 5 s doubling to 5 minutes, never sooner than the server's Retry-After. */
+export function failureDelay(failures: number, retryAfter?: number): number {
+  return Math.max((retryAfter ?? 0) * 1000, Math.min(300_000, 5000 * 2 ** Math.max(0, failures - 1)));
+}
+
+/** Some page or preview of the plan has no identity yet: processing still hashes its source. */
+export function unidentified(plan: ReaderPlan): boolean {
+  return plan.segments.some((s) => s.pages?.some((p) => !p.id)) || plan.previews.some((p) => !p.id);
+}
+
 /**
- * The back-off after answer. It grows while the same overdue or pending answer
- * repeats, and starts again when the live release or next_release_at changes.
+ * What the answer waits for, and how often it was asked: the attempt grows
+ * while the same pending, unidentified or overdue answer repeats, and starts
+ * again when it changes.
  */
 export function overdueAttempts(answer: ReaderPlan | Pending | null | undefined, last: { mark: string | null; attempt: number }, now = Date.now()): { mark: string | null; attempt: number } {
   const plan = isPending(answer) ? null : answer ?? null;
-  const mark = isPending(answer) ? "pending" : plan && nextRelease(plan, now, 0) === now ? `${plan.publication_id} ${plan.next_release_at ?? ""}` : null;
+  const mark = isPending(answer)
+    ? "pending"
+    : plan && unidentified(plan)
+      ? `identity ${plan.publication_id}`
+      : plan && nextRelease(plan, now, 0) === now
+        ? `overdue ${plan.publication_id} ${plan.next_release_at ?? ""}`
+        : null;
   return { mark, attempt: mark !== null && mark === last.mark ? last.attempt + 1 : 0 };
+}
+
+/** useReaderPlan's polling state: the last answer and failure, and their repeats. */
+export interface PlanPoll {
+  answer?: unknown;
+  error?: ContentKitError;
+  mark: string | null;
+  attempt: number;
+  failures: number;
+}
+
+/**
+ * When to read the plan again (ms since the epoch), or null to wait for a
+ * change event, a wake or a reload. Failures back off, honouring
+ * Retry-After; a pending or unidentified plan backs off to once a minute;
+ * an overdue release is asked about a few times. Records the answer in poll.
+ */
+export function nextPlanRead(answer: ReaderPlan | Pending | undefined, error: ContentKitError | undefined, poll: PlanPoll, now = Date.now()): number | null {
+  if (error) {
+    if (poll.error !== error) Object.assign(poll, { error, failures: poll.failures + 1 });
+    return poll.failures <= FAILURE_TRIES ? now + failureDelay(poll.failures, error.retryAfter) : null;
+  }
+  Object.assign(poll, { error: undefined, failures: 0 });
+  if (poll.answer !== answer) Object.assign(poll, overdueAttempts(answer, poll, now), { answer });
+  const delay = overdueDelay(poll.attempt);
+  if (isPending(answer)) return now + delay;
+  const plan = answer ?? null;
+  const refresh = nextReaderRefresh(plan, now, poll.mark?.startsWith("overdue") && poll.attempt < OVERDUE_TRIES ? delay : null);
+  if (!poll.mark?.startsWith("identity")) return refresh;
+  return refresh === null ? now + delay : Math.min(refresh, now + delay);
+}
+
+/** The page woke (shown, or back online): stopped polls start again. */
+export function wakePlanPoll(poll: PlanPoll): void {
+  Object.assign(poll, { attempt: 0, failures: 0 });
 }
 
 /**
  * A version's reader plan for this viewer: its segments (released or not,
  * open or locked), previews, playback item and reader metadata. It asks again
- * while the version is being published, when its next segment is released,
- * and before an inspection grant expires. While a release is overdue it asks
- * again after 2.5 s, doubling to once a minute.
+ * while the version is being published or its pages identified (2.5 s,
+ * doubling to once a minute), when its next segment is released, before an
+ * inspection grant expires and when this client's media changes for the
+ * version. An overdue release is asked about for a few minutes; a failure is
+ * retried with back-off and Retry-After. Nothing is asked while the tab is
+ * hidden or offline; showing it again resumes.
  */
-export function useReaderPlan(content: string | null | undefined, version: string | null | undefined, o: { poll?: number; client?: ContentKitClient } = {}): UseReaderPlan {
+export function useReaderPlan(content: string | null | undefined, version: string | null | undefined, o: { client?: ContentKitClient } = {}): UseReaderPlan {
   const { client, store, scope } = useContentScope(o.client);
   const key = content && version ? keyOf("reader-plan", scope, content, version) : null;
   const r = useResource<ReaderPlan | Pending>(store, key, { type: "reader-plan", id: version ?? undefined }, (s) => client.versions.reader(content!, version!, s));
@@ -78,20 +141,22 @@ export function useReaderPlan(content: string | null | undefined, version: strin
   if (deniedKey === key && r.loaded && !r.loading && !r.error) setDeniedKey(null);
   const denied = terminal || deniedKey === key && (r.loading || !!r.error);
   const plan = !denied && r.data && !pending ? (r.data as ReaderPlan) : null;
-  const { data, reload } = r;
-  const backoff = useRef<{ answer?: unknown; mark: string | null; attempt: number }>({ mark: null, attempt: 0 });
-  // Every answer schedules the next look: a pending one polls, a plan waits for its next release.
+  const { data, reload, error, loading } = r;
+  const active = usePageActive();
+  const poll = useRef<PlanPoll & { key: string | null; active: boolean }>({ key, active, mark: null, attempt: 0, failures: 0 });
+  // Every answer schedules the next look while the page is active.
   useEffect(() => {
-    if (r.loading || terminal) return;
-    const now = Date.now();
-    const b = backoff.current;
-    if (b.answer !== data) Object.assign(b, overdueAttempts(data, b, now), { answer: data });
-    const overdue = overdueDelay(b.attempt) - 500; // the timer adds 500 ms
-    const at = r.error ? now + (o.poll ?? 5000) : isPending(data) ? now + overdue : nextReaderRefresh(data ? (data as ReaderPlan) : null, now, overdue);
+    const p = poll.current;
+    if (p.key !== key) Object.assign(p, { key, answer: undefined, error: undefined, mark: null, attempt: 0, failures: 0 });
+    if (active && !p.active) wakePlanPoll(p);
+    p.active = active;
+    if (loading || terminal || !active) return;
+    const at = nextPlanRead(data, error, p, client.now());
     if (at === null) return;
-    const t = setTimeout(reload, Math.min(MAX_DELAY, Math.max(0, at - Date.now()) + 500));
+    // The timer adds 500 ms, so a release's own time has passed.
+    const t = setTimeout(reload, Math.min(MAX_DELAY, Math.max(0, at - client.now()) + 500));
     return () => clearTimeout(t);
-  }, [data, reload, o.poll, r.loading, r.error, terminal]);
+  }, [key, data, error, loading, terminal, active, reload, client]);
   return { plan, pending, loading: !!key && (r.loading || !r.loaded), error: r.error, reload };
 }
 

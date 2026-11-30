@@ -101,6 +101,8 @@ export class Http {
   private viewerRevision = 0;
   private filterIDs?: Set<string>;
   private filterInventory?: Promise<void>;
+  /** The server's clock minus this browser's, from response Date headers. */
+  private clockOffset = 0;
 
   constructor(private readonly o: HttpOptions) {
     if (typeof o.baseUrl !== "string") throw new Error("contentkit: createContentKitClient needs baseUrl");
@@ -165,6 +167,21 @@ export class Http {
         this.filterInventory = undefined;
       });
     await this.filterInventory;
+  }
+
+  /** The server's current time (ms since the epoch) as this browser estimates it: signed URLs' `expires` compare against it. */
+  now(): number {
+    return Date.now() + this.clockOffset;
+  }
+
+  // A Date header is whole seconds and sent before the body: skew under a few
+  // seconds is noise. A cacheable response's Date may be its first fetch's.
+  private learnClock(res: Response): void {
+    if (!res.headers.get("Cache-Control")?.includes("no-store")) return;
+    const date = Date.parse(res.headers.get("Date") ?? "");
+    if (!Number.isFinite(date)) return;
+    const offset = date + 500 - Date.now();
+    this.clockOffset = Math.abs(offset) < 5000 ? 0 : offset;
   }
 
   /** Current request language for APIs that also bind it into their body. */
@@ -262,6 +279,7 @@ export class Http {
       }
       throw error;
     }
+    this.learnClock(res);
     if (stream) return res as T;
     if (blob) return (await res.blob()) as T;
     return (res.status === 204 ? undefined : await res.json()) as T;

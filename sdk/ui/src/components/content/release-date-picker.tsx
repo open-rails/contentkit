@@ -1,9 +1,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { Calendar01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useId, useState } from "react";
-import { DayPicker } from "react-day-picker";
-import { de, enUS, es, ja, ko, zhCN } from "react-day-picker/locale";
+import { lazy, Suspense, useId, useState } from "react";
 import { cn } from "cn";
 import { Button } from "#ckui/ui/button";
 import { useMessages } from "../../i18n/context.js";
@@ -24,8 +22,9 @@ export function isReleaseDate(value: string, max = localReleaseDate()): boolean 
 }
 
 const calendarDate = (value: string) => new Date(`${value}T12:00:00`);
-const locales = { de, en: enUS, es, ja, ko, zh: zhCN };
-const navigationButton = "absolute top-0 flex size-10 items-center justify-center rounded-md border-0 bg-transparent text-inherit hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring aria-disabled:pointer-events-none aria-disabled:opacity-40";
+// The calendar (react-day-picker and its locales) loads when the picker is about to open, not with the page.
+const loadCalendar = () => import("./release-date-calendar.js");
+const ReleaseDateCalendar = lazy(() => loadCalendar().then((m) => ({ default: m.ReleaseDateCalendar })));
 
 export interface ReleaseDatePickerProps {
   /** Selected YYYY-MM-DD; empty leaves the feed's default date. */
@@ -46,11 +45,10 @@ export function ReleaseDatePicker({ value = "", onValueChange, max = localReleas
   const limit = max && isReleaseDate(max, "9999-12-31") ? max : localReleaseDate();
   const valid = isReleaseDate(value, limit);
   const selected = value && valid ? calendarDate(value) : undefined;
-  const locale = locales[language.split("-")[0] as keyof typeof locales] ?? enUS;
   const label = selected ? new Intl.DateTimeFormat(language, { dateStyle: "medium" }).format(selected) : t("releases.goToDay");
   return <Popover.Root open={open} onOpenChange={setOpen}>
     <ContentKitUiRoot appearance={appearance} className={cn("inline-flex flex-col items-end gap-2", className)} data-ckui="release-date-picker">
-      <Popover.Trigger render={<Button type="button" variant="outline" className="h-11 gap-2 text-base" />} aria-label={t("releases.goToDay")} aria-invalid={!valid || undefined} aria-describedby={!valid ? `${id}-error` : undefined}>
+      <Popover.Trigger render={<Button type="button" variant="outline" className="h-11 gap-2 text-base" />} onPointerEnter={loadCalendar} onFocus={loadCalendar} onTouchStart={loadCalendar} aria-label={t("releases.goToDay")} aria-invalid={!valid || undefined} aria-describedby={!valid ? `${id}-error` : undefined}>
         <HugeiconsIcon icon={Calendar01Icon} className="size-5" aria-hidden="true" />
         <span className="hidden sm:inline">{label}</span>
       </Popover.Trigger>
@@ -60,30 +58,9 @@ export function ReleaseDatePicker({ value = "", onValueChange, max = localReleas
       <Popover.Positioner {...scope} className={cn(scope.className, "z-50")} align="end" sideOffset={8} collisionPadding={8}>
         <Popover.Popup initialFocus={false} aria-label={t("releases.goToDay")} className="rounded-xl border border-border bg-background p-3 text-foreground shadow-lg outline-none">
           <ContentKitUiRoot appearance={appearance} data-ckui="release-date-calendar">
-            <DayPicker key={value || limit} mode="single" required selected={selected} defaultMonth={selected ?? calendarDate(limit)} startMonth={calendarDate("0001-01-01")} endMonth={calendarDate(limit)} disabled={{ after: calendarDate(limit) }} locale={locale} captionLayout="dropdown" navLayout="around" reverseYears autoFocus showOutsideDays onSelect={(date) => {
-              const next = localReleaseDate(date);
-              if (isReleaseDate(next, limit)) { onValueChange(next); setOpen(false); }
-            }} classNames={{
-              root: "w-fit",
-              month: "relative space-y-3",
-              month_caption: "flex h-10 items-center justify-center px-10",
-              dropdowns: "flex items-center gap-2 text-sm font-medium",
-              dropdown_root: "relative rounded-md focus-within:outline-2 focus-within:outline-ring",
-              dropdown: "absolute inset-0 size-full cursor-pointer bg-popover text-popover-foreground opacity-0",
-              caption_label: "flex items-center gap-1 whitespace-nowrap",
-              button_previous: cn(navigationButton, "start-0"),
-              button_next: cn(navigationButton, "end-0"),
-              chevron: "size-4 fill-current",
-              month_grid: "w-full border-collapse",
-              weekday: "size-10 text-xs font-normal text-muted-foreground",
-              day: "size-10 p-0 text-center",
-              day_button: "size-10 rounded-md border-0 bg-transparent font-normal text-inherit outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none",
-              selected: "[&>button]:bg-primary [&>button]:text-primary-foreground [&>button:hover]:bg-primary",
-              today: "[&>button]:font-bold",
-              outside: "text-muted-foreground",
-              disabled: "opacity-40",
-              hidden: "invisible",
-            }} />
+            <Suspense fallback={<div className="size-80" aria-busy="true" />}>
+              <ReleaseDateCalendar value={value} limit={limit} language={language} onSelect={(next) => { onValueChange(next); setOpen(false); }} />
+            </Suspense>
           </ContentKitUiRoot>
         </Popover.Popup>
       </Popover.Positioner>

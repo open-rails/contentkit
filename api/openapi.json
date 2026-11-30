@@ -12201,7 +12201,7 @@
         "tags": [
           "discovery"
         ],
-        "summary": "The contents the reader engaged with, most recent first, with their progress.",
+        "summary": "The contents the reader engaged with and their listing shows, most recent first, with their progress.",
         "parameters": [
           {
             "name": "kind",
@@ -12222,7 +12222,7 @@
           {
             "name": "summary",
             "in": "query",
-            "description": "selection-wide filtered and locked counts on the first page",
+            "description": "selection-wide total, filtered and locked counts on the first page or every numbered page",
             "schema": {
               "type": "boolean"
             }
@@ -12276,6 +12276,14 @@
             "name": "limit",
             "in": "query",
             "description": "page size: 24 by default, at most 100",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "a numbered page from 1 instead of cursor; summary then comes with every page; page × limit is at most 10,000",
             "schema": {
               "type": "integer"
             }
@@ -12522,9 +12530,17 @@
             }
           },
           {
+            "name": "page",
+            "in": "query",
+            "description": "a numbered page from 1 instead of cursor; summary then comes with every page; page × limit is at most 10,000",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
             "name": "summary",
             "in": "query",
-            "description": "matching content counts for this caller, on the first page only",
+            "description": "this caller's matching content total, filtered and locked counts on the first page or every numbered page",
             "schema": {
               "type": "boolean"
             }

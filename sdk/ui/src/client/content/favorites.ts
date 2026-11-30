@@ -13,11 +13,13 @@ export interface MineQuery {
   /** The group kinds each card names; every kind with a page by default. */
   card_entities?: readonly string[];
   cursor?: string;
+  /** A numbered page from 1 instead of cursor; its summary then comes with every page. */
+  page?: number;
   limit?: number;
   language?: string;
   display_language?: string;
   mode?: AccessMode;
-  /** Counts for the caller's matching content selection, on the first page. */
+  /** Counts for the caller's matching content selection, total included; on the first page or every numbered page. */
   summary?: boolean;
 }
 
