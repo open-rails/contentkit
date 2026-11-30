@@ -530,20 +530,22 @@ func TestVersionDirectories(t *testing.T) {
 			ref := galleryRef(t, admin, "Refused ZIP: "+name)
 			_, err := admin.IngestMedia(t.Context(), nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "import/refused.zip", Type: "application/zip", Body: bytes.NewReader(body.Bytes())}})
 			must(t, err)
-			var failures []media.ProcessingFailure
+			var failed *media.Failure
 			waitForWithin(t, 45*time.Second, func() bool {
 				read, err := admin.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true, Status: true})
 				must(t, err)
 				if read.Status != nil && read.Status.State == media.StateReady {
 					t.Fatalf("%s: the ZIP was ingested: %+v", name, read.Files)
 				}
-				if read.Status != nil {
-					failures = read.Status.Failures
+				for _, f := range read.Files {
+					if f.Path == "import/refused.zip" && f.Failed != nil {
+						failed = f.Failed
+					}
 				}
-				return len(failures) > 0
+				return failed != nil
 			})
-			if failures[0].Path != "import/refused.zip" || !strings.Contains(failures[0].Message, reason) {
-				t.Fatalf("%s: failure %+v, want the ZIP refused: %s", name, failures, reason)
+			if !strings.Contains(failed.Message, reason) {
+				t.Fatalf("%s: the ZIP failed with %q, want: %s", name, failed.Message, reason)
 			}
 			pages, dirs := tree(editor(ref))
 			if len(pages) != 0 || len(dirs) != 0 {
