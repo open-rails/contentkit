@@ -128,8 +128,9 @@ func TestGalleryOpensInOneRead(t *testing.T) {
 		old, err := http.Get(a.server.URL + "/content/v1/contents/" + english.ID + "/versions/" + english.Version + "/reader")
 		must(t, err)
 		old.Body.Close()
-		if old.StatusCode != http.StatusNotFound {
-			t.Fatalf("the version-keyed plan route answers %d, want 404 (removed)", old.StatusCode)
+		// The GET is gone; the path keeps the reader-metadata PUT.
+		if old.StatusCode != http.StatusMethodNotAllowed {
+			t.Fatalf("GET on the version-keyed plan route answers %d, want 405 (removed; PUT remains)", old.StatusCode)
 		}
 	})
 
