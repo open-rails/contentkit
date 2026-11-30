@@ -147,7 +147,8 @@ export function useVideoFrame(o: VideoFrameOptions): UseVideoFrame {
       ({ default: Hls }) => {
         if (dead) return;
         if (!Hls.isSupported()) return fail({ kind: "unsupported", code: "mse" });
-        const hls = new Hls({ ...hlsConfig, ...hlsLoading(() => media.hls), autoStartLoad: false, capLevelToPlayerSize: false, maxBufferLength: 4 });
+        // A picker seeks anywhere: keep a few seconds either side, not every frame visited.
+        const hls = new Hls({ ...hlsConfig, ...hlsLoading(() => media.hls), autoStartLoad: false, capLevelToPlayerSize: false, maxBufferLength: 4, backBufferLength: 4 });
         destroy = () => hls.destroy();
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           // An HDR video's SDR renditions show the frame a poster grabs, and copy to a canvas as they look.

@@ -21,7 +21,7 @@ pnpm add @openrails/contentkit-ui@X.Y.Z
 | `@openrails/contentkit-ui/styles.css` | the stylesheet, scoped under `.ckui` (the root entry also installs it) | |
 
 `react` and `react-dom` are optional peers, so `/client` and `/urls` work
-without React. hls.js loads on first play.
+without React. hls.js loads on first play; the cropper, the release-date calendar and upload hashing load when first used.
 
 ## Client and providers
 
@@ -402,7 +402,7 @@ Current visibility and access rules still apply to historical windows.
 so older dates need no month-by-month paging. It selects one day, disables
 future dates, and closes after selection; there is no typed input or reset
 button. Keep its controlled value in your router for shared URLs and
-back/forward navigation. The app chooses placement and the listing window:
+back/forward navigation. The calendar's code loads when the picker is about to open (hover, focus or touch), not with the page. The app chooses placement and the listing window:
 
 ```tsx
 <ReleaseDatePicker value={date} onValueChange={setDate} />
@@ -963,7 +963,7 @@ The host still owns navigation outside the flow, including browser Back handling
   ```
 
   The per-item queue engine behind `useUploadQueue` is `ItemUploadQueue` in
-  `/client`.
+  `/client`. The hook disposes its queue on unmount or a new ref, so uploads and processing polls stop and the files are released; a processing poll backs off to 15 s while nothing changes and stops on a refusal.
 
 - **`EntityManager`**: entities per kind (tabs at `basePath/{kind}`): by
   letter, order and language; a new entity at `basePath/{kind}/new`; an entity
@@ -1245,7 +1245,7 @@ files from that version's `internal` area into `public` or `private`; one item
 token opens its private folder and never a sibling version. Reader plans expose
 completed chapters and an optional `next_release_at` observation hint, without
 revealing future file paths. A due hint triggers another read, not local access;
-while it stays overdue, `useReaderPlan` backs off to one read a minute.
+while it stays overdue, `useReaderPlan` backs off (2.5 s doubling to a minute) and stops after about two and a half minutes. A pending plan, or one whose pages or previews have no `id` yet, is read again at the same back-off until it settles, and this client's own `media.committed` / `media.processed` changes for the version re-read it at once: hosts need no poll of their own. A failed read is retried at 5 s doubling to 5 minutes, never sooner than `Retry-After`, about a quarter of an hour in all. Nothing is read while the tab is hidden or offline; showing it again resumes.
 
 The bulk upload queue retains the exact commit batch until the server confirms
 it. A retry reuses that batch ID and ordered operations. Browser persistence
@@ -1261,7 +1261,7 @@ editor reads current server state; browser upload records are not processing
 state. Account or item changes and unmount cancel the stream. A disconnect
 reconnects up to three times with its cursor; retention expiry explicitly sends
 a fresh `resync` snapshot. Exhausted reconnects show a retry action. There is no
-processing poll option; signed URL expiry refresh remains independent.
+processing poll option; signed URL expiry refresh remains independent. It waits while the tab is hidden or offline and compares expiries with the server's clock as estimated from its `Date` headers (`client.now()`).
 
 `client.media.watch(ref, receive, signal, after?)` uses the client's normal
 fetch, headers, token and credentials. It delivers `snapshot`, `progress`,

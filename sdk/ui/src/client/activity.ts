@@ -66,6 +66,8 @@ export class ActivityReporter {
   open(contentId: string, source: OpenSource = {}): void {
     const at = this.now(), last = this.opened.get(contentId);
     if (last !== undefined && at - last < OPEN_WINDOW) return;
+    // Only opens within the window matter: the map holds what one session opens in it.
+    for (const [id, time] of this.opened) if (at - time >= OPEN_WINDOW) this.opened.delete(id);
     this.opened.set(contentId, at);
     const event: ActivityEvent = { type: "open", content_id: contentId };
     if (source.requestId) event.request_id = source.requestId;
@@ -213,6 +215,11 @@ export class ProgressTracker {
   pending(): number {
     this.advance();
     return this.active;
+  }
+
+  /** Milliseconds until the next periodic report, should the reader stay active: when to tick() next. */
+  due(): number {
+    return Math.max(0, this.every - this.pending());
   }
 
   private advance(): void {

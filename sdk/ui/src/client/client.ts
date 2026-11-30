@@ -77,6 +77,8 @@ export interface ContentKitClient {
   import(batch: Batch): Promise<Result>;
   /** A module's base URL as configured (no trailing slash). */
   url(module: ContentKitModule, ref?: RefBody): string;
+  /** The server's current time (ms since the epoch) as estimated from its responses; `expires` of reads and plans compare against it. */
+  now(): number;
   /** Cache context only, not authentication. The React provider keeps this in sync. */
   setReadScope(scope: string): void;
   /** Every successful mutation; a null scope means its data predates a context change. */
@@ -115,6 +117,7 @@ export function createContentKitClient(options: ContentKitClientOptions): Conten
       }),
     import: (batch) => call(h, "POST", "/import", { body: batch }),
     url: (module, ref) => h.mount(module, ref),
+    now: () => h.now(),
     setReadScope: (scope) => h.setReadScope(scope),
     subscribe: (listener) => h.subscribe(listener),
   };

@@ -29,6 +29,7 @@ Object.assign(globalThis, {
 const { ProgressTracker, ActivityReporter } = await import("../src/client/activity.ts");
 const { anonymousId } = await import("../src/client/anonymous.ts");
 const { Http } = await import("../src/client/http.ts");
+const { markPostRead } = await import("../src/react/post-reads.ts");
 
 type Report = { active_ms: number; furthest: number; current: number; length: number; keepalive: boolean };
 
@@ -155,4 +156,38 @@ test("signing in links the anonymous id once and starts a fresh one; signing out
   http.setViewer("account-1"); // the fresh id was never sent: nothing to link
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(calls.filter((c) => c.url.endsWith("/v1/me/anonymous-link")).length, links);
+});
+
+test("the tracker says when its next periodic report is due", () => {
+  const { t, reports, advance } = tracker({ every: 300_000, idleAfter: 600_000 });
+  advance(120_000);
+  assert.equal(t.due(), 180_000, "two of five active minutes have passed");
+  advance(180_000);
+  t.activity();
+  assert.equal(t.due(), 0);
+  t.tick();
+  assert.equal(reports.length, 1);
+  assert.equal(t.due(), 300_000, "a report starts the next five minutes");
+});
+
+test("an open's dedupe window holds only the opens inside it", () => {
+  const client = { kinds: async () => ({ signals: true }) as never, discovery: { activity: async () => {} } as never };
+  let now = 0;
+  const r = new ActivityReporter(client, { delay: 60_000 }, () => now);
+  for (let i = 0; i < 200; i++) r.open(`c${i}`);
+  now += 31_000;
+  r.open("next");
+  assert.equal((r as unknown as { opened: Map<string, number> }).opened.size, 1, "opens older than the window are forgotten");
+});
+
+test("a guest's post read-marks are one bounded record, whatever the language or filters", (t) => {
+  storage.clear();
+  Object.assign(globalThis, { window: globalThis });
+  t.after(() => void delete (globalThis as { window?: unknown }).window);
+  for (let i = 0; i < 600; i++) markPostRead(`post-${i}`);
+  const keys = [...storage.keys()].filter((k) => k.startsWith("ckui:post-reads"));
+  assert.deepEqual(keys, ["ckui:post-reads"]);
+  const saved = JSON.parse(storage.get("ckui:post-reads")!) as { read: string[] };
+  assert.equal(saved.read.length, 500);
+  assert.equal(saved.read[0], "post-599", "the latest read is kept");
 });

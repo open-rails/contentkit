@@ -7,6 +7,7 @@ import type { ReadOptions } from "../client/media/api.js";
 import { samePath, sleep } from "../client/media/client.js";
 import { isProcessing, processing } from "../client/media/windows.js";
 import { expiryDelay } from "../client/playback.js";
+import { onPageActive, pageActive } from "./page-active.js";
 
 export interface ReadEntry {
   read: ReadResult | null;
@@ -79,6 +80,9 @@ export function withUpload(read: ReadResult | null, path: string, file: FileInfo
 export class ReadStore {
   private readonly slots = new Map<string, Slot>();
   private readonly observers = new Map<string, AbortController>();
+  /** Refreshes due while the tab was hidden or offline, made when it is active again. */
+  private readonly deferred = new Set<string>();
+  private stopWaiting?: () => void;
 
   private observe(s: Slot): void {
     if ((!s.options.editor && !s.options.status) || !s.entry.read || !processing(s.entry.read) || !s.listeners.size) return;
@@ -176,6 +180,7 @@ export class ReadStore {
         clearTimeout(slot.timer);
         clearTimeout(slot.again);
         this.slots.delete(key);
+        this.deferred.delete(key);
         this.stopUnusedObservers();
       });
     };
@@ -229,7 +234,7 @@ export class ReadStore {
         // A fault, unlike a refusal, leaves the previous grant usable until it
         // expires; the refresh timer retries it meanwhile.
         const fault = error.transient || error.status >= 500 || error.status === 408 || error.code === "rate_limited" || error.code === "aborted";
-        const keep = fault && !!before && (!before.expires || before.expires * 1000 > Date.now());
+        const keep = fault && !!before && (!before.expires || before.expires * 1000 > this.client.now());
         this.update(s, { read: keep ? before : null, loading: !!s.again, loaded: true, error });
         if (keep) this.schedule(s);
       },
@@ -270,10 +275,24 @@ export class ReadStore {
     if (!read || s.ctl || !s.listeners.size) return;
     let delay: number | null = null;
     if ([...s.listeners.values()].some((p) => p.refresh)) {
-      const d = expiryDelay(read.expires);
+      const d = expiryDelay(read.expires, this.client.now());
       if (d !== null) delay = delay === null ? d : Math.min(delay, d);
     }
-    if (delay !== null) s.timer = setTimeout(() => this.load(s.key, "refresh"), delay);
+    if (delay !== null) s.timer = setTimeout(() => this.refresh(s.key), delay);
+  }
+
+  // A hidden or offline tab shows no new URLs: its refresh waits until it is active.
+  private refresh(key: string): void {
+    if (pageActive()) return this.load(key, "refresh");
+    this.deferred.add(key);
+    this.stopWaiting ??= onPageActive(() => {
+      if (!pageActive()) return;
+      this.stopWaiting?.();
+      this.stopWaiting = undefined;
+      const keys = [...this.deferred];
+      this.deferred.clear();
+      for (const k of keys) if (this.slots.has(k)) this.load(k, "refresh");
+    });
   }
 
   // Uploads finished processing: the item's viewer reads list new files and URLs.

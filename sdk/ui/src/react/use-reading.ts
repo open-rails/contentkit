@@ -31,6 +31,8 @@ export interface ReadingProgress {
 }
 
 const INPUT = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart", "touchmove", "scroll"];
+/** Input closer to the last counted one than this (ms) is not counted again. */
+const INPUT_GAP = 1000;
 const MEDIA = ["play", "playing", "pause", "ended", "waiting", "stalled", "seeked", "timeupdate", "durationchange", "loadedmetadata"];
 
 /**
@@ -139,15 +141,34 @@ export function useReadingProgress(contentId: string | null | undefined, options
     if (!enabled || !contentId) return;
     reporterFor(client).open(contentId, source.current);
     const tracker = state.start(contentId);
-    const activity = () => { tracker.activity(); state.sample(); };
-    const visibility = () => tracker.setVisible(document.visibilityState !== "hidden");
+    // Pages, playback and setPage sample as they change; input only marks the
+    // reader active, at most once a second (idle is a minute's silence).
+    let input = -Infinity;
+    const activity = (event: Event) => {
+      if (event.timeStamp - input < INPUT_GAP) return;
+      input = event.timeStamp;
+      tracker.activity();
+    };
+    // One timer, for when the next periodic report could be due.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        tracker.tick();
+        arm();
+      }, Math.max(INPUT_GAP, tracker.due()));
+    };
+    const visibility = () => {
+      tracker.setVisible(document.visibilityState !== "hidden");
+      arm();
+    };
     const leave = () => { state.sample(); tracker.leave(); };
-    const timer = setInterval(() => { state.sample(); tracker.tick(); }, 1000);
+    arm();
     for (const event of INPUT) window.addEventListener(event, activity, { passive: true, capture: true });
     document.addEventListener("visibilitychange", visibility);
     window.addEventListener("pagehide", leave);
     return () => {
-      clearInterval(timer);
+      clearTimeout(timer);
       for (const event of INPUT) window.removeEventListener(event, activity, true);
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("pagehide", leave);
