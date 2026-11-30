@@ -70,7 +70,7 @@ mode or separate publishing-operation status endpoint.
 
 ## Directories
 
-A version's pages can be filed into directories in the same commit: `directory` ops create them and each page's `put` names its `dir` ([HOST_INTEGRATION "Directories"](../../HOST_INTEGRATION.md#directories)). A directory has no access of its own; the version's covers it.
+A version's pages can be filed into directories in the same commit: `directory` ops create them and each page's `put` names its `dir` ([HOST_INTEGRATION "Directories"](../../HOST_INTEGRATION.md#directories)). A directory has no access of its own; the version's covers it. An uploaded ZIP keeps its folders: they become directories under the ZIP's own, so a downloaded ZIP uploads back to the same tree.
 
 ## Page normalization and review
 

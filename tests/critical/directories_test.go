@@ -36,7 +36,8 @@ func TestVersionDirectories(t *testing.T) {
 	storage := attachMedia(t, w, a, func(c *ck.Config) {
 		k := &c.Media.Kinds[0]
 		k.Uploads[0].Max = 40
-		k.Publish = &media.Publish{Pages: "pages/{name}", Renditions: []string{"reader"}}
+		k.Uploads = append(k.Uploads, media.Upload{Path: "import/{name}", Types: []string{"application/zip"}, MaxBytes: 4 << 20})
+		k.Publish = &media.Publish{Pages: "pages/{name}", Renditions: []string{"reader"}, Import: "import/{name}"}
 	})
 	admin := a.engine.Client()
 	seed := uint8(7)
@@ -164,6 +165,7 @@ func TestVersionDirectories(t *testing.T) {
 			must(t, reply.Decode(&grant))
 			return grant.URL != ""
 		})
+		name := grant.Name
 		base, err := url.Parse(a.server.URL + "/content/v1/contents/" + ref.ID + "/versions/" + ref.Version + "/download")
 		must(t, err)
 		relative, err := url.Parse(grant.URL)
@@ -189,7 +191,7 @@ func TestVersionDirectories(t *testing.T) {
 			out[entry.Name] = data
 			order = append(order, entry.Name)
 		}
-		out["\x00order"] = []byte(strings.Join(order, "|"))
+		out["\x00order"], out["\x00raw"], out["\x00name"] = []byte(strings.Join(order, "|")), body, []byte(name)
 		return out
 	}
 	publish := func(t *testing.T, ref media.RefBody) {
@@ -200,6 +202,7 @@ func TestVersionDirectories(t *testing.T) {
 	}
 
 	gallery := galleryRef(t, admin, "Gallery with directories")
+	var imported media.RefBody // CK-J42-S05's, which CK-J42-S09 downloads and uploads again
 	bonus, sketches, extras := uuid.NewString(), uuid.NewString(), uuid.NewString()
 
 	t.Run("CK-J42-S01_one_commit_creates_nested_directories_and_files_pages_in_reading_order", func(t *testing.T) {
@@ -298,6 +301,7 @@ func TestVersionDirectories(t *testing.T) {
 
 	t.Run("CK-J42-S05_an_import_files_legacy_pages_under_a_directory_in_one_commit", func(t *testing.T) {
 		ref := galleryRef(t, admin, "Imported gallery with a sub-folder")
+		imported = ref
 		folder := media.Directory{ID: contentref.LegacyID("legacy", "folder", 456, time.Time{}), Name: "Bonus"}
 		omake := media.Directory{ID: contentref.LegacyID("legacy", "folder", 457, time.Time{}), Name: "omake", Parent: folder.ID}
 		files := func() []ck.MediaFile {
@@ -442,6 +446,112 @@ func TestVersionDirectories(t *testing.T) {
 		}
 		if names := planPages(plan(t, a.client(""), ref)); !slices.Equal(names, []string{"escaped"}) {
 			t.Fatalf("plan pages %q", names)
+		}
+	})
+
+	t.Run("CK-J42-S09_a_downloaded_zip_uploads_back_to_the_same_tree", func(t *testing.T) {
+		if imported.ID == "" {
+			t.Fatal("CK-J42-S05 left no gallery to download")
+		}
+		first := download(t, a.client(""), imported)
+		ref := galleryRef(t, admin, "Gallery uploaded from a download")
+		reupload := func(ref media.RefBody, archive map[string][]byte) media.ReadResult {
+			t.Helper()
+			_, err := admin.IngestMedia(t.Context(), nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "import/" + string(archive["\x00name"]), Type: "application/zip", Body: bytes.NewReader(archive["\x00raw"])}})
+			must(t, err)
+			return awaitMediaReady(t, admin, ref)
+		}
+		_, err := admin.IngestMedia(t.Context(), nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "import/" + string(first["\x00name"]), Type: "application/zip", Body: bytes.NewReader(first["\x00raw"])}})
+		must(t, err)
+		expect(t, awaitMediaReady(t, admin, ref), []string{"001", "002", "Bonus/001", "Bonus/002", "Bonus/omake/001"}, []string{"Bonus", "Bonus/omake"})
+		publish(t, ref)
+		second := download(t, a.client(""), ref)
+		if string(second["\x00order"]) != string(first["\x00order"]) {
+			t.Fatalf("re-uploaded archive %s, downloaded %s", second["\x00order"], first["\x00order"])
+		}
+		for _, name := range strings.Split(string(first["\x00order"]), "|") {
+			if !bytes.Equal(first[name], second[name]) {
+				t.Fatalf("entry %s changed on the way back", name)
+			}
+		}
+		// A version holding one directory and nothing else keeps it: its
+		// download is named for the content, not the directory.
+		single := galleryRef(t, admin, "Gallery of one folder")
+		only := uuid.NewString()
+		_, err = commit(single, media.Op{Op: media.OpDirectory, Directory: &media.Directory{ID: only, Name: "Extras"}}, put(single, "01", only, "single/01"), put(single, "02", only, "single/02"))
+		must(t, err)
+		awaitMediaReady(t, admin, single)
+		publish(t, single)
+		folder := download(t, a.client(""), single)
+		if string(folder["\x00order"]) != "Extras/01.png|Extras/02.png" {
+			t.Fatalf("one-folder archive %s", folder["\x00order"])
+		}
+		expect(t, reupload(galleryRef(t, admin, "Gallery of one folder, uploaded again"), folder), []string{"Extras/01", "Extras/02"}, []string{"Extras"})
+		// An editor's ZIP of a folder, named as the folder, is its contents;
+		// uploaded into a directory, its folders go under it.
+		inside := uuid.NewString()
+		var wrapped bytes.Buffer
+		zw := zip.NewWriter(&wrapped)
+		for _, entry := range []string{"My Title/01.png", "My Title/Omake/01.png", "My Title/omake/02.png"} {
+			w, err := zw.Create(entry)
+			must(t, err)
+			_, err = w.Write(page("upload/" + entry))
+			must(t, err)
+		}
+		must(t, zw.Close())
+		upload := galleryRef(t, admin, "Gallery uploaded as a folder")
+		staged := uploadPlan(t, admin, upload, "import/My Title.zip", "application/zip", wrapped.Bytes())
+		if !staged.Exists {
+			if code, body := transfer(t, *staged.Put, wrapped.Bytes()); code != http.StatusOK {
+				t.Fatalf("S3 PUT: %d %s", code, body)
+			}
+		}
+		archive := media.Op{Op: media.OpPut, Path: staged.Path, Blob: staged.Blob, Dir: in(inside)}
+		_, err = commit(upload, media.Op{Op: media.OpDirectory, Directory: &media.Directory{ID: inside, Name: "Uploads"}}, archive)
+		must(t, err)
+		expect(t, awaitMediaReady(t, admin, upload), []string{"Uploads/01", "Uploads/Omake/01", "Uploads/Omake/02"}, []string{"Uploads", "Uploads/Omake"})
+	})
+
+	t.Run("CK-J42-S10_a_zip_whose_folders_leave_it_or_nest_too_deep_is_refused", func(t *testing.T) {
+		for name, refusal := range map[string][2]string{
+			"traversal": {"../escaped.png", "leaves its archive"},
+			"too deep":  {strings.Repeat("d/", media.MaxDirectoryDepth+1) + "01.png", "nests deeper than"},
+		} {
+			entry, reason := refusal[0], refusal[1]
+			var body bytes.Buffer
+			zw := zip.NewWriter(&body)
+			for _, path := range []string{"01.png", entry} {
+				w, err := zw.Create(path)
+				must(t, err)
+				_, err = w.Write(page("refused/" + name + "/" + path))
+				must(t, err)
+			}
+			must(t, zw.Close())
+			ref := galleryRef(t, admin, "Refused ZIP: "+name)
+			_, err := admin.IngestMedia(t.Context(), nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "import/refused.zip", Type: "application/zip", Body: bytes.NewReader(body.Bytes())}})
+			must(t, err)
+			waitForWithin(t, 45*time.Second, func() bool {
+				read, err := admin.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Status: true})
+				must(t, err)
+				if read.Status != nil && read.Status.State == media.StateReady {
+					t.Fatalf("%s: the ZIP was ingested", name)
+				}
+				return read.Status != nil && read.Status.FailureCount > 0
+			})
+			// The status names a failure; the ZIP's own record says why.
+			var failed *media.Failure
+			for _, f := range editor(ref).Files {
+				if f.Path == "import/refused.zip" {
+					failed = f.Failed
+				}
+			}
+			if failed == nil || !strings.Contains(failed.Message, reason) {
+				t.Fatalf("%s: the ZIP failed with %+v, want: %s", name, failed, reason)
+			}
+			pages, dirs := tree(editor(ref))
+			if len(pages) != 0 || len(dirs) != 0 {
+				t.Fatalf("%s: a refused ZIP filed pages %q in %q", name, pages, dirs)
+			}
 		}
 	})
 }

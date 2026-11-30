@@ -4261,6 +4261,32 @@
       ]
     },
     {
+      "id": "CK-J42-S09",
+      "journey": "CK-J42",
+      "behavior": "A downloaded ZIP uploaded into another version gives the same tree, entries and bytes, a version of one directory included; an editor's ZIP of one folder named as the uploaded file is that folder's contents, and uploaded into a directory its folders go under it, a folder whose name differs only in case reused",
+      "status": "verified",
+      "cases": [
+        "TestVersionDirectories/CK-J42-S09_a_downloaded_zip_uploads_back_to_the_same_tree"
+      ],
+      "evidence": [
+        "CK-J42-S05's download (001, 002, Bonus/001, Bonus/002, Bonus/omake/001), uploaded under its download name, reads back as the same pages and directories and downloads to the same entries and bytes; a version holding only Extras/01 and Extras/02 uploads back with Extras kept; My Title.zip holding My Title/01, My Title/Omake/01 and My Title/omake/02, uploaded into Uploads, reads as Uploads/01, Uploads/Omake/01 and Uploads/Omake/02.",
+        "contentkit#315 ZIP folders follow-up: fails first on the RC d2c702e4 with only the scenarios, run 46328372998 (the download flattened to 001 (2) and 001 (3) with no directories; the traversal ZIP ingested). Focused run 46328380764 on the ingest change passed S09 and the 11 ingest, release and download owners; run 46331058018 on 073474ba green for every CK-J42 scenario; exact integrated execution is still required."
+      ]
+    },
+    {
+      "id": "CK-J42-S10",
+      "journey": "CK-J42",
+      "behavior": "A ZIP with a folder leaving the archive or nesting past the directory depth limit fails, filing no page and no directory",
+      "status": "verified",
+      "cases": [
+        "TestVersionDirectories/CK-J42-S10_a_zip_whose_folders_leave_it_or_nest_too_deep_is_refused"
+      ],
+      "evidence": [
+        "A ZIP with ../escaped.png, and one nine folders deep, each fail on the ZIP upload (leaves its archive; nests deeper than 8) with no page or directory filed.",
+        "contentkit#315 ZIP folders follow-up: fails first on the RC d2c702e4 with only the scenarios, run 46328372998 (the download flattened to 001 (2) and 001 (3) with no directories; the traversal ZIP ingested). Focused run 46328380764 on the ingest change passed S09 and the 11 ingest, release and download owners; run 46331058018 on 073474ba green for every CK-J42 scenario; exact integrated execution is still required."
+      ]
+    },
+    {
       "id": "CK-J09-S52",
       "journey": "CK-J09",
       "behavior": "A video hook's master (FFV1 in Matroska, its own object, released to private/) re-derives everything made from the video: every HLS rendition and the seek sprite record its hash, the grabbed poster is grabbed again from it and its thumbnail rendered again, readers stream the new renditions, and a repeat regeneration writes nothing",
