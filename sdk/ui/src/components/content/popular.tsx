@@ -1,10 +1,10 @@
 import { cn } from "cn";
 import { useMemo, useState } from "react";
-import { popularQuery, type FeaturedWindow, type PopularQuery, type PopularWindow } from "../../client/discovery.js";
+import { popularQuery, type ContentQuery, type FeaturedWindow, type PopularQuery, type PopularWindow } from "../../client/discovery.js";
 import { useMessages } from "../../i18n/context.js";
 import type { MessageKey } from "../../i18n/messages.js";
 import { useKinds } from "../../react/entities.js";
-import { useContents } from "../../react/discovery.js";
+import { useContents, type UseContents } from "../../react/discovery.js";
 import { ContentKitUiRoot } from "../../scope.js";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#ckui/ui/tabs";
 import { CardGrid, cardListMode, type CardListProps } from "./grid.js";
@@ -28,7 +28,13 @@ export function PopularContentGrid({ query, window, onWindowChange, windows = WI
   const [own, setOwn] = useState<FeaturedWindow>(windows[0] ?? "week");
   const current: PopularWindow = window ?? own;
   const selected = (windows as readonly string[]).includes(current) ? current : "custom";
-  if (!kinds?.signals || !windows.length) return null;
+  // Read beside the content model, not after it: the model only decides whether the grid shows.
+  const q = useMemo(
+    () => (windows.length ? popularQuery(current, { ...query, summary: query.summary ?? true, limit: query.limit ?? p.pageSize, mode: cardListMode(p.locked, query.mode) }) : null),
+    [windows.length, current, query, p.pageSize, p.locked],
+  );
+  const list = useContents(kinds && !kinds.signals ? null : q, { client: p.client });
+  if (!kinds?.signals || !q) return null;
   return (
     <ContentKitUiRoot appearance={p.appearance} className={cn("grid gap-4 text-sm", p.className)} data-ckui="popular-grid">
       <Tabs
@@ -49,17 +55,15 @@ export function PopularContentGrid({ query, window, onWindowChange, windows = WI
           ))}
         </TabsList>
         <TabsContent value={selected}>
-          <PopularGrid {...p} query={query} window={current} />
+          <PopularGrid {...p} query={query} q={q} list={list} window={current} />
         </TabsContent>
       </Tabs>
     </ContentKitUiRoot>
   );
 }
 
-function PopularGrid({ query, window, ...p }: CardListProps & { query: PopularQuery; window: PopularWindow }) {
+function PopularGrid({ query, q, list, window, ...p }: CardListProps & { query: PopularQuery; q: ContentQuery; list: UseContents; window: PopularWindow }) {
   const m = useMessages();
-  const q = useMemo(() => popularQuery(window, { ...query, summary: query.summary ?? true, limit: query.limit ?? p.pageSize, mode: cardListMode(p.locked, query.mode) }), [window, query, p.pageSize, p.locked]);
-  const list = useContents(q, { client: p.client });
   const snapshot = list.popularity;
   const featured = (WINDOWS as readonly string[]).includes(window);
   return (

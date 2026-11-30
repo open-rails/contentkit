@@ -63,8 +63,8 @@ export interface ImageCropDialogProps {
   className?: string;
 }
 
-/** Pan, zoom (slider, wheel, pinch, keyboard), rotate and confirm a fixed-aspect edit. */
-export function ImageCropDialog(p: ImageCropDialogProps) {
+/** ImageCropDialog's body, loaded when a dialog first opens. */
+export function ImageCropPanel(p: ImageCropDialogProps) {
   const { t } = useMessages();
   const busy = !!p.busy;
   return (
