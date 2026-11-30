@@ -45,9 +45,9 @@ CK-API-049	GET	/v1/global-comment-bans/{user}	staff	root:comments:ban	included-c
 CK-API-050	PUT	/v1/global-comment-bans/{user}	staff	root:comments:ban	included-critical functionality and security
 CK-API-051	DELETE	/v1/global-comment-bans/{user}	staff	root:comments:ban	included-critical functionality and security
 CK-API-052	GET	/v1/channels/{id}/held-comments	person		included-critical functionality and security
-CK-API-053	GET	/v1/channels/{id}/comment-bans	person		included-critical functionality and security
-CK-API-054	PUT	/v1/channels/{id}/comment-bans/{user}	person		included-critical functionality and security
-CK-API-055	DELETE	/v1/channels/{id}/comment-bans/{user}	person		included-critical functionality and security
+CK-API-053	GET	/v1/channels/{id}/comment-bans	editor	root:comments:ban	included-critical functionality and security
+CK-API-054	PUT	/v1/channels/{id}/comment-bans/{user}	editor	root:comments:ban	included-critical functionality and security
+CK-API-055	DELETE	/v1/channels/{id}/comment-bans/{user}	editor	root:comments:ban	included-critical functionality and security
 CK-API-056	GET	/v1/contents/{id}/can-comment	public		included-critical functionality and security
 CK-API-058	GET	/v1/moderation/held	staff	root:moderation:review	included-critical functionality and security
 CK-API-059	POST	/v1/moderation/{kind}/{id}/resolve	staff	root:moderation:review	included-critical functionality and security

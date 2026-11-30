@@ -70,16 +70,18 @@ func (rt *Runtime) checkCommentBan(ctx context.Context, userID string, res resol
 	return &content.BannedError{BanNotice: n}
 }
 
-// banCommenter bans (or re-bans, replacing the current ban) userID in scope.
-// The routes authorize who may ban which scope.
-func (rt *Runtime) banCommenter(ctx context.Context, by, scope, userID string, in content.BanInput) (content.CommentBan, error) {
+// banCommenter bans (or re-bans, replacing the current ban) userID in scope,
+// recorded as banned by the actor: a person, an application or the host. The
+// routes authorize who may ban which scope.
+func (rt *Runtime) banCommenter(ctx context.Context, actor access.Actor, scope, userID string, in content.BanInput) (content.CommentBan, error) {
 	userID = strings.TrimSpace(userID)
 	if userID == "" || len(userID) > maxBanUserID {
 		return content.CommentBan{}, badRequest("invalid user id")
 	}
-	if userID == by {
+	if self := actor.AccountID(); self != "" && userID == self {
 		return content.CommentBan{}, badRequest("you cannot ban yourself")
 	}
+	by := actor.ID
 	reason := strings.TrimSpace(in.Reason)
 	if utf8.RuneCountInString(reason) > maxBanReason {
 		return content.CommentBan{}, badRequest("reason exceeds %d characters", maxBanReason)
@@ -240,19 +242,18 @@ var userBanRoutes = []httpapi.Route[*Runtime]{
 		Serve: func(rt *Runtime) http.HandlerFunc { return rt.handleLiftBan(true) }},
 }
 
-// banScope authorizes the caller for one scope: the global scope needs
-// root:comments:ban; the owner scope is the caller's own.
+// banScope authorizes the caller for one scope: the global scope by
+// root:comments:ban alone, whoever holds it (staff, an application, the
+// host); the owner scope is a member's own.
 func (rt *Runtime) banScope(ctx context.Context, global bool) (access.Actor, string, error) {
-	actor, err := rt.requireActor(ctx)
-	if err != nil {
-		return access.Actor{}, "", err
-	}
 	if !global {
-		if !actor.Member() {
-			return access.Actor{}, "", errForbidden
+		actor, err := rt.requireActor(ctx)
+		if err != nil {
+			return access.Actor{}, "", err
 		}
 		return actor, OwnerScope(actor.AccountID()), nil
 	}
+	actor := rt.actor(ctx)
 	if err := rt.requirePerm(ctx, actor, access.CommentsBan); err != nil {
 		return access.Actor{}, "", err
 	}
@@ -304,7 +305,7 @@ func (rt *Runtime) handleBan(global bool) http.HandlerFunc {
 				return
 			}
 		}
-		b, err := rt.banCommenter(req.Context(), actor.ID, scope, req.PathValue("user"), in)
+		b, err := rt.banCommenter(req.Context(), actor, scope, req.PathValue("user"), in)
 		if err != nil {
 			writeErr(w, err)
 			return

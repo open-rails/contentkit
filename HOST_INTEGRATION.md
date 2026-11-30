@@ -678,8 +678,8 @@ reactions, favorites or votes. Scopes:
 
 - `owner:<id>`: content whose resolver `Owner` is `<id>`; managed by that
   owner, any signed-in user, over their own scope only.
-- `global`: the whole tenant; managed by holders of `root:comments:ban` (an
-  operator permission, e.g. AuthKit `root:comments:ban`), over that scope only.
+- `group:<id>`: a channel and the content it owns (`/channels/{id}/comment-bans...`); managed by holders of `root:comments:ban` and the channel's comment moderators.
+- `global`: the whole tenant; managed by holders of `root:comments:ban`, a person or an application (`Engine.Client()` holds every permission), over that scope only.
 
 | Route | Scope | Result |
 |---|---|---|
@@ -692,7 +692,7 @@ reactions, favorites or votes. Scopes:
 `until` is optional (absent: until lifted) and must be in the future; an
 expired ban stays listed with `expired: true` until lifted or replaced.
 `CommentBan` carries `user_id`, `user` (Authors), `scope`,
-`reason`, `until`, `banned_by`, `banned_at` and `expired`. A banned write is
+`reason`, `until`, `banned_by` (the person or application that set it, `contentkit` for `Engine.Client()`), `banned_at` and `expired`. A banned write is
 `403 comment_banned` with `ban: {scope, reason, until}` (never who banned);
 when both scopes apply it reports the one lasting longer
 (`*content.BannedError`, `errors.Is(err, content.ErrCommentBanned)`). Anonymous

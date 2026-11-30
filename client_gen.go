@@ -792,21 +792,21 @@ func (q GetChannelCommentBansQuery) values() url.Values {
 	return v
 }
 
-// GetChannelCommentBans is GET /v1/channels/{id}/comment-bans (person). The bans on commenting on a user-owned group and the content it owns, newest first, expired ones included: for root:comments:ban holders and the group's comment moderators.
+// GetChannelCommentBans is GET /v1/channels/{id}/comment-bans (editor). The bans on commenting on a user-owned group and the content it owns, newest first, expired ones included: for root:comments:ban holders and the group's comment moderators.
 func (c *Client) GetChannelCommentBans(ctx context.Context, id string, q GetChannelCommentBansQuery) ([]content.CommentBan, error) {
 	var out []content.CommentBan
 	err := c.call(ctx, http.MethodGet, expand("/v1/channels/{id}/comment-bans", "{id}", url.PathEscape(id)), q.values(), nil, &out)
 	return out, err
 }
 
-// PutChannelCommentBan is PUT /v1/channels/{id}/comment-bans/{user} (person). Bans a user from commenting on a user-owned group and the content it owns, or replaces the ban: for root:comments:ban holders and the group's comment moderators.
+// PutChannelCommentBan is PUT /v1/channels/{id}/comment-bans/{user} (editor). Bans a user from commenting on a user-owned group and the content it owns, or replaces the ban: for root:comments:ban holders and the group's comment moderators.
 func (c *Client) PutChannelCommentBan(ctx context.Context, id string, user string, body content.BanInput) (content.CommentBan, error) {
 	var out content.CommentBan
 	err := c.call(ctx, http.MethodPut, expand("/v1/channels/{id}/comment-bans/{user}", "{id}", url.PathEscape(id), "{user}", url.PathEscape(user)), nil, body, &out)
 	return out, err
 }
 
-// DeleteChannelCommentBan is DELETE /v1/channels/{id}/comment-bans/{user} (person). Lifts a user's ban on a user-owned group and its content.
+// DeleteChannelCommentBan is DELETE /v1/channels/{id}/comment-bans/{user} (editor). Lifts a user's ban on a user-owned group and its content.
 func (c *Client) DeleteChannelCommentBan(ctx context.Context, id string, user string) error {
 	return c.call(ctx, http.MethodDelete, expand("/v1/channels/{id}/comment-bans/{user}", "{id}", url.PathEscape(id), "{user}", url.PathEscape(user)), nil, nil, nil)
 }
