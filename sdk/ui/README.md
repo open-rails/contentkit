@@ -18,10 +18,18 @@ pnpm add @openrails/contentkit-ui@X.Y.Z
 | `@openrails/contentkit-ui/urls` | content codes, `[/{lang}]/{route}/{CODE}[/{slug}]` paths, `canonical` | nothing |
 | `@openrails/contentkit-ui/editor` | `RichTextEditor`, `richTextEditor` (ContentManager's body editor) | the optional peers `@tiptap/core`, `@tiptap/pm`, `@tiptap/react`, `@tiptap/starter-kit`, `@tiptap/extension-image`, `@tiptap/extensions` (3.31+) |
 | `@openrails/contentkit-ui/locales/{de,es,ja,ko,zh}` | message bundles (English is built in) | |
-| `@openrails/contentkit-ui/styles.css` | the stylesheet, scoped under `.ckui` (the root entry also installs it) | |
+| `@openrails/contentkit-ui/styles.css` | the stylesheet, scoped under `.ckui`; import it once | |
 
 `react` and `react-dom` are optional peers, so `/client` and `/urls` work
-without React. hls.js loads on first play; the cropper, the release-date calendar and upload hashing load when first used.
+without React. hls.js loads on first play; the cropper, the release-date calendar and upload hashing load when first used. Admin flows bring their own English; public pages never carry it.
+
+The components need the stylesheet, a file the browser caches apart from the JavaScript. Import it once, in the host's entry:
+
+```ts
+import "@openrails/contentkit-ui/styles.css";
+```
+
+A read the hooks share is kept 30 seconds after the last component showing it unmounts (at most 64 of them), so going back shows it at once; a change through the client drops it.
 
 ## Client and providers
 
@@ -772,9 +780,10 @@ and language. An added version begins empty and receives explicit uploads.
 
 `Content.title`, `Content.body` and other display fields are read-only projections
 of `selected_version_id`. Editors use `version.text`; there is no parent text
-map or sibling body fallback. `useContentDetail` retains the visible edition index
-for navigation while resolving text and image URLs from the exact selected
-edition. Inline images resolve only against that edition's
+map or sibling body fallback. `useContentDetail` reads the item once with the
+page's `?v=` (`GET /contents/{id}?v=`): the server selects that edition when the
+reader sees it live or edits it, else the language's default, and returns its
+text and image URLs beside every live version for navigation. Inline images resolve only against that edition's
 media. A host using `title_policy: original_and_version` displays that version's
 localized title or its own original title, never another version's title.
 
@@ -1246,7 +1255,9 @@ Every chapter shares its version's access policy. Publication moves the selected
 files from that version's `internal` area into `public` or `private`; one item
 token opens its private folder and never a sibling version. Reader plans expose
 completed chapters and an optional `next_release_at` observation hint, without
-revealing future file paths. A due hint triggers another read, not local access;
+revealing future file paths.
+
+A gallery page reads its plan beside its detail: `useReaderPlan(code or id, { version, language })` reads `GET /contents/{id}/reader`, which opens the version `useContentDetail` with the same `?v=` and language shows, and signs the first page window itself (`plan.read`: every rendition of the first open pages, at most 64 files). `usePlanRead(plan, { paths })` answers like `useMediaRead` but reads only the paths the plan did not sign, so the first images need no request after the plan; `useSegmentPages(plan, segment, rendition)` uses it. Opening a gallery from its code takes one round trip before the first page image, not four. A due hint triggers another read, not local access;
 while it stays overdue, `useReaderPlan` backs off (2.5 s doubling to a minute) and stops after about two and a half minutes. A pending plan, or one whose pages or previews have no `id` yet, is read again at the same back-off until it settles, and this client's own `media.committed` / `media.processed` changes for the version re-read it at once: hosts need no poll of their own. A failed read is retried at 5 s doubling to 5 minutes, never sooner than `Retry-After`, about a quarter of an hour in all. Nothing is read while the tab is hidden or offline; showing it again resumes.
 
 The bulk upload queue retains the exact commit batch until the server confirms

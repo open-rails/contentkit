@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useMemo } from "react";
 import type { ContentKitClient } from "../client/client.js";
 import type { ContentKitError } from "../client/errors.js";
 import type { Content, Decision, Version } from "../client/generated/wire.js";
@@ -39,7 +39,7 @@ export interface UseContentDetail {
   content: Content | null;
   /** Live versions, first first. */
   versions: Version[];
-  /** The version shown: the one asked for (?v=) when live, else the language's default. */
+  /** The version shown: the one asked for (?v=) when the reader sees it live or edits it, else the language's default. */
   version: Version | null;
   /** The shown version's access decision: allowed, what is sold, previews. */
   decision: Decision | null;
@@ -60,39 +60,31 @@ export interface ContentDetailOptions {
 }
 
 /**
- * A content page's data: text in the reader's language, live versions with
- * their segments and access decisions, groups, attributes and the version to show.
+ * A content page's data in one read: text in the reader's language, live
+ * versions with their segments and access decisions, groups, attributes and
+ * the version to show, whose text, cover and verdict the item carries.
  */
 export function useContentDetail(id: string | null | undefined, o: ContentDetailOptions = {}): UseContentDetail {
   const { client, store, scope, language: provided } = useContentScope(o.client);
   const language = o.language ?? provided;
   const [param] = useVersionParam({ location: o.location });
-  const selected = o.version === undefined ? param : o.version;
-  const key = id ? keyOf("content-detail", scope, id, language) : null;
-  const r = useResource<Content>(store, key, { type: "content-detail", id: id ?? undefined }, (s) => client.contents.get(id!, language, s));
-  const parent = r.data ?? null;
-  const versions = useMemo(() => liveVersions(parent), [parent]);
-  const picked = findVersion(versions, selected) ?? defaultVersion(parent, language);
-  const exact = !!picked && picked.id !== parent?.selected_version_id;
-  const editionKey = exact ? keyOf("version-detail", scope, picked.id, language) : null;
-  const edition = useResource<Content>(store, editionKey, { type: "content-detail", id: id ?? undefined },
-    (signal) => client.contents.getByVersion(picked!.id, language, signal));
-  // The parent supplies the visible edition index. Text and image URLs must
-  // come from the exact selected edition, never a sibling's projection.
-  const content = exact ? edition.data ?? null : parent;
-  const reloadParent = r.reload, reloadEdition = edition.reload;
-  const reload = useCallback(() => { reloadParent(); if (exact) reloadEdition(); }, [reloadParent, reloadEdition, exact]);
+  const selected = (o.version === undefined ? param : o.version) || null;
+  const key = id ? keyOf("content-detail", scope, id, language, selected) : null;
+  const r = useResource<Content>(store, key, { type: "content-detail", id: id ?? undefined }, (s) => client.contents.get(id!, { language, version: selected }, s));
+  const content = r.data ?? null;
+  const versions = useMemo(() => liveVersions(content), [content]);
+  const { loading, loaded, error, reload } = r;
   return useMemo(() => {
-    const version = exact ? content?.versions.find((v) => v.id === picked?.id) ?? null : picked;
+    const version = content?.versions.find((v) => v.id === content.selected_version_id) ?? defaultVersion(content, language);
     return {
       content,
       versions,
       version,
       decision: version?.decision ?? content?.decision ?? null,
       languages: [...new Set(versions.flatMap((v) => v.languages))],
-      loading: !!key && (r.loading || !r.loaded || exact && (edition.loading || !edition.loaded)),
-      error: r.error ?? (exact ? edition.error : undefined),
+      loading: !!key && (loading || !loaded),
+      error,
       reload,
     };
-  }, [content, versions, picked, exact, key, r.loading, r.loaded, r.error, edition.loading, edition.loaded, edition.error, reload]);
+  }, [content, versions, language, key, loading, loaded, error, reload]);
 }

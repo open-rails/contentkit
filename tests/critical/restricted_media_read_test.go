@@ -121,7 +121,7 @@ func TestRestrictedMediaReadIsNotEditAuthority(t *testing.T) {
 	if response.StatusCode != 404 {
 		t.Fatal("item folder token opened unreleased preparation")
 	}
-	planResponse, err := reader.GetContentVersionReader(t.Context(), ref.ID, ref.Version)
+	planResponse, err := reader.GetContentReader(t.Context(), ref.ID, ck.GetContentReaderQuery{V: ref.Version})
 	must(t, err)
 	var plan versions.ReaderPlan
 	must(t, json.Unmarshal(planResponse.Body, &plan))
@@ -159,6 +159,6 @@ func TestRestrictedMediaReadIsNotEditAuthority(t *testing.T) {
 	requireError(t, err, 404, "not_found")
 	_, err = reader.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true})
 	requireError(t, err, 404, "not_found")
-	_, err = reader.GetContentVersionReader(t.Context(), ref.ID, ref.Version)
+	_, err = reader.GetContentReader(t.Context(), ref.ID, ck.GetContentReaderQuery{V: ref.Version})
 	requireError(t, err, 404, "not_found")
 }

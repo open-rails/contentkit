@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	catalog "github.com/open-rails/contentkit/catalog"
+	"github.com/open-rails/contentkit/internal/urlstore"
 )
 
 var (
@@ -48,6 +49,22 @@ func DefaultVersion(vs []catalog.Version, language string) *catalog.Version {
 		}
 	}
 	return best
+}
+
+// pickVersion is the version a viewer opens among vs: prefer (a version id or
+// code, the page's ?v=) when it is undeleted and live, or the viewer edits or
+// inspects it; else DefaultVersion. asked reports prefer chose it.
+func pickVersion(vs []catalog.Version, language, prefer string, privileged bool) (picked *catalog.Version, asked bool) {
+	if prefer != "" {
+		code, _ := urlstore.ParseVersionCode(prefer)
+		for i := range vs {
+			v := &vs[i]
+			if (v.ID == prefer || code != "" && v.Code == string(code)) && v.State != "deleted" && (v.Live || privileged) {
+				return v, true
+			}
+		}
+	}
+	return DefaultVersion(vs, language), false
 }
 
 var imageRefRe = regexp.MustCompile(catalog.ImageScheme + `(i-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})`)

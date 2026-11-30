@@ -1,11 +1,16 @@
 import { createContext, useContext, useMemo } from "react";
-import { createTranslator, defaultMessages, type Translator } from "./messages.js";
+import { createTranslator, defaultMessages, type ContentKitUiMessageBundle, type Translator } from "./messages.js";
 
 export const MessagesContext = createContext<Translator>(createTranslator(defaultMessages));
 
-/** English defaults when rendered outside a `ContentKitUiProvider`. */
-export function useMessages(): Translator {
-  return useContext(MessagesContext);
+/**
+ * The UI's translator; English defaults outside a `ContentKitUiProvider`.
+ * words (a module constant) adds the admin namespaces a module shows as
+ * English defaults under the provider's messages.
+ */
+export function useMessages(words?: ContentKitUiMessageBundle): Translator {
+  const m = useContext(MessagesContext);
+  return words ? m.with(words) : m;
 }
 
 /** A language's name in the UI's language ("ja" → "Japanese"). */

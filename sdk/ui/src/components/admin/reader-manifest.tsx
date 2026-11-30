@@ -18,6 +18,10 @@ import { EditorSaveContext, useEditorSaveTask } from "../content/editor-save.js"
 import { useDraft } from "../../react/use-draft.js";
 import { LoadFailed, Rows } from "./shell.js";
 import { ALL_EDITOR_FILES, AudioPreview, editorMedia, PagePicker, type PlanMedia } from "./page-picker.js";
+import { readerManifest } from "../../locales/admin/en.js";
+
+// The admin namespaces this module shows, as English defaults.
+const WORDS = { ...readerManifest };
 
 export interface ReaderManifestEditorProps {
   /** The content's kind, which addresses the version's media item. */
@@ -64,7 +68,7 @@ const shown = (n: number | undefined) => (n === undefined || Number.isNaN(n) ? "
  * auto-advance default. Page order is the version's media order.
  */
 export function ReaderManifestEditor({ kind, content, version, client: own, onError, className, appearance, heading = true }: ReaderManifestEditorProps) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const coordinated = useContext(EditorSaveContext) !== null;
   const client = useContentKitClient(own);
   const read = useMediaRead({ kind, id: content, version }, { editor: true, window: ALL_EDITOR_FILES, client });
@@ -196,7 +200,7 @@ function Entity({ title, help, add, disabled, onAdd, extra, children }: { title:
 }
 
 function Defaults({ meta, edit }: { meta: ReaderMeta; edit: (fn: (m: ReaderMeta) => ReaderMeta) => void }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const id = useId();
   const auto = meta.defaults?.auto_advance_seconds;
   return (
@@ -226,13 +230,13 @@ function NameSelect({ label, value, names, onChange }: { label: string; value: s
 }
 
 function Place({ label, value, media, anchors, none, onChange }: { label: string; value: string; media: PlanMedia; anchors: readonly string[]; none?: string; onChange: (v: string) => void }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const extras = [...(none !== undefined ? [{ value: NONE, label: none }] : []), ...anchors.map((a) => ({ value: `anchor:${a}`, label: t("readerManifest.anchorNamed", { id: a }) }))];
   return <PagePicker label={label} pages={media.pages} value={value} extras={extras} onChange={onChange} />;
 }
 
 function Remove({ label, onRemove }: { label: string; onRemove: () => void }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   return (
     <Button type="button" size="sm" variant="ghost" aria-label={label} onClick={onRemove}>
       {t("common.remove")}
@@ -241,7 +245,7 @@ function Remove({ label, onRemove }: { label: string; onRemove: () => void }) {
 }
 
 function AnchorRow({ index, anchor: a, media, problems, onChange, onRemove }: { index: number; anchor: Anchor; media: PlanMedia; problems: ReaderMetaProblem[]; onChange: (a: Anchor) => void; onRemove: () => void }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const n = index + 1;
   return (
     <div className="flex flex-wrap items-center gap-2" data-ckui="reader-anchor">
@@ -258,7 +262,7 @@ function AnchorRow({ index, anchor: a, media, problems, onChange, onRemove }: { 
 }
 
 function ForegroundRow({ index, cue: c, names, media, anchors, problems, onChange, onRemove }: { index: number; cue: ForegroundCue; names: ReaderNames; media: PlanMedia; problems: ReaderMetaProblem[]; anchors: readonly string[]; onChange: (c: ForegroundCue) => void; onRemove: () => void }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const n = index + 1;
   return (
     <div className="flex flex-wrap items-center gap-2" data-ckui="reader-foreground">
@@ -272,7 +276,7 @@ function ForegroundRow({ index, cue: c, names, media, anchors, problems, onChang
 }
 
 function BackgroundRow({ index, cue: c, names, media, anchors, problems, onChange, onRemove }: { index: number; cue: BackgroundCue; names: ReaderNames; media: PlanMedia; problems: ReaderMetaProblem[]; anchors: readonly string[]; onChange: (c: BackgroundCue) => void; onRemove: () => void }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const n = index + 1;
   const from = fromPlace(placeOf(c.from_page, c.from_anchor));
   const to = fromPlace(placeOf(c.to_page, c.to_anchor));
@@ -298,7 +302,7 @@ function BackgroundRow({ index, cue: c, names, media, anchors, problems, onChang
 }
 
 function MatchReport({ match }: { match: AudioMatch & { replaced: number } }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   return (
     <div className="grid gap-1 rounded-md bg-muted p-2 text-xs" role="status">
       <p>
@@ -313,7 +317,7 @@ function MatchReport({ match }: { match: AudioMatch & { replaced: number } }) {
 
 /** A row's or the defaults' problems, beside what they are about. */
 function Problems({ problems }: { problems: ReaderMetaProblem[] }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   if (!problems.length) return null;
   const where = (p: ReaderMetaProblem) => t(`readerManifest.at_${p.at}`, { n: p.index + 1 });
   return (

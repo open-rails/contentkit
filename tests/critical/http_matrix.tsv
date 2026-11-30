@@ -115,7 +115,7 @@ CK-API-125	PUT	/v1/contents/{id}/versions/{vid}/entities	staff	root:entities:wri
 CK-API-132	GET	/v1/contents/{id}/versions/{version}/page-notices	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
 CK-API-133	POST	/v1/contents/{id}/versions/{version}/page-notices/{notice}/dismiss	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
 CK-API-134	POST	/v1/contents/{id}/versions/{version}/page-notices/{notice}/restore	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
-CK-API-135	GET	/v1/contents/{id}/versions/{version}/reader	public		partial-security-only; positive/full functionality deferred P1
+CK-API-135	GET	/v1/contents/{id}/reader	public		partial-security-only; positive/full functionality deferred P1
 CK-API-136	PUT	/v1/contents/{id}/versions/{version}/reader	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
 CK-API-138	GET	/v1/contents/{id}/versions/{version}/download	public		included-critical functionality and security
 CK-API-139	GET	/v1/contents/{id}/versions/{version}/archive	public		included-critical functionality and security

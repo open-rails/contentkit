@@ -15,6 +15,10 @@ import { Button } from "#ckui/ui/button";
 import { ErrorLine } from "../social/parts.js";
 import { MediaProcessingPanel } from "../media-processing-panel.js";
 import { AdminRoot, type AdminFlowProps } from "./shell.js";
+import { mediaPanel, uploadQueue } from "../../locales/admin/en.js";
+
+// The admin namespaces this module shows, as English defaults.
+const WORDS = { ...mediaPanel, ...uploadQueue };
 
 export interface UploadQueueProps extends AdminFlowProps {
   /** Makes the host's item for a file (e.g. a video record) and resolves with its ref; once per file, a reload included. */
@@ -117,7 +121,7 @@ function ScopedQueue(p: Inner) {
 }
 
 function Queue({ client, createItem, path = "source", target: place, accept, concurrency = 2, onUploaded, onOpen, storageKey, onError }: Inner) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const report = useErrorReporter(onError);
   const guarded = useGuarded();

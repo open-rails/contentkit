@@ -3,9 +3,14 @@ package versionstore
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"maps"
+	"net/http"
+	"slices"
 	"time"
 
 	"github.com/open-rails/contentkit/access"
+	"github.com/open-rails/contentkit/internal/gate"
 	mediastore "github.com/open-rails/contentkit/internal/mediastore"
 	"github.com/open-rails/contentkit/internal/resolve"
 	"github.com/open-rails/contentkit/kinds"
@@ -248,4 +253,45 @@ func planDirectories(m *mediastore.Manifest, pages []page) []versions.PlanDirect
 		out = append(out, versions.PlanDirectory{ID: d.ID, Name: d.Name, Parent: d.Parent, Start: start, End: end})
 	}
 	return out
+}
+
+// signFirstWindow embeds in plan the signed read of its first window: every
+// rendition of its first open pages, at most versions.FirstWindow files. A
+// refused or failed grant leaves it out; the client reads the item then.
+func (s *Service) signFirstWindow(r *http.Request, log *slog.Logger, plan *versions.ReaderPlan) {
+	if s.m.Reader == nil {
+		return
+	}
+	var item *media.RefBody
+	var paths []string
+pages:
+	for _, seg := range plan.Segments {
+		if seg.Locked || seg.Inspection || seg.Item == nil {
+			continue
+		}
+		for _, p := range seg.Pages {
+			files := slices.Sorted(maps.Values(p.Files))
+			if len(paths)+len(files) > versions.FirstWindow {
+				break pages
+			}
+			item, paths = seg.Item, append(paths, files...)
+		}
+	}
+	if item == nil {
+		return
+	}
+	ref, err := s.reg.VersionRef(item.Kind, item.ID, item.Version)
+	if err != nil {
+		return
+	}
+	read, err := s.m.Reader.ReadIssued(r, log, ref, gate.Actor(r.Context()), media.ReadOptions{Paths: paths})
+	if err != nil {
+		log.WarnContext(r.Context(), "versions: reader plan without its first window", "content", plan.Content, "version", plan.Version, "error", err)
+		return
+	}
+	read.Files = slices.DeleteFunc(read.Files, func(f media.FileInfo) bool { return f.URL == "" })
+	read.Total, read.Offset, read.Limit = len(read.Files), 0, len(read.Files)
+	if len(read.Files) > 0 {
+		plan.Read = read
+	}
 }

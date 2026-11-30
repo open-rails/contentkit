@@ -49,6 +49,8 @@ interface Slot {
   /** When the latest fetch started, and the trailing fetch a burst of changes still owes. */
   started?: number;
   again?: ReturnType<typeof setTimeout>;
+  /** Kept after the last hook left, until this fires (KEEP). */
+  idle?: ReturnType<typeof setTimeout>;
 }
 
 interface Binding {
@@ -62,6 +64,18 @@ const IDLE: Resource<never> = { data: undefined, loading: false, loaded: false }
 
 /** Refetches driven by a burst of change events (one per page) are at least this far apart (ms). */
 const CHANGE_GAP = 1000;
+
+/** A settled read is kept this long after the last hook showing it leaves (ms): going back shows it at once. */
+export const KEEP = 30_000;
+/** At most this many reads are kept with no hook showing them; the oldest goes first. */
+export const MAX_KEPT = 64;
+
+/** A reader plan slot shows content's version: its plan says so, or, while it has none, its key names the content. */
+const planOf = (t: Tag, data: unknown, content: string, version?: string) => {
+  if (t.type !== "reader-plan") return false;
+  const plan = data as { content_id?: string; version_id?: string } | undefined;
+  return plan?.version_id ? plan.content_id === content && plan.version_id === version : t.id === content;
+};
 
 /**
  * The content reads hooks share, per client: one request per key while any
@@ -85,6 +99,8 @@ function mapList<T>(data: unknown, fn: (list: T[]) => T[]): unknown {
 
 export class ResourceStore {
   private readonly slots = new Map<string, Slot>();
+  /** Kept slots no hook shows, oldest first. */
+  private readonly kept = new Set<string>();
   // Tokens must remain unique when a scope leaves and its slots are recreated.
   private version = 0;
 
@@ -96,18 +112,34 @@ export class ResourceStore {
     let s = this.slots.get(key);
     if (!s) this.slots.set(key, (s = { tag, listeners: new Set(), bindings: new Map(), entry: IDLE, version: 0, readVersion: ++this.version }));
     const slot = s;
+    clearTimeout(slot.idle);
+    slot.idle = undefined;
+    this.kept.delete(key);
     slot.listeners.add(listener);
     return () => {
       slot.listeners.delete(listener);
-      // Kept across a StrictMode remount; dropped once no hook shows it.
+      // Kept across a StrictMode remount; once no hook shows it, a settled
+      // read is kept KEEP ms (at most MAX_KEPT of them), any other dropped.
       queueMicrotask(() => {
         if (slot.listeners.size || this.slots.get(key) !== slot) return;
-        clearTimeout(slot.again);
-        slot.ctl?.abort();
-        slot.moreCtl?.abort();
-        this.slots.delete(key);
+        if (!slot.entry.loaded || slot.entry.error || slot.ctl || slot.moreCtl || slot.again) return this.drop(key);
+        slot.idle = setTimeout(() => this.drop(key), KEEP);
+        this.kept.add(key);
+        if (this.kept.size > MAX_KEPT) this.drop(this.kept.values().next().value!);
       });
     };
+  }
+
+  /** Forgets key: its fetches stop and the next hook reads it again. */
+  private drop(key: string): void {
+    const s = this.slots.get(key);
+    this.kept.delete(key);
+    if (!s || s.listeners.size) return;
+    clearTimeout(s.again);
+    clearTimeout(s.idle);
+    s.ctl?.abort();
+    s.moreCtl?.abort();
+    this.slots.delete(key);
   }
 
   snapshot<T>(key: string): Resource<T> {
@@ -210,9 +242,13 @@ export class ResourceStore {
     }
   }
 
-  /** Refetches every shown slot whose tag matches. */
-  invalidate(match: (tag: Tag) => boolean): void {
-    for (const [key, s] of this.slots) if (match(s.tag) && s.listeners.size) this.load(key, true);
+  /** Refetches every shown slot whose tag (or data) matches; a kept one is dropped. */
+  invalidate(match: (tag: Tag, data: unknown) => boolean): void {
+    for (const [key, s] of this.slots) {
+      if (!match(s.tag, s.entry.data)) continue;
+      if (s.listeners.size) this.load(key, true);
+      else this.drop(key);
+    }
   }
 
   /**
@@ -222,7 +258,8 @@ export class ResourceStore {
    */
   reloadChanged(key: string): void {
     const s = this.slots.get(key);
-    if (!s?.listeners.size) return;
+    if (s && !s.listeners.size) return this.drop(key);
+    if (!s) return;
     const wait = s.ctl ? CHANGE_GAP : (s.started ?? 0) + CHANGE_GAP - Date.now();
     if (wait <= 0) return this.load(key, true);
     s.again ??= setTimeout(() => {
@@ -233,8 +270,8 @@ export class ResourceStore {
   }
 
   private apply(c: ContentKitChange, scope: string | null): void {
-    const changed = (match: (tag: Tag) => boolean) => {
-      for (const [key, s] of this.slots) if (match(s.tag)) this.reloadChanged(key);
+    const changed = (match: (tag: Tag, data: unknown) => boolean) => {
+      for (const [key, s] of this.slots) if (match(s.tag, s.entry.data)) this.reloadChanged(key);
     };
     const patch = <T>(match: (tag: Tag) => boolean, fn: (data: T) => T) => {
       this.patch<T>((t) => match(t) && (t.readScope ?? "{}") === scope, fn);
@@ -266,7 +303,7 @@ export class ResourceStore {
       case "media.committed":
       case "media.processed":
         // A version's plan lists its pages and their identities as processing settles them.
-        changed((t) => (t.type === "page-notices" || t.type === "reader-plan") && t.id === c.ref.version);
+        changed((t, data) => (t.type === "page-notices" && t.id === c.ref.version) || planOf(t, data, c.ref.id, c.ref.version));
         break;
       case "comment.created": {
         const parent = c.comment.reply_to_id;
@@ -386,7 +423,7 @@ export class ResourceStore {
         this.invalidate((t) => t.type === "moderation-rules" && t.scope === c.rules);
         break;
       case "reader.changed":
-        this.invalidate((t) => t.type === "reader-plan" && t.id === c.version);
+        this.invalidate((t, data) => planOf(t, data, c.content, c.version));
         changed((t) => t.type === "page-notices" && t.id === c.version);
         break;
       case "moderation.resolved":

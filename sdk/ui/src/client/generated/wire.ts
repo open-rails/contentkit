@@ -214,6 +214,7 @@ export interface Card {
   title: string;
   language: string;
   cover: PublicRendition[];
+  fallback_cover?: PublicRendition[];
   version: CardVersion;
   entities: Record<string, Chip[]>;
   channel?: ChannelCard;
@@ -1799,6 +1800,7 @@ export interface ReaderPlan {
   reader?: ReaderMeta;
   expires?: number;
   directories: PlanDirectory[];
+  read?: ReadResult;
 }
 
 export interface RecentSearch {

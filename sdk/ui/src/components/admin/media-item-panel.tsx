@@ -24,6 +24,10 @@ import { SlotImage } from "../slot-image.js";
 import { VideoPosterPicker } from "../video-poster-picker.js";
 import { ErrorLine, useAction } from "../social/parts.js";
 import { AdminRoot, LoadFailed, NoAccess, Rows, useConfirm, type AdminFlowProps } from "./shell.js";
+import { mediaPanel } from "../../locales/admin/en.js";
+
+// The admin namespaces this module shows, as English defaults.
+const WORDS = { ...mediaPanel };
 
 type Choice = string | { value: string; label: string };
 
@@ -82,7 +86,7 @@ export interface VideoMediaEditorProps extends VideoPaths {
 
 /** MediaItemPanel's body, for a host's own editor (the content manager's version media). */
 export function VideoMediaEditor({ item, client: own, source: givenSource, subtitles: givenSubtitles, poster: givenPoster, posterPreset = "poster", languages, onError }: VideoMediaEditorProps) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const client = useContentKitClient(own);
   const r = useMediaRead(item, { editor: true, client });
@@ -149,7 +153,7 @@ function duration(s?: number): string {
 }
 
 function SourceSection({ item, path, accept, video, client, onError }: { item: RefBody; path: string; accept: string; video?: FileInfo } & Inner) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const file = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const report = useErrorReporter(onError);
@@ -204,7 +208,7 @@ function SourceSection({ item, path, accept, video, client, onError }: { item: R
 }
 
 function PosterSection({ item, path, video, preset, client, onError }: { item: RefBody; path: string; video: string; preset: string } & Inner) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const [open, setOpen] = useState(false);
   const { image, reload } = usePublicImage(item, preset, { client });
   // An empty slot has no image to take its shape from; posters frame a video, so wide by default.
@@ -227,7 +231,7 @@ function PosterSection({ item, path, video, preset, client, onError }: { item: R
 }
 
 function Subtitles({ item, pattern, accept, files, languages: offered, client, onError }: { item: RefBody; pattern: string; accept?: string; files: FileInfo[]; languages?: readonly Choice[] } & Inner) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const ids = useId();
   const languages = choices(offered);
   const [lang, setLang] = useState(languages[0]?.value ?? "");

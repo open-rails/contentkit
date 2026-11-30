@@ -2,27 +2,12 @@ import type { Plugin } from "vite"
 
 import { isolateCss } from "./isolate.ts"
 
-const STYLE_ELEMENT_ID = "openrails-contentkit-ui-styles"
-
-// Installing from the entry lets hosts import components alone; the emitted
-// stylesheet stays available for SSR or manual loading.
-export function renderStyleInstaller(css: string): string {
-  return `
-const __ckuiCss = ${JSON.stringify(css)};
-if (typeof document !== "undefined") {
-  let __ckuiStyle = document.getElementById(${JSON.stringify(STYLE_ELEMENT_ID)});
-  if (!__ckuiStyle) {
-    __ckuiStyle = document.createElement("style");
-    __ckuiStyle.id = ${JSON.stringify(STYLE_ELEMENT_ID)};
-    (document.head || document.documentElement).appendChild(__ckuiStyle);
-  }
-  if (__ckuiStyle.textContent !== __ckuiCss) __ckuiStyle.textContent = __ckuiCss;
-}
-`
-}
-
-/** Isolates the emitted stylesheet and installs it from the given entries. */
-export function ckuiCssPlugin(options: { entries: string[] }): Plugin {
+/**
+ * Isolates the emitted stylesheet, dist/styles.css: hosts import it
+ * (`@openrails/contentkit-ui/styles.css`) as a file the browser caches, never
+ * a string inside the JavaScript.
+ */
+export function ckuiCssPlugin(): Plugin {
   return {
     name: "openrails-contentkit-ui-css",
     enforce: "post",
@@ -33,18 +18,7 @@ export function ckuiCssPlugin(options: { entries: string[] }): Plugin {
       if (!stylesheet || stylesheet.type !== "asset") {
         throw new Error("contentkit-ui build did not emit a stylesheet")
       }
-      const css = await isolateCss(String(stylesheet.source))
-      stylesheet.source = css
-
-      for (const item of Object.values(bundle)) {
-        if (
-          item.type === "chunk" &&
-          item.isEntry &&
-          options.entries.includes(item.name)
-        ) {
-          item.code = `${renderStyleInstaller(css)}\n${item.code}`
-        }
-      }
+      stylesheet.source = await isolateCss(String(stylesheet.source))
     },
   }
 }

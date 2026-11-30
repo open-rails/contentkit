@@ -39,9 +39,11 @@ var routes = []httpapi.Route[handler]{
 		Doc: "Editors: hides a current page notice; repeating it changes nothing.", Responses: []httpapi.Reply{httpapi.NoContent}, Errors: []string{httpapi.CodeNotFound, httpapi.CodeForbidden}}, Serve: httpapi.H(handler.dismissNotice)},
 	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/contents/{id}/versions/{version}/page-notices/{notice}/restore", Resource: "reader", Auth: httpapi.Editor, Perm: string(access.ContentWrite),
 		Doc: "Editors: puts a removed-pages notice's pages back in their original positions and clears the notice.", Responses: []httpapi.Reply{httpapi.OK(versions.PageNotices{})}, Errors: []string{httpapi.CodeInvalidRequest, httpapi.CodeNotFound, httpapi.CodeForbidden}}, Serve: httpapi.H(handler.restoreNotice)},
-	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/contents/{id}/versions/{version}/reader", Resource: "reader", Auth: httpapi.Public,
-		Doc:       "A version's reader plan: its segments with their release state, the canonical version item for released spans, the public preview pages of a locked version, playback and reader metadata. 202 while it has no current publication; 404 for a deleted version.",
-		Responses: []httpapi.Reply{httpapi.OK(versions.ReaderPlan{}), httpapi.Accepted(versions.Pending{})}},
+	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/contents/{id}/reader", Resource: "reader", Auth: httpapi.Public,
+		Doc: "The reader plan of the version a content item (id is its id or code) opens for the viewer, the one GET /contents/{id} with the same v and language selects: its segments with their release state, the canonical version item for released spans, the public preview pages of a locked version, playback and reader metadata, and the signed read of its first page window. 202 while that version has no current publication; 404 for content the viewer does not see.",
+		Query: []httpapi.Param{httpapi.Text("v", "a version id or code (the page's ?v=), opened when the viewer sees it live or edits it; else the language's default"),
+			httpapi.Text("language", "the language whose default version opens; the site's first language, then any, when it has none")},
+		Responses: []httpapi.Reply{httpapi.OK(versions.ReaderPlan{}), httpapi.Accepted(versions.Pending{})}, Errors: []string{httpapi.CodeNotFound}},
 		Serve: httpapi.H(handler.plan)},
 	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/contents/{id}/versions/{version}/reader", Resource: "reader", Auth: httpapi.Editor, Perm: string(access.ContentWrite),
 		Doc:       "Sets a version's reader metadata (editors and staff): anchors and audio cues on its pages and audio uploads.",
@@ -87,10 +89,21 @@ func target(r *http.Request) versions.Target {
 
 func (h handler) plan(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
-	plan, err := h.s.Plan(r.Context(), gate.Actor(r.Context()), target(r))
+	t, found, err := h.s.o.Editions.Edition(r, r.PathValue("id"), r.URL.Query().Get("v"))
+	if err == nil && !found {
+		err = ErrNotFound
+	}
+	var plan *versions.ReaderPlan
+	if err == nil {
+		plan, err = h.s.Plan(r.Context(), gate.Actor(r.Context()), t)
+	}
 	if err != nil {
 		h.fail(w, r, err)
 		return
+	}
+	h.s.signFirstWindow(r, h.log, plan)
+	if plan.Read != nil && plan.Read.Cookie != nil {
+		http.SetCookie(w, plan.Read.Cookie)
 	}
 	writeJSON(w, http.StatusOK, plan)
 }

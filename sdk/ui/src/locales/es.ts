@@ -23,6 +23,7 @@ export const es: ContentKitUiMessageBundle = {
     channel: "Canal",
   },
   common: {
+    typeToConfirm: "Escribe {word} para confirmar",
     cancel: "Cancelar",
     close: "Cerrar",
     save: "Guardar",

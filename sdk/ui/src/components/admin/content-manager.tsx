@@ -32,6 +32,10 @@ import { MembershipEditor } from "../entities/memberships.js";
 import { labelOf, type Labels } from "../entities/parts.js";
 import { AdminRoot, LoadFailed, NoAccess, Pager, Rows, Segmented, pageOf, useConfirm, type AdminFlowProps, type AdminRouteProps } from "./shell.js";
 import { PageHeading } from "../page-heading.js";
+import { readerEditor, pollManager, contentManager } from "../../locales/admin/en.js";
+
+// The admin namespaces this module shows, as English defaults.
+const WORDS = { ...readerEditor, ...pollManager, ...contentManager };
 
 type Choice = string | { value: string; label: string };
 
@@ -114,7 +118,7 @@ export function ContentManager({ client: own, baseUrl, auth, guard, appearance, 
 type Inner = Omit<ContentManagerProps, "client" | "baseUrl" | "auth" | "guard" | "appearance" | "className" | "language" | "messages"> & { client: ContentKitClient };
 
 function Contents({ basePath, navigation, ...p }: Inner) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const loc = useAdminLocation(basePath, navigation);
   const access = useContentManagerAccess({ client: p.client });
   const leaveGuard = useRef<(() => Promise<boolean>) | undefined>(undefined);
@@ -290,7 +294,7 @@ async function eachLimited<T>(items: readonly T[], fn: (item: T) => Promise<unkn
 }
 
 function List({ loc, open, client, kind, languages: offered, contentHref, labels, pageSize: defaultSize = 20, selectable = true, noun, onError }: Inner & { loc: AdminLocation; open: (c: Content) => void }) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const ids = useId();
   const { kinds: model } = useKinds({ client });
@@ -659,7 +663,7 @@ const dot: Record<ContentStatus, string> = { published: "bg-success", scheduled:
 
 /** A status as a coloured dot and its name. */
 function StatusDot({ status }: { status: ContentStatus }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   return (
     <span className="inline-flex items-center gap-2 text-foreground font-medium">
       <span aria-hidden className={cn("size-2 shrink-0 rounded-full", dot[status])} />
@@ -750,7 +754,7 @@ export function ContentEditor(p:ContentEditorProps){
     setSession(boundary);
   }
   const {kinds,error,reload}=useKinds({client});
-  const {t}=useMessages();
+  const {t}=useMessages(WORDS);
   if(!kinds)return error?<LoadFailed error={error} message={t("contentManager.loadFailed")} retry={reload}/>:<Rows/>;
   const props={...p,client,onCreated:(content:Content)=>{allocated.current={id:content.id,session:boundary.key};p.onCreated?.(content);}};
   if(kinds.kinds[p.kind]?.presentation==="reader")return <ReaderContentEditor key={boundary.key} {...props} model={kinds}/>;
@@ -760,7 +764,7 @@ export function ContentEditor(p:ContentEditorProps){
 
 function StandardContentEditor({ id, client: own, kind, languages: offered, renderEditor, contentHref, labels, channelId, entities, onCreated, onDeleted, onCancel, onError, management, noun }: ContentEditorProps) {
   const { client, store, scope } = useContentScope(own);
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const ids = useId();
   const languageName = useLanguageName();
@@ -785,7 +789,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
   // An exact-edition response deliberately contains only that edition. Keep
   // the parent's visible edition index for navigation and shared metadata.
   const parent = useResource<Content>(store, parentID ? keyOf("content", scope, parentID, language, undefined) : null,
-    { type: "content", id: parentID }, (signal) => client.contents.get(parentID!, language, signal));
+    { type: "content", id: parentID }, (signal) => client.contents.get(parentID!, { language }, signal));
   const whole = parent.data ?? item;
   const versionChoices = useMemo(
     () => (whole?.versions ?? []).map((v) => ({ id: v.id, languages: v.languages, label: versionLabel(v, languageName, labels) })),
@@ -1223,7 +1227,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
 
 /** How a new item will be listed, as it is typed: a cover slot, its title and summary, and when it goes live. */
 function CreatePreview({ title, description, publishAt, placeholder }: { title: string; description: string; publishAt: string; placeholder: ReactNode }) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   return (
     <div className="hidden lg:sticky lg:top-[calc(var(--ckui-sticky-top,0px)+1rem)] lg:block" aria-label={t("entityEditor.preview")} data-ckui="content-create-preview">
@@ -1248,7 +1252,7 @@ function CreatePreview({ title, description, publishAt, placeholder }: { title: 
 }
 
 function Cover({ item, src, saving, onFile }: { item: Content | null; src?: string; saving: boolean; onFile: (file: File | null) => void }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const file = useRef<HTMLInputElement>(null);
   return (
     <div className="rounded-lg border border-border bg-muted/30 p-4 grid gap-4" data-ckui="content-cover">

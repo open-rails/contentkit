@@ -15,6 +15,10 @@ import { EntityPicker, type Labels } from "../entities/parts.js";
 import { applyDraftDefaults, createDraft, uploadTarget, type BulkDraftDefaults } from "./bulk-drafts.js";
 import { UploadQueueBody } from "./upload-queue.js";
 import { AdminRoot, LoadFailed, Rows, type AdminFlowProps } from "./shell.js";
+import { readerEditor, contentManager } from "../../locales/admin/en.js";
+
+// The admin namespaces this module shows, as English defaults.
+const WORDS = { ...readerEditor, ...contentManager };
 
 type Choice = string | { value: string; label: string };
 const choices = (list: readonly Choice[], name: (code: string) => string) => list.map((c) => typeof c === "string" ? { value: c, label: name(c) } : c);
@@ -39,7 +43,7 @@ export function ContentUpload({ client: own, baseUrl, auth, guard, appearance, c
 }
 function ConfiguredUpload(props: Omit<ContentUploadBodyProps, "model">) {
   const { kinds, error, reload } = useKinds({ client: props.client });
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   if (error) return <LoadFailed error={error} message={t("contentManager.loadFailed")} retry={reload} />;
   if (!kinds) return <Rows count={2} />;
   if (!kinds.kinds[props.kind]) return null;
@@ -58,7 +62,7 @@ interface ContentUploadBodyProps {
 }
 
 export function ContentUploadBody({ client, kind, model, languages: offered, labels, defaults: initialDefaults, open, onError }: ContentUploadBodyProps) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const languageName = useLanguageName();
   const languages = choices(offered ?? model.languages, languageName);
   const spec = model.kinds[kind]!;

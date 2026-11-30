@@ -27,6 +27,10 @@ import { AttributeFields, formOf } from "./fields.js";
 import { EntityImageEditor } from "./banner.js";
 import { EntityPicker, labelOf, type EntityLike, type Labels } from "./parts.js";
 import { PageHeading } from "../page-heading.js";
+import { entitySave, contentManager } from "../../locales/admin/en.js";
+
+// The admin namespaces this module shows, as English defaults.
+const WORDS = { ...entitySave, ...contentManager };
 
 export interface EntityEditorProps {
   /** The entity edited; null creates one of `kind`. */
@@ -62,7 +66,7 @@ export interface EntityEditorProps {
  * another entity; delete and restore.
  */
 export function EntityEditor(p: EntityEditorProps) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const { kinds, loading: kindsLoading } = useKinds({ client: p.client });
   const g = useEntity(p.id, { client: p.client, management: p.management });
   const languages = p.languages ?? kinds?.languages ?? ["en"];
@@ -118,7 +122,7 @@ function addNames(names: Name[], additions: Name[]): Name[] {
 }
 
 function EditForm({ entity, spec, languages, g, onLeaveGuard, ...p }: EntityEditorProps & { entity: EntityDetail; spec: EntityKind; languages: readonly string[]; g: UseEntity }) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const offered = useMemo(() => [...new Set([...languages, ...entity.text.map((x) => x.language)])], [languages, entity.text]);
   const draft = useDraft(useMemo(() => ({
@@ -241,7 +245,7 @@ function Section({ title, children, ckui, action, note }: { title: ReactNode; ch
 }
 
 function Deleted({ entity, name, onRestore, onError }: { entity: Entity; name: string; onRestore: () => Promise<Entity>; onError?: ContentKitErrorHandler }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const restore = useAction("entity.save", onError);
   return (
     <div className="grid justify-items-start gap-2" data-ckui="entity-deleted" data-state={entity.state}>
@@ -276,7 +280,7 @@ function Head({
   /** Actions before the menu, such as the editor's Save. */
   children?: ReactNode;
 }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const [merging, setMerging] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const remove = useAction("entity.save", onError);
@@ -364,7 +368,7 @@ export interface EntityMergeDialogProps {
 
 /** Picks a entity of the same kind and merges this one into it, after typing the confirmation word. */
 export function EntityMergeDialog({ open, onOpenChange, entity, onMerge, language, client, management }: EntityMergeDialogProps) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const id = useId();
   const [into, setInto] = useState<EntityCard | null>(null);
@@ -398,7 +402,7 @@ export function EntityMergeDialog({ open, onOpenChange, entity, onMerge, languag
           <EntityPicker management={management} kind={entity.kind} language={language} exclude={[entity.id]} label={t("entityEditor.mergeTarget")} onPick={setInto} client={client} autoFocus />
         )}
         <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-typed`}>{t("admin.typeToConfirm", { word: typed })}</Label>
+          <Label htmlFor={`${id}-typed`}>{t("common.typeToConfirm", { word: typed })}</Label>
           <Input id={`${id}-typed`} value={word} autoComplete="off" onChange={(e) => setWord(e.target.value)} />
         </div>
         {error && <ErrorLine>{contentError(m, error)}</ErrorLine>}
@@ -435,7 +439,7 @@ const Required = () => <span aria-hidden className="text-destructive"> *</span>;
 
 /** A parent or scope: the chosen entity with a change and a clear, or a picker. */
 function EntityField({ label, kind, value, onChange, exclude, required, client, management }: { management?: boolean; label: string; kind: string; value: EntityLike | null; onChange: (g: EntityLike | null) => void; exclude?: string[]; required?: boolean; client?: ContentKitClient }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   return (
     <div className="grid gap-1.5" data-ckui="entity-field">
       <span className="text-sm font-medium">
@@ -459,7 +463,7 @@ function EntityField({ label, kind, value, onChange, exclude, required, client, 
 }
 
 function CreateForm({ kind, spec, languages, labels, g, onCreated, onCancel, onError, client, management }: EntityEditorProps & { spec: EntityKind; languages: readonly string[]; g: UseEntity }) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const id = useId();
   const languageName = useLanguageName();
@@ -717,7 +721,7 @@ function Card({ title, hint, ckui, children }: { title: ReactNode; hint?: ReactN
 }
 
 function InternalField({ id, checked, onChange }: { id: string; checked: boolean; onChange: (value: boolean) => void }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   return (
     <div className="flex items-start gap-3">
       <Switch id={id} checked={checked} onCheckedChange={onChange} />
@@ -730,7 +734,7 @@ function InternalField({ id, checked, onChange }: { id: string; checked: boolean
 }
 
 function Details({ entity, spec, form, onChange: edit, labels, client, management }: { management?: boolean; entity: EntityDetail; spec: EntityKind; form: DetailsValue; onChange: (patch: Partial<DetailsValue>) => void; labels?: Labels; client?: ContentKitClient }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const id = useId();
   const { slug, internal, parent, scope, attrs } = form;
   return (
@@ -753,7 +757,7 @@ function Details({ entity, spec, form, onChange: edit, labels, client, managemen
 }
 
 function Names({ names, languages, language, onLanguage, kind, onKind, text, onText, onChange, onAdd }: { names: Name[]; languages: readonly string[]; language: string; onLanguage: (language: string) => void; kind: Name["kind"]; onKind: (kind: Name["kind"]) => void; text: string; onText: (text: string) => void; onChange: (names: Name[]) => void; onAdd: () => void }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const id = useId();
   const languageName = useLanguageName();
   const sorted = [...names].sort((a, b) => a.language.localeCompare(b.language) || (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === "name" ? -1 : 1));
@@ -826,7 +830,7 @@ function Names({ names, languages, language, onLanguage, kind, onKind, text, onT
 }
 
 function Texts({ kind, form, languages, onChange: set }: { kind: string; form: Record<string, Text>; languages: readonly string[]; onChange: (language: string, patch: Partial<Text>) => void }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const id = useId();
   const languageName = useLanguageName();
   const isRail = kind === "rail";
@@ -883,7 +887,7 @@ function Texts({ kind, form, languages, onChange: set }: { kind: string; form: R
 }
 
 function Images({ entity, spec, onError, client, management }: { management?: boolean; entity: EntityDetail; spec: EntityKind; onError?: ContentKitErrorHandler; client?: ContentKitClient }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const c = entity.cover;
   const mode = c?.image ? "image" : c?.content_id && !c.auto ? "content" : "auto";
   const avatar = !!spec.avatar;

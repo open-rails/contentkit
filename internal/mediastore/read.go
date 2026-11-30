@@ -479,6 +479,16 @@ func (r *Reader) Read(ctx context.Context, ref contentref.ContentRef, actor acce
 	return res, err
 }
 
+// ReadIssued is Read for a route that hands req's viewer the URLs, logged
+// as the read route logs them.
+func (r *Reader) ReadIssued(req *http.Request, log *slog.Logger, ref contentref.ContentRef, actor access.Actor, o media.ReadOptions) (*media.ReadResult, error) {
+	res, g, err := r.read(req.Context(), ref, actor, o)
+	if err == nil && g != nil {
+		g.logIssued(req, log)
+	}
+	return res, err
+}
+
 func (r *Reader) read(ctx context.Context, ref contentref.ContentRef, actor access.Actor, o media.ReadOptions) (*media.ReadResult, *Grant, error) {
 	if o.Offset < 0 || o.Limit < 0 {
 		return nil, nil, fmt.Errorf("%w: negative offset or limit", ErrInvalidRequest)

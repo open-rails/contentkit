@@ -39,7 +39,7 @@ export default defineConfig({
       exclude: ["src/**/*.test.ts", "src/**/*.test.tsx", "src/**/*.worker.ts", "src/test/**"],
       tsconfigPath: path.resolve(root, "tsconfig.json"),
     }),
-    ckuiCssPlugin({ entries: ["index"] }),
+    ckuiCssPlugin(),
   ],
   resolve: { alias: { "#ckui": path.resolve(root, "src") } },
   build: {

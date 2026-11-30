@@ -26,6 +26,10 @@ import { useMessages } from "../i18n/context.js";
 import { Button } from "#ckui/ui/button";
 import { Input } from "#ckui/ui/input";
 import { ErrorLine } from "../components/social/parts.js";
+import { editor } from "../locales/admin/en.js";
+
+// The admin namespaces this module shows, as English defaults.
+const WORDS = { ...editor };
 
 export type RichTextEditorProps = BodyEditorProps & {
   className?: string;
@@ -44,7 +48,7 @@ const content =
  * HTML.
  */
 export function RichTextEditor({ value, onChange, uploadImage, disabled, placeholder, className, ...aria }: RichTextEditorProps) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const [error, setError] = useState<ContentKitError | null>(null);
   const [uploading, setUploading] = useState(0);
   const upload = useRef(uploadImage);
@@ -128,7 +132,7 @@ export function richTextEditor(props: BodyEditorProps): ReactNode {
 }
 
 function Toolbar({ editor, disabled, canUpload, uploading, onImages }: { editor: Editor; disabled?: boolean; canUpload: boolean; uploading: boolean; onImages: (files: File[]) => void }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const id = useId();
   const file = useRef<HTMLInputElement>(null);
   const [linking, setLinking] = useState<string | null>(null);

@@ -123,7 +123,7 @@ func TestOriginalZIPCannotBypassChapterRelease(t *testing.T) {
 	identity, _ := authtest.New(t, authtest.WithConfig(func(c *authkit.Config) { c.Roles = roles }), authtest.WithDeps(func(d *authkit.Deps) { d.Postgres = w.pool }))
 	cat, err := catalogstore.New(t.Context(), catalogstore.Options{Pool: w.pool, Schema: w.schema, Tenant: owner, Kinds: a.cfg.Content, Auth: identity.Authenticator(), Now: w.clock.now})
 	must(t, err)
-	service, err := versionstore.New(versionstore.Options{Pool: w.pool, Schema: w.schema, Tenant: owner, Kinds: a.cfg.Content, Auth: identity.Authenticator(), Resolver: cat.Resolver(), Facets: cat, Now: w.clock.now})
+	service, err := versionstore.New(versionstore.Options{Pool: w.pool, Schema: w.schema, Tenant: owner, Kinds: a.cfg.Content, Auth: identity.Authenticator(), Resolver: cat.Resolver(), Facets: cat, Editions: cat, Now: w.clock.now})
 	must(t, err)
 	registry, err := mediastore.NewRegistry(model, service.Hooks())
 	must(t, err)

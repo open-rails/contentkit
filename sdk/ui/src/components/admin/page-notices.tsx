@@ -6,6 +6,10 @@ import type { ContentKitErrorHandler } from "../../react/context.js";
 import { usePageNotices } from "../../react/page-notices.js";
 import { Button } from "#ckui/ui/button";
 import { ErrorLine, useAction } from "../social/parts.js";
+import { pageNotices } from "../../locales/admin/en.js";
+
+// The admin namespaces this module shows, as English defaults.
+const WORDS = { ...pageNotices };
 
 export interface PageNoticesProps {
   content: string;
@@ -34,7 +38,7 @@ function imageURL(value?: string): string | undefined {
  * saving or publishing. Renders nothing without notices.
  */
 export function PageNotices({ content, version, client, onError, className }: PageNoticesProps) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const r = usePageNotices(content, version, { client });
   const act = useAction("reader.save", onError);

@@ -13,6 +13,10 @@ import { Button } from "#ckui/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#ckui/ui/select";
 import { Skeleton } from "#ckui/ui/skeleton";
 import { ConfirmDialog } from "../social/parts.js";
+import { admin } from "../../locales/admin/en.js";
+
+// The admin namespaces this module shows, as English defaults.
+const WORDS = { ...admin };
 
 export { useGuarded, type ContentKitGuard };
 
@@ -44,7 +48,7 @@ export interface AdminRouteProps {
 }
 
 function Words({ language, messages, children }: { language?: string; messages?: AdminFlowProps["messages"]; children: ReactNode }) {
-  const parent = useMessages();
+  const parent = useMessages(WORDS);
   const own = useTranslator(language, messages);
   const layered = useMemo(
     () => (language ? own : createTranslator(resolveMessages([parent.messages as ContentKitUiMessageBundle, ...(messages ? (Array.isArray(messages) ? messages : [messages]) : [])]), undefined, parent.language)),
@@ -88,7 +92,7 @@ export function AdminRoot({
 
 /** Said when the caller may do nothing here. */
 export function NoAccess({ children }: { children?: ReactNode }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   return (
     <div className="grid gap-1 rounded-lg border border-dashed border-border p-6 text-center" data-ckui="no-access" role="status">
       <p className="font-medium">{t("admin.noAccessTitle")}</p>
@@ -110,7 +114,7 @@ export function Rows({ count = 3 }: { count?: number }) {
 
 /** A failed read with a retry; a refusal says so. */
 export function LoadFailed({ error, message, retry }: { error?: ContentKitError; message: string; retry: () => void }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const refused = error?.code === "forbidden" || error?.code === "unauthorized";
   return (
     <div className="grid justify-items-start gap-2" role="alert">
@@ -159,7 +163,7 @@ export interface PagerProps {
 }
 
 export function Pager({ page, hasNext, onPage, disabled, total, truncated, pageSize = 20, onPageSize, pageSizes = [20, 50, 100] }: PagerProps) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   if (total === undefined) {
     if (page <= 1 && !hasNext) return null;
     return (

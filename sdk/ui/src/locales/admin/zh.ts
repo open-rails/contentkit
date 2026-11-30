@@ -1,6 +1,6 @@
-import type { admin as en } from "./en.js";
+import type { AdminMessages } from "./en.js";
 
-export const admin: typeof en = {
+export const admin: AdminMessages = {
   entitySave: {
     unsaved: "有未保存的更改",
     leaveEntity: "离开此实体？",
@@ -79,7 +79,6 @@ export const admin: typeof en = {
     previous: "上一页",
     next: "下一页",
     page: "第 {page} 页",
-    typeToConfirm: "输入“{word}”以确认",
     deleteWord: "删除",
     first: "首页",
     last: "末页",

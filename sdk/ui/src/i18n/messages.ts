@@ -1,4 +1,5 @@
-import { en } from "../locales/en.js";
+import { base } from "../locales/base/en.js";
+import type { en } from "../locales/en.js";
 import type { ErrorDetails } from "../client/generated/wire.js";
 import { ratioLabel } from "../client/media/rules.js";
 import { transportFailure } from "../client/errors.js";
@@ -20,7 +21,12 @@ export type MessageVars = Record<string, string | number>;
 /** Host translation hook; return nothing (or the key) to use ours. */
 export type ContentKitUiTranslate = (key: string, vars?: MessageVars) => string | null | undefined;
 
-export const defaultMessages: ContentKitUiMessages = en;
+/**
+ * The English components show by default. Admin flows' namespaces are not in
+ * it: each module that shows them passes them to useMessages, so public
+ * pages never carry them.
+ */
+export const defaultMessages = base as ContentKitUiMessages;
 
 export function defineMessages(bundle: ContentKitUiMessageBundle): ContentKitUiMessageBundle {
   return bundle;
@@ -43,7 +49,7 @@ function mergeInto(target: Tree, source: Tree): Tree {
 /** Layers bundles over English; later bundles win, missing keys fall back. */
 export function resolveMessages(bundles?: ContentKitUiMessageBundle | readonly ContentKitUiMessageBundle[]): ContentKitUiMessages {
   const list = bundles ? (Array.isArray(bundles) ? bundles : [bundles]) : [];
-  let tree = en as unknown as Tree;
+  let tree = base as unknown as Tree;
   for (const b of list) tree = mergeInto(tree, b as Tree);
   return tree as unknown as ContentKitUiMessages;
 }
@@ -71,6 +77,8 @@ export interface Translator {
   plural(key: string, count: number, vars?: MessageVars): string;
   /** Message for a ContentKitError (or its code). */
   error(error: unknown): string;
+  /** This translator with defaults under its messages: a module's own English namespaces. */
+  with(defaults: ContentKitUiMessageBundle): Translator;
 }
 
 export function createTranslator(messages: ContentKitUiMessages, hostT?: ContentKitUiTranslate, language?: string): Translator {
@@ -81,9 +89,15 @@ export function createTranslator(messages: ContentKitUiMessages, hostT?: Content
     return own === undefined ? undefined : interpolate(own, vars);
   };
   let rules: Intl.PluralRules | undefined;
+  const extended = new WeakMap<object, Translator>();
   return {
     messages,
     language,
+    with(defaults) {
+      let out = extended.get(defaults);
+      if (!out) extended.set(defaults, (out = createTranslator(mergeInto(defaults as Tree, messages as unknown as Tree) as unknown as ContentKitUiMessages, hostT, language)));
+      return out;
+    },
     t: (key, vars) => translate(key, vars) ?? key,
     plural(key, count, vars) {
       rules ??= new Intl.PluralRules(language);
