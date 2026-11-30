@@ -1,6 +1,7 @@
 package discoverystore
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"fmt"
@@ -191,7 +192,8 @@ var mineParams = []httpapi.Param{
 	cardEntities,
 	httpapi.Text("cursor", "the previous page's next_cursor"),
 	httpapi.Int("limit", "page size: 24 by default, at most 100"),
-	httpapi.Bool("summary", "matching content counts for this caller, on the first page only"),
+	numberedPage,
+	httpapi.Bool("summary", "this caller's matching content total, filtered and locked counts on the first page or every numbered page"),
 }
 
 var mineRoutes = []httpapi.Route[handler]{
@@ -203,13 +205,12 @@ var mineRoutes = []httpapi.Route[handler]{
 
 func (h handler) mineOptions(r *http.Request) (discovery.MineOptions, error) {
 	limit, err := intParam(r, "limit")
+	page, pageErr := intParam(r, "page")
 	summary, flagErr := optionalFlag(r, "summary")
-	if err == nil {
-		err = flagErr
-	}
+	err = cmp.Or(err, pageErr, flagErr)
 	q := r.URL.Query()
 	return discovery.MineOptions{Reader: readerOf(r), Target: q.Get("target"), Kind: q.Get("kind"),
-		CardEntities: list(q.Get("card_entities")), Cursor: q.Get("cursor"), Limit: limit, Summary: summary}, err
+		CardEntities: list(q.Get("card_entities")), Cursor: q.Get("cursor"), Page: page, Limit: limit, Summary: summary}, err
 }
 
 func (h handler) favorites(w http.ResponseWriter, r *http.Request) {

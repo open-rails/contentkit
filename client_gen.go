@@ -3507,7 +3507,7 @@ type GetMeHistoryQuery struct {
 	Kind string
 	// seen, in_progress or completed; any by default
 	Status string
-	// selection-wide filtered and locked counts on the first page
+	// selection-wide total, filtered and locked counts on the first page or every numbered page
 	Summary *bool
 	// the group kinds cards name; every kind with a page by default
 	CardEntities []string
@@ -3521,6 +3521,8 @@ type GetMeHistoryQuery struct {
 	Cursor string
 	// page size: 24 by default, at most 100
 	Limit int
+	// a numbered page from 1 instead of cursor; summary then comes with every page; page × limit is at most 10,000
+	Page int
 }
 
 func (q GetMeHistoryQuery) values() url.Values {
@@ -3552,10 +3554,13 @@ func (q GetMeHistoryQuery) values() url.Values {
 	if q.Limit != 0 {
 		v.Set("limit", fmt.Sprint(q.Limit))
 	}
+	if q.Page != 0 {
+		v.Set("page", fmt.Sprint(q.Page))
+	}
 	return v
 }
 
-// GetMeHistory is GET /v1/me/history (user). The contents the reader engaged with, most recent first, with their progress.
+// GetMeHistory is GET /v1/me/history (user). The contents the reader engaged with and their listing shows, most recent first, with their progress.
 func (c *Client) GetMeHistory(ctx context.Context, q GetMeHistoryQuery) (discovery.ContentPage, error) {
 	var out discovery.ContentPage
 	err := c.call(ctx, http.MethodGet, "/v1/me/history", q.values(), nil, &out)
@@ -3649,7 +3654,9 @@ type GetMeFavoritesQuery struct {
 	Cursor string
 	// page size: 24 by default, at most 100
 	Limit int
-	// matching content counts for this caller, on the first page only
+	// a numbered page from 1 instead of cursor; summary then comes with every page; page × limit is at most 10,000
+	Page int
+	// this caller's matching content total, filtered and locked counts on the first page or every numbered page
 	Summary *bool
 	// only content with a live version in this language
 	Language string
@@ -3675,6 +3682,9 @@ func (q GetMeFavoritesQuery) values() url.Values {
 	}
 	if q.Limit != 0 {
 		v.Set("limit", fmt.Sprint(q.Limit))
+	}
+	if q.Page != 0 {
+		v.Set("page", fmt.Sprint(q.Page))
 	}
 	if q.Summary != nil {
 		v.Set("summary", fmt.Sprint(*q.Summary))
