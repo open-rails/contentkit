@@ -132,7 +132,8 @@ func (s *Service) History(ctx context.Context, o discovery.HistoryOptions) (disc
 			return empty, err
 		}
 		selection := func(selected *sel) *sel {
-			return selected.with(fmt.Sprintf(`EXISTS (SELECT 1 FROM %s r WHERE %s AND f.content_id = r.content_id::text)`, s.t.reading, read), readArgs)
+			// Per facet: probe reading_state's primary key in its own type.
+			return selected.with(fmt.Sprintf(`EXISTS (SELECT 1 FROM %s r WHERE %s AND r.content_id = f.content_id::uuid)`, s.t.reading, read), readArgs)
 		}
 		out.Summary, err = s.listingSummary(ctx, Filter{Kind: o.Kind}, q, sort, &summaryCandidates{selection: selection})
 		if err != nil {
