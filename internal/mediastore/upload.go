@@ -345,6 +345,11 @@ func (u *Uploads) Commit(ctx context.Context, actor access.Actor, ref contentref
 	if len(ops) == 0 || len(ops) > limit {
 		return nil, uploadErr(media.CodeInvalid, "commit 1 to %d operations", limit)
 	}
+	for _, op := range ops {
+		if err := cleanPageName(op); err != nil {
+			return nil, err
+		}
+	}
 	// Page provenance, analysis and selection are server-owned. External
 	// upload metadata cannot impersonate an analyzer or an audited override.
 	if !trusted {

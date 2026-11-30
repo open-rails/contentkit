@@ -134,10 +134,11 @@ func (s *Service) Plan(ctx context.Context, actor access.Actor, t versions.Targe
 	}
 	cut := len(snap.Pages)
 	length := d.res.Accessible || d.res.Editor || d.res.ReadRestricted || s.o.Kinds.Kinds[v.Kind].LockedView().Shows(kinds.ShowLength)
-	plan := &versions.ReaderPlan{Content: t.Content, Version: t.Version, Publication: m.Op, NextReleaseAt: view.Next, Segments: []versions.PlanSegment{}, Previews: []versions.PlanPreview{}}
+	plan := &versions.ReaderPlan{Content: t.Content, Version: t.Version, Publication: m.Op, NextReleaseAt: view.Next, Segments: []versions.PlanSegment{}, Previews: []versions.PlanPreview{}, Directories: []versions.PlanDirectory{}}
 	if length {
 		n := len(snap.Pages)
 		plan.Pages = &n
+		plan.Directories = planDirectories(m, snap.Pages)
 	}
 	byPos := map[int]segment{}
 	for _, g := range d.segs {
@@ -204,4 +205,47 @@ func (s *Service) Plan(ctx context.Context, actor access.Actor, t versions.Targe
 		plan.Reader = &kept
 	}
 	return plan, nil
+}
+
+// planDirectories places m's directories over pages, a plan's pages in
+// reading order: each directory holding one of them, its own pages' range
+// starting where pages reach its place in the tree.
+func planDirectories(m *mediastore.Manifest, pages []page) []versions.PlanDirectory {
+	out := []versions.PlanDirectory{}
+	if len(m.Directories) == 0 {
+		return out
+	}
+	parent := map[string]string{}
+	for _, d := range m.Directories {
+		parent[d.ID] = d.Parent
+	}
+	dirs := make([]string, len(pages))
+	held := map[string]bool{}
+	for i, p := range pages {
+		if f, ok := m.Get(p.Path); ok {
+			dirs[i] = f.Dir
+		}
+		for id := dirs[i]; id != "" && !held[id]; id = parent[id] {
+			held[id] = true
+		}
+	}
+	rank := mediastore.DirectoryRanks(m.Directories)
+	for _, d := range m.Directories {
+		if !held[d.ID] {
+			continue
+		}
+		start := len(pages)
+		for i, dir := range dirs {
+			if rank[dir] >= rank[d.ID] {
+				start = i
+				break
+			}
+		}
+		end := start
+		for end < len(pages) && dirs[end] == d.ID {
+			end++
+		}
+		out = append(out, versions.PlanDirectory{ID: d.ID, Name: d.Name, Parent: d.Parent, Start: start, End: end})
+	}
+	return out
 }

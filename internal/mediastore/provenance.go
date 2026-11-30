@@ -154,7 +154,14 @@ func (k *RegisteredKind) order(m *Manifest) {
 			uploads = append(uploads, f)
 		}
 	}
-	slices.SortStableFunc(uploads, func(a, b media.File) int { return ranks[a.Path] - ranks[b.Path] })
+	// A directory's pages read before its subdirectories': the tree's order.
+	dirs := DirectoryRanks(m.Directories)
+	slices.SortStableFunc(uploads, func(a, b media.File) int {
+		if ra, rb := ranks[a.Path], ranks[b.Path]; ra != rb {
+			return ra - rb
+		}
+		return dirs[a.Dir] - dirs[b.Dir]
+	})
 	pos := make(map[string]int, len(uploads))
 	for i, f := range uploads {
 		pos[f.Path] = i

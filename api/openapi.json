@@ -14506,6 +14506,12 @@
             "items": {
               "$ref": "#/components/schemas/FileInfo"
             }
+          },
+          "directories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Directory"
+            }
           }
         },
         "required": [
@@ -15292,6 +15298,24 @@
             "type": "string"
           }
         }
+      },
+      "Directory": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
       },
       "Download": {
         "type": "object",
@@ -16588,6 +16612,9 @@
           "unattached": {
             "type": "boolean"
           },
+          "dir": {
+            "type": "string"
+          },
           "pending": {
             "type": "array",
             "items": {
@@ -17879,6 +17906,12 @@
           "force": {
             "type": "boolean"
           },
+          "dir": {
+            "type": "string"
+          },
+          "directory": {
+            "$ref": "#/components/schemas/Directory"
+          },
           "takedown": {
             "type": "boolean"
           }
@@ -18028,6 +18061,32 @@
         },
         "required": [
           "status"
+        ]
+      },
+      "PlanDirectory": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "end": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "start",
+          "end"
         ]
       },
       "PlanPage": {
@@ -19020,6 +19079,12 @@
               "$ref": "#/components/schemas/UploadRule"
             }
           },
+          "directories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Directory"
+            }
+          },
           "files": {
             "type": "array",
             "items": {
@@ -19130,6 +19195,12 @@
           },
           "expires": {
             "type": "integer"
+          },
+          "directories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanDirectory"
+            }
           }
         },
         "required": [
@@ -19137,7 +19208,8 @@
           "version_id",
           "publication_id",
           "segments",
-          "previews"
+          "previews",
+          "directories"
         ]
       },
       "RecentSearch": {
@@ -20456,7 +20528,9 @@
           "copy",
           "frame",
           "meta",
-          "regenerate"
+          "regenerate",
+          "directory",
+          "remove_directory"
         ]
       },
       "Access": {

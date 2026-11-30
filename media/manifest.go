@@ -5,8 +5,13 @@ import (
 	"fmt"
 )
 
-// ManifestVersion is the manifest format.
-const ManifestVersion = 4
+// ManifestVersion is the manifest format. A manifest without directories
+// is written as version 4, which releases before directories read; one
+// with them is version 5, which they refuse rather than rewrite without them.
+const ManifestVersion = 5
+
+// ManifestVersionFlat is the format of a manifest without directories.
+const ManifestVersionFlat = 4
 
 // File is one file: an upload (no Preset) or a derived file.
 type File struct {
@@ -29,6 +34,7 @@ type File struct {
 	Frame      *Frame           `json:"frame,omitempty"`      // grabbed from a video (the frame op)
 	Meta       map[string]any   `json:"meta,omitempty"`       // lang, label, …
 	Unattached bool             `json:"unattached,omitempty"` // processed on upload, not yet part of the item
+	Dir        string           `json:"dir,omitempty"`        // a page's (or page ZIP's) Directory.ID; "" the top level
 	Gone       bool             `json:"gone,omitempty"`       // blob dropped (KeepOriginals false); the hash stays for provenance
 	Pending    []string         `json:"pending,omitempty"`    // presets still producing from this upload
 	Failed     *Failure         `json:"failed,omitempty"`     // this blob and edit cannot be processed
@@ -175,4 +181,19 @@ const (
 
 const (
 	MaxUploads = 10000
+)
+
+// Directory is a folder of a version's pages, for organization only: the
+// version's access, publication and engagement govern everything in it.
+// Parent "" is the top level. Pages are read in tree pre-order: a
+// directory's own pages, then its subdirectories in order.
+type Directory struct {
+	ID     string `json:"id"` // a canonical UUID the writer chooses
+	Name   string `json:"name"`
+	Parent string `json:"parent,omitempty"`
+}
+
+const (
+	MaxDirectories    = 1000 // per version
+	MaxDirectoryDepth = 8    // a top-level directory is depth 1
 )

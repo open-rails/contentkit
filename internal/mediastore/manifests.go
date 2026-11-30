@@ -536,6 +536,7 @@ func (m *Manifests) present(ctx context.Context, item Item, blobs []string) erro
 // unchanged reports an edit that changed nothing stored.
 func unchanged(cur, next *Manifest) bool {
 	return reflect.DeepEqual(cur.Deleted, next.Deleted) && reflect.DeepEqual(cur.Meta, next.Meta) &&
+		reflect.DeepEqual(cur.Directories, next.Directories) &&
 		reflect.DeepEqual(cur.Files, next.Files) && reflect.DeepEqual(cur.Retired, next.Retired)
 }
 

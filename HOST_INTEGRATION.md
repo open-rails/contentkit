@@ -367,7 +367,7 @@ preview, counts or comments. With it, exactly what it names.
 | `description`, `attributes` | the content's and locked versions' (empty) |
 | `cover` | detail and cards (none); nor is it an entity's automatic cover |
 | `entities` | detail and cards (none) |
-| `length` | versions' and cards' `pages` and `duration_ms`, versions' `segments`; the reader plan's `pages` and locked segments |
+| `length` | versions' and cards' `pages` and `duration_ms`, versions' `segments`; the reader plan's `pages`, locked segments and `directories` |
 | `reactions` | like and dislike counts (cards, `GET .../reaction`); liking and disliking answer `403 forbidden` |
 | `favorites` | favorite counts (cards, `.../favorite`); favoriting needs only visibility: a wishlist is the reader's own |
 | `views` | view counts (cards, detail) |
@@ -1222,22 +1222,36 @@ server-side instead, so no byte passes through the importer.
 
 | Op | Does |
 | --- | --- |
-| `put {path, blob, index?, meta?, edit?, unattached?, create_id?}` | Adds an upload at its natural position (or `index` among its Upload's), or replaces the one with the same stem. A nonzero UUID `create_id` instead requires an unused stem; repeating that ID is a no-op retry, even after placement or attachment. |
+| `put {path, blob, index?, meta?, edit?, unattached?, create_id?, dir?}` | Adds an upload at its natural position (or `index` among its Upload's in its directory), or replaces the one with the same stem. A nonzero UUID `create_id` instead requires an unused stem; repeating that ID is a no-op retry, even after placement or attachment. With `dir` (Directories, below) a page is named by its directory and name instead of its path. |
 | `edit {path, edit}` | Crops and rotates an image upload; nil clears. |
-| `move {path, index}` | Reorders an upload; its outputs follow. |
+| `move {path, index, dir?}` | Reorders an upload among its Upload's in its directory, or with `dir` moves a page into that directory at `index`; its outputs follow. |
 | `rename {path, to}` | Renames an upload within its Upload, and its outputs. |
 | `remove {path, takedown?}` | Removes an upload and its outputs (cancelling its processing). With `takedown` it also removes the frames grabbed from the upload and the zips that bundled it, then deletes at once the blobs the commit dropped, the removed uploads' editor views and staged objects, and the item's unused public files. With an exempt grant (`UploadGrant.Exempt`, staff) it instead deletes every private blob the item no longer references, earlier versions and all editor views included, which costs re-rendering them; sent again on the path already gone, it runs that sweep again. If a takedown's deletes fail it says so: staff complete it with the exempt takedown, otherwise the leftovers go at the grace sweep. For anyone else a takedown of a path already gone is `not_found`. |
-| `attach {path, index?, meta?}` | Makes an unattached upload part of the item. |
-| `copy {from: {id, path}, to?, edit?}` | Copies an upload within the kind, including the current item. Copies within an Upload preserve current private outputs; another Upload or a supplied edit renders its own presets from the original. Blobs copied from another item are reserved like uploads (rate limits, pending quota) before they move. |
+| `attach {path, index?, meta?, dir?}` | Makes an unattached upload part of the item, with `dir` in that directory. |
+| `copy {from: {id, path}, to?, edit?, dir?}` | Copies an upload within the kind, including the current item. Copies within an Upload preserve current private outputs; another Upload or a supplied edit renders its own presets from the original. Blobs copied from another item are reserved like uploads (rate limits, pending quota) before they move. |
 | `frame {path, t \| auto, edit?, from?}` | Fills an upload declaring `Frames` from a frame of that video, the one a player shows `t` seconds in; a new video grabs again. With `from: {kind?, id, version?, path}` the frame is of another item's video upload (`kind` defaults to this item's, in its namespace), which the editor must also be able to write; the worker grabs it once, a still that later changes to that video leave alone. Any other upload takes no frame (400). A frame counts toward the upload's `Max` and is charged to the commit's quota owner: the minimum at commit, the still's size once grabbed (past the quota the frame fails `quota_exceeded`). |
 | `meta {meta}` | Sets the template values (`{title}` in download names). |
 | `regenerate {preset?, force?}` | Asks the worker to redo stale outputs and retry uploads that failed for their current blob and edit, which any writer of the item may do; `force` redoes every output and needs an exempt grant. |
+| `directory {directory: {id, name, parent?}, index?}` | Creates a version's directory, or renames it, moves it under another `parent` or, with `index`, to another place among its siblings. |
+| `remove_directory {directory: {id}}` | Removes an empty directory; one holding uploads or directories is `conflict`. |
 
 `CanUpload` is asked for `UploadTarget{Ref, Path}` per op (the upload's stem;
-"" for item-wide ops), and for a copy's or frame's source too. A new item starts hidden
+"" for item-wide ops, directory ops among them), and for a copy's or frame's source too. A new item starts hidden
 unless anonymous viewers may see it (the engine's access rules). `ProcessOnUpload`
 tells the SDK to commit uploads unattached as they land; readers leave them
 out until `attach`.
+
+### Directories
+
+A version's pages can be organized into directories: named folders the reader browses as a small file system, nested at most 8 deep, at most 1,000 per version. They are organization only. A directory has no access, publication, comments, reactions or entities of its own; its version's govern every page in it. Directories live in the version's manifest (`directories`, and each page's `dir`), so they change with the pages in one commit.
+
+- A directory's `id` is a UUID the writer chooses (an importer derives one, `contentref.LegacyID`); its `name` is cleaned like a file name and unique among its siblings, ignoring case.
+- Pages and the kind's page ZIPs (`Publish.Import`) go in directories; a ZIP's pages land in its directory. Any other upload with a `dir` is `invalid`, as is an unknown directory.
+- A page's name is unique within its directory, as in a file system. A `put` with `dir` finds the page of that name there, so re-sending it replaces that page, never another directory's page of the same name; a name another directory uses gets a distinct path. A page moved where its name is taken gets the next free name (`01 (2)`).
+- The manifest keeps a version's pages in reading order, the tree's: a directory's own pages, then its subdirectories in order. That order is the reading order everywhere: chapters' ranges, previews, positions, progress and downloads.
+- Editor reads and commit replies carry `directories` and each upload's `dir`. The reader plan's `directories` are those holding a page of the plan, each with its own pages' `[start, end)` of the plan's positions (the ones `segments` use); a locked viewer gets them when the kind shows `length`. A reader's progress is one position in the reading order, so the ranges map it to a directory and page.
+- The ZIP download stores each page under its directory's path (`Bonus/Sketches/01.png`), named by its name there.
+- A manifest with directories is format 5. A media worker of an earlier release refuses it, instead of rewriting it without them, until it is updated; a manifest without directories stays format 4.
 
 ### Reads and playback
 

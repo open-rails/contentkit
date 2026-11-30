@@ -31,7 +31,10 @@ type Manifest struct {
 	WrittenAt time.Time      `json:"written_at,omitzero"`
 	Deleted   *Deletion      `json:"deleted,omitempty"`
 	Meta      map[string]any `json:"meta,omitempty"` // the app's template values, e.g. title
-	Files     []media.File   `json:"files"`
+	// Directories are a version's page directories in pre-order: each after
+	// its parent, siblings in their order.
+	Directories []media.Directory `json:"directories,omitempty"`
+	Files       []media.File      `json:"files"`
 	// Retired lists objects no file references any more, until garbage
 	// collection has deleted them: the undo window and the GC's work list.
 	Retired []Retired `json:"retired,omitempty"`
@@ -219,9 +222,18 @@ func (m *Manifest) validate() error {
 	if m.Deleted != nil && m.Deleted.Erased && (len(m.Files) != 0 || len(m.Meta) != 0) {
 		return errors.New("media: an erased item's tombstone must be empty")
 	}
+	if err := validDirectories(m.Directories); err != nil {
+		return err
+	}
+	dirs := make(map[string]bool, len(m.Directories))
+	for _, d := range m.Directories {
+		dirs[d.ID] = true
+	}
 	seen := make(map[string]bool, len(m.Files))
 	for i, f := range m.Files {
 		switch {
+		case f.Dir != "" && (!f.IsUpload() || !dirs[f.Dir]):
+			return fmt.Errorf("media: manifest file %q: unknown directory %q", f.Path, f.Dir)
 		case f.Path == "" || seen[f.Path]:
 			return fmt.Errorf("media: manifest file %d: empty or duplicate path %q", i, f.Path)
 		case f.Staged != "" && (!layout.ValidStagedName(f.Staged) || f.Blob != "" || f.Frame != nil || !f.IsUpload()):
@@ -271,6 +283,7 @@ func (m *Manifest) Clone() *Manifest {
 		out.Deleted = &d
 	}
 	out.Meta = cloneMap(m.Meta)
+	out.Directories = slices.Clone(m.Directories)
 	out.Retired = slices.Clone(m.Retired)
 	out.Ops = slices.Clone(m.Ops)
 	out.Files = make([]media.File, len(m.Files))
@@ -422,7 +435,10 @@ var (
 // "<" costs one byte) and records its JSON length. Rev changes on every
 // write, so no two revisions share an ETag.
 func encodeManifest(m *Manifest) ([]byte, error) {
-	m.V = media.ManifestVersion
+	m.V = media.ManifestVersionFlat
+	if len(m.Directories) > 0 {
+		m.V = media.ManifestVersion
+	}
 	if m.Files == nil {
 		m.Files = []media.File{}
 	}
@@ -460,7 +476,7 @@ func DecodeManifest(b []byte) (*Manifest, error) { return decodeManifest(b) }
 
 // decodeManifest reads gzip JSON (or plain JSON), at most maxStoredBytes of
 // it (ErrManifestUnreadable past that), indexes it and records its JSON
-// length. Only the current version decodes.
+// length. Only the current version decodes, and the flat one before it.
 func decodeManifest(b []byte) (*Manifest, error) {
 	r := io.Reader(bytes.NewReader(b))
 	if len(b) >= 2 && b[0] == 0x1f && b[1] == 0x8b {
@@ -479,7 +495,7 @@ func decodeManifest(b []byte) (*Manifest, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	if m.V != media.ManifestVersion {
+	if m.V != media.ManifestVersion && (m.V != media.ManifestVersionFlat || len(m.Directories) > 0) {
 		return nil, fmt.Errorf("%w: version %d, want %d", ErrInvalidManifest, m.V, media.ManifestVersion)
 	}
 	m.reindex()
