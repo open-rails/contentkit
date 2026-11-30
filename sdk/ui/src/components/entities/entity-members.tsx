@@ -22,6 +22,10 @@ import { accessLabel, contentStatus } from "../admin/content-manager.js";
 import { SortableList } from "../sortable-list.js";
 import { contentError, ErrorLine, useAction } from "../social/parts.js";
 import { labelOf, type Labels } from "./parts.js";
+import { editor, contentManager } from "../../locales/admin/en.js";
+
+// The admin namespaces this module shows, as English defaults.
+const WORDS = { ...editor, ...contentManager };
 
 const NONE = "__none__";
 const UNDO_MS = 8000;
@@ -81,7 +85,7 @@ const coverOf = (c?: Content) => c?.cover?.url ?? c?.versions.find((v) => v.cove
  * version; add one by searching titles, remove or use its cover on hover.
  */
 export function EntityMembers(p: EntityMembersProps) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const client = useContentKitClient(p.client);
   const { kinds } = useKinds({ client: p.client });
@@ -289,7 +293,7 @@ export function EntityMembers(p: EntityMembersProps) {
 
 /** A title search over contents the caller manages; picking one adds it, after its role or version when the kind has them. */
 function AddContent({ spec, labels, client, onAdd }: { spec: EntityKind; labels?: Labels; client: ContentKitClient; onAdd: (m: Membership) => Promise<unknown> }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const id = useId();
   const [text, setText] = useState("");
   const [active, setActive] = useState(0);

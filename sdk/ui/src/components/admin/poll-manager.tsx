@@ -17,6 +17,10 @@ import { PollEditor, PollStateDot, pollState } from "../social/poll-editor.js";
 import { ErrorLine, formatDate, useAction } from "../social/parts.js";
 import { AdminRoot, LoadFailed, NoAccess, Pager, Rows, pageOf, useConfirm, type AdminFlowProps, type AdminRouteProps } from "./shell.js";
 import { PageHeading } from "../page-heading.js";
+import { admin, pollManager, contentManager } from "../../locales/admin/en.js";
+
+// The admin namespaces this module shows, as English defaults.
+const WORDS = { ...admin, ...pollManager, ...contentManager };
 
 export { pollState };
 
@@ -55,7 +59,7 @@ export function PollManager({ client: own, baseUrl, auth, guard, appearance, cla
 type Inner = Omit<PollManagerProps, "client" | "baseUrl" | "auth" | "guard" | "appearance" | "className" | "language" | "messages"> & { client: ContentKitClient };
 
 function Polls({ basePath, navigation, ...p }: Inner) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const loc = useAdminLocation(basePath, navigation);
   const access = usePollManagerAccess({ client: p.client });
   const languageName = useLanguageName();
@@ -111,7 +115,7 @@ function Polls({ basePath, navigation, ...p }: Inner) {
 const COLUMNS = "minmax(0,1fr) 10rem 5rem 10rem 5.5rem";
 
 function List({ loc, client, languages: offered, pageSize = 20, onError }: Inner & { loc: AdminLocation }) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const ids = useId();
   const languageName = useLanguageName();

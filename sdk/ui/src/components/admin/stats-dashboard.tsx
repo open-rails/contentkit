@@ -12,6 +12,10 @@ import {
   Rows,
   type AdminFlowProps,
 } from "./shell.js";
+import { stats } from "../../locales/admin/en.js";
+
+// The admin namespaces this module shows, as English defaults.
+const WORDS = { ...stats };
 
 export interface StatsDashboardProps extends AdminFlowProps {
   /** Host-owned labels and colors for the access values: anonymous, account and the tiers an account's token claims. */
@@ -82,7 +86,7 @@ function Dashboard({
   days = 10,
   client,
 }: Inner) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const activity = useActive({ days }, { client });
   if (refused(activity.error))
     return <NoAccess>{t("stats.noAccess")}</NoAccess>;
@@ -148,7 +152,7 @@ function Today({
   day?: ActiveDay;
   series: readonly ActivitySeries[];
 }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const tiles = [
     {
       id: "__total",
@@ -202,7 +206,7 @@ function Chart({
   rows: ActiveDay[];
   series: readonly ActivitySeries[];
 }) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const [active, setActive] = useState<number | null>(null);
   const most = Math.max(
@@ -365,7 +369,7 @@ function DayTable({
   rows: ActiveDay[];
   series: readonly ActivitySeries[];
 }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   return (
     <details className="text-sm">
       <summary className="cursor-pointer text-xs text-muted-foreground">

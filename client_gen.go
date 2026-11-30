@@ -1135,12 +1135,17 @@ func (c *Client) GetCatalogTotals(ctx context.Context, q GetCatalogTotalsQuery) 
 type GetContentQuery struct {
 	// the language to show text in; the site's first language, then any, when it has none
 	Language string
+	// a version id or code (the page's ?v=) to select when the viewer sees it live or edits it: its text, cover, body and verdict, beside every version; else the language's default
+	V string
 }
 
 func (q GetContentQuery) values() url.Values {
 	v := url.Values{}
 	if q.Language != "" {
 		v.Set("language", q.Language)
+	}
+	if q.V != "" {
+		v.Set("v", q.V)
 	}
 	return v
 }
@@ -2427,9 +2432,28 @@ func (c *Client) PostContentVersionPageNoticeRestore(ctx context.Context, id str
 	return out, err
 }
 
-// GetContentVersionReader is GET /v1/contents/{id}/versions/{version}/reader (public). A version's reader plan: its segments with their release state, the canonical version item for released spans, the public preview pages of a locked version, playback and reader metadata. 202 while it has no current publication; 404 for a deleted version.
-func (c *Client) GetContentVersionReader(ctx context.Context, id string, version string) (*Reply, error) {
-	return c.raw(ctx, http.MethodGet, expand("/v1/contents/{id}/versions/{version}/reader", "{id}", url.PathEscape(id), "{version}", url.PathEscape(version)), nil, nil)
+// GetContentReaderQuery is the query of GetContentReader.
+type GetContentReaderQuery struct {
+	// a version id or code (the page's ?v=), opened when the viewer sees it live or edits it; else the language's default
+	V string
+	// the language whose default version opens; the site's first language, then any, when it has none
+	Language string
+}
+
+func (q GetContentReaderQuery) values() url.Values {
+	v := url.Values{}
+	if q.V != "" {
+		v.Set("v", q.V)
+	}
+	if q.Language != "" {
+		v.Set("language", q.Language)
+	}
+	return v
+}
+
+// GetContentReader is GET /v1/contents/{id}/reader (public). The reader plan of the version a content item (id is its id or code) opens for the viewer, the one GET /contents/{id} with the same v and language selects: its segments with their release state, the canonical version item for released spans, the public preview pages of a locked version, playback and reader metadata, and the signed read of its first page window. 202 while that version has no current publication; 404 for content the viewer does not see.
+func (c *Client) GetContentReader(ctx context.Context, id string, q GetContentReaderQuery) (*Reply, error) {
+	return c.raw(ctx, http.MethodGet, expand("/v1/contents/{id}/reader", "{id}", url.PathEscape(id)), q.values(), nil)
 }
 
 // PutContentVersionReader is PUT /v1/contents/{id}/versions/{version}/reader (editor). Sets a version's reader metadata (editors and staff): anchors and audio cues on its pages and audio uploads.

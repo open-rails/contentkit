@@ -25,7 +25,11 @@ type Card struct {
 	Title    string                  `json:"title"`
 	Language string                  `json:"language"`
 	Cover    []media.PublicRendition `json:"cover"`
-	Version  CardVersion             `json:"version"`
+	// FallbackCover is a video's (a player kind's) series cover when it has
+	// none of its own: its kind's path entity, or that kind's parent of one
+	// of its entities (a season's series).
+	FallbackCover []media.PublicRendition `json:"fallback_cover,omitempty"`
+	Version       CardVersion             `json:"version"`
 	// Entities are the version's effective entities with a page, by entity kind.
 	Entities map[string][]Chip `json:"entities"`
 	// Channel is the original authoring home; reposts do not replace it.

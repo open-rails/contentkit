@@ -11,6 +11,10 @@ import { pageRemoved } from "../../client/media/windows.js";
 import { useMessages } from "../../i18n/context.js";
 import { Button } from "#ckui/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "#ckui/ui/dialog";
+import { pagePicker } from "../../locales/admin/en.js";
+
+// The admin namespaces this module shows, as English defaults.
+const WORDS = { ...pagePicker };
 
 /** One choosable page: the caller's reference, display label and thumbnail. */
 export interface PickerPage {
@@ -139,7 +143,7 @@ export function PagePicker({ label, pages, value, extras = [], onChange, classNa
   onChange: (value: string) => void;
   className?: string;
 }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const [open, setOpen] = useState(false);
   const index = pages.findIndex((p) => p.id === value && !p.disabled);
   const current = index >= 0 ? pages[index] : undefined;
@@ -200,7 +204,7 @@ export function PagePicker({ label, pages, value, extras = [], onChange, classNa
 
 /** A play/pause button for one audio URL; one preview plays at a time. onDuration loads the file's metadata for its length. */
 export function AudioPreview({ url, label, onDuration }: { url?: string; label: string; onDuration?: (seconds: number) => void }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const audio = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
   useEffect(() => () => audio.current?.pause(), [url]);

@@ -1,0 +1,246 @@
+package critical_test
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	ck "github.com/open-rails/contentkit"
+	"github.com/open-rails/contentkit/catalog"
+	"github.com/open-rails/contentkit/discovery"
+	"github.com/open-rails/contentkit/entities"
+	"github.com/open-rails/contentkit/kinds"
+	"github.com/open-rails/contentkit/media"
+	"github.com/open-rails/contentkit/media/versions"
+)
+
+// TestGalleryOpensInOneRead follows a gallery page as a host opens it: the
+// reader plan, keyed by the content's code or id, picks the version the
+// detail shows and signs its first page window itself, and the detail
+// answers ?v= in one read.
+func TestGalleryOpensInOneRead(t *testing.T) {
+	w := newWorld(t)
+	a := w.apps[0]
+	attachMedia(t, w, a, func(c *ck.Config) {
+		k := &c.Media.Kinds[0]
+		k.Uploads[0].Max = 8
+		k.Publish = &media.Publish{Pages: "pages/{name}", Renditions: []string{"reader"}}
+	})
+	admin, anonymous := a.engine.Client(), a.client("")
+	pages := func(ref media.RefBody, n int, seed uint8) {
+		t.Helper()
+		var files []ck.MediaFile
+		for i := range n {
+			files = append(files, ck.MediaFile{Path: fmt.Sprintf("pages/%02d.png", i+1), Type: "image/png", Body: bytes.NewReader(chapterImage(t, seed+uint8(i*13)))})
+		}
+		_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), files)
+		must(t, err)
+		awaitMediaReady(t, admin, ref)
+	}
+	english := galleryRef(t, admin, "Gallery in English")
+	pages(english, 3, 40)
+	_, err := admin.PostContentPublish(t.Context(), english.ID, catalog.PublishInput{})
+	must(t, err)
+	awaitEditionPublication(t, a, admin, english.ID, english.Version)
+	japanese, err := admin.PostContentVersions(t.Context(), english.ID, catalog.VersionInput{Languages: []string{"ja"}, Text: map[string]catalog.VersionText{"ja": {Title: "日本語のギャラリー"}}})
+	must(t, err)
+	jaRef := media.RefBody{Kind: english.Kind, ID: english.ID, Version: japanese.ID}
+	pages(jaRef, 2, 90)
+	_, err = admin.PatchContentVersion(t.Context(), english.ID, japanese.ID, catalog.VersionInput{State: "published"})
+	must(t, err)
+	awaitEditionPublication(t, a, admin, english.ID, japanese.ID)
+	draft, err := admin.PostContentVersions(t.Context(), english.ID, catalog.VersionInput{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Unpublished edition"}}})
+	must(t, err)
+	content, err := anonymous.GetContent(t.Context(), english.ID, ck.GetContentQuery{})
+	must(t, err)
+
+	plan := func(client *ck.Client, id string, q ck.GetContentReaderQuery) versions.ReaderPlan {
+		t.Helper()
+		reply, err := client.GetContentReader(t.Context(), id, q)
+		must(t, err)
+		if reply.Status != http.StatusOK {
+			t.Fatalf("reader plan of %s %+v: HTTP %d: %s", id, q, reply.Status, reply.Body)
+		}
+		var out versions.ReaderPlan
+		must(t, reply.Decode(&out))
+		return out
+	}
+
+	t.Run("CK-J09-S69_the_reader_plan_by_code_picks_the_detail_version_and_signs_its_first_pages", func(t *testing.T) {
+		byCode := plan(anonymous, content.Code, ck.GetContentReaderQuery{})
+		byID := plan(anonymous, english.ID, ck.GetContentReaderQuery{})
+		if byCode.Content != english.ID || byCode.Version != english.Version || byID.Version != english.Version {
+			t.Fatalf("default plan opened %s/%s by code and %s by id, want the detail's %s", byCode.Content, byCode.Version, byID.Version, content.SelectedVersionID)
+		}
+		var want []string
+		for _, segment := range byCode.Segments {
+			for _, page := range segment.Pages {
+				want = append(want, page.Files["reader"])
+			}
+		}
+		read := byCode.Read
+		if read == nil || len(want) != 3 {
+			t.Fatalf("plan carries no first window: pages %v, read %+v", want, read)
+		}
+		got := []string{}
+		for _, f := range read.Files {
+			got = append(got, f.Path)
+			if f.URL == "" {
+				t.Fatalf("first window file %s is not signed", f.Path)
+			}
+			response, err := http.Get(f.URL)
+			must(t, err)
+			body, _ := io.ReadAll(response.Body)
+			response.Body.Close()
+			if response.StatusCode != http.StatusOK || len(body) == 0 {
+				t.Fatalf("first window URL of %s: HTTP %d", f.Path, response.StatusCode)
+			}
+		}
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) || read.Expires == 0 || read.Access != media.AccessFull {
+			t.Fatalf("first window signed %v (access %s, expires %d), want every page's rendition %v", got, read.Access, read.Expires, want)
+		}
+		for _, q := range []ck.GetContentReaderQuery{{V: japanese.Code}, {V: japanese.ID}, {Language: "ja"}} {
+			if p := plan(anonymous, content.Code, q); p.Version != japanese.ID || p.Read == nil || len(p.Read.Files) != 2 {
+				t.Fatalf("plan %+v opened %s with %+v, want the Japanese edition's two signed pages", q, p.Version, p.Read)
+			}
+		}
+		for _, q := range []ck.GetContentReaderQuery{{V: "ZZZZ"}, {V: draft.ID}} {
+			if p := plan(anonymous, english.ID, q); p.Version != english.Version {
+				t.Fatalf("plan %+v opened %s for a reader, want the default %s", q, p.Version, english.Version)
+			}
+		}
+		reply, err := admin.GetContentReader(t.Context(), english.ID, ck.GetContentReaderQuery{V: draft.ID})
+		must(t, err)
+		if reply.Status != http.StatusAccepted {
+			t.Fatalf("an editor's plan of the unpublished edition: HTTP %d, want 202 pending: %s", reply.Status, reply.Body)
+		}
+		_, err = anonymous.GetContentReader(t.Context(), "ZZZZZZ", ck.GetContentReaderQuery{})
+		requireError(t, err, 404, "not_found")
+		_, err = anonymous.GetContentReader(t.Context(), uuid.Must(uuid.NewV7()).String(), ck.GetContentReaderQuery{})
+		requireError(t, err, 404, "not_found")
+		old, err := http.Get(a.server.URL + "/content/v1/contents/" + english.ID + "/versions/" + english.Version + "/reader")
+		must(t, err)
+		old.Body.Close()
+		if old.StatusCode != http.StatusNotFound {
+			t.Fatalf("the version-keyed plan route answers %d, want 404 (removed)", old.StatusCode)
+		}
+	})
+
+	t.Run("CK-J07-S64_a_detail_read_with_v_returns_that_edition_beside_every_version", func(t *testing.T) {
+		for _, v := range []string{japanese.Code, japanese.ID} {
+			got, err := anonymous.GetContent(t.Context(), english.ID, ck.GetContentQuery{V: v})
+			must(t, err)
+			ids := []string{}
+			for _, ver := range got.Versions {
+				ids = append(ids, ver.ID)
+			}
+			if got.SelectedVersionID != japanese.ID || got.Title != "日本語のギャラリー" || !slices.Contains(ids, english.Version) || !slices.Contains(ids, japanese.ID) {
+				t.Fatalf("?v=%s selected %s (%q) among %v, want the Japanese edition beside both live versions", v, got.SelectedVersionID, got.Title, ids)
+			}
+			p := plan(anonymous, content.Code, ck.GetContentReaderQuery{V: v})
+			if p.Version != got.SelectedVersionID {
+				t.Fatalf("plan and detail disagree on ?v=%s: %s and %s", v, p.Version, got.SelectedVersionID)
+			}
+		}
+		for _, v := range []string{"ZZZZ", draft.ID} {
+			got, err := anonymous.GetContent(t.Context(), english.ID, ck.GetContentQuery{V: v})
+			must(t, err)
+			if got.SelectedVersionID != english.Version || got.Title != "Gallery in English" {
+				t.Fatalf("a reader's ?v=%s selected %s, want the default %s", v, got.SelectedVersionID, english.Version)
+			}
+		}
+		edited, err := admin.GetContent(t.Context(), english.ID, ck.GetContentQuery{V: draft.Code})
+		must(t, err)
+		if edited.SelectedVersionID != draft.ID || edited.Title != "Unpublished edition" {
+			t.Fatalf("an editor's ?v= of the draft selected %s (%q)", edited.SelectedVersionID, edited.Title)
+		}
+	})
+}
+
+// TestVideoCardsCarrySeriesCovers lists videos without covers of their own:
+// each card carries its series' cover, so the list needs no read per series.
+func TestVideoCardsCarrySeriesCovers(t *testing.T) {
+	w := newWorld(t, func(c *ck.Config) {
+		c.Content.EntityKinds["series"] = kinds.EntityKind{Route: "series"}
+		c.Content.EntityKinds["season"] = kinds.EntityKind{Route: "seasons", Parent: "series", Ordered: true}
+		k := c.Content.Kinds["gallery"]
+		k.Presentation, k.PathEntity, k.Entities = "player", "series", []string{"series", "season"}
+		c.Content.Kinds["gallery"] = k
+	})
+	a := w.apps[0]
+	attachMedia(t, w, a)
+	admin, anonymous := a.engine.Client(), a.client("")
+	made, err := admin.PostEntities(t.Context(), []entities.EntityInput{{Kind: "series", Slug: "saga", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Saga"}}}})
+	must(t, err)
+	series := made[0]
+	made, err = admin.PostEntities(t.Context(), []entities.EntityInput{{Kind: "season", Slug: "saga-one", ParentID: series.ID, Names: []entities.Name{{Language: "en", Kind: "name", Name: "Saga One"}}}})
+	must(t, err)
+	season := made[0]
+	video := func(title string, cover bool, in ...entities.EntityID) media.RefBody {
+		t.Helper()
+		ref := galleryRef(t, admin, title)
+		if cover {
+			_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{{Path: "cover", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
+			must(t, err)
+			awaitMediaReady(t, admin, ref)
+		}
+		links := []entities.Membership{}
+		for _, id := range in {
+			links = append(links, entities.Membership{EntityID: id})
+		}
+		_, err := admin.PutContentEntitiesShared(t.Context(), ref.ID, entities.ContentEntities{Memberships: links}, ck.PutContentEntitiesSharedQuery{})
+		must(t, err)
+		_, err = admin.PostContentPublish(t.Context(), ref.ID, catalog.PublishInput{})
+		must(t, err)
+		awaitEditionPublication(t, a, admin, ref.ID, ref.Version)
+		return ref
+	}
+	pilot := video("Pilot", true, series.ID)
+	episode := video("Episode two", false, season.ID)
+	alone := video("Standalone", false)
+
+	t.Run("CK-J07-S65_a_video_card_without_a_cover_carries_its_series_cover", func(t *testing.T) {
+		var cards map[string]discovery.Card
+		waitForWithin(t, 45*time.Second, func() bool {
+			page, err := anonymous.GetContents(t.Context(), ck.GetContentsQuery{Kind: "gallery", CardEntities: []string{"season"}})
+			must(t, err)
+			cards = map[string]discovery.Card{}
+			for _, c := range page.Contents {
+				cards[c.ID] = c
+			}
+			return len(cards[pilot.ID].Cover) > 0 && len(cards[episode.ID].FallbackCover) > 0
+		})
+		if len(cards[pilot.ID].FallbackCover) != 0 || len(cards[alone.ID].FallbackCover) != 0 {
+			t.Fatalf("a card with its own cover, or without a series, carries a fallback: %+v %+v", cards[pilot.ID], cards[alone.ID])
+		}
+		detail, err := anonymous.GetEntity(t.Context(), string(series.ID), ck.GetEntityQuery{Language: "en"})
+		must(t, err)
+		var want, got []string
+		if detail.Cover != nil {
+			for _, r := range detail.Cover.Renditions {
+				want = append(want, r.URL)
+			}
+		}
+		for _, r := range cards[episode.ID].FallbackCover {
+			got = append(got, r.URL)
+		}
+		if len(want) == 0 || !slices.Equal(want, got) {
+			t.Fatalf("the season's video carries %+v, want its series' cover %+v", cards[episode.ID].FallbackCover, detail.Cover)
+		}
+		for _, r := range cards[episode.ID].FallbackCover {
+			response, err := http.Get(r.URL)
+			must(t, err)
+			response.Body.Close()
+			if response.StatusCode != http.StatusOK {
+				t.Fatalf("fallback cover %s: HTTP %d", r.URL, response.StatusCode)
+			}
+		}
+	})
+}

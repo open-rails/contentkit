@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ContentKitClient } from "../client/client.js";
 import { ContentKitError, throwIfAborted, toContentKitError } from "../client/errors.js";
-import type { FileDownload, Pending, PlanSegment, ReaderPlan } from "../client/generated/wire.js";
+import type { FileDownload, Pending, PlanSegment, ReadResult, ReaderPlan, RefBody } from "../client/generated/wire.js";
 import { isPending } from "../client/versions.js";
 import { sleep } from "../client/media/client.js";
 import { useMessages } from "../i18n/context.js";
 import type { Translator } from "../i18n/messages.js";
 import { usePageActive } from "./page-active.js";
-import { useMediaRead, type ReadWindow } from "./read.js";
+import { useVersionParam } from "./location.js";
+import { useMediaGrantExpired, useMediaRead, type MediaReadOptions, type ReadWindow, type UseMediaRead } from "./read.js";
 import { keyOf, useContentScope, useResource } from "./use-resource.js";
 
 export interface UseReaderPlan {
@@ -118,20 +119,36 @@ export function wakePlanPoll(poll: PlanPoll): void {
   Object.assign(poll, { attempt: 0, failures: 0 });
 }
 
+export interface ReaderPlanOptions {
+  /** The version to open, by id or code; default the page's ?v=. Unknown or not live: the language's default, as useContentDetail shows. */
+  version?: string | null;
+  /** The language whose default version opens; default the provider's. */
+  language?: string;
+  /** The page's location for its ?v=; default window.location. */
+  location?: string;
+  client?: ContentKitClient;
+}
+
 /**
- * A version's reader plan for this viewer: its segments (released or not,
- * open or locked), previews, playback item and reader metadata. It asks again
- * while the version is being published or its pages identified (2.5 s,
- * doubling to once a minute), when its next segment is released, before an
- * inspection grant expires and when this client's media changes for the
- * version. An overdue release is asked about for a few minutes; a failure is
- * retried with back-off and Retry-After. Nothing is asked while the tab is
- * hidden or offline; showing it again resumes.
+ * The reader plan of the version content (its id or code) opens for this
+ * viewer, the one useContentDetail with the same version and language
+ * shows, so the two read side by side: its segments (released or not, open
+ * or locked), previews, playback item, reader metadata and the signed read
+ * of its first page window (usePlanRead). It asks again while the version is
+ * being published or its pages identified (2.5 s, doubling to once a
+ * minute), when its next segment is released, before an inspection grant
+ * expires and when this client's media changes for the content. An overdue
+ * release is asked about for a few minutes; a failure is retried with
+ * back-off and Retry-After. Nothing is asked while the tab is hidden or
+ * offline; showing it again resumes.
  */
-export function useReaderPlan(content: string | null | undefined, version: string | null | undefined, o: { client?: ContentKitClient } = {}): UseReaderPlan {
-  const { client, store, scope } = useContentScope(o.client);
-  const key = content && version ? keyOf("reader-plan", scope, content, version) : null;
-  const r = useResource<ReaderPlan | Pending>(store, key, { type: "reader-plan", id: version ?? undefined }, (s) => client.versions.reader(content!, version!, s));
+export function useReaderPlan(content: string | null | undefined, o: ReaderPlanOptions = {}): UseReaderPlan {
+  const { client, store, scope, language: provided } = useContentScope(o.client);
+  const language = o.language ?? provided;
+  const [param] = useVersionParam({ location: o.location });
+  const version = (o.version === undefined ? param : o.version) || null;
+  const key = content ? keyOf("reader-plan", scope, content, version, language) : null;
+  const r = useResource<ReaderPlan | Pending>(store, key, { type: "reader-plan", id: content ?? undefined }, (s) => client.versions.reader(content!, { version, language }, s));
   const pending = isPending(r.data);
   const terminal = !!r.error && ([401, 403, 404, 410].includes(r.error.status) || ["unauthorized", "forbidden", "not_found", "gone"].includes(r.error.code));
   // Keep a denied plan hidden until a successful response, including across
@@ -178,17 +195,59 @@ export interface UseSegmentPages {
   error?: ContentKitError;
 }
 
+const NO_ITEM: RefBody = { kind: "", id: "" };
+const NO_PATHS: string[] = [];
+
+/** The plan's first-window read stops covering paths this long before it expires (s), so a full read takes over. */
+const FIRST_WINDOW_MARGIN = 60;
+
+/** first's signed files among paths, and the read of the rest merged over them. */
+export function mergePlanRead(first: ReadResult | null, paths: readonly string[], rest: ReadResult | null): ReadResult | null {
+  const signed = new Map((first?.files ?? []).flatMap((f) => (f.url && paths.includes(f.path) ? [[f.path, f] as const] : [])));
+  if (!signed.size) return rest;
+  if (!rest) return { ...first!, files: [...signed.values()], total: signed.size, offset: 0, limit: signed.size };
+  const listed = new Set(rest.files.map((f) => f.path));
+  const files = rest.files.map((f) => (!f.url && signed.has(f.path) ? signed.get(f.path)! : f));
+  for (const [path, f] of signed) if (!listed.has(path)) files.push(f);
+  return { ...rest, files, expires: Math.min(rest.expires || first!.expires, first!.expires) };
+}
+
+/**
+ * A read of the plan's version item for paths: the files the plan's own
+ * first-window read signed serve until a minute before it expires, and only
+ * the rest is read, so the first pages need no request of their own. Shaped
+ * as useMediaRead's answer; editor (inspection) reads always read.
+ */
+export function usePlanRead(plan: ReaderPlan | null | undefined, o: Omit<MediaReadOptions, "window" | "offset" | "limit" | "read"> & { paths: string[] }): UseMediaRead {
+  const first = plan?.read && !o.editor ? plan.read : null;
+  const expiring = useMediaGrantExpired(first ? first.expires - FIRST_WINDOW_MARGIN : undefined);
+  const covered = first && !expiring ? first : null;
+  const rest = useMemo(() => {
+    const signed = new Set((covered?.files ?? []).flatMap((f) => (f.url ? [f.path] : [])));
+    const out = o.paths.filter((p) => !signed.has(p));
+    return out.length ? out : NO_PATHS;
+  }, [covered, o.paths]);
+  const item = plan?.segments.find((s) => !s.locked && s.item)?.item ?? null;
+  const r = useMediaRead(item ?? NO_ITEM, { ...o, paths: rest, read: item && rest.length ? undefined : null });
+  const read = useMemo(() => mergePlanRead(covered, o.paths, r.read), [covered, o.paths, r.read]);
+  return { ...r, read, loading: rest.length ? r.loading : false };
+}
+
 /**
  * An open segment's pages with URLs of one rendition. The local page window
  * selects exact paths in the version's shared media item; chapter boundaries
- * never change those paths. Active URLs refresh before expiry.
+ * never change those paths. The plan's first-window read signs the first
+ * pages; active URLs refresh before expiry.
  */
-export function useSegmentPages(segment: PlanSegment | null | undefined, rendition: string, o: { window?: ReadWindow; client?: ContentKitClient } = {}): UseSegmentPages {
+export function useSegmentPages(plan: ReaderPlan | null | undefined, segment: PlanSegment | null | undefined, rendition: string, o: { window?: ReadWindow; client?: ContentKitClient } = {}): UseSegmentPages {
   const item = segment?.item ?? null;
   const start = Math.max(0, o.window?.start ?? 0);
-  const selected = (segment?.pages ?? []).slice(start, Math.max(start, o.window?.end ?? 50));
-  const paths = selected.flatMap((p) => p.files[rendition] ? [p.files[rendition]!] : []);
-  const read = useMediaRead(item ?? { kind: "", id: "" }, { paths, editor: segment?.inspection || undefined, read: item && paths.length ? undefined : null, client: o.client });
+  const end = o.window?.end ?? 50;
+  const paths = useMemo(
+    () => (segment?.pages ?? []).slice(start, Math.max(start, end)).flatMap((p) => (p.files[rendition] ? [p.files[rendition]!] : [])),
+    [segment, start, end, rendition],
+  );
+  const read = usePlanRead(item ? plan : null, { paths, editor: segment?.inspection || undefined, client: o.client });
   const pages = useMemo(() => {
     const urls = new Map((read.read?.files ?? []).flatMap((f) => (f.url ? [[f.path, f.url] as const] : [])));
     return (segment?.pages ?? []).map((p) => {

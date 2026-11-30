@@ -23,9 +23,9 @@ registerHooks({
   },
 });
 const { ContentKitError } = await import("../src/client/errors.ts");
-const { ResourceStore } = await import("../src/react/resources.ts");
+const { KEEP, MAX_KEPT, ResourceStore } = await import("../src/react/resources.ts");
 const { ReadStore } = await import("../src/react/store.ts");
-const { nextPlanRead, nextReaderRefresh, overdueAttempts, overdueDelay, wakePlanPoll } = await import("../src/react/versions.ts");
+const { mergePlanRead, nextPlanRead, nextReaderRefresh, overdueAttempts, overdueDelay, wakePlanPoll } = await import("../src/react/versions.ts");
 const { ItemUploadQueue } = await import("../src/client/media/queue.ts");
 const { loadSprite } = await import("../src/react/player.ts");
 
@@ -322,8 +322,8 @@ test("this client's media change for a version re-reads its plan", async (t) => 
   let emit!: (change: unknown, scope: string | null) => void;
   const store = new ResourceStore({ subscribe: (listener: typeof emit) => ((emit = listener), () => {}) } as unknown as ContentKitClient);
   let calls = 0;
-  store.subscribe("plan", { type: "reader-plan", id: "v1" }, () => {});
-  store.bind("plan", async () => ++calls);
+  store.subscribe("plan", { type: "reader-plan", id: "G1CODE" }, () => {});
+  store.bind("plan", async () => ({ content_id: "g1", version_id: "v1", read: ++calls }));
   store.load("plan");
   await settle();
   emit({ type: "media.processed", ref: { kind: "gallery", id: "g1", version: "v2" }, file: { path: "p/1.jpg" } }, "{}");
@@ -442,4 +442,62 @@ test("sprites stay cached for the latest 32 sheets only", async () => {
   assert.equal(fetched.length, 33, "a recent sprite is reused");
   await loadSprite(url(0), loader);
   assert.equal(fetched.length, 34, "the oldest was let go");
+});
+
+test("a settled read stays 30 s after its last hook leaves, bounded, and goes when changed", async (t) => {
+  mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  t.after(() => mock.timers.reset());
+  let emit!: (change: unknown, scope: string | null) => void;
+  const store = new ResourceStore({ subscribe: (listener: typeof emit) => ((emit = listener), () => {}) } as unknown as ContentKitClient);
+  const calls: Record<string, number> = {};
+  const show = (key: string, tag = { type: "content-detail", id: key }) => {
+    const off = store.subscribe(key, tag, () => {});
+    store.bind(key, async () => ({ id: key, read: (calls[key] = (calls[key] ?? 0) + 1) }));
+    store.load(key);
+    return off;
+  };
+  show("a")();
+  await settle();
+  mock.timers.tick(29_000);
+  assert.deepEqual(store.snapshot("a").data, { id: "a", read: 1 }, "kept while going back is likely");
+  show("a");
+  await settle();
+  assert.equal(calls.a, 1, "coming back shows the kept read without asking");
+
+  show("b")();
+  await settle();
+  mock.timers.tick(30_000);
+  assert.equal(store.snapshot("b").loaded, false, "forgotten after 30 s");
+  show("b");
+  await settle();
+  assert.equal(calls.b, 2, "read again after it was forgotten");
+
+  for (let i = 0; i <= MAX_KEPT; i++) show(`n${i}`)();
+  await settle();
+  assert.equal(store.snapshot("n0").loaded, false, "the oldest goes past the bound");
+  assert.equal(store.snapshot(`n${MAX_KEPT}`).loaded, true);
+
+  show("c")();
+  await settle();
+  emit({ type: "content.changed", id: "c" }, "{}");
+  assert.equal(store.snapshot("c").loaded, false, "a change drops a kept read");
+
+  const failing = store.subscribe("f", { type: "content-detail", id: "f" }, () => {});
+  store.bind("f", () => Promise.reject(outage()));
+  store.load("f");
+  await settle();
+  failing();
+  await settle();
+  assert.equal(store.snapshot("f").loaded, false, "a failure is not kept");
+  assert.equal(KEEP, 30_000);
+});
+
+test("a plan's first-window read serves its files; only the rest is read", () => {
+  const first = { access: "full", expires: 2000, total: 2, offset: 0, limit: 2, files: [{ path: "low/1.webp", url: "u1" }, { path: "thumb/1.webp", url: "t1" }] } as ReadResult;
+  assert.deepEqual(mergePlanRead(first, ["low/1.webp"], null)?.files, [{ path: "low/1.webp", url: "u1" }], "nothing else asked: the plan alone answers");
+  const rest = { access: "full", expires: 1500, total: 3, offset: 0, limit: 1, files: [{ path: "low/1.webp" }, { path: "low/2.webp", url: "u2" }, { path: "low/3.webp" }] } as ReadResult;
+  const merged = mergePlanRead(first, ["low/1.webp", "low/2.webp"], rest)!;
+  assert.deepEqual(merged.files.map((f) => [f.path, f.url]), [["low/1.webp", "u1"], ["low/2.webp", "u2"], ["low/3.webp", undefined]]);
+  assert.equal(merged.expires, 1500, "the earlier grant bounds the merged read");
+  assert.equal(mergePlanRead(null, ["low/1.webp"], rest), rest);
 });

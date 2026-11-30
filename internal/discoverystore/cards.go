@@ -205,6 +205,9 @@ func (s *Service) cards(ctx context.Context, q *sel, picks []pick, o cardOptions
 		if err := s.chips(ctx, q, got, o.chips); err != nil {
 			return nil, err
 		}
+		if err := s.fallbackCovers(ctx, q, got); err != nil {
+			return nil, err
+		}
 		if err := s.owners(ctx, q, got); err != nil {
 			return nil, err
 		}
@@ -308,6 +311,102 @@ func (s *Service) cardMedia(ctx context.Context, rows []cardRow) error {
 		}
 	}
 	return nil
+}
+
+// fallbackCovers gives each video card without a cover its series' cover:
+// the first by name of its entities of its kind's path entity, else the
+// parent of one of a kind under that kind (a season's series). Two entity
+// reads per page, only when such a card is on it.
+func (s *Service) fallbackCovers(ctx context.Context, q *sel, rows []cardRow) error {
+	if s.o.Media == nil {
+		return nil
+	}
+	var ids []entities.EntityID
+	seen := map[string]bool{}
+	for i := range rows {
+		if !s.wantsFallback(&rows[i]) {
+			continue
+		}
+		for _, g := range rows[i].entityIDs {
+			if !seen[g] {
+				seen[g] = true
+				ids = append(ids, entities.EntityID(g))
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	named, err := s.o.Entities.Cards(ctx, ids, entitystore.CardOptions{Language: q.display, NamesOnly: true})
+	if err != nil {
+		return err
+	}
+	byID := make(map[string]entities.EntityCard, len(named))
+	for _, g := range named {
+		byID[string(g.ID)] = g
+	}
+	series := make([]string, len(rows))
+	var want []entities.EntityID
+	for i := range rows {
+		if !s.wantsFallback(&rows[i]) {
+			continue
+		}
+		top := s.o.Kinds.Kinds[rows[i].Kind].PathEntity
+		var direct, under []entities.EntityCard
+		for _, id := range rows[i].entityIDs {
+			switch g, ok := byID[id]; {
+			case !ok:
+			case g.Kind == top:
+				direct = append(direct, g)
+			case g.ParentID != "" && s.o.Kinds.EntityKinds[g.Kind].Parent == top:
+				under = append(under, g)
+			}
+		}
+		byName := func(a, b entities.EntityCard) int {
+			return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+		}
+		slices.SortFunc(direct, byName)
+		slices.SortFunc(under, byName)
+		switch {
+		case len(direct) > 0:
+			series[i] = string(direct[0].ID)
+		case len(under) > 0:
+			series[i] = string(under[0].ParentID)
+		default:
+			continue
+		}
+		want = append(want, entities.EntityID(series[i]))
+	}
+	if len(want) == 0 {
+		return nil
+	}
+	covered, err := s.o.Entities.Cards(ctx, want, entitystore.CardOptions{Language: q.display, Covers: true})
+	if err != nil {
+		return err
+	}
+	covers := map[string][]media.PublicRendition{}
+	for _, g := range covered {
+		if g.Cover == nil || len(g.Cover.Renditions) == 0 {
+			continue
+		}
+		out := make([]media.PublicRendition, len(g.Cover.Renditions))
+		for j, r := range g.Cover.Renditions {
+			out[j] = media.PublicRendition{URL: r.URL, W: r.W, H: r.H}
+		}
+		covers[string(g.ID)] = out
+	}
+	for i, id := range series {
+		if id != "" {
+			rows[i].FallbackCover = covers[id]
+		}
+	}
+	return nil
+}
+
+// wantsFallback is a video card the reader sees the cover of, without one.
+func (s *Service) wantsFallback(c *cardRow) bool {
+	k := s.o.Kinds.Kinds[c.Kind]
+	return len(c.Cover) == 0 && k.Presentation == "player" && k.PathEntity != "" && s.shows(c, kinds.ShowCover)
 }
 
 // chips names the cards' entities of the kinds asked, by name.

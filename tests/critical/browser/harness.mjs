@@ -5,6 +5,7 @@ import { createContentKitClient, resolveInlineImageReferences } from "../../../s
 import { ContentKitProvider } from "../../../sdk/ui/dist/react/provider.js";
 import { useContentDetail } from "../../../sdk/ui/dist/react/detail.js";
 import { useFavorite } from "../../../sdk/ui/dist/react/engagement.js";
+import "../../../sdk/ui/dist/styles.css";
 import { ChannelFeed, Comments, RepostButton, ContentEditor, PollEditor } from "../../../sdk/ui/dist/index.js";
 
 let fixture, bearer, currentViewer, client, root;

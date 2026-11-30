@@ -22,6 +22,7 @@ import (
 	entitystore "github.com/open-rails/contentkit/internal/entitystore"
 	"github.com/open-rails/contentkit/internal/gate"
 	"github.com/open-rails/contentkit/internal/pglock"
+	"github.com/open-rails/contentkit/internal/urlstore"
 	"github.com/open-rails/contentkit/kinds"
 	"github.com/open-rails/helpers/cache"
 )
@@ -104,6 +105,7 @@ type Store struct {
 	now            func() time.Time
 	log            *slog.Logger
 	totals         *cache.Cache[totalsKey, catalog.Total]
+	codes          *urlstore.Store
 }
 
 type tables struct {
@@ -159,6 +161,11 @@ func New(ctx context.Context, opts Options) (*Store, error) {
 	if s.body == nil {
 		s.body = stripTags{}
 	}
+	codes, codesErr := urlstore.New(urlstore.Options{Pool: opts.Pool, Schema: opts.Schema, Tenant: opts.Tenant})
+	if codesErr != nil {
+		return nil, fmt.Errorf("catalog: %w", codesErr)
+	}
+	s.codes = codes
 	if s.eventRetention < 0 {
 		return nil, errors.New("catalog: EventRetention must not be negative")
 	}

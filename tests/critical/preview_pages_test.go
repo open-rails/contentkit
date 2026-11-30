@@ -70,7 +70,7 @@ func TestLockedPreviewPages(t *testing.T) {
 	}
 	plan := func(client *ck.Client, ref media.RefBody) versions.ReaderPlan {
 		t.Helper()
-		reply, err := client.GetContentVersionReader(t.Context(), ref.ID, ref.Version)
+		reply, err := client.GetContentReader(t.Context(), ref.ID, ck.GetContentReaderQuery{V: ref.Version})
 		must(t, err)
 		if reply.Status != http.StatusOK {
 			t.Fatalf("reader plan returned %d: %s", reply.Status, reply.Body)

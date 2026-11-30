@@ -45,6 +45,10 @@ import { PageNotices } from "./page-notices.js";
 import { LoadFailed, NoAccess, Rows, useConfirm } from "./shell.js";
 import { contentStatus, type ContentEditorProps } from "./content-manager.js";
 import { fileTitle } from "./bulk-drafts.js";
+import { readerEditor, editor, contentManager, readerManifest } from "../../locales/admin/en.js";
+
+// The admin namespaces this module shows, as English defaults.
+const WORDS = { ...readerEditor, ...editor, ...contentManager, ...readerManifest };
 
 const NO_REF: RefBody = { kind: "", id: "" };
 const blank = (): VersionText => ({ title: "", slug: "", description: "", body: "" });
@@ -74,7 +78,7 @@ export function ReaderContentEditor(p: ContentEditorProps & { model: ContentMode
 function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel }) {
   const history = useDraftHistory()!;
   const { client, scope } = useContentScope(p.client);
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const languageName = useLanguageName();
   const ids = useId();
@@ -384,7 +388,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
         }
         // Text writes advance the content revision. Fetch the current record
         // before the revision-checked details write, never reuse a stale one.
-        content = await client.contents.get(content.id, language);
+        content = await client.contents.get(content.id, { language });
         if (!current()) return;
         if (changedDetails.some((field) => field !== "access" && field !== "originalTitle")) {
           content = await client.contents.update(content.id, {
@@ -425,7 +429,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
       if (!current()) return;
       // Edition sections can save their own policy. Checkpoint the latest
       // edition rule instead of restoring the earlier details snapshot.
-      content = await client.contents.get(content.id, language);
+      content = await client.contents.get(content.id, { language });
       if (!current()) return;
       const savedEdition = selectedEdition(content, version?.id);
       const cleanTexts = settleTexts(Object.fromEntries(languages.map((l) => [l.value, savedEdition?.text?.[l.value] ?? snapshotTexts[l.value] ?? blank()])));

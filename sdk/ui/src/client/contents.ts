@@ -39,9 +39,14 @@ export type ManageCountQuery = RouteQuery<"GET", "/manage/{kind}/count"> & { kin
 export class ContentsClient {
   constructor(private readonly http: Http) {}
 
-  /** The item as the caller sees it; text in language, else the site's first, else any. */
-  get(id: string, language?: string, signal?: AbortSignal): Promise<Content> {
-    return call(this.http, "GET", "/contents/{id}", { params: { id }, query: { language }, signal });
+  /**
+   * The item as the caller sees it; text in language, else the site's first,
+   * else any. version (an id or code, the page's ?v=) selects that edition's
+   * text, cover and verdict when the caller sees it live or edits it, beside
+   * every version; else the language's default (selected_version_id).
+   */
+  get(id: string, o: { language?: string; version?: string | null } = {}, signal?: AbortSignal): Promise<Content> {
+    return call(this.http, "GET", "/contents/{id}", { params: { id }, query: { language: o.language, v: o.version ?? undefined }, signal });
   }
   /** The parent detail with one explicitly selected version; never falls back to a sibling. */
   getByVersion(vid: string, language?: string, signal?: AbortSignal): Promise<Content> {

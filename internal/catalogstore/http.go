@@ -45,8 +45,9 @@ var routes = []httpapi.Route[*Store]{
 		Responses: []httpapi.Reply{httpapi.OK(catalog.Totals{})}, Errors: []string{httpapi.CodeUnavailable}, Cache: httpapi.Cache{MaxAge: 10 * time.Minute}},
 		Serve: httpapi.H((*Store).handleTotals)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/contents/{id}", Resource: "contents", Auth: httpapi.Public,
-		Doc:   "A content item: its text in the viewer's language, live versions with their segments and access, groups and attributes; the body only to viewers who open a version, everyone else its description and the paywall decision. Editors see every version and every language.",
-		Query: []httpapi.Param{languageParam}, Responses: []httpapi.Reply{httpapi.OK(catalog.Content{})}, Errors: []string{httpapi.CodeNotFound}},
+		Doc:       "A content item: its text in the viewer's language, live versions with their segments and access, groups and attributes; the body only to viewers who open a version, everyone else its description and the paywall decision. Editors see every version and every language.",
+		Query:     []httpapi.Param{languageParam, httpapi.Text("v", "a version id or code (the page's ?v=) to select when the viewer sees it live or edits it: its text, cover, body and verdict, beside every version; else the language's default")},
+		Responses: []httpapi.Reply{httpapi.OK(catalog.Content{})}, Errors: []string{httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handleGet)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/versions", Resource: "contents", Auth: httpapi.Staff, Perm: access.ContentViewRestricted.String(),
 		Doc:   "Editions' catalog status by version id, for hosts that keep references to them: content, kind, languages, deletion, live, released and live_from, in ids' order. A purged edition is absent. No event fires when live_from passes: a released edition is open from live_from, or always when it is absent.",
@@ -281,6 +282,9 @@ func (s *Store) respond(w http.ResponseWriter, r *http.Request, status int, id s
 		return
 	}
 	v.management = r.Method != http.MethodGet && r.Method != http.MethodHead
+	if r.Method == http.MethodGet {
+		v.prefer = r.URL.Query().Get("v")
+	}
 	got, err := s.Contents(r.Context(), v, []string{id})
 	if err != nil {
 		writeErr(w, err)

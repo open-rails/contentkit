@@ -1,5 +1,8 @@
 // The drop-in admin flows: shared states, and each flow's own words.
-export const admin = {
+// One export per namespace, { namespace: messages }: a module imports the
+// namespaces it shows, and its translator takes them as English defaults.
+
+export const entitySave = {
   entitySave: {
     unsaved: "Unsaved changes",
     leaveEntity: "Leave this entity?",
@@ -7,6 +10,9 @@ export const admin = {
     discard: "Discard changes",
     saveFailed: "Could not save: {parts}. Your edits are kept.",
   },
+};
+
+export const readerEditor = {
   readerEditor: {
     deleteVersionHelp: "Only this version will be deleted. If it is the last version, the gallery is also hidden. Deleted content can be restored for 30 days. Unsaved changes will be discarded.",
     discardBeforeUnpublish: "Unpublish only this version and discard unsaved changes? Other versions stay published.",
@@ -61,6 +67,9 @@ export const admin = {
     accessRequired: "Complete the access settings before saving.",
     changedDuringSave: "There are newer unsaved edits. Save them before publishing.",
   },
+};
+
+export const contentAdmin = {
   contentAdmin: {
     entities: "Entities",
     modelFailed: "The content model could not be loaded.",
@@ -71,6 +80,9 @@ export const admin = {
     unavailable: "This view is not available in this workbench.",
     back: "Back to administration",
   },
+};
+
+export const admin = {
   admin: {
     noAccessTitle: "No access",
     noAccess: "You don't have permission to use this.",
@@ -78,7 +90,6 @@ export const admin = {
     previous: "Previous",
     next: "Next",
     page: "Page {page}",
-    typeToConfirm: "Type {word} to confirm",
     deleteWord: "delete",
     first: "First",
     last: "Last",
@@ -88,6 +99,9 @@ export const admin = {
     showingMore: "Showing {from}–{to} of {total}+",
     perPage: "Per page",
   },
+};
+
+export const standing = {
   standing: {
     title: "Commenting",
     noAccess: "You don't have permission to manage comments.",
@@ -98,6 +112,9 @@ export const admin = {
     comments: "Recent comments",
     noComments: "No comments.",
   },
+};
+
+export const editor = {
   editor: {
     placeholder: "Write something…",
     uploading: "Uploading image…",
@@ -119,6 +136,9 @@ export const admin = {
     applyLink: "Apply",
     removeLink: "Remove link",
   },
+};
+
+export const pollManager = {
   pollManager: {
     noAccess: "You don't have permission to manage polls.",
     back: "All polls",
@@ -144,6 +164,9 @@ export const admin = {
     votes: "Votes",
     none: "No polls yet.",
   },
+};
+
+export const contentManager = {
   contentManager: {
     switchLanguage: "Switch language?",
     discardLanguageEdits: "Unsaved changes in this language will be discarded.",
@@ -230,6 +253,9 @@ export const admin = {
     newNamed: "New {one}",
     emptyNamed: "No {other} yet.",
   },
+};
+
+export const mediaPanel = {
   mediaPanel: {
     noAccess: "You can't edit this item's media.",
     loadFailed: "The media couldn't be loaded.",
@@ -261,6 +287,9 @@ export const admin = {
     addSubtitle: "Add subtitles",
     removeSubtitleTitle: "Remove the subtitles “{name}”?",
   },
+};
+
+export const uploadQueue = {
   uploadQueue: {
     drop: "Drop files here, or",
     add: "Add files",
@@ -283,6 +312,9 @@ export const admin = {
     resume: "Resume",
     open: "Open",
   },
+};
+
+export const moderationRules = {
   moderationRules: {
     words: "Banned words",
     ips: "IP bans",
@@ -308,6 +340,9 @@ export const admin = {
     noIPBans: "No IP bans.",
     liftNetwork: "Lift the ban on {network}",
   },
+};
+
+export const pageNotices = {
   pageNotices: {
     notes_one: "{count} note on automatic page changes",
     notes_other: "{count} notes on automatic page changes",
@@ -324,6 +359,9 @@ export const admin = {
     dismiss: "Dismiss",
     more: "+{count} more",
   },
+};
+
+export const pagePicker = {
   pagePicker: {
     choose: "Choose a page",
     page: "Page {n}",
@@ -331,6 +369,9 @@ export const admin = {
     play: "Play {name}",
     pause: "Pause {name}",
   },
+};
+
+export const readerManifest = {
   readerManifest: {
     title: "Audio",
     help: "Play sound while people read: a cue plays one file when the reader reaches its page or anchor, and a background track plays under a range of pages.",
@@ -389,6 +430,9 @@ export const admin = {
     problem_file: "{where}: names audio this version doesn't have.",
     problem_target: "{where}: choose a page or an anchor.",
   },
+};
+
+export const stats = {
   stats: {
     title: "Statistics",
     activity: "Daily active people",
@@ -405,6 +449,9 @@ export const admin = {
     loadFailed: "The statistics couldn't be loaded.",
     noAccess: "You can't see content statistics.",
   },
+};
+
+export const locationRules = {
   locationRules: {
     title: "Location rules",
     intro: "Hide the whole site, some content, or everything with some tags from visitors in a country, a US state or an address range. Changes apply to the next page they load.",
@@ -485,3 +532,6 @@ export const admin = {
     changedNote: "Note changed",
   },
 };
+
+/** Every admin namespace: the shape other languages' admin bundles fill. */
+export type AdminMessages = typeof entitySave & typeof readerEditor & typeof contentAdmin & typeof admin & typeof standing & typeof editor & typeof pollManager & typeof contentManager & typeof mediaPanel & typeof uploadQueue & typeof moderationRules & typeof pageNotices & typeof pagePicker & typeof readerManifest & typeof stats & typeof locationRules;

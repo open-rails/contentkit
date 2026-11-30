@@ -8,8 +8,8 @@ import (
 
 // ReaderPlan is a ready version snapshot with live chapter metadata. Released
 // spans select existing files in the same canonical version; their URLs are
-// signed on demand. A locked version's previews are its leading pages' public
-// renditions.
+// signed on demand, the first window's with the plan (Read). A locked
+// version's previews are its leading pages' public renditions.
 type ReaderPlan struct {
 	NextReleaseAt *time.Time    `json:"next_release_at,omitempty"`
 	Content       string        `json:"content_id"`
@@ -24,7 +24,15 @@ type ReaderPlan struct {
 	// Directories are the version's directories holding a page of the
 	// plan, in pre-order.
 	Directories []PlanDirectory `json:"directories"`
+	// Read signs the first window: every rendition of the first open pages,
+	// at most FirstWindow files, as a read of the version's item with those
+	// paths signs them; files lists those alone. Absent when none is open, for
+	// an inspection plan, or when the grant was refused (read the item then).
+	Read *media.ReadResult `json:"read,omitempty"`
 }
+
+// FirstWindow is the most files a plan's Read signs: one read's path limit.
+const FirstWindow = 64
 
 // PlanSegment is one span of pages: a segment's (Position set) or pages
 // outside every segment.

@@ -340,7 +340,7 @@ func (g *hiddenStartGallery) readable(t *testing.T, want ...string) {
 			t.Fatalf("readable changed to %v, want %v", again, want)
 		}
 	}
-	reply, err := g.viewer.GetContentVersionReader(t.Context(), g.ref.ID, g.ref.Version)
+	reply, err := g.viewer.GetContentReader(t.Context(), g.ref.ID, ck.GetContentReaderQuery{V: g.ref.Version})
 	must(t, err)
 	if reply.Status != http.StatusOK {
 		t.Fatalf("reader plan returned %d: %s", reply.Status, reply.Body)
@@ -481,7 +481,7 @@ func hiddenChapterStartKeepsPublishing(t *testing.T, w *world) {
 	authtest.GrantRole(t, g.w.tenant[0], g.a.group, iam.UserSubject(auditor.ID), g.w.viewer)
 	var reply *ck.Reply
 	waitForWithin(t, 45*time.Second, func() bool {
-		reply, err = g.a.client(token).GetContentVersionReader(t.Context(), g.ref.ID, g.ref.Version)
+		reply, err = g.a.client(token).GetContentReader(t.Context(), g.ref.ID, ck.GetContentReaderQuery{V: g.ref.Version})
 		return err != nil || reply.Status != http.StatusAccepted
 	})
 	var inspection versions.ReaderPlan

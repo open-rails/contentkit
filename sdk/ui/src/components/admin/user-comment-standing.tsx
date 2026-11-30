@@ -11,6 +11,10 @@ import { Skeleton } from "#ckui/ui/skeleton";
 import { CommentBanDialog } from "../social/bans.js";
 import { ConfirmDialog, ContentTarget, ErrorLine, formatDate, RelativeTime, useAction, useContentTitles } from "../social/parts.js";
 import { AdminRoot, LoadFailed, NoAccess, Rows, type AdminFlowProps } from "./shell.js";
+import { standing } from "../../locales/admin/en.js";
+
+// The admin namespaces this module shows, as English defaults.
+const WORDS = { ...standing };
 
 export interface UserCommentStandingProps extends AdminFlowProps {
   /** The user's id. */
@@ -48,7 +52,7 @@ export function UserCommentStanding({ client: own, baseUrl, auth, guard, appeara
 type Inner = Omit<UserCommentStandingProps, "client" | "baseUrl" | "auth" | "guard" | "appearance" | "className" | "language" | "messages"> & { client: ContentKitClient };
 
 function Standing(p: Inner) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const access = useUserCommentStandingAccess({ client: p.client });
   const title = <h3 className="text-base font-semibold">{t("standing.title")}</h3>;
   if (access.loading)
@@ -75,7 +79,7 @@ function Standing(p: Inner) {
 }
 
 function BanCard({ user, name, client, onError }: Inner) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const g = useGlobalCommentBan(user, { client });
   const [editing, setEditing] = useState(false);
@@ -138,7 +142,7 @@ function status(c: AdminComment): "deleted" | "held" | "rejected" | "published" 
 }
 
 function Recent({ user, client, itemHref, pageSize = 10, onError }: Inner) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const list = useAdminComments({ author: user, pageSize, client });
   const titles = useContentTitles(client, list.items.map((c) => c.content_id));
   const del = useAction("comment.delete", onError);

@@ -36,6 +36,10 @@ import { AttributeFields, formOf } from "../entities/fields.js";
 import { MembershipEditor } from "../entities/memberships.js";
 import { useDraft } from "../../react/use-draft.js";
 import { EditorSaveContext, useEditorSaveTask } from "./editor-save.js";
+import { readerEditor, contentManager } from "../../locales/admin/en.js";
+
+// The admin namespaces this module shows, as English defaults.
+const WORDS = { ...readerEditor, ...contentManager };
 
 interface Common {
   client?: ContentKitClient;
@@ -91,7 +95,7 @@ export function Section({
 }
 
 export function SaveState({ dirty, saved }: { dirty?: boolean; saved?: boolean }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   if (dirty) {
     return (
       <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -112,7 +116,7 @@ export function SaveState({ dirty, saved }: { dirty?: boolean; saved?: boolean }
 }
 
 function Saved({ show }: { show: boolean }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   return show ? (
     <span role="status" className="text-muted-foreground">
       {t("contentEditor.saved")}
@@ -145,7 +149,7 @@ function useEditorReload(content: Content, own?: ContentKitClient) {
     return () => { mounted.current = false; };
   }, []);
   return async () => {
-    const fresh = await client.contents.get(content.id, language ?? content.language);
+    const fresh = await client.contents.get(content.id, { language: language ?? content.language });
     let latest = fresh;
     if (mounted.current) store.patch<Content | null>(
       (tag) => tag.type === "content" && tag.id === content.id && (tag.readScope ?? "{}") === scope,
@@ -166,7 +170,7 @@ export function ContentDetailsEditor(p: Common & { content: Content }) {
 }
 
 function ContentDetailsForm({ content, ...p }: Common & { content: Content }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const client = useContentKitClient(p.client);
   const { spec } = useKind(content.kind, p.client);
   const declared = useMemo(() => spec?.attributes ?? {}, [spec]);
@@ -263,7 +267,7 @@ function ContentDetailsForm({ content, ...p }: Common & { content: Content }) {
 
 /** A rule's form: level, tiers, channel (the parent item's channel by default), the preview its kind has and optional audience releases. */
 export function RuleFields({ value, onChange, model, kind, owner, labels, client }: { value: Rule; onChange: (r: Rule) => void; model: ContentModel | null; kind: string; owner?: string; labels?: Labels; client: ContentKitClient }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const id = useId();
   const tiers = model?.tiers ?? [];
   const spec = model?.kinds[kind];
@@ -386,7 +390,7 @@ export function AccessEditor(p: Common & { content: Content }) {
 }
 
 function AccessForm({ content, ...p }: Common & { content: Content }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const client = useContentKitClient(p.client);
   const { model } = useKind(content.kind, p.client);
   const version = selectedEdition(content);
@@ -446,7 +450,7 @@ export function versionLabel(v: Version, languageName: (l: string) => string, la
 }
 
 export function VersionStatus({ version }: { version: Version }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   if (version.state === "deleted") {
     return <span className="text-sm text-muted-foreground" data-ckui="version-status" data-state="deleted">{t("contentManager.deleted")}</span>;
   }
@@ -471,7 +475,7 @@ export function VersionStatus({ version }: { version: Version }) {
  * hidden shows only that version's segments and media.
  */
 export function VersionsEditor({ content, media = true, activeVersion, ...p }: Common & { content: Content; media?: boolean; activeVersion?: string }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const client = useContentKitClient(p.client);
   const languageName = useLanguageName();
   const { model, spec } = useKind(content.kind, p.client);
@@ -548,7 +552,7 @@ export function VersionsEditor({ content, media = true, activeVersion, ...p }: C
 }
 
 function LanguageFields({ languages, value, many, onChange }: { languages: readonly string[]; value: readonly string[]; many: boolean; onChange: (v: string[]) => void }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const languageName = useLanguageName();
   // The visible label lives here, so callers don't add their own.
   if (!many)
@@ -592,7 +596,7 @@ export function AddVersion({ languages, many, pending, onAdd, heading = true, co
   heading?: boolean;
   collapsible?: boolean;
 }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const [shown, setShown] = useState(!collapsible);
   const [langs, setLangs] = useState<string[]>([]);
   // In its own card section it gets a divider; inside a dialog (heading off) the dialog frames it.
@@ -674,7 +678,7 @@ export function VersionEditor({ content, version, media = true, chapters = true,
 }
 
 function VersionForm({ content, version: v, model, media, chapters = true, beforeDelete, onDeleted, onRestored, restoreTarget, scheduleTarget, onScheduleChange, onLanguagesChange, scheduleDisabled, showTraits = true, actionsTarget, readerToolsTarget, ...p }: Common & { content: Content; version: Version; model: ContentModel | null; media: boolean; chapters?: boolean; beforeDelete?: () => boolean | Promise<boolean>; onDeleted?: (version: Version) => void; onRestored?: (version: Version) => void; restoreTarget?: HTMLElement | null; scheduleTarget?: HTMLElement | null; onScheduleChange?: (at: string) => void; onLanguagesChange?: (languages: readonly string[]) => void; scheduleDisabled?: boolean; showTraits?: boolean; actionsTarget?: HTMLElement | null; readerToolsTarget?: HTMLElement | null }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const id = useId();
   const client = useContentKitClient(p.client);
   const spec = model?.kinds[content.kind];
@@ -804,7 +808,7 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
  * editors selected, else its first. Versions share no files.
  */
 export function VersionCover({ content, version: v, ...p }: Common & { content: Content; version: Version }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const client = useContentKitClient(p.client);
   const { presets } = usePresets({ client });
   const save = useAction("content.save", p.onError);
@@ -873,7 +877,7 @@ export function VersionCover({ content, version: v, ...p }: Common & { content: 
  */
 // bare: inside a card that already says "Media", so the folder adds no heading of its own.
 function VersionMedia({ content, version, model, bare, ...p }: Common & { content: Content; version: Version; model: ContentModel | null; bare?: boolean }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const languageName = useLanguageName();
   const item = useMemo(() => ({ kind: content.kind, id: content.id, version: version.id }), [content.kind, content.id, version.id]);
   const r = useMediaRead(item, { editor: true, client: p.client });
@@ -898,7 +902,7 @@ export function SegmentsEditor(p: SegmentsEditorProps) {
 type ChapterRow = { id?: string; title: string; startPage: string; release: string };
 
 function ReaderChaptersEditor({ content, version, heading = true, ...p }: SegmentsEditorProps) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const coordinated = useContext(EditorSaveContext) !== null;
   const client = useContentKitClient(p.client);
   const read = useMediaRead({ kind: content.kind, id: content.id, version: version.id }, { editor: true, window: ALL_EDITOR_FILES, client });

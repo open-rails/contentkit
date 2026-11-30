@@ -100,9 +100,6 @@ func (s *Store) contents(ctx context.Context, v *Viewer, ids []string, vid strin
 			UpdatedAt: it.updatedAt, DeletedAt: it.deletedAt}
 		c.Live = v.itemLive(iv)
 		c.Decision = bundle(iv)
-		if s.shows(it.kind, c.Decision, kinds.ShowAttributes) {
-			c.Attributes = it.attributes
-		}
 		if l, ok := links[id]; ok {
 			page := urlstore.Prefix(s.cfg.Languages, v.language)
 			c.Code, c.Slug, c.Slugs = string(l.Code), l.SlugFor(page), l.Slugs
@@ -134,15 +131,24 @@ func (s *Store) contents(ctx context.Context, v *Viewer, ids []string, vid strin
 			s.lockVersion(it.kind, &out)
 			c.Versions = append(c.Versions, out)
 		}
-		if selected := DefaultVersion(c.Versions, v.language); selected != nil {
+		// An edition asked for discloses the item's attributes by its own
+		// verdict, never a sibling's.
+		disclose := c.Decision
+		if selected, asked := pickVersion(c.Versions, v.language, v.prefer, iv.editor || iv.readRestricted); selected != nil {
 			c.SelectedVersionID = selected.ID
 			c.Title, c.Description, c.Body, c.Language = selected.Title, selected.Description, selected.Body, selected.Language
 			c.OriginalTitle, c.OriginalLanguage = selected.OriginalTitle, selected.OriginalLanguage
 			c.Decision = selected.Decision
+			if asked {
+				disclose = bundle(&itemView{editor: iv.editor, versions: slices.DeleteFunc(slices.Clone(iv.versions), func(r facetRow) bool { return r.versionID != selected.ID }), decisions: iv.decisions})
+			}
+		}
+		if s.shows(it.kind, disclose, kinds.ShowAttributes) {
+			c.Attributes = it.attributes
 		}
 		built[id] = c
 	}
-	if err := s.fillCovers(ctx, built, v.language); err != nil {
+	if err := s.fillCovers(ctx, built); err != nil {
 		return nil, err
 	}
 	names, err := s.entitySummaries(ctx, entityIDs, v.language, v.management && v.staff)
@@ -260,8 +266,8 @@ func (s *Store) lockVersion(kind string, v *catalog.Version) {
 }
 
 // fillCovers resolves every version's cover in one call; a content's is its
-// default edition's in language.
-func (s *Store) fillCovers(ctx context.Context, built map[string]*catalog.Content, language string) error {
+// selected edition's.
+func (s *Store) fillCovers(ctx context.Context, built map[string]*catalog.Content) error {
 	var asked []versions.CoverOf
 	var at []*catalog.Version
 	for id, c := range built {
@@ -284,8 +290,9 @@ func (s *Store) fillCovers(ctx context.Context, built map[string]*catalog.Conten
 		}
 	}
 	for _, c := range built {
-		if d := DefaultVersion(c.Versions, language); d != nil && d.Cover != nil {
-			cover := *d.Cover
+		i := slices.IndexFunc(c.Versions, func(v catalog.Version) bool { return v.ID == c.SelectedVersionID })
+		if i >= 0 && c.Versions[i].Cover != nil {
+			cover := *c.Versions[i].Cover
 			c.Cover = &cover
 		}
 	}

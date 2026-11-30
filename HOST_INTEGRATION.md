@@ -1032,7 +1032,8 @@ layouts.
   audio onto `content_versions` (`Facets` refreshes listings). A `Publish`
   kind's reader (its page segments, a locked version's previews (its rule's,
   else its kind's `preview`) and its playback) is planned by
-  `GET /v1/contents/{id}/versions/{vid}/reader`. Page-archive
+  `GET /v1/contents/{id}/reader` (id or code; `v` and `language` pick the
+  version as the detail does), which also signs its first page window. Page-archive
   imports, reader metadata and downloads (a host watermark, download quotas)
   complete it. A reader version with no cover of its own gets its leading
   released page as its cover (an upload marked `auto_cover`); a cover an

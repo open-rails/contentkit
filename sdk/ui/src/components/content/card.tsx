@@ -328,7 +328,7 @@ export function ContentCard({ card, client, href, onOpen, shape = "portrait", as
               loading="lazy"
               className="size-full transition-transform group-hover/card:scale-[1.02]"
               fallback={compactVideo
-                ? <VideoCoverFallback entityId={card.entities.series?.[0]?.id ?? card.entities.season?.[0]?.id} client={client} eager={!!card.cover?.length} />
+                ? <VideoCoverFallback card={card} client={client} />
                 : <span className="grid size-full place-items-center text-2xl font-semibold text-muted-foreground">{title.charAt(0).toUpperCase()}</span>}
             /> : <span className="block size-full bg-muted" aria-hidden />}
           </div>
@@ -384,15 +384,21 @@ export function ContentCard({ card, client, href, onOpen, shape = "portrait", as
   );
 }
 
-/** Missing covers wait for the viewport. A failed lazy thumbnail has already reached it. */
-function VideoCoverFallback({ entityId, client, eager }: { entityId?: string; client?: ContentKitClient; eager: boolean }) {
-  const [ref, near] = useNearViewport({ eager });
+/**
+ * A video without a cover shows the series cover its card carries. Only a
+ * cover that failed to load reads its series, once it nears the viewport
+ * (a failed lazy thumbnail has already reached it).
+ */
+function VideoCoverFallback({ card, client }: { card: Card; client?: ContentKitClient }) {
+  const carried = card.fallback_cover?.length ? card.fallback_cover : undefined;
+  const entityId = carried || !card.cover?.length ? undefined : card.entities.series?.[0]?.id ?? card.entities.season?.[0]?.id;
+  const [ref, near] = useNearViewport({ eager: true });
   const { entity } = useEntity(near ? entityId : undefined, { client });
   const series = entity?.kind === "series" ? entity : entity?.parent?.kind === "series" ? entity.parent : undefined;
   return (
     <span ref={entityId ? ref : undefined} className="absolute inset-0 block">
       <RenditionImg
-        outputs={series?.cover?.renditions}
+        outputs={carried ?? series?.cover?.renditions}
         alt=""
         fit="cover"
         loading="lazy"

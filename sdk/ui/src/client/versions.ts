@@ -25,9 +25,14 @@ export class VersionsClient {
     emit({ type: "reader.changed", content, version });
     return next;
   }
-  /** The version's reader plan for this viewer; Pending while it has no current publication. */
-  reader(content: string, version: string, signal?: AbortSignal): Promise<ReaderPlan | Pending> {
-    return call(this.http, "GET", "/contents/{id}/versions/{version}/reader", { params: { id: content, version }, signal });
+  /**
+   * The reader plan of the version content (its id or code) opens for this
+   * viewer, as contents.get with the same version and language selects it,
+   * with the signed read of its first page window (read); Pending while that
+   * version has no current publication.
+   */
+  reader(content: string, o: { version?: string | null; language?: string } = {}, signal?: AbortSignal): Promise<ReaderPlan | Pending> {
+    return call(this.http, "GET", "/contents/{id}/reader", { params: { id: content }, query: { v: o.version ?? undefined, language: o.language }, signal });
   }
   /** Editors: replaces the version's reader metadata (anchors, audio cues, defaults). */
   async setReader(content: string, version: string, meta: ReaderMeta): Promise<void> {

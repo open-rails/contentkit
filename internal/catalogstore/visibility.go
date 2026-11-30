@@ -47,6 +47,8 @@ type Viewer struct {
 	locations      locationpolicy.Block
 	hidden         map[string][]string
 	editorEntities []string
+	// prefer is the version a detail read asked for (its ?v=), by id or code.
+	prefer string
 	// asked are owner entities whose editorship this request already checked.
 	asked map[string]bool
 }

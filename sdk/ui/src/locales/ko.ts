@@ -23,6 +23,7 @@ export const ko: ContentKitUiMessageBundle = {
     channel: "채널",
   },
   common: {
+    typeToConfirm: "확인하려면 {word}을(를) 입력하세요",
     cancel: "취소",
     close: "닫기",
     save: "저장",

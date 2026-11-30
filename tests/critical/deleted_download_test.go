@@ -2,6 +2,7 @@ package critical_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -205,11 +206,16 @@ func (d versionDownloads) refused(c *ck.Client, version string) {
 		call func() (*ck.Reply, error)
 	}{
 		{"download grant", func() (*ck.Reply, error) { return c.GetContentVersionDownload(d.t.Context(), d.content, version) }},
-		{"reader plan", func() (*ck.Reply, error) { return c.GetContentVersionReader(d.t.Context(), d.content, version) }},
+		{"reader plan", func() (*ck.Reply, error) {
+			return c.GetContentReader(d.t.Context(), d.content, ck.GetContentReaderQuery{V: version})
+		}},
 	} {
 		reply, err := route.call()
 		var got *ck.Error
+		var plan versions.ReaderPlan
 		switch {
+		// A plan asked for a deleted version opens the content's default instead.
+		case err == nil && route.name == "reader plan" && json.Unmarshal(reply.Body, &plan) == nil && plan.Version != "" && plan.Version != version:
 		case err == nil:
 			d.t.Errorf("deleted version %s %s: HTTP %d, want 404: %.200s", version, route.name, reply.Status, reply.Body)
 		case !errors.As(err, &got) || got.Status != http.StatusNotFound || got.Code != "not_found":

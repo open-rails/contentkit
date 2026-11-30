@@ -96,7 +96,7 @@ export function useContent(
   const [created, setCreated] = useState<string | null>(null);
   const cid = id ?? created;
   const key = cid ? keyOf("content", scope, cid, language, o.version) : null;
-  const r = useResource<Content | null>(store, key, { type: "content", id: cid ?? undefined }, (s) => o.version ? client.contents.getByVersion(o.version, language, s) : client.contents.get(cid!, language, s), { initial: o.initial });
+  const r = useResource<Content | null>(store, key, { type: "content", id: cid ?? undefined }, (s) => o.version ? client.contents.getByVersion(o.version, language, s) : client.contents.get(cid!, { language }, s), { initial: o.initial });
   const content = r.data ?? null;
   const reloadPublication = r.reload;
   useEffect(() => {

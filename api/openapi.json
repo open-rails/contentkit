@@ -4681,6 +4681,14 @@
             }
           },
           {
+            "name": "v",
+            "in": "query",
+            "description": "a version id or code (the page's ?v=) to select when the viewer sees it live or edits it: its text, cover, body and verdict, beside every version; else the language's default",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
@@ -9716,12 +9724,12 @@
         ]
       }
     },
-    "/v1/contents/{id}/versions/{version}/reader": {
+    "/v1/contents/{id}/reader": {
       "get": {
         "tags": [
           "reader"
         ],
-        "summary": "A version's reader plan: its segments with their release state, the canonical version item for released spans, the public preview pages of a locked version, playback and reader metadata. 202 while it has no current publication; 404 for a deleted version.",
+        "summary": "The reader plan of the version a content item (id is its id or code) opens for the viewer, the one GET /contents/{id} with the same v and language selects: its segments with their release state, the canonical version item for released spans, the public preview pages of a locked version, playback and reader metadata, and the signed read of its first page window. 202 while that version has no current publication; 404 for content the viewer does not see.",
         "parameters": [
           {
             "name": "id",
@@ -9732,9 +9740,17 @@
             }
           },
           {
-            "name": "version",
-            "in": "path",
-            "required": true,
+            "name": "v",
+            "in": "query",
+            "description": "a version id or code (the page's ?v=), opened when the viewer sees it live or edits it; else the language's default",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "description": "the language whose default version opens; the site's first language, then any, when it has none",
             "schema": {
               "type": "string"
             }
@@ -9783,13 +9799,17 @@
         ],
         "x-contentkit-module": "versions",
         "x-contentkit-auth": "public",
-        "x-contentkit-errors": [],
+        "x-contentkit-errors": [
+          "not_found"
+        ],
         "x-contentkit-error-sets": [
           "module:versions",
           "auth",
           "request"
         ]
-      },
+      }
+    },
+    "/v1/contents/{id}/versions/{version}/reader": {
       "put": {
         "tags": [
           "reader"
@@ -13753,6 +13773,12 @@
             "type": "string"
           },
           "cover": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicRendition"
+            }
+          },
+          "fallback_cover": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PublicRendition"
@@ -19220,6 +19246,9 @@
             "items": {
               "$ref": "#/components/schemas/PlanDirectory"
             }
+          },
+          "read": {
+            "$ref": "#/components/schemas/ReadResult"
           }
         },
         "required": [
