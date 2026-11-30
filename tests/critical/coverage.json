@@ -4218,7 +4218,7 @@
       ],
       "evidence": [
         "001 and 002 at the top level and in Bonus, and 001 in Bonus/omake (contentref.LegacyID directories), from one IngestMedia call; a second call with a new operation id leaves every upload's path, page id and directory as they were; the ZIP holds exactly 001.png, 002.png, Bonus/001.png, Bonus/002.png and Bonus/omake/001.png in that order, with their bytes.",
-        "Fails on the base with the wire types and no behaviour: run 46314169350, all six subtests (the directory op is refused). contentkit#315: focused green run 46315712064 on cb89a27c with every owner of the commit, release, plan, download and ingest paths (31 tests, 109 named passes); exact integrated execution is still required."
+        "Fails on the base with the wire types and no behaviour: run 46314169350, all six subtests (the directory op is refused). contentkit#315: focused green run 46315712064 on cb89a27c with every owner of the commit, release, plan, download and ingest paths (31 tests, 109 named passes); exact integrated execution is still required. The two-level ZIP folder (Bonus/omake) is pinned and passed in run 46324734750 on 641c24d4."
       ]
     },
     {
@@ -4244,7 +4244,7 @@
       ],
       "evidence": [
         "Puts whose meta.page.name is ../../../escaped, a/b, .. or empty are each refused invalid_request.",
-        "contentkit#315 zip-slip follow-up: fails first on 1d65989a; reviewed executable scenario, exact integrated execution is required."
+        "contentkit#315 zip-slip follow-up: fails first on 1d65989a, run 46323074265 (a traversal name accepted; the ZIP entry Inside/../../../escaped.png). Focused green run 46323174223 on d1f858de with every owner of the touched paths (31 tests, 111 named passes), and run 46324734750 on 641c24d4; exact integrated execution is still required."
       ]
     },
     {
@@ -4257,7 +4257,7 @@
       ],
       "evidence": [
         "A manifest edited to name a page in Inside ../../../escaped downloads as the single entry Inside/escaped.png with that page's bytes, and the reader plan names it escaped.",
-        "contentkit#315 zip-slip follow-up: fails first on 1d65989a; reviewed executable scenario, exact integrated execution is required."
+        "contentkit#315 zip-slip follow-up: fails first on 1d65989a, run 46323074265 (a traversal name accepted; the ZIP entry Inside/../../../escaped.png). Focused green run 46323174223 on d1f858de with every owner of the touched paths (31 tests, 111 named passes), and run 46324734750 on 641c24d4; exact integrated execution is still required."
       ]
     },
     {
