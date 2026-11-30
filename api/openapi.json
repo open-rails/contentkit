@@ -3333,7 +3333,8 @@
           }
         ],
         "x-contentkit-module": "content",
-        "x-contentkit-auth": "person",
+        "x-contentkit-auth": "editor",
+        "x-contentkit-permission": "root:comments:ban",
         "x-contentkit-errors": [
           "forbidden",
           "not_found"
@@ -3400,7 +3401,8 @@
           }
         ],
         "x-contentkit-module": "content",
-        "x-contentkit-auth": "person",
+        "x-contentkit-auth": "editor",
+        "x-contentkit-permission": "root:comments:ban",
         "x-contentkit-errors": [
           "forbidden",
           "not_found"
@@ -3448,7 +3450,8 @@
           }
         ],
         "x-contentkit-module": "content",
-        "x-contentkit-auth": "person",
+        "x-contentkit-auth": "editor",
+        "x-contentkit-permission": "root:comments:ban",
         "x-contentkit-errors": [
           "forbidden",
           "not_found"

@@ -177,49 +177,50 @@ var entityModerationRoutes = []httpapi.Route[*Runtime]{
 		Query:     []httpapi.Param{httpapi.Text("cursor", "the previous page's next"), httpapi.Int("limit", "page size: 20 by default, at most 100")},
 		Responses: []httpapi.Reply{httpapi.OK(content.HeldPage{})}, Errors: []string{content.CodeForbidden, content.CodeNotFound}},
 		Serve: httpapi.H((*Runtime).handleEntityHeld)},
-	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/channels/{id}/comment-bans", Resource: "bans", Auth: httpapi.Person,
+	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/channels/{id}/comment-bans", Resource: "bans", Auth: httpapi.Editor, Perm: string(access.CommentsBan),
 		Doc:   "The bans on commenting on a user-owned group and the content it owns, newest first, expired ones included: for root:comments:ban holders and the group's comment moderators.",
 		Query: httpapi.Page, Responses: []httpapi.Reply{httpapi.OK([]content.CommentBan{})}, Errors: []string{content.CodeForbidden, content.CodeNotFound}},
 		Serve: httpapi.H((*Runtime).handleEntityBans)},
-	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/channels/{id}/comment-bans/{user}", Resource: "bans", Auth: httpapi.Person,
+	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/channels/{id}/comment-bans/{user}", Resource: "bans", Auth: httpapi.Editor, Perm: string(access.CommentsBan),
 		Doc:     "Bans a user from commenting on a user-owned group and the content it owns, or replaces the ban: for root:comments:ban holders and the group's comment moderators.",
 		Request: content.BanInput{}, Responses: []httpapi.Reply{httpapi.OK(content.CommentBan{})}, Errors: []string{content.CodeForbidden, content.CodeNotFound}},
 		Serve: httpapi.H((*Runtime).handleEntityBan)},
-	{Spec: httpapi.Spec{Method: httpapi.DELETE, Path: "/channels/{id}/comment-bans/{user}", Resource: "bans", Auth: httpapi.Person,
+	{Spec: httpapi.Spec{Method: httpapi.DELETE, Path: "/channels/{id}/comment-bans/{user}", Resource: "bans", Auth: httpapi.Editor, Perm: string(access.CommentsBan),
 		Doc:       "Lifts a user's ban on a user-owned group and its content.",
 		Responses: []httpapi.Reply{httpapi.NoContent}, Errors: []string{content.CodeForbidden, content.CodeNotFound}},
 		Serve: httpapi.H((*Runtime).handleEntityUnban)},
 }
 
-// groupModeration resolves the route's user-owned entity and admits the
-// caller: a holder of staff, or one of the entity's comment moderators.
-func (rt *Runtime) entityModeration(req *http.Request, staff access.Permission) (access.Actor, *resolve.Channel, error) {
+// entityModeration resolves the route's channel and admits actor by
+// permission: a holder of staff, or one of the channel's comment moderators.
+func (rt *Runtime) entityModeration(req *http.Request, actor access.Actor, staff access.Permission) (*resolve.Channel, error) {
 	ctx := req.Context()
-	actor, err := rt.requireActor(ctx)
-	if err != nil {
-		return actor, nil, err
-	}
 	ref, err := rt.target(req, content.TargetChannel)
 	if err != nil {
-		return actor, nil, err
+		return nil, err
 	}
 	res, err := resolve.One(ctx, rt.resolver, ref, actor)
 	if err != nil {
-		return actor, nil, err
+		return nil, err
 	}
 	g := res.Channel
 	if !res.Visible || g == nil {
-		return actor, nil, ErrNotFound
+		return nil, ErrNotFound
 	}
 	err = rt.requirePerm(ctx, actor, staff)
 	if errors.Is(err, errForbidden) {
 		err = rt.entityModerator(ctx, actor, g)
 	}
-	return actor, g, err
+	return g, err
 }
 
 func (rt *Runtime) handleEntityHeld(w http.ResponseWriter, req *http.Request) {
-	_, g, err := rt.entityModeration(req, access.ModerationReview)
+	actor, err := rt.requireActor(req.Context())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	g, err := rt.entityModeration(req, actor, access.ModerationReview)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -242,7 +243,7 @@ func (rt *Runtime) handleEntityHeld(w http.ResponseWriter, req *http.Request) {
 }
 
 func (rt *Runtime) handleEntityBans(w http.ResponseWriter, req *http.Request) {
-	_, g, err := rt.entityModeration(req, access.CommentsBan)
+	g, err := rt.entityModeration(req, rt.actor(req.Context()), access.CommentsBan)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -257,7 +258,8 @@ func (rt *Runtime) handleEntityBans(w http.ResponseWriter, req *http.Request) {
 }
 
 func (rt *Runtime) handleEntityBan(w http.ResponseWriter, req *http.Request) {
-	actor, g, err := rt.entityModeration(req, access.CommentsBan)
+	actor := rt.actor(req.Context())
+	g, err := rt.entityModeration(req, actor, access.CommentsBan)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -269,7 +271,7 @@ func (rt *Runtime) handleEntityBan(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 	}
-	b, err := rt.banCommenter(req.Context(), actor.ID, ChannelScope(g.ID), req.PathValue("user"), in)
+	b, err := rt.banCommenter(req.Context(), actor, ChannelScope(g.ID), req.PathValue("user"), in)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -278,7 +280,7 @@ func (rt *Runtime) handleEntityBan(w http.ResponseWriter, req *http.Request) {
 }
 
 func (rt *Runtime) handleEntityUnban(w http.ResponseWriter, req *http.Request) {
-	_, g, err := rt.entityModeration(req, access.CommentsBan)
+	g, err := rt.entityModeration(req, rt.actor(req.Context()), access.CommentsBan)
 	if err != nil {
 		writeErr(w, err)
 		return
