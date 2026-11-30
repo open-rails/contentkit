@@ -88,10 +88,11 @@ func (s *Service) mine(ctx context.Context, o discovery.MineOptions, table, valu
 				return out, sortErr
 			}
 			selection := func(selected *sel) *sel {
+				// Own names: summaryRows sets summary_user to the reader's person.
 				return selected.with(fmt.Sprintf(`EXISTS (SELECT 1 FROM %s x WHERE x.app_id = f.tenant_id::uuid
- AND x.user_id = @summary_user::uuid AND x.content_id = f.content_id::uuid AND x.content_kind = f.kind
- AND x.content_kind = ANY(@summary_kinds::text[]) AND %s)`, table, value),
-					pgx.NamedArgs{"summary_user": account, "summary_kinds": kinds})
+ AND x.user_id = @mine_user::uuid AND x.content_id = f.content_id::uuid AND x.content_kind = f.kind
+ AND x.content_kind = ANY(@mine_kinds::text[]) AND %s)`, table, value),
+					pgx.NamedArgs{"mine_user": account, "mine_kinds": kinds})
 			}
 			out.Summary, err = s.listingSummary(ctx, Filter{Kind: o.Kind}, q, sort, &summaryCandidates{selection: selection})
 			if err != nil {
