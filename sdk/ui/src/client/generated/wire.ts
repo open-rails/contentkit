@@ -10,7 +10,7 @@ export const MIN_PART_SIZE = 8388608;
 export const MAX_PART_SIZE = 16777216;
 
 export type ChannelState = "active" | "deleted";
-export type OpName = "put" | "edit" | "move" | "rename" | "remove" | "attach" | "copy" | "frame" | "meta" | "regenerate";
+export type OpName = "put" | "edit" | "move" | "rename" | "remove" | "attach" | "copy" | "frame" | "meta" | "regenerate" | "directory" | "remove_directory";
 export type Access = "full" | "partial" | "none";
 export type ItemState = "ready" | "processing" | "failed" | "missing";
 export type EncodePhase = "queued" | "downloading" | "probing" | "encoding" | "muxing" | "uploading" | "publishing" | "images";
@@ -73,8 +73,8 @@ export interface AdminComment {
   author?: PublicUser;
   moderation?: ModerationState;
   moderation_reason?: string;
-  created_at: string;
-  updated_at: string;
+  created_at?: string;
+  updated_at?: string;
   tenant_id: string;
   content_kind: string;
   content_id: string;
@@ -268,12 +268,12 @@ export interface Channel {
   avatar?: Avatar;
   count: number;
   access?: EntityAccess;
-  created_at: string;
+  created_at?: string;
   state: ChannelState;
   owner_user_id?: string;
   auth_scope?: string;
   revision: number;
-  updated_at: string;
+  updated_at?: string;
   names: Name[];
   text: EntitiesText[];
   counts: Count[];
@@ -291,7 +291,7 @@ export interface ChannelCard {
   avatar?: Avatar;
   count: number;
   access?: EntityAccess;
-  created_at: string;
+  created_at?: string;
 }
 
 export interface ChannelInput {
@@ -377,8 +377,8 @@ export interface Comment {
   author?: PublicUser;
   moderation?: ModerationState;
   moderation_reason?: string;
-  created_at: string;
-  updated_at: string;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface CommentBan {
@@ -438,6 +438,7 @@ export interface CommitBody {
 
 export interface CommitReply {
   files: FileInfo[];
+  directories?: Directory[];
 }
 
 export interface CompleteReply {
@@ -484,8 +485,8 @@ export interface Content {
   viewer?: ViewerState;
   editor: boolean;
   revision: number;
-  created_at: string;
-  updated_at: string;
+  created_at?: string;
+  updated_at?: string;
   deleted_at?: string;
 }
 
@@ -665,6 +666,12 @@ export interface DeleteRecord {
   external_id: string;
 }
 
+export interface Directory {
+  id: string;
+  name: string;
+  parent?: string;
+}
+
 export interface Download {
   off?: boolean;
   serve?: string;
@@ -714,8 +721,8 @@ export interface Entity {
   attributes: Record<string, unknown>;
   cover?: EntitiesCover;
   avatar?: Avatar;
-  created_at: string;
-  updated_at: string;
+  created_at?: string;
+  updated_at?: string;
   revision: number;
 }
 
@@ -744,7 +751,7 @@ export interface EntityCard {
   count: number;
   attributes: Record<string, unknown>;
   access?: EntityAccess;
-  created_at: string;
+  created_at?: string;
   popularity?: EntityPopularity;
 }
 
@@ -760,8 +767,8 @@ export interface EntityDetail {
   attributes: Record<string, unknown>;
   cover?: EntitiesCover;
   avatar?: Avatar;
-  created_at: string;
-  updated_at: string;
+  created_at?: string;
+  updated_at?: string;
   revision: number;
   name: string;
   name_language?: string;
@@ -973,8 +980,8 @@ export interface FeedItem {
   author?: PublicUser;
   moderation?: ModerationState;
   moderation_reason?: string;
-  created_at: string;
-  updated_at: string;
+  created_at?: string;
+  updated_at?: string;
   tenant_id: string;
   content_kind: string;
   content_id: string;
@@ -1043,6 +1050,7 @@ export interface FileInfo {
   frame?: Frame;
   meta?: Record<string, unknown>;
   unattached?: boolean;
+  dir?: string;
   pending?: string[];
   failed?: Failure;
   editor_url?: string;
@@ -1083,8 +1091,8 @@ export interface HeldItem {
   prompt_version?: string;
   confidence?: number;
   error?: string;
-  held_at: string;
-  created_at: string;
+  held_at?: string;
+  created_at?: string;
 }
 
 export interface HeldPage {
@@ -1120,7 +1128,7 @@ export interface Interaction {
   channel?: ChannelCard;
   content?: Card;
   value: number;
-  at: string;
+  at?: string;
 }
 
 export interface InteractionPage {
@@ -1354,7 +1362,7 @@ export interface MyChannel {
   avatar?: Avatar;
   count: number;
   access?: EntityAccess;
-  created_at: string;
+  created_at?: string;
   owner: boolean;
   editor: boolean;
   can_post: boolean;
@@ -1421,6 +1429,8 @@ export interface Op {
   auto?: boolean;
   preset?: string;
   force?: boolean;
+  dir?: string;
+  directory?: Directory;
   takedown?: boolean;
 }
 
@@ -1473,6 +1483,14 @@ export interface Pending {
   status: string;
 }
 
+export interface PlanDirectory {
+  id: string;
+  name: string;
+  parent?: string;
+  start: number;
+  end: number;
+}
+
 export interface PlanPage {
   id: string;
   name: string;
@@ -1523,7 +1541,7 @@ export interface Poll {
   language: string;
   is_active: boolean;
   image_url?: string;
-  live_at: string;
+  live_at?: string;
   closes_at?: string;
   closed: boolean;
   total_votes: number;
@@ -1695,7 +1713,7 @@ export interface PublicUser {
 export interface PublicationStatus {
   id: string;
   state: string;
-  scheduled_at: string;
+  scheduled_at?: string;
   completed_at?: string;
   error?: string;
 }
@@ -1748,6 +1766,7 @@ export interface ReadResult {
   state?: ItemState;
   status?: MediaStatus;
   uploads?: UploadRule[];
+  directories?: Directory[];
   files: FileInfo[];
 }
 
@@ -1779,6 +1798,7 @@ export interface ReaderPlan {
   playback?: PlanPlayback;
   reader?: ReaderMeta;
   expires?: number;
+  directories: PlanDirectory[];
 }
 
 export interface RecentSearch {
@@ -1936,7 +1956,7 @@ export interface SitemapEntry {
   id: string;
   code: string;
   path: string;
-  lastmod: string;
+  lastmod?: string;
   languages: SitemapAlias[];
 }
 
@@ -2089,6 +2109,7 @@ export interface VersionStatus {
   languages: string[];
   deleted: boolean;
   live: boolean;
+  released: boolean;
   live_from?: string;
 }
 
@@ -2134,6 +2155,7 @@ export interface VoteRecord {
   option: Ref;
   user_id?: string;
   ip?: string;
+  key?: string;
   created_at?: string;
 }
 

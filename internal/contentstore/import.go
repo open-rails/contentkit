@@ -45,13 +45,6 @@ func (rt *Runtime) importRef(r contentref.ContentRef) (keyRow, error) {
 	return keyRow{r.ContentKind, r.ContentID, r.Version()}, nil
 }
 
-func stamp(t *time.Time, or time.Time) time.Time {
-	if t != nil {
-		return *t
-	}
-	return or
-}
-
 // fenceSubjects locks the users' erasure fences and refuses an erased one.
 func (rt *Runtime) fenceSubjects(ctx context.Context, tx pgx.Tx, users []string) error {
 	return subjectfence.Guard(ctx, tx, rt.schema, rt.tenant, users...)
@@ -238,8 +231,12 @@ func checkVote(v content.ImportVote) error {
 	if contentref.ValidateID(v.PollID) != nil || contentref.ValidateID(v.OptionID) != nil {
 		return invalidImport("a vote names a poll and an option by id")
 	}
-	if strings.TrimSpace(v.UserID) == "" && strings.TrimSpace(v.IP) == "" {
-		return invalidImport("a vote needs a user_id or an ip")
+	user, key := strings.TrimSpace(v.UserID), strings.TrimSpace(v.Key)
+	if user != "" && key != "" {
+		return invalidImport("a keyed vote names no user_id: an account votes once per poll")
+	}
+	if user == "" && key == "" && strings.TrimSpace(v.IP) == "" {
+		return invalidImport("a vote needs a user_id, an ip or a key")
 	}
 	return nil
 }
@@ -266,10 +263,9 @@ func (rt *Runtime) ImportComments(ctx context.Context, tx pgx.Tx, in []content.I
 		AnonName  *string    `json:"anon_name"`
 		Body      string     `json:"body"`
 		DeletedAt *time.Time `json:"deleted_at"`
-		CreatedAt time.Time  `json:"created_at"`
-		UpdatedAt time.Time  `json:"updated_at"`
+		CreatedAt *time.Time `json:"created_at"`
+		UpdatedAt *time.Time `json:"updated_at"`
 	}
-	now := time.Now()
 	rows := make([]row, 0, len(in))
 	byID := map[string]int{}
 	var users, parents []string
@@ -281,7 +277,8 @@ func (rt *Runtime) ImportComments(ctx context.Context, tx pgx.Tx, in []content.I
 		if _, dup := byID[c.ID]; dup {
 			return invalidImport("comment %s is imported twice", c.ID)
 		}
-		r := row{ID: c.ID, Kind: k.Kind, ContentID: k.ID, Version: k.Version, Language: strings.TrimSpace(c.Language), DeletedAt: c.DeletedAt}
+		r := row{ID: c.ID, Kind: k.Kind, ContentID: k.ID, Version: k.Version, Language: strings.TrimSpace(c.Language), DeletedAt: c.DeletedAt,
+			CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt}
 		if user := strings.TrimSpace(c.UserID); user != "" {
 			r.UserID = &user
 			users = append(users, user)
@@ -305,8 +302,6 @@ func (rt *Runtime) ImportComments(ctx context.Context, tx pgx.Tx, in []content.I
 			r.ReplyTo = &parent
 			parents = append(parents, parent)
 		}
-		r.CreatedAt = stamp(c.CreatedAt, now)
-		r.UpdatedAt = stamp(c.UpdatedAt, r.CreatedAt)
 		byID[c.ID] = len(rows)
 		rows = append(rows, r)
 	}
@@ -489,10 +484,9 @@ func (rt *Runtime) ImportReactions(ctx context.Context, tx pgx.Tx, in []content.
 		Actor     *uuid.UUID `json:"anonymous_actor_id"`
 		Value     int16      `json:"value"`
 		Source    string     `json:"source"`
-		CreatedAt time.Time  `json:"created_at"`
-		UpdatedAt time.Time  `json:"updated_at"`
+		CreatedAt *time.Time `json:"created_at"`
+		UpdatedAt *time.Time `json:"updated_at"`
 	}
-	now := time.Now()
 	index := map[string]int{}
 	var byUser, byKey []row
 	var users []string
@@ -502,8 +496,7 @@ func (rt *Runtime) ImportReactions(ctx context.Context, tx pgx.Tx, in []content.
 		if err != nil {
 			return err
 		}
-		x := row{keyRow: k, Value: r.Value, Source: r.Source, CreatedAt: stamp(r.CreatedAt, now)}
-		x.UpdatedAt = stamp(r.UpdatedAt, x.CreatedAt)
+		x := row{keyRow: k, Value: r.Value, Source: r.Source, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 		user := strings.TrimSpace(r.UserID)
 		var id string
 		if user != "" {
@@ -578,12 +571,11 @@ func (rt *Runtime) ImportFavorites(ctx context.Context, tx pgx.Tx, in []content.
 	}
 	type row struct {
 		keyRow
-		UserID    string    `json:"user_id"`
-		Source    string    `json:"source"`
-		Value     int16     `json:"value"`
-		CreatedAt time.Time `json:"created_at"`
+		UserID    string     `json:"user_id"`
+		Source    string     `json:"source"`
+		Value     int16      `json:"value"`
+		CreatedAt *time.Time `json:"created_at"`
 	}
-	now := time.Now()
 	index := map[string]int{}
 	var rows []row
 	var users []string
@@ -596,7 +588,7 @@ func (rt *Runtime) ImportFavorites(ctx context.Context, tx pgx.Tx, in []content.
 		user := strings.TrimSpace(f.UserID)
 		users, keys[k] = append(users, user), true
 		id := user + "\x00" + k.Kind + "\x00" + k.ID + "\x00" + k.Version
-		x := row{keyRow: k, UserID: user, Source: f.Source, Value: 1, CreatedAt: stamp(f.CreatedAt, now)}
+		x := row{keyRow: k, UserID: user, Source: f.Source, Value: 1, CreatedAt: f.CreatedAt}
 		if f.Removed {
 			x.Value = 0
 		}
@@ -617,10 +609,10 @@ func (rt *Runtime) ImportFavorites(ctx context.Context, tx pgx.Tx, in []content.
 	s := rt.store
 	if _, err := tx.Exec(ctx, `INSERT INTO `+s.t.favorites+` AS f (app_id, user_id, content_kind, content_id, content_version_id, value,
  created_at, updated_at, import_source)
- SELECT $1::uuid, r.user_id, r.kind, r.id, r.version, r.value, r.created_at, r.created_at, NULLIF(r.source, '')
+ SELECT $1::uuid, r.user_id, r.kind, r.id, r.version, r.value, r.created_at, NULL, NULLIF(r.source, '')
  FROM jsonb_to_recordset($2::jsonb) AS r(user_id uuid, kind text, id uuid, version uuid, value smallint, source text, created_at timestamptz)
  ON CONFLICT (app_id, user_id, content_kind, content_id, content_version_id) WHERE user_id IS NOT NULL DO UPDATE SET value = EXCLUDED.value,
-  created_at = EXCLUDED.created_at, updated_at = clock_timestamp(), import_source = EXCLUDED.import_source
+  created_at = EXCLUDED.created_at, updated_at = NULL, import_source = EXCLUDED.import_source
  WHERE (f.import_source = EXCLUDED.import_source OR
   (f.import_source IS NULL AND EXCLUDED.import_source IS NOT NULL AND EXCLUDED.value = 0))
  AND f.value <> EXCLUDED.value`, rt.tenant, string(data)); err != nil {
@@ -926,17 +918,16 @@ func (rt *Runtime) ImportPolls(ctx context.Context, tx pgx.Tx, in []content.Impo
 		Image     *string    `json:"image"`
 		Language  string     `json:"language"`
 		Active    bool       `json:"active"`
-		LiveAt    time.Time  `json:"live_at"`
+		LiveAt    *time.Time `json:"live_at"`
 		ClosesAt  *time.Time `json:"closes_at"`
 		DeletedAt *time.Time `json:"deleted_at"`
-		CreatedAt time.Time  `json:"created_at"`
-		UpdatedAt time.Time  `json:"updated_at"`
+		CreatedAt *time.Time `json:"created_at"`
+		UpdatedAt *time.Time `json:"updated_at"`
 	}
 	type optionRow struct {
 		content.ImportPollOption
 		PollID string `json:"poll_id"`
 	}
-	now := time.Now()
 	var rows []row
 	options := []optionRow{}
 	ids := make([]string, 0, len(in))
@@ -949,7 +940,7 @@ func (rt *Runtime) ImportPolls(ctx context.Context, tx pgx.Tx, in []content.Impo
 		}
 		ids = append(ids, p.ID)
 		r := row{ID: p.ID, Question: strings.TrimSpace(p.Question), Language: strings.TrimSpace(p.Language), Image: p.Image, Active: p.Active,
-			ClosesAt: p.ClosesAt, DeletedAt: p.DeletedAt}
+			LiveAt: p.LiveAt, ClosesAt: p.ClosesAt, DeletedAt: p.DeletedAt, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
 		if p.Kind != "" && p.Kind != content.PollMultipleChoice {
 			return invalidImport("poll kind %q", p.Kind)
 		}
@@ -959,10 +950,8 @@ func (rt *Runtime) ImportPolls(ctx context.Context, tx pgx.Tx, in []content.Impo
 		if r.Question == "" {
 			return invalidImport("poll %s has no question", p.ID)
 		}
-		r.CreatedAt = stamp(p.CreatedAt, now)
-		r.UpdatedAt = stamp(p.UpdatedAt, r.CreatedAt)
-		r.LiveAt = stamp(p.LiveAt, r.CreatedAt)
-		if r.ClosesAt != nil && !r.ClosesAt.After(r.LiveAt) {
+		// An omitted live_at is unknown: live since an unknown time.
+		if r.ClosesAt != nil && r.LiveAt != nil && !r.ClosesAt.After(*r.LiveAt) {
 			return invalidImport("poll %s closes before it opens", p.ID)
 		}
 		rows = append(rows, r)
@@ -1054,35 +1043,43 @@ func (rt *Runtime) ImportPolls(ctx context.Context, tx pgx.Tx, in []content.Impo
 	return rt.recountVotes(ctx, tx, polls)
 }
 
-// ImportVotes writes votes in tx (one per person, or IP, per poll; the last
-// wins) and recounts their polls' options, or leaves that to later.
+// ImportVotes writes votes in tx and recounts their polls' options, or
+// leaves that to later. An unkeyed vote is one per person, or IP, per poll
+// (the last wins); a keyed one is stored once per poll and key, and a
+// re-sent one that omits its time keeps the stored one.
 func (rt *Runtime) ImportVotes(ctx context.Context, tx pgx.Tx, in []content.ImportVote, later *Recounts) error {
 	if len(in) == 0 {
 		return nil
 	}
 	type row struct {
-		PollID    string    `json:"poll_id"`
-		OptionID  string    `json:"option_id"`
-		UserID    *string   `json:"user_id"`
-		IP        *string   `json:"ip"`
-		CreatedAt time.Time `json:"created_at"`
+		PollID    string     `json:"poll_id"`
+		OptionID  string     `json:"option_id"`
+		UserID    *string    `json:"user_id"`
+		IP        *string    `json:"ip"`
+		Key       *string    `json:"key"`
+		CreatedAt *time.Time `json:"created_at"`
 	}
-	now := time.Now()
 	index := map[string]int{}
-	var byUser, byIP []row
+	var byUser, byIP, byKey []row
 	var users []string
 	polls := map[string]bool{}
 	for _, v := range in {
 		if err := checkVote(v); err != nil {
 			return err
 		}
-		x := row{PollID: v.PollID, OptionID: v.OptionID, CreatedAt: stamp(v.CreatedAt, now)}
-		user, ip := strings.TrimSpace(v.UserID), strings.TrimSpace(v.IP)
+		x := row{PollID: v.PollID, OptionID: v.OptionID, CreatedAt: v.CreatedAt}
+		user, ip, key := strings.TrimSpace(v.UserID), strings.TrimSpace(v.IP), strings.TrimSpace(v.Key)
 		id, list := v.PollID+"\x00", &byUser
-		if user != "" {
+		switch {
+		case key != "":
+			x.Key, id, list = &key, id+"k"+key, &byKey
+			if ip != "" {
+				x.IP = &ip
+			}
+		case user != "":
 			x.UserID, id = &user, id+"u"+user
 			users = append(users, user)
-		} else {
+		default:
 			x.IP, id, list = &ip, id+"i"+ip, &byIP
 		}
 		polls[v.PollID] = true
@@ -1102,7 +1099,7 @@ func (rt *Runtime) ImportVotes(ctx context.Context, tx pgx.Tx, in []content.Impo
 	if err := rt.lockPollQuestions(ctx, tx, slices.Collect(maps.Keys(polls))); err != nil {
 		return err
 	}
-	all, err := json.Marshal(append(slices.Clone(byUser), byIP...))
+	all, err := json.Marshal(slices.Concat(byUser, byIP, byKey))
 	if err != nil {
 		return err
 	}
@@ -1116,9 +1113,17 @@ func (rt *Runtime) ImportVotes(ctx context.Context, tx pgx.Tx, in []content.Impo
 		return fmt.Errorf("%w: option %s of a multiple-choice poll", ErrNotFound, bad)
 	}
 	for _, part := range []struct {
-		rows   []row
-		target string
-	}{{byUser, `(tenant_id, question_id, user_id) WHERE user_id IS NOT NULL`}, {byIP, `(tenant_id, question_id, ip) WHERE user_id IS NULL AND ip IS NOT NULL`}} {
+		rows          []row
+		target, write string
+	}{
+		{byUser, pollVoteUser, `option_id = EXCLUDED.option_id, created_at = EXCLUDED.created_at
+ WHERE (v.option_id, v.created_at) IS DISTINCT FROM (EXCLUDED.option_id, EXCLUDED.created_at)`},
+		{byIP, pollVoteIP, `option_id = EXCLUDED.option_id, created_at = EXCLUDED.created_at
+ WHERE (v.option_id, v.created_at) IS DISTINCT FROM (EXCLUDED.option_id, EXCLUDED.created_at)`},
+		{byKey, `(tenant_id, question_id, import_key) WHERE import_key IS NOT NULL`, `option_id = EXCLUDED.option_id, ip = EXCLUDED.ip,
+ created_at = coalesce(EXCLUDED.created_at, v.created_at)
+ WHERE (v.option_id, v.ip, v.created_at) IS DISTINCT FROM (EXCLUDED.option_id, EXCLUDED.ip, coalesce(EXCLUDED.created_at, v.created_at))`},
+	} {
 		if len(part.rows) == 0 {
 			continue
 		}
@@ -1126,11 +1131,10 @@ func (rt *Runtime) ImportVotes(ctx context.Context, tx pgx.Tx, in []content.Impo
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO `+s.t.pollVotes+` AS v (tenant_id, question_id, option_id, user_id, ip, created_at)
- SELECT $2, r.poll_id::uuid, r.option_id::uuid, r.user_id, r.ip, r.created_at
- FROM jsonb_to_recordset($1::jsonb) AS r(poll_id text, option_id text, user_id text, ip text, created_at timestamptz)
- ON CONFLICT `+part.target+` DO UPDATE SET option_id = EXCLUDED.option_id, created_at = EXCLUDED.created_at
- WHERE (v.option_id, v.created_at) IS DISTINCT FROM (EXCLUDED.option_id, EXCLUDED.created_at)`, string(data), rt.tenant); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO `+s.t.pollVotes+` AS v (tenant_id, question_id, option_id, user_id, ip, import_key, created_at)
+ SELECT $2, r.poll_id::uuid, r.option_id::uuid, r.user_id, r.ip, r.key, r.created_at
+ FROM jsonb_to_recordset($1::jsonb) AS r(poll_id text, option_id text, user_id text, ip text, key text, created_at timestamptz)
+ ON CONFLICT `+part.target+` DO UPDATE SET `+part.write, string(data), rt.tenant); err != nil {
 			return err
 		}
 	}

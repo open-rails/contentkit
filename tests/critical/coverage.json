@@ -1494,6 +1494,20 @@
       ]
     },
     {
+      "id": "CK-J12-S12",
+      "journey": "CK-J12",
+      "behavior": "A video upload whose meta says default_subs plays its first subtitle track by default: its master playlist marks that track DEFAULT=YES; without it every subtitle track is off by default",
+      "status": "verified",
+      "cases": [
+        "TestMediaDefaultSubtitles/CK-J12-S12_an_upload_that_says_so_plays_its_first_subtitle_track_by_default",
+        "TestMediaDefaultSubtitles/CK-J12-S12_without_it_every_subtitle_track_is_off_by_default"
+      ],
+      "evidence": [
+        "The stock worker encodes an H.264 clip with an embedded mov_text track; uploaded with default_subs its master lists the track DEFAULT=YES, uploaded without it DEFAULT=NO.",
+        "Fails on the base, which marks every subtitle track DEFAULT=NO (run 46313345663). contentkit#317: reviewed executable scenario, focused green run 46314772597; exact integrated execution is required."
+      ]
+    },
+    {
       "id": "CK-J13-S01",
       "journey": "CK-J13",
       "behavior": "An item token opens its own item's private files and no other item's",
@@ -3177,6 +3191,142 @@
       ]
     },
     {
+      "id": "CK-J27-S11",
+      "journey": "CK-J27",
+      "behavior": "An imported record's missing times stay unknown, never the import's instant: it is live, lists after dated items newest and oldest first, falls in no dated window and its release emits no publication event",
+      "status": "verified",
+      "cases": [
+        "TestImportUnknownTimes/CK-J27-S11_missing_times_stay_unknown",
+        "TestImportUnknownTimes/CK-J27-S11_undated_lists_after_dated_items",
+        "TestImportUnknownTimes/CK-J27-S11_undated_falls_in_no_dated_window",
+        "TestImportUnknownTimes/CK-J27-S11_imported_publication_emits_no_published_event"
+      ],
+      "evidence": [
+        "A published article imported without times stores no created, updated, publish or published time on content or version and no live_from, is live (released with no live_from) and stays so on replay; a dated one's version opens at its content's time; a deleted one stays deleted without a deletion time. Newest and oldest cursors list it after the dated items, released_on and today's releases leave it out, and neither import emits content.published or version.published.",
+        "Fails on the base, which dates every missing time with the import's instant. contentkit#313: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J27-S12",
+      "journey": "CK-J27",
+      "behavior": "Imported comments without times keep them unknown and list after dated ones: newest-first threads, feeds and staff lists and oldest-first replies and the review queue all put them last, and the queue's cursor pages them all",
+      "status": "verified",
+      "cases": [
+        "TestImportUnknownInteractionTimes/CK-J27-S12_comments_of_unknown_time_list_after_dated_ones"
+      ],
+      "evidence": [
+        "Six imported comments, two dated and four without times; the stored created_at and updated_at stay NULL and the API omits them; offset pages, replies, the latest feed and the staff list put them after every dated one; three held comments paged one at a time come back dated first, unknown last, none lost.",
+        "Fails on the base, which stored the import's instant: the unknown comments carried created_at and sorted first. contentkit#313: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J27-S13",
+      "journey": "CK-J27",
+      "behavior": "An imported favorite without a time keeps it unknown and pages after dated favorites",
+      "status": "verified",
+      "cases": [
+        "TestImportUnknownInteractionTimes/CK-J27-S13_favorites_of_unknown_time_page_after_dated_ones"
+      ],
+      "evidence": [
+        "Three favorites, two dated and one without a time, paged one at a time: most recent first, the unknown one last with no at, none lost across cursors.",
+        "Fails on the base, which dated it by the import and listed it first. contentkit#313: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J27-S14",
+      "journey": "CK-J27",
+      "behavior": "An imported poll without live_at is live since an unknown time: listed and votable, outside every date window and never scheduled",
+      "status": "verified",
+      "cases": [
+        "TestImportUnknownInteractionTimes/CK-J27-S14_a_poll_of_unknown_live_time_is_live_and_outside_every_window"
+      ],
+      "evidence": [
+        "live_at, created_at and updated_at stay NULL; the public list shows it after the dated poll without live_at; the dated poll's day archive leaves it out; staff live includes it and scheduled does not; a vote is accepted.",
+        "Fails on the base, which set live_at to the import's instant. contentkit#313: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J27-S15",
+      "journey": "CK-J27",
+      "behavior": "Imported reactions and votes without times store them unknown",
+      "status": "verified",
+      "cases": [
+        "TestImportUnknownInteractionTimes/CK-J27-S15_reactions_and_votes_keep_unknown_times"
+      ],
+      "evidence": [
+        "A signed-in reaction and an anonymous vote imported without times keep NULL created_at (and updated_at).",
+        "Fails on the base, which stored the import's instant. contentkit#313: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J27-S16",
+      "journey": "CK-J27",
+      "behavior": "Imported entities and channels without times keep them unknown and list after dated ones; an imported deletion keeps its unknown time while a delete record is dated by ContentKit",
+      "status": "verified",
+      "cases": [
+        "TestImportUnknownInteractionTimes/CK-J27-S16_entities_and_channels_of_unknown_time_list_after_dated_ones"
+      ],
+      "evidence": [
+        "Four tags, two dated and two without times, page newest first one at a time with the unknown ones last and no created_at; a tag imported deleted has state deleted and NULL deleted_at; a deletes record stamps deleted_at; an imported channel has no created_at.",
+        "Fails on the base, which dated them by the import and the deletion trigger. contentkit#313: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J27-S17",
+      "journey": "CK-J27",
+      "behavior": "A legacy reading without last_read_at is refused per record, never dated by the import",
+      "status": "verified",
+      "cases": [
+        "TestImportLegacyReadingNeedsItsTime/CK-J27-S17_a_legacy_reading_without_its_time_is_refused"
+      ],
+      "evidence": [
+        "Of two records, the one without last_read_at fails invalid and stores no reading state; the dated one is written.",
+        "Fails on the base, which stored the reading at 0001-01-01. contentkit#313: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J27-S18",
+      "journey": "CK-J27",
+      "behavior": "A deletion an import brings without its time keeps no deletion time, and its retention counts from when ContentKit recorded it: content, versions and a channel's media are purged once it has passed, never before",
+      "status": "verified",
+      "cases": [
+        "TestImportedDeletionRetention/CK-J27-S18_channel_deleted_by_an_import_loses_its_media_after_retention",
+        "TestImportedDeletionRetention/CK-J27-S18_content_and_version_deletions_of_unknown_time_are_purged_after_retention"
+      ],
+      "evidence": [
+        "An article imported deleted and a gallery version imported deleted keep NULL deleted_at; a purge an hour before retention from the import keeps both, one after it erases both and leaves the draft gallery. A channel deleted by an import keeps NULL deleted_at and its media until its recorded deletion is a day past entity retention, then the purge retires its media.",
+        "Fails on the base, which purges only by deleted_at, so an unknown deletion time is never purged. contentkit#313: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J27-S19",
+      "journey": "CK-J27",
+      "behavior": "An imported keyed vote is stored once per poll and key, so a source that counted every vote keeps its tally: keyed votes may share an address, a replay updates each in place, and that address has already voted live; unkeyed votes stay one per address",
+      "status": "verified",
+      "cases": [
+        "TestImportKeyedVotes/CK-J27-S19_keyed_votes_count_every_source_vote",
+        "TestImportKeyedVotes/CK-J27-S19_an_address_with_keyed_votes_has_voted",
+        "TestImportKeyedVotes/CK-J27-S19_unkeyed_votes_stay_one_per_address"
+      ],
+      "evidence": [
+        "Three keyed votes from one address on one choice, one from another address and one without an address count 3, 1 and 1 and store five keyed rows; the same batch re-sent changes nothing; a key re-sent with another choice moves only its own vote. A keyed vote naming an account and a key over 256 bytes fail invalid while a sibling writes. A live signed-out vote from the shared address answers its keyed choice and changes no count or row; the other address reads its own; a new address votes once. Two unkeyed votes from one address in a batch keep the last, and a later one replaces it.",
+        "Fails on the base, which keeps one vote per address per poll and refuses a vote without an address. contentkit#316: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J27-S20",
+      "journey": "CK-J27",
+      "behavior": "A legacy reading without first_read_at keeps its first day unknown, never its last read's, and a later read with a known first day leaves it unknown",
+      "status": "verified",
+      "cases": [
+        "TestImportLegacyReadingKeepsAnUnknownFirstRead/CK-J27-S20_a_legacy_reading_without_its_first_read_keeps_an_unknown_first_day"
+      ],
+      "evidence": [
+        "Of two readings, the one without first_read_at stores a NULL first_day beside its last_seen_at; the one with it stores that day; re-importing the first with an earlier first read keeps it NULL and merges its progress.",
+        "Fails on the base, which stored the last read's day as the first (run 46313345663, as S19 before renumbering). contentkit#317: reviewed executable scenario, focused green run 46314772597; exact integrated execution is required."
+      ]
+    },
+    {
       "id": "CK-J16-S13",
       "journey": "CK-J16",
       "behavior": "A channel's authorization group is its own id: the import wire cannot name one and storage refuses another",
@@ -4004,6 +4154,136 @@
       "evidence": [
         "Two browsers' likes count 2 before and after the contentkit_anonymous_expiry job 31 days on; both rows remain with anonymous_actor_id and no subject; the rows' count equals the public count; a returning browser holds no reaction.",
         "Fails on the base, where the two browsers share one address-keyed like. contentkit#308: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J42-S01",
+      "journey": "CK-J42",
+      "behavior": "One media commit creates nested directories of a version and files pages under them; the manifest keeps the pages in the tree's reading order, a directory's own pages before its subdirectories', and a name another directory uses gets its own path, never another page's",
+      "status": "verified",
+      "cases": [
+        "TestVersionDirectories/CK-J42-S01_one_commit_creates_nested_directories_and_files_pages_in_reading_order"
+      ],
+      "evidence": [
+        "Pages put out of order into the top level, Bonus and Bonus/Sketches, two of them named 01, read back from the editor read as 01, 02, Bonus/01, Bonus/02, Bonus/Sketches/01 with distinct paths; the commit reply lists both directories.",
+        "Fails on the base with the wire types and no behaviour: run 46314169350, all six subtests (the directory op is refused). contentkit#315: focused green run 46315712064 on cb89a27c with every owner of the commit, release, plan, download and ingest paths (31 tests, 109 named passes); exact integrated execution is still required."
+      ]
+    },
+    {
+      "id": "CK-J42-S02",
+      "journey": "CK-J42",
+      "behavior": "Directory ops reorder, rename and re-parent directories and move pages between them in reading order; a page moved where its name is taken gets the next free name; removing a directory that holds pages, a sibling name differing only in case, a cycle, an unknown directory and a directory on a non-page upload are refused and change nothing; an empty directory is removed",
+      "status": "verified",
+      "cases": [
+        "TestVersionDirectories/CK-J42-S02_directory_edits_reorder_rename_and_move_pages_and_refuse_losing_any"
+      ],
+      "evidence": [
+        "Extras created first among the top level, a page moved into it, the top-level 02 moved into Bonus as 02 (2), Sketches renamed Sketch book and moved to the top level; conflict for removing Bonus and a second bonus, invalid for Bonus under itself, an unknown directory and a cover in Bonus; Sketch book then removed.",
+        "Fails on the base with the wire types and no behaviour: run 46314169350, all six subtests (the directory op is refused). contentkit#315: focused green run 46315712064 on cb89a27c with every owner of the commit, release, plan, download and ingest paths (31 tests, 109 named passes); exact integrated execution is still required."
+      ]
+    },
+    {
+      "id": "CK-J42-S03",
+      "journey": "CK-J42",
+      "behavior": "The reader plan lists each directory holding a page of the plan in pre-order with its own pages' range of the plan's positions, and a directory rename reaches readers without a republication",
+      "status": "verified",
+      "cases": [
+        "TestVersionDirectories/CK-J42-S03_the_reader_plan_returns_each_directory's_pages_in_reading_order"
+      ],
+      "evidence": [
+        "A signed-out reader of the published free gallery reads pages 01, 01, 01, 02, 02 (2) with Extras 1-2 and Bonus 2-5, then Bonus art 2-5 after the rename.",
+        "Fails on the base with the wire types and no behaviour: run 46314169350, all six subtests (the directory op is refused). contentkit#315: focused green run 46315712064 on cb89a27c with every owner of the commit, release, plan, download and ingest paths (31 tests, 109 named passes); exact integrated execution is still required."
+      ]
+    },
+    {
+      "id": "CK-J42-S04",
+      "journey": "CK-J42",
+      "behavior": "The ZIP download stores each page in reading order under its directory's path, named by its name in that directory",
+      "status": "verified",
+      "cases": [
+        "TestVersionDirectories/CK-J42-S04_the_download_lays_pages_out_in_their_directories"
+      ],
+      "evidence": [
+        "Entries 01.png, Extras/01.png, Bonus art/01.png, Bonus art/02.png, Bonus art/02 (2).png in that order, each holding the bytes uploaded for that page.",
+        "Fails on the base with the wire types and no behaviour: run 46314169350, all six subtests (the directory op is refused). contentkit#315: focused green run 46315712064 on cb89a27c with every owner of the commit, release, plan, download and ingest paths (31 tests, 109 named passes); exact integrated execution is still required."
+      ]
+    },
+    {
+      "id": "CK-J42-S05",
+      "journey": "CK-J42",
+      "behavior": "Client.IngestMedia declares a legacy sub-folder and a folder nested in it as directories and files their pages under them in one commit beside top-level pages of the same names; re-sending the import changes nothing and the download has the same nested folders",
+      "status": "verified",
+      "cases": [
+        "TestVersionDirectories/CK-J42-S05_an_import_files_legacy_pages_under_a_directory_in_one_commit"
+      ],
+      "evidence": [
+        "001 and 002 at the top level and in Bonus, and 001 in Bonus/omake (contentref.LegacyID directories), from one IngestMedia call; a second call with a new operation id leaves every upload's path, page id and directory as they were; the ZIP holds exactly 001.png, 002.png, Bonus/001.png, Bonus/002.png and Bonus/omake/001.png in that order, with their bytes.",
+        "Fails on the base with the wire types and no behaviour: run 46314169350, all six subtests (the directory op is refused). contentkit#315: focused green run 46315712064 on cb89a27c with every owner of the commit, release, plan, download and ingest paths (31 tests, 109 named passes); exact integrated execution is still required. The two-level ZIP folder (Bonus/omake) is pinned and passed in run 46324734750 on 641c24d4."
+      ]
+    },
+    {
+      "id": "CK-J42-S06",
+      "journey": "CK-J42",
+      "behavior": "A directory has no access of its own: a locked reader of a paid version gets its directories' ranges but no page of any directory and no download, and a buyer of the version opens every directory's pages and downloads them in their folders",
+      "status": "verified",
+      "cases": [
+        "TestVersionDirectories/CK-J42-S06_a_directory_has_no_access_of_its_own"
+      ],
+      "evidence": [
+        "A PPV gallery with a top-level page and one in Extra: signed out, no pages and Extra 1-2; after CreateProductAccess the buyer reads 1 and 2 and the ZIP holds 1.png and Extra/2.png.",
+        "Fails on the base with the wire types and no behaviour: run 46314169350, all six subtests (the directory op is refused). contentkit#315: focused green run 46315712064 on cb89a27c with every owner of the commit, release, plan, download and ingest paths (31 tests, 109 named passes); exact integrated execution is still required."
+      ]
+    },
+    {
+      "id": "CK-J42-S07",
+      "journey": "CK-J42",
+      "behavior": "A commit naming a page with something that is not a clean file name (a traversal, a slash, dots, empty) is refused, so no client name can reach a download entry",
+      "status": "verified",
+      "cases": [
+        "TestVersionDirectories/CK-J42-S07_a_page_name_that_is_not_a_file_name_is_refused"
+      ],
+      "evidence": [
+        "Puts whose meta.page.name is ../../../escaped, a/b, .. or empty are each refused invalid_request.",
+        "contentkit#315 zip-slip follow-up: fails first on 1d65989a, run 46323074265 (a traversal name accepted; the ZIP entry Inside/../../../escaped.png). Focused green run 46323174223 on d1f858de with every owner of the touched paths (31 tests, 111 named passes), and run 46324734750 on 641c24d4; exact integrated execution is still required."
+      ]
+    },
+    {
+      "id": "CK-J42-S08",
+      "journey": "CK-J42",
+      "behavior": "A page name an earlier writer stored past the commit API downloads and reads cleaned, inside its directory",
+      "status": "verified",
+      "cases": [
+        "TestVersionDirectories/CK-J42-S08_a_stored_page_name_never_leaves_its_directory_in_the_download"
+      ],
+      "evidence": [
+        "A manifest edited to name a page in Inside ../../../escaped downloads as the single entry Inside/escaped.png with that page's bytes, and the reader plan names it escaped.",
+        "contentkit#315 zip-slip follow-up: fails first on 1d65989a, run 46323074265 (a traversal name accepted; the ZIP entry Inside/../../../escaped.png). Focused green run 46323174223 on d1f858de with every owner of the touched paths (31 tests, 111 named passes), and run 46324734750 on 641c24d4; exact integrated execution is still required."
+      ]
+    },
+    {
+      "id": "CK-J42-S09",
+      "journey": "CK-J42",
+      "behavior": "A downloaded ZIP uploaded into another version gives the same tree, entries and bytes, a version of one directory included; an editor's ZIP of one folder named as the uploaded file is that folder's contents, and uploaded into a directory its folders go under it, a folder whose name differs only in case reused",
+      "status": "verified",
+      "cases": [
+        "TestVersionDirectories/CK-J42-S09_a_downloaded_zip_uploads_back_to_the_same_tree"
+      ],
+      "evidence": [
+        "CK-J42-S05's download (001, 002, Bonus/001, Bonus/002, Bonus/omake/001), uploaded under its download name, reads back as the same pages and directories and downloads to the same entries and bytes; a version holding only Extras/01 and Extras/02 uploads back with Extras kept; My Title.zip holding My Title/01, My Title/Omake/01 and My Title/omake/02, uploaded into Uploads, reads as Uploads/01, Uploads/Omake/01 and Uploads/Omake/02.",
+        "contentkit#315 ZIP folders follow-up: fails first on the RC d2c702e4 with only the scenarios, run 46328372998 (the download flattened to 001 (2) and 001 (3) with no directories; the traversal ZIP ingested). Focused run 46328380764 on the ingest change passed S09 and the 11 ingest, release and download owners; run 46331058018 on 073474ba green for every CK-J42 scenario; exact integrated execution is still required."
+      ]
+    },
+    {
+      "id": "CK-J42-S10",
+      "journey": "CK-J42",
+      "behavior": "A ZIP with a folder leaving the archive or nesting past the directory depth limit fails, filing no page and no directory",
+      "status": "verified",
+      "cases": [
+        "TestVersionDirectories/CK-J42-S10_a_zip_whose_folders_leave_it_or_nest_too_deep_is_refused"
+      ],
+      "evidence": [
+        "A ZIP with ../escaped.png, and one nine folders deep, each fail on the ZIP upload (leaves its archive; nests deeper than 8) with no page or directory filed.",
+        "contentkit#315 ZIP folders follow-up: fails first on the RC d2c702e4 with only the scenarios, run 46328372998 (the download flattened to 001 (2) and 001 (3) with no directories; the traversal ZIP ingested). Focused run 46328380764 on the ingest change passed S09 and the 11 ingest, release and download owners; run 46331058018 on 073474ba green for every CK-J42 scenario; exact integrated execution is still required."
       ]
     },
     {

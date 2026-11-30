@@ -8,12 +8,14 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/open-rails/contentkit/access"
 	catalog "github.com/open-rails/contentkit/catalog"
+	"github.com/open-rails/contentkit/internal/edition"
 )
 
 // recordReleases records effective audience transitions under parent locks.
 // Receipts are independent of retained-log pruning and consumer cursors. A
 // receipt belongs to the version's first release, so re-publishing it never
-// repeats one; one is recorded only while the version is open.
+// repeats one; one is recorded only while the version is open. A release
+// opening an edition of unknown live time occurs at the release's own time.
 func (s *Store) recordReleases(ctx context.Context, tx pgx.Tx, ids []string) (int, error) {
 	rows, err := tx.Query(ctx, `SELECT f.content_id,f.version_id,f.kind,greatest(c.published_at,v.published_at),f.live_from,release,`+s.qs+`.content_release_key(release),availability.reopened
  FROM `+s.t.facets+` f JOIN `+s.t.items+` c ON c.tenant_id=f.tenant_id AND c.id=f.content_id
@@ -22,20 +24,19 @@ func (s *Store) recordReleases(ctx context.Context, tx pgx.Tx, ids []string) (in
  LEFT JOIN LATERAL (SELECT h.occurred_at AS reopened FROM `+s.qs+`.content_access_history h
  WHERE h.tenant_id=f.tenant_id AND h.content_id=f.content_id AND h.version_id=f.version_id AND h.id>(
  SELECT max(prior.id) FROM `+s.qs+`.content_access_history prior WHERE prior.tenant_id=f.tenant_id AND prior.content_id=f.content_id AND prior.version_id=f.version_id
- AND (coalesce((prior.snapshot->>'deleted')::boolean,false) OR prior.snapshot->>'live_from' IS NULL
+ AND (coalesce((prior.snapshot->>'deleted')::boolean,false) OR NOT coalesce((prior.snapshot->>'released')::boolean,false)
  OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(prior.snapshot->'releases','[]'::jsonb)) previous_release
  WHERE `+s.qs+`.content_release_key(previous_release)=`+s.qs+`.content_release_key(release))))
  ORDER BY h.id LIMIT 1) availability ON true
  WHERE f.tenant_id=$1 AND f.content_id=ANY($2) AND NOT f.deleted
- AND f.live_from<=$3 AND (release->>'at')::timestamptz<=$3
+ AND `+edition.Open("f", "$3::timestamptz")+` AND (release->>'at')::timestamptz<=$3
  ORDER BY f.content_id,f.version_id,(release->>'at')::timestamptz`, s.tenant, ids, s.now())
 	if err != nil {
 		return 0, err
 	}
 	type candidate struct {
 		content, version, kind, key string
-		first, live                 time.Time
-		reopened                    *time.Time
+		first, live, reopened       *time.Time
 		release                     access.Release
 	}
 	var candidates []candidate
@@ -59,8 +60,8 @@ func (s *Store) recordReleases(ctx context.Context, tx pgx.Tx, ids []string) (in
 	var events []catalog.Event
 	for _, c := range candidates {
 		at := c.release.At
-		if c.live.After(at) {
-			at = c.live
+		if c.live != nil && c.live.After(at) {
+			at = *c.live
 		}
 		if c.reopened != nil && c.reopened.After(at) {
 			at = *c.reopened

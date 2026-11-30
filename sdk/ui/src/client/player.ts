@@ -151,6 +151,22 @@ export interface PlayerTrack {
   forced?: boolean;
 }
 
+/**
+ * The subtitle track to show: the viewer's choice (a language, or "off"), else
+ * the host's language (null: none), else the track the playlist plays by
+ * default; -1 for none.
+ */
+export function pickSubtitles(
+  tracks: readonly { lang?: string; default?: boolean }[],
+  choice: string | undefined,
+  hostLanguage: string | null | undefined,
+): number {
+  if (choice === "off") return -1;
+  const i = pickTrack(tracks, choice ?? hostLanguage);
+  if (i >= 0 || (choice === undefined && hostLanguage === null)) return i;
+  return tracks.findIndex((t) => t.default === true);
+}
+
 /** The track for a BCP 47 tag: an exact match, else the same primary language; -1 for none. */
 export function pickTrack(tracks: readonly { lang?: string }[], lang: string | null | undefined): number {
   if (!lang) return -1;

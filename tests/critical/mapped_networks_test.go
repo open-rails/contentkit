@@ -24,7 +24,7 @@ func TestIPv4MappedNetworks(t *testing.T) {
 	admin, ctx := a.engine.Client(), t.Context()
 	item, err := admin.PostContents(ctx, catalog.ContentInput{Kind: "article", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Mapped network target"}}}}})
 	must(t, err)
-	_, err = w.pool.Exec(ctx, `UPDATE `+pgx.Identifier{w.schema, "content_facets"}.Sanitize()+` SET live_from=now()-interval '1 hour',published_at=now()-interval '1 hour',access_level='public' WHERE tenant_id=$1 AND content_id=$2`, a.cfg.Scope.AppID.String(), item.ID)
+	_, err = w.pool.Exec(ctx, `UPDATE `+pgx.Identifier{w.schema, "content_facets"}.Sanitize()+` SET released=true, live_from=now()-interval '1 hour',published_at=now()-interval '1 hour',access_level='public' WHERE tenant_id=$1 AND content_id=$2`, a.cfg.Scope.AppID.String(), item.ID)
 	must(t, err)
 	covered := a.engine.VisitorClient(netip.MustParseAddr("192.0.2.5"), "main.invalid")
 	outside := a.engine.VisitorClient(netip.MustParseAddr("198.51.100.5"), "main.invalid")

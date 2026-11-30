@@ -31,13 +31,15 @@ ContentKit's tables. The body is an `importer.Batch`; its wire types are in
   `not_found` (unknown or hidden) or `gone` (removed), following merges.
 - Raw opens and legacy aggregate counters are not importable. Preserve existing
   bookmarks in `legacy_reading`: target a content item or version, name the
-  account, and send the source's last-read time and progress (of
+  account, and send the source's first and last read times and progress (of
   `progress_max`). They merge into the account's reading state by maximum and
   latest; progress reaching `progress_max`, or `completed`, is a finished read.
-  They never count toward popularity.
+  Without `first_read_at` the first day is unknown, never the last read's, and
+  stays unknown as later reads merge. They never count toward popularity.
 - A record is the whole truth: a content record's `access` and each version's `state` are required, and a record without them is refused (`invalid`), never defaulted, so a replay cannot drop a paywall. `comments` defaults to the kind's.
+- Times are the source's. One a record leaves out is unknown and stays unknown, never the import's instant; a re-sent record that leaves one out keeps the stored time. A published content item or version with neither `publish_at` nor `published_at` was published at an unknown time: once released it is live (`released` with no `live_from`), it lists after every dated item, newest or oldest first, and it falls in no dated window (release days, date filters, the releases feed; trending treats it as live for the whole window). Its first publication is the source's, so its release emits no `content.published` or `version.published`. A deleted record without `deleted_at` is deleted all the same and keeps no deletion time; its retention counts from when ContentKit recorded the deletion.
 - Imported content is trusted: not screened, approved. Its bodies are not trusted HTML: version bodies run through `Deps.BodySanitizer` (default: every tag stripped) and comment bodies through `Deps.TextProcessor`, as authored ones do. 
-- Account ids (`user_id`, `owner_user_id`, creators) are stored as an authenticated subject carries them: trimmed, a UUID in its canonical lowercase form. A favorite's `user_id` must be a UUID; another is `invalid`. An anonymous vote's `ip` is stored as a live anonymous vote keys it, so they dedupe: its IPv4 address (an IPv4-mapped one unmapped) or its IPv6 /64; one that is not an address is `invalid`. A signed-out reaction carries `anonymous_key`, the source's stable key for that reactor (at most 256 bytes; a keyed hash of its address, not the address): only its hash is stored, as the reaction's `anonymous_actor_id`, so a record re-sent with the same key updates the same reaction. Live signed-out reactions are keyed by the browser's anonymous id, so an imported one never merges with one.
+- Account ids (`user_id`, `owner_user_id`, creators) are stored as an authenticated subject carries them: trimmed, a UUID in its canonical lowercase form. A favorite's `user_id` must be a UUID; another is `invalid`. A vote's `ip` is stored as a live anonymous vote keys it, so a live vote from that address finds it: its IPv4 address (an IPv4-mapped one unmapped) or its IPv6 /64; one that is not an address is `invalid`. A signed-out reaction carries `anonymous_key`, the source's stable key for that reactor (at most 256 bytes; a keyed hash of its address, not the address): only its hash is stored, as the reaction's `anonymous_actor_id`, so a record re-sent with the same key updates the same reaction. Live signed-out reactions are keyed by the browser's anonymous id, so an imported one never merges with one.
 - Import authoring channels through `channels`, separately from descriptive `entities`. A channel's AuthKit group is always its own id: an import never names or moves it. After committing channel identity, ContentKit provisions the group synchronously, or verifies the live one; a provider failure is reported for that record. Retry the same external ID to finish without creating another channel or group.
 - Records naming an erased person (an interaction's author, a content creator, a channel owner) fail (`erased`).
 - A record gone from the source is deleted only by a `deletes` record (`entity`: content, version, group, channel, comment or poll; `external_id`), never by its absence from a batch. It deletes as the delete route does; one already deleted (or since erased) stays as it is, so re-sending converges. An external id this source never imported deletes nothing: the result's `unmapped` lists it (`index`, `entity`, `external_id`), and `written` does not count it.
@@ -110,6 +112,18 @@ export staged there) is copied server-side instead (`POST
 importer. Derivative processing follows upload commit. Publication is separate intent and
 waits for required media before making the completed version reader-visible.
 
+A legacy gallery's sub-folders become the version's directories in the same commit: pass them to `IngestMedia` and name each page's directory. A directory's id is the importer's to derive, so a re-import finds it again:
+
+```go
+bonus := media.Directory{ID: contentref.LegacyID("legacy", "folder", folderID, createdAt), Name: "Bonus"}
+out, err := client.IngestMedia(ctx, nil, ref, operationID, []contentkit.MediaFile{
+	{Path: "originals/01.png", Type: "image/png", Body: top},
+	{Path: "originals/01.png", Type: "image/png", Body: extra, Dir: bonus.ID},
+}, bonus)
+```
+
+The directories are created, or renamed and moved to match, before the files go in. A page is named by its directory and name, so the same name in two directories is two pages, and re-sending the import (a new operation id) replaces each page with itself. The download lays the pages out as `01.png` and `Bonus/01.png`.
+
 Import content and source media first, then write chapter start markers with
 `PUT /v1/contents/{id}/versions/{vid}/segments` (`Client.PutContentVersionSegments`).
 Each `start_page` is the source file's virtual manifest path; the chapter runs
@@ -152,12 +166,16 @@ Each edition's body resolves inline images only from that edition's uploads.
 | `reactions` | `ReactionRecord` | `target` (content, version, comment, group), `user_id` / `anonymous_key`, `value` |
 | `favorites` | `FavoriteRecord` | `target` (content, version), `user_id`, `removed` |
 | `polls` | `PollRecord` | `external_id`, `kind`, `question`, `language`, `image`, `active`, `live_at`, `closes_at`, `deleted_at`, `options` |
-| `votes` | `VoteRecord` | `poll`, `option`, `user_id` / `ip` |
-| `legacy_reading` | `LegacyReadingRecord` | `target` (content, version), `user_id`, `first_read_at`, `last_read_at`, `progress`, `progress_max`, `completed`, `removed` |
+| `votes` | `VoteRecord` | `poll`, `option`, `user_id` / `ip`, or `key` with an optional `ip` |
+| `legacy_reading` | `LegacyReadingRecord` | `target` (content, version), `user_id`, `first_read_at`, `last_read_at` (required), `progress`, `progress_max`, `completed`, `removed` |
 | `deletes` | `DeleteRecord` | `entity` (content, version, group, comment, poll), `external_id` |
 
 Poll imports support `multiple_choice` only. Import options with the poll,
-and import votes through the `votes` section. Options replace the stored set,
+and import votes through the `votes` section.
+
+A vote without a `key` is one person's (`user_id`) or one address's (`ip`) per poll; the last one sent wins. A source that counted every vote sends each with its own `key` (its id for that vote, at most 256 bytes, unique within the poll): a keyed vote is stored once per poll and key, so every one counts, and a record re-sent with its key updates that vote (a re-sent one without `created_at` keeps the stored time). Keyed votes may share an address, and may have none. A keyed vote names no account (one with a `user_id` is `invalid`): an account's vote is already one per poll. Its address is kept so that a live signed-out vote from it on that poll has already voted: it adds nothing, and the poll answers that address's own vote, else its latest keyed one, as its choice.
+
+Options replace the stored set,
 even after voting: a kept option ID retains its votes when its label, position
 or image changes; removing an option deletes its votes; new IDs start at zero.
 Counts are recomputed in the same transaction, even with `defer_recounts`.
@@ -189,3 +207,7 @@ ownership. Native writes record their marker.
 
 For legacy reading, send the same target and account with `removed: true` to
 clear that reading; a later record with progress restores it.
+
+Comment, reaction, favorite, poll, vote, entity and channel times follow the same rule as content: one a record omits is unknown and stays empty, never the import's instant. Lists put an unknown time after every dated record, newest or oldest first (replies, the review queue), on every cursor page. A poll without `live_at` is live since an unknown time: listed and votable, never scheduled and in no date archive. An entity imported `deleted` keeps an unknown deletion time, and its retention counts from when ContentKit recorded the deletion; a `deletes` record is a deletion ContentKit performs and dates.
+
+A `legacy_reading` record without `last_read_at` is refused (`invalid`): reading state has no read of unknown time.

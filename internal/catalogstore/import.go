@@ -1,6 +1,7 @@
 package catalogstore
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,15 +26,16 @@ import (
 type stamped struct {
 	kind, contentID, state string
 	access                 json.RawMessage
+	published              bool
 	publishAt, publishedAt *time.Time
-	deletedAt              *time.Time
-	createdAt              time.Time
+	deletedAt, createdAt   *time.Time
 }
 
 type importItemRow struct {
 	ID           string          `json:"id"`
 	Kind         string          `json:"kind"`
 	State        string          `json:"state"`
+	Published    bool            `json:"published"`
 	PublishAt    *time.Time      `json:"publish_at"`
 	PublishedAt  *time.Time      `json:"published_at"`
 	DeletedAt    *time.Time      `json:"deleted_at"`
@@ -42,8 +44,8 @@ type importItemRow struct {
 	Restrictions []string        `json:"restrictions"`
 	Attributes   map[string]any  `json:"attributes"`
 	ChannelID    *string         `json:"owner_entity_id"`
-	CreatedAt    time.Time       `json:"created_at"`
-	UpdatedAt    time.Time       `json:"updated_at"`
+	CreatedAt    *time.Time      `json:"created_at"`
+	UpdatedAt    *time.Time      `json:"updated_at"`
 }
 
 type importVersionRow struct {
@@ -55,6 +57,7 @@ type importVersionRow struct {
 	Traits           []string        `json:"traits"`
 	Label            string          `json:"label"`
 	State            string          `json:"state"`
+	Published        bool            `json:"published"`
 	PublishAt        *time.Time      `json:"publish_at"`
 	PublishedAt      *time.Time      `json:"published_at"`
 	DeletedAt        *time.Time      `json:"deleted_at"`
@@ -62,8 +65,8 @@ type importVersionRow struct {
 	Attributes       map[string]any  `json:"attributes"`
 	Ordinal          *int            `json:"ordinal"`
 	Cover            *catalog.Cover  `json:"cover"`
-	CreatedAt        time.Time       `json:"created_at"`
-	UpdatedAt        time.Time       `json:"updated_at"`
+	CreatedAt        *time.Time      `json:"created_at"`
+	UpdatedAt        *time.Time      `json:"updated_at"`
 	OriginalTitle    *string         `json:"original_title"`
 	OriginalLanguage *string         `json:"original_language"`
 }
@@ -144,7 +147,7 @@ func (s *Store) Import(ctx context.Context, tx pgx.Tx, in []catalog.ImportConten
 	if err := s.fenceAccounts(ctx, tx, accounts...); err != nil {
 		return err
 	}
-	items, err := s.lockStamped(ctx, tx, `SELECT id, kind, '', state, publish_at, published_at, deleted_at, created_at, access FROM `+s.t.items+`
+	items, err := s.lockStamped(ctx, tx, `SELECT id, kind, '', state, published, publish_at, published_at, deleted_at, created_at, access FROM `+s.t.items+`
  WHERE tenant_id = $1 AND id = ANY($2) ORDER BY id FOR UPDATE`, ids)
 	if err != nil {
 		return err
@@ -170,7 +173,7 @@ func (s *Store) Import(ctx context.Context, tx pgx.Tx, in []catalog.ImportConten
 	for _, v := range hidden {
 		vids = append(vids, v)
 	}
-	stored, err := s.lockStamped(ctx, tx, `SELECT v.id, c.kind, v.content_id, v.state, v.publish_at, v.published_at, v.deleted_at, v.created_at, v.access
+	stored, err := s.lockStamped(ctx, tx, `SELECT v.id, c.kind, v.content_id, v.state, v.published, v.publish_at, v.published_at, v.deleted_at, v.created_at, v.access
  FROM `+s.t.versions+` v JOIN `+s.t.items+` c ON c.tenant_id = v.tenant_id AND c.id = v.content_id
  WHERE v.tenant_id = $1 AND v.id = ANY($2) ORDER BY v.id FOR UPDATE OF v`, vids)
 	if err != nil {
@@ -199,7 +202,7 @@ func (s *Store) Import(ctx context.Context, tx pgx.Tx, in []catalog.ImportConten
 	// Channel audience intent belongs to the parent, including versions omitted
 	// from this import batch. Reader release snapshots remain unchanged until
 	// the normal publication operation completes.
-	channelRows, err := tx.Query(ctx, `UPDATE `+s.t.versions+` v SET access=c.access,revision=v.revision+1,updated_at=clock_timestamp() FROM `+s.t.items+` c WHERE c.tenant_id=$1 AND c.id=ANY($2::text[]) AND c.owner_entity_id IS NOT NULL AND v.tenant_id=c.tenant_id AND v.content_id=c.id AND v.state<>'deleted' AND v.access IS DISTINCT FROM c.access RETURNING v.content_id`, s.tenant, ids)
+	channelRows, err := tx.Query(ctx, `UPDATE `+s.t.versions+` v SET access=c.access,revision=v.revision+1 FROM `+s.t.items+` c WHERE c.tenant_id=$1 AND c.id=ANY($2::text[]) AND c.owner_entity_id IS NOT NULL AND v.tenant_id=c.tenant_id AND v.content_id=c.id AND v.state<>'deleted' AND v.access IS DISTINCT FROM c.access RETURNING v.content_id`, s.tenant, ids)
 	if err != nil {
 		return err
 	}
@@ -286,14 +289,14 @@ func (s *Store) importRows(in []catalog.ImportContent, items, stored map[string]
 		}
 		row := importItemRow{ID: c.ID, Kind: c.Kind, State: c.State, Comments: c.Comments,
 			Restrictions: c.Restrictions, Attributes: c.Attributes}
-		row.PublishAt, row.PublishedAt, row.DeletedAt = importTimes(c.State, c.PublishAt, c.PublishedAt, c.DeletedAt, oldp, now)
+		row.PublishAt, row.PublishedAt, row.DeletedAt, row.Published = importTimes(c.State, c.PublishAt, c.PublishedAt, c.DeletedAt, oldp, now)
 		row.Access, _ = json.Marshal(c.Access)
 		rules = append(rules, c.Access)
 		if c.ChannelID != "" {
 			row.ChannelID = &c.ChannelID
 			owners = append(owners, c.ChannelID)
 		}
-		row.CreatedAt, row.UpdatedAt = importStamps(c.CreatedAt, c.UpdatedAt, oldp, now)
+		row.CreatedAt, row.UpdatedAt = importStamps(c.CreatedAt, c.UpdatedAt, oldp)
 		b.items = append(b.items, row)
 		if c.Code != "" {
 			b.keep[codes.Key{Kind: c.Kind, ID: c.ID}] = c.Code
@@ -309,7 +312,7 @@ func (s *Store) importRows(in []catalog.ImportContent, items, stored map[string]
 		if k.Versions.Hidden && len(vs) == 0 {
 			id, ok := hidden[c.ID]
 			if !ok {
-				id = contentref.IDAt(row.CreatedAt)
+				id = contentref.IDAt(cmp.Or(row.CreatedAt, &now).UTC())
 			}
 			vs = []catalog.ImportVersion{{ID: id, State: catalog.StatePublished, Traits: []string{}, Attributes: map[string]any{}}}
 		}
@@ -337,7 +340,7 @@ func (s *Store) importRows(in []catalog.ImportContent, items, stored map[string]
 					vr.Languages = []string{s.defaultLanguage()}
 				}
 			}
-			vr.PublishAt, vr.PublishedAt, vr.DeletedAt = importTimes(v.State, v.PublishAt, v.PublishedAt, v.DeletedAt, op, now)
+			vr.PublishAt, vr.PublishedAt, vr.DeletedAt, vr.Published = importTimes(v.State, v.PublishAt, v.PublishedAt, v.DeletedAt, op, now)
 			if c.ChannelID != "" {
 				vr.Access, _ = json.Marshal(c.Access)
 			} else if v.Access != nil {
@@ -348,7 +351,7 @@ func (s *Store) importRows(in []catalog.ImportContent, items, stored map[string]
 			} else {
 				vr.Access, _ = json.Marshal(c.Access)
 			}
-			vr.CreatedAt, vr.UpdatedAt = importStamps(v.CreatedAt, v.UpdatedAt, op, now)
+			vr.CreatedAt, vr.UpdatedAt = importStamps(v.CreatedAt, v.UpdatedAt, op)
 			b.versions = append(b.versions, vr)
 			if v.Text != nil {
 				b.vtextIDs = append(b.vtextIDs, v.ID)
@@ -377,20 +380,20 @@ func (s *Store) writeImport(ctx context.Context, tx pgx.Tx, b importBatch) (chan
 		return err
 	}
 	data := func(v any) string { b, _ := json.Marshal(v); return string(b) }
-	if err := run(`INSERT INTO `+s.t.items+` AS c (tenant_id, id, kind, state, publish_at, published_at, deleted_at, comments,
+	if err := run(`INSERT INTO `+s.t.items+` AS c (tenant_id, id, kind, state, published, publish_at, published_at, deleted_at, comments,
  access, restrictions, attributes, owner_entity_id, created_at, updated_at)
- SELECT $1, r.id, r.kind, r.state, r.publish_at, r.published_at, r.deleted_at, r.comments, r.access, r.restrictions,
+ SELECT $1, r.id, r.kind, r.state, r.published, r.publish_at, r.published_at, r.deleted_at, r.comments, r.access, r.restrictions,
   r.attributes, r.owner_entity_id, r.created_at, r.updated_at
- FROM jsonb_to_recordset($2::jsonb) AS r(id text, kind text, state text, publish_at timestamptz, published_at timestamptz, deleted_at timestamptz,
-  comments text, access jsonb, restrictions text[], attributes jsonb, owner_entity_id text,
+ FROM jsonb_to_recordset($2::jsonb) AS r(id text, kind text, state text, published boolean, publish_at timestamptz, published_at timestamptz,
+  deleted_at timestamptz, comments text, access jsonb, restrictions text[], attributes jsonb, owner_entity_id text,
   created_at timestamptz, updated_at timestamptz)
- ON CONFLICT (tenant_id, id) DO UPDATE SET state = EXCLUDED.state, publish_at = EXCLUDED.publish_at, published_at = EXCLUDED.published_at,
-  deleted_at = EXCLUDED.deleted_at, deleted_without_versions=false, comments = EXCLUDED.comments,
+ ON CONFLICT (tenant_id, id) DO UPDATE SET state = EXCLUDED.state, published = EXCLUDED.published, publish_at = EXCLUDED.publish_at,
+  published_at = EXCLUDED.published_at, deleted_at = EXCLUDED.deleted_at, deleted_without_versions=false, comments = EXCLUDED.comments,
   access = EXCLUDED.access, restrictions = EXCLUDED.restrictions, attributes = EXCLUDED.attributes, owner_entity_id = EXCLUDED.owner_entity_id,
   created_at = EXCLUDED.created_at
- WHERE (c.state, c.publish_at, c.published_at, c.deleted_at, c.comments, c.access, c.restrictions, c.attributes,
+ WHERE (c.state, c.published, c.publish_at, c.published_at, c.deleted_at, c.comments, c.access, c.restrictions, c.attributes,
   c.owner_entity_id, c.created_at)
-  IS DISTINCT FROM (EXCLUDED.state, EXCLUDED.publish_at, EXCLUDED.published_at, EXCLUDED.deleted_at, EXCLUDED.comments, EXCLUDED.access, EXCLUDED.restrictions, EXCLUDED.attributes, EXCLUDED.owner_entity_id, EXCLUDED.created_at) OR c.deleted_without_versions
+  IS DISTINCT FROM (EXCLUDED.state, EXCLUDED.published, EXCLUDED.publish_at, EXCLUDED.published_at, EXCLUDED.deleted_at, EXCLUDED.comments, EXCLUDED.access, EXCLUDED.restrictions, EXCLUDED.attributes, EXCLUDED.owner_entity_id, EXCLUDED.created_at) OR c.deleted_without_versions
  RETURNING c.id`, s.tenant, data(b.items)); err != nil {
 		return nil, err
 	}
@@ -407,20 +410,21 @@ func (s *Store) writeImport(ctx context.Context, tx pgx.Tx, b importBatch) (chan
 			return nil, err
 		}
 	}
-	if err := run(`INSERT INTO `+s.t.versions+` AS v (tenant_id, id, content_id, code, position, languages, traits, label, state, publish_at,
+	if err := run(`INSERT INTO `+s.t.versions+` AS v (tenant_id, id, content_id, code, position, languages, traits, label, state, published, publish_at,
  published_at, deleted_at, access, attributes, ordinal, cover, created_at, updated_at,original_title,original_language)
- SELECT $1, r.id, r.content_id, r.code, r.position, r.languages, r.traits, r.label, r.state, r.publish_at, r.published_at, r.deleted_at,
+ SELECT $1, r.id, r.content_id, r.code, r.position, r.languages, r.traits, r.label, r.state, r.published, r.publish_at, r.published_at, r.deleted_at,
   r.access, r.attributes, r.ordinal, r.cover, r.created_at, r.updated_at,r.original_title,r.original_language
  FROM jsonb_to_recordset($2::jsonb) AS r(id text, content_id text, code text, position int, languages text[], traits text[], label text, state text,
-  publish_at timestamptz, published_at timestamptz, deleted_at timestamptz, access jsonb, attributes jsonb, ordinal int, cover jsonb, created_at timestamptz,
-  updated_at timestamptz,original_title text,original_language text)
+  published boolean, publish_at timestamptz, published_at timestamptz, deleted_at timestamptz, access jsonb, attributes jsonb, ordinal int, cover jsonb,
+  created_at timestamptz, updated_at timestamptz,original_title text,original_language text)
  ON CONFLICT (tenant_id, id) DO UPDATE SET position = EXCLUDED.position, languages = coalesce(EXCLUDED.languages, v.languages), traits = EXCLUDED.traits,
-  label = EXCLUDED.label, state = EXCLUDED.state, publish_at = EXCLUDED.publish_at, published_at = EXCLUDED.published_at, deleted_at = EXCLUDED.deleted_at,
+  label = EXCLUDED.label, state = EXCLUDED.state, published = EXCLUDED.published, publish_at = EXCLUDED.publish_at, published_at = EXCLUDED.published_at,
+  deleted_at = EXCLUDED.deleted_at,
   access = EXCLUDED.access, attributes = EXCLUDED.attributes, ordinal = EXCLUDED.ordinal, cover = coalesce(EXCLUDED.cover, v.cover), created_at = EXCLUDED.created_at,
   updated_at = EXCLUDED.updated_at, revision = v.revision + 1, original_title=coalesce(EXCLUDED.original_title,v.original_title),original_language=coalesce(EXCLUDED.original_language,v.original_language)
- WHERE (v.position, v.languages, v.traits, v.label, v.state, v.publish_at, v.published_at, v.deleted_at, v.access, v.attributes, v.ordinal, v.cover,
+ WHERE (v.position, v.languages, v.traits, v.label, v.state, v.published, v.publish_at, v.published_at, v.deleted_at, v.access, v.attributes, v.ordinal, v.cover,
   v.created_at,v.original_title,v.original_language)
-  IS DISTINCT FROM (EXCLUDED.position, coalesce(EXCLUDED.languages, v.languages), EXCLUDED.traits, EXCLUDED.label, EXCLUDED.state, EXCLUDED.publish_at,
+  IS DISTINCT FROM (EXCLUDED.position, coalesce(EXCLUDED.languages, v.languages), EXCLUDED.traits, EXCLUDED.label, EXCLUDED.state, EXCLUDED.published, EXCLUDED.publish_at,
   EXCLUDED.published_at, EXCLUDED.deleted_at, EXCLUDED.access, EXCLUDED.attributes, EXCLUDED.ordinal, coalesce(EXCLUDED.cover, v.cover), EXCLUDED.created_at,coalesce(EXCLUDED.original_title,v.original_title),coalesce(EXCLUDED.original_language,v.original_language))
  RETURNING v.content_id`, s.tenant, data(b.versions)); err != nil {
 		return nil, err
@@ -476,29 +480,26 @@ func (s *Store) checkVersionCodes(ctx context.Context, tx pgx.Tx, rows []importV
 	return fmt.Errorf("%w: version %s cannot take code %s: it has another, or another version of its content has it", ErrConflict, id, code)
 }
 
-// importTimes are a record's publication times. A published one is live from
-// publish_at (its stored time, else now, when omitted) and went live at
-// published_at; a deleted one keeps the times it gives and its deletion's.
-func importTimes(state string, publishAt, publishedAt, deletedAt *time.Time, old *stamped, now time.Time) (pa, pd, da *time.Time) {
+// importTimes are a record's publication times and whether it has been
+// published. A published one opens at publish_at and went live at
+// published_at; giving neither, it went live at an unknown time. A deleted one
+// keeps the times it gives. A missing time keeps the stored one, else stays
+// unknown: an import never dates a record by its own clock.
+func importTimes(state string, publishAt, publishedAt, deletedAt *time.Time, old *stamped, now time.Time) (pa, pd, da *time.Time, published bool) {
 	switch state {
 	case catalog.StatePublished:
 		pa = firstTime(publishAt, publishedAt)
 		if pa == nil && old != nil && old.state == catalog.StatePublished {
-			pa, pd = old.publishAt, old.publishedAt
+			pa, pd, published = old.publishAt, old.publishedAt, old.published
 		}
-		if pa == nil {
-			pa = &now
-		}
+		published = published || pa == nil
 	case catalog.StateDeleted:
 		pa = firstTime(publishAt, publishedAt)
 		if da = deletedAt; da == nil && old != nil {
 			da = old.deletedAt
 		}
-		if da == nil {
-			da = &now
-		}
 	default:
-		return nil, nil, nil
+		return nil, nil, nil, false
 	}
 	switch {
 	case publishedAt != nil:
@@ -506,7 +507,7 @@ func importTimes(state string, publishAt, publishedAt, deletedAt *time.Time, old
 	case pd == nil && pa != nil && !pa.After(now):
 		pd = pa
 	}
-	return pa, pd, da
+	return pa, pd, da, published || pd != nil
 }
 
 func firstTime(ts ...*time.Time) *time.Time {
@@ -519,22 +520,12 @@ func firstTime(ts ...*time.Time) *time.Time {
 }
 
 // importStamps are a record's created_at (the stored one when omitted) and
-// the updated_at a change writes.
-func importStamps(created, updated *time.Time, old *stamped, now time.Time) (time.Time, time.Time) {
-	c := now
-	switch {
-	case created != nil:
-		c = *created
-	case old != nil:
-		c = old.createdAt
+// updated_at; a missing one is unknown.
+func importStamps(created, updated *time.Time, old *stamped) (*time.Time, *time.Time) {
+	if created == nil && old != nil {
+		created = old.createdAt
 	}
-	switch {
-	case updated != nil:
-		return c, *updated
-	case old == nil:
-		return c, c
-	}
-	return c, now
+	return created, updated
 }
 
 func codeError(err error) error {
@@ -689,7 +680,8 @@ func (s *Store) checkImportVersion(ctx context.Context, kind string, parentDelet
 }
 
 // lockStamped locks the rows sql reads (id, kind, content_id, state,
-// publish_at, published_at, deleted_at, created_at, access for $2's ids), by id.
+// published, publish_at, published_at, deleted_at, created_at, access for
+// $2's ids), by id.
 func (s *Store) lockStamped(ctx context.Context, tx pgx.Tx, sql string, ids []string) (map[string]stamped, error) {
 	out := map[string]stamped{}
 	if len(ids) == 0 {
@@ -703,7 +695,7 @@ func (s *Store) lockStamped(ctx context.Context, tx pgx.Tx, sql string, ids []st
 	for rows.Next() {
 		var id string
 		var r stamped
-		if err := rows.Scan(&id, &r.kind, &r.contentID, &r.state, &r.publishAt, &r.publishedAt, &r.deletedAt, &r.createdAt, &r.access); err != nil {
+		if err := rows.Scan(&id, &r.kind, &r.contentID, &r.state, &r.published, &r.publishAt, &r.publishedAt, &r.deletedAt, &r.createdAt, &r.access); err != nil {
 			return nil, err
 		}
 		out[id] = r

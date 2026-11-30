@@ -1166,7 +1166,7 @@ func (q GetVersionsQuery) values() url.Values {
 	return v
 }
 
-// GetVersions is GET /v1/versions (staff). Editions' catalog status by version id, for hosts that keep references to them: content, kind, languages, deletion, live and live_from, in ids' order. A purged edition is absent. No event fires when live_from passes; compare it with the time.
+// GetVersions is GET /v1/versions (staff). Editions' catalog status by version id, for hosts that keep references to them: content, kind, languages, deletion, live, released and live_from, in ids' order. A purged edition is absent. No event fires when live_from passes: a released edition is open from live_from, or always when it is absent.
 func (c *Client) GetVersions(ctx context.Context, q GetVersionsQuery) ([]catalog.VersionStatus, error) {
 	var out []catalog.VersionStatus
 	err := c.call(ctx, http.MethodGet, "/v1/versions", q.values(), nil, &out)

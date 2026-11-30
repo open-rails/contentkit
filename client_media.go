@@ -28,6 +28,11 @@ type MediaFile struct {
 	From string
 	Size int64
 	Meta map[string]any
+	// Dir is a page's directory: the ID of one of the call's directories or
+	// one the version has; "" the top level. The page is named by its
+	// directory and name, so a re-sent page replaces itself, never another
+	// directory's page of the same name.
+	Dir string
 }
 
 // MediaCommitError retains the exact batch whose result was not confirmed.
@@ -61,8 +66,10 @@ const ingestPartSize = 32 << 20
 // uploads and pending processing; ZIP extraction and renditions run through
 // the normal media workers. It changes no content metadata or publication. Create the item/version before uploading, and edit
 // or publish it explicitly afterward. The storage client must not inject API
-// credentials; its cookies and redirect handler are never used.
-func (c *Client) IngestMedia(ctx context.Context, bucket *http.Client, ref media.RefBody, operationID string, files []MediaFile) (media.CommitReply, error) {
+// credentials; its cookies and redirect handler are never used. The
+// directories are created, or renamed and moved to match, before the files
+// are put, in the same commit; a new one goes last among its siblings.
+func (c *Client) IngestMedia(ctx context.Context, bucket *http.Client, ref media.RefBody, operationID string, files []MediaFile, directories ...media.Directory) (media.CommitReply, error) {
 	bucket = mediaStorageClient(bucket)
 	ops := make([]media.Op, len(files))
 	var copies []media.CopyRequest
@@ -101,7 +108,7 @@ func (c *Client) IngestMedia(ctx context.Context, bucket *http.Client, ref media
 		if err != nil {
 			return media.CommitReply{}, err
 		}
-		ops[i] = media.Op{Op: media.OpPut, Path: plan.Path, Blob: blob, Meta: f.Meta}
+		ops[i] = media.Op{Op: media.OpPut, Path: plan.Path, Blob: blob, Meta: f.Meta, Dir: &files[i].Dir}
 	}
 	if len(copies) > 0 {
 		staged, err := c.PostMediaUploadCopy(ctx, media.CopyBody{Ref: ref, Files: copies})
@@ -112,9 +119,14 @@ func (c *Client) IngestMedia(ctx context.Context, bucket *http.Client, ref media
 			return media.CommitReply{}, fmt.Errorf("contentkit: %d copies staged of %d", len(staged.Files), len(copies))
 		}
 		for j, s := range staged.Files {
-			ops[copied[j]] = media.Op{Op: media.OpPut, Path: s.Path, Blob: s.Blob, Meta: files[copied[j]].Meta}
+			ops[copied[j]] = media.Op{Op: media.OpPut, Path: s.Path, Blob: s.Blob, Meta: files[copied[j]].Meta, Dir: &files[copied[j]].Dir}
 		}
 	}
+	dirs := make([]media.Op, len(directories))
+	for i := range directories {
+		dirs[i] = media.Op{Op: media.OpDirectory, Directory: &directories[i]}
+	}
+	ops = append(dirs, ops...)
 	// Freeze nested caller metadata as well as the ordered ops. UseNumber keeps
 	// large integer metadata exact through this JSON-compatible snapshot.
 	raw, err := json.Marshal(media.CommitBody{Ref: ref, OperationID: operationID, Ops: ops})

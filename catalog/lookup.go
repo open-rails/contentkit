@@ -15,9 +15,13 @@ type VersionStatus struct {
 	Deleted bool `json:"deleted"`
 	// Live is released and not deleted at the time of the read.
 	Live bool `json:"live"`
-	// LiveFrom is when it opens to readers: the later of its first completed
-	// release and its scheduled publication, kept through deletion; absent
-	// while it is unpublished or unreleased. It may be in the future.
+	// Released is a completed release under the current publication state,
+	// kept through deletion: it opens to readers at LiveFrom.
+	Released bool `json:"released"`
+	// LiveFrom is when a released edition opens to readers: the latest known
+	// of its first completed release and its scheduled publication. It may
+	// be in the future, and is absent while unreleased or when no time is
+	// known (an import that did not know it): then it is open.
 	LiveFrom *time.Time `json:"live_from,omitempty"`
 }
 

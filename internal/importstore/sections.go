@@ -324,7 +324,11 @@ func (run *batchRun) vote(r *resolver, i int) (any, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	return content.ImportVote{PollID: poll, OptionID: option, UserID: user, IP: ip, CreatedAt: v.CreatedAt}, "", nil
+	key := strings.TrimSpace(v.Key)
+	if len(key) > 256 {
+		return nil, "", fmt.Errorf("%w: a vote key is at most 256 bytes", errInvalid)
+	}
+	return content.ImportVote{PollID: poll, OptionID: option, UserID: user, IP: ip, Key: key, CreatedAt: v.CreatedAt}, "", nil
 }
 
 // deletion is one record to delete, resolved to its id.
@@ -395,6 +399,10 @@ func (run *batchRun) legacyReading(r *resolver, i int) (any, string, error) {
 	}
 	if user == "" {
 		return nil, row.UserID, fmt.Errorf("%w: legacy reading names a user_id", errInvalid)
+	}
+	// Reading state has no read of unknown time: refused, never dated now.
+	if !row.Removed && row.LastReadAt.IsZero() {
+		return nil, row.UserID, fmt.Errorf("%w: legacy reading needs its last_read_at", errInvalid)
 	}
 	key := user + "/" + target.content
 	return discovery.ImportLegacyReading{ContentID: target.content, AccountID: user, FirstReadAt: row.FirstReadAt,

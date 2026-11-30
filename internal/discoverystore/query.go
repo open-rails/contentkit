@@ -212,7 +212,7 @@ func (s *Service) compileWithViewer(ctx context.Context, r discovery.Reader, f F
 		if f.includeReposts {
 			owned = "(" + owned + " OR EXISTS (SELECT 1 FROM " + s.t.reposts + " rp WHERE rp.tenant_id=f.tenant_id AND rp.content_id=f.content_id AND rp.channel_id=ANY(@d_owners::text[])))"
 			// A public feed never exposes unpublished or deleted originals, even to staff.
-			q.and("NOT f.deleted AND f.live_from <= @cv_now::timestamptz AND (@cv_language = '' OR @cv_language = ANY(f.languages))", nil)
+			q.and("NOT f.deleted AND "+edition.Open("f", "@cv_now::timestamptz")+" AND (@cv_language = '' OR @cv_language = ANY(f.languages))", nil)
 		}
 		q.and(owned, pgx.NamedArgs{"d_owners": owners})
 	}
@@ -421,8 +421,11 @@ func (s *Service) parseSort(ctx context.Context, raw string, f Filter) (order, e
 		return o, fmt.Errorf("%w: sort %q takes no period; popular takes window", ErrInvalid, raw)
 	}
 	switch name {
-	case discovery.SortNewest, discovery.SortOldest:
-		o.expr, o.cast, o.desc = "coalesce(f.published_at, 'epoch'::timestamptz)", "timestamptz", name == discovery.SortNewest
+	case discovery.SortNewest:
+		o.expr, o.cast, o.desc = "coalesce(f.published_at, 'epoch'::timestamptz)", "timestamptz", true
+	case discovery.SortOldest:
+		// An unknown publication time lists last either way.
+		o.expr, o.cast, o.desc = "coalesce(f.published_at, '9999-12-31 23:59:59.999999+00'::timestamptz)", "timestamptz", false
 	case discovery.SortTitle:
 		o.expr, o.cast, o.desc, o.edition = fmt.Sprintf(titleKey, s.t.versionText, s.t.versions), "text", false, true
 		titleKinds := []string{}

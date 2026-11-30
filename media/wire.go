@@ -108,9 +108,10 @@ type CommitBody struct {
 	Ops         []Op    `json:"ops"`
 }
 
-// CommitReply is the item's uploads as an editor reads them.
+// CommitReply is the item's uploads and directories as an editor reads them.
 type CommitReply struct {
-	Files []FileInfo `json:"files"`
+	Files       []FileInfo  `json:"files"`
+	Directories []Directory `json:"directories,omitempty"`
 }
 
 // ErrorReply is the error body; Code is one of the Code* constants,
@@ -164,7 +165,9 @@ type ReadResult struct {
 	Status *MediaStatus `json:"status,omitempty"`
 	// Uploads (editors) are the kind's upload paths and their rules.
 	Uploads []UploadRule `json:"uploads,omitempty"`
-	Files   []FileInfo   `json:"files"`
+	// Directories (editors) are the version's directories in pre-order.
+	Directories []Directory `json:"directories,omitempty"`
+	Files       []FileInfo  `json:"files"`
 	// Cookie must be set on the response (cookie delivery, with access).
 	Cookie *http.Cookie `json:"-"`
 }
@@ -205,6 +208,7 @@ type FileInfo struct {
 	Frame      *Frame          `json:"frame,omitempty"`
 	Meta       map[string]any  `json:"meta,omitempty"`
 	Unattached bool            `json:"unattached,omitempty"`
+	Dir        string          `json:"dir,omitempty"` // its Directory.ID; "" the top level
 	Pending    []string        `json:"pending,omitempty"`
 	Failed     *Failure        `json:"failed,omitempty"`
 	EditorURL  string          `json:"editor_url,omitempty"`

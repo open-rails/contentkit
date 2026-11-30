@@ -296,19 +296,26 @@ type PollOptionRecord struct {
 	Image *string `json:"image,omitempty"`
 }
 
-// VoteRecord is one person's (or, anonymous, one IP's) choice in a poll.
+// VoteRecord is a choice in a poll. Unkeyed, it is one person's (UserID) or
+// one address's (IP), and the last one sent wins. Keyed, it is the source's
+// own vote Key (at most 256 bytes): stored once per poll and key, so every
+// vote the source counted counts, and a record re-sent with its key updates
+// it. Keyed votes may share an IP, kept only so a signed-out vote from that
+// address on this poll has already voted; a keyed vote names no account.
 type VoteRecord struct {
 	Poll      Ref        `json:"poll"`
 	Option    Ref        `json:"option"`
 	UserID    string     `json:"user_id,omitempty"`
 	IP        string     `json:"ip,omitempty"`
+	Key       string     `json:"key,omitempty"`
 	CreatedAt *time.Time `json:"created_at,omitempty"`
 }
 
 // LegacyReadingRecord merges an account's source bookmark and progress into
 // its reading state, by maximum and latest; it is never popularity
 // evidence. Progress reaching ProgressMax, or Completed, is a complete read.
-// Removed clears that reading.
+// Removed clears that reading. A reading without LastReadAt is refused:
+// reading state has no read of unknown time.
 type LegacyReadingRecord struct {
 	Target      TargetRef  `json:"target"`
 	Removed     bool       `json:"removed,omitempty"`

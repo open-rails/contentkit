@@ -4786,7 +4786,7 @@
         "tags": [
           "contents"
         ],
-        "summary": "Editions' catalog status by version id, for hosts that keep references to them: content, kind, languages, deletion, live and live_from, in ids' order. A purged edition is absent. No event fires when live_from passes; compare it with the time.",
+        "summary": "Editions' catalog status by version id, for hosts that keep references to them: content, kind, languages, deletion, live, released and live_from, in ids' order. A purged edition is absent. No event fires when live_from passes: a released edition is open from live_from, or always when it is absent.",
         "parameters": [
           {
             "name": "ids",
@@ -13297,8 +13297,6 @@
           "dislikes",
           "mine",
           "reply_count",
-          "created_at",
-          "updated_at",
           "tenant_id",
           "content_kind",
           "content_id",
@@ -13996,10 +13994,8 @@
           "slug",
           "name",
           "count",
-          "created_at",
           "state",
           "revision",
-          "updated_at",
           "names",
           "text",
           "counts",
@@ -14048,8 +14044,7 @@
           "id",
           "slug",
           "name",
-          "count",
-          "created_at"
+          "count"
         ]
       },
       "ChannelInput": {
@@ -14328,9 +14323,7 @@
           "likes",
           "dislikes",
           "mine",
-          "reply_count",
-          "created_at",
-          "updated_at"
+          "reply_count"
         ]
       },
       "CommentBan": {
@@ -14512,6 +14505,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/FileInfo"
+            }
+          },
+          "directories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Directory"
             }
           }
         },
@@ -14704,9 +14703,7 @@
           "entities",
           "versions",
           "editor",
-          "revision",
-          "created_at",
-          "updated_at"
+          "revision"
         ]
       },
       "ContentEntities": {
@@ -15302,6 +15299,24 @@
           }
         }
       },
+      "Directory": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
       "Download": {
         "type": "object",
         "properties": {
@@ -15465,8 +15480,6 @@
           "internal",
           "state",
           "attributes",
-          "created_at",
-          "updated_at",
           "revision"
         ]
       },
@@ -15567,8 +15580,7 @@
           "state",
           "name",
           "count",
-          "attributes",
-          "created_at"
+          "attributes"
         ]
       },
       "EntityDetail": {
@@ -15677,8 +15689,6 @@
           "internal",
           "state",
           "attributes",
-          "created_at",
-          "updated_at",
           "revision",
           "name",
           "names",
@@ -16356,8 +16366,6 @@
           "dislikes",
           "mine",
           "reply_count",
-          "created_at",
-          "updated_at",
           "tenant_id",
           "content_kind",
           "content_id"
@@ -16604,6 +16612,9 @@
           "unattached": {
             "type": "boolean"
           },
+          "dir": {
+            "type": "string"
+          },
           "pending": {
             "type": "array",
             "items": {
@@ -16733,9 +16744,7 @@
           "id",
           "ref",
           "body",
-          "reason",
-          "held_at",
-          "created_at"
+          "reason"
         ]
       },
       "HeldPage": {
@@ -16856,8 +16865,7 @@
           }
         },
         "required": [
-          "value",
-          "at"
+          "value"
         ]
       },
       "InteractionPage": {
@@ -17703,7 +17711,6 @@
           "slug",
           "name",
           "count",
-          "created_at",
           "owner",
           "editor",
           "can_post",
@@ -17899,6 +17906,12 @@
           "force": {
             "type": "boolean"
           },
+          "dir": {
+            "type": "string"
+          },
+          "directory": {
+            "$ref": "#/components/schemas/Directory"
+          },
           "takedown": {
             "type": "boolean"
           }
@@ -18048,6 +18061,32 @@
         },
         "required": [
           "status"
+        ]
+      },
+      "PlanDirectory": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "end": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "start",
+          "end"
         ]
       },
       "PlanPage": {
@@ -18252,7 +18291,6 @@
           "question",
           "language",
           "is_active",
-          "live_at",
           "closed",
           "total_votes",
           "options",
@@ -18818,8 +18856,7 @@
         },
         "required": [
           "id",
-          "state",
-          "scheduled_at"
+          "state"
         ]
       },
       "PublishInput": {
@@ -19042,6 +19079,12 @@
               "$ref": "#/components/schemas/UploadRule"
             }
           },
+          "directories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Directory"
+            }
+          },
           "files": {
             "type": "array",
             "items": {
@@ -19152,6 +19195,12 @@
           },
           "expires": {
             "type": "integer"
+          },
+          "directories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanDirectory"
+            }
           }
         },
         "required": [
@@ -19159,7 +19208,8 @@
           "version_id",
           "publication_id",
           "segments",
-          "previews"
+          "previews",
+          "directories"
         ]
       },
       "RecentSearch": {
@@ -19723,7 +19773,6 @@
           "id",
           "code",
           "path",
-          "lastmod",
           "languages"
         ]
       },
@@ -20245,6 +20294,9 @@
           "live": {
             "type": "boolean"
           },
+          "released": {
+            "type": "boolean"
+          },
           "live_from": {
             "type": "string",
             "format": "date-time"
@@ -20256,7 +20308,8 @@
           "kind",
           "languages",
           "deleted",
-          "live"
+          "live",
+          "released"
         ]
       },
       "VersionText": {
@@ -20390,6 +20443,9 @@
           "ip": {
             "type": "string"
           },
+          "key": {
+            "type": "string"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -20472,7 +20528,9 @@
           "copy",
           "frame",
           "meta",
-          "regenerate"
+          "regenerate",
+          "directory",
+          "remove_directory"
         ]
       },
       "Access": {

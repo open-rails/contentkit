@@ -106,8 +106,10 @@ func pageID(k *mediastore.RegisteredKind, f media.File) string {
 }
 
 // pageName is display/path metadata only. Page identity is the original hash.
+// It is always one clean file name, whatever an earlier writer stored: it
+// names a download's ZIP entries.
 func pageName(k *mediastore.RegisteredKind, f media.File) string {
-	if n := pageMeta(f).Name; n != "" {
+	if n := mediastore.CleanName(pageMeta(f).Name); n != "" {
 		return n
 	}
 	if name := k.NameOf(f.Path); name != "" {
@@ -515,6 +517,7 @@ func (s *Service) RestorePageNotice(ctx context.Context, actor access.Actor, t v
 		}
 		meta.Mode = "include"
 		meta.OverrideAt = s.o.Now().UTC().Format(time.RFC3339Nano)
+		meta.Name = pageName(k, f) // the commit refuses a name that is not clean
 		writePageMeta(&m.Files[i], meta)
 	}
 	persistPageSelection(k, m)

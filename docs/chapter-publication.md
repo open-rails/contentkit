@@ -23,6 +23,8 @@ use existing virtual filenames. Inserting `17c.jpg` before the next chapter's
 separate membership list or new per-file identifier. Generated low-resolution,
 thumbnail and other rendition files follow their source file.
 
+Chapters and directories coexist. A version's reading order runs through its directories (a directory's own pages, then its subdirectories'), and chapter markers lie over that order, so a chapter that starts before a directory runs into it unless another chapter starts there. Directories have no release dates: only chapters and the version's audiences schedule pages.
+
 Chapter definitions and schedules are in PostgreSQL. The manifest keeps
 virtual filenames, original-name provenance and immutable object references;
 S3 holds the bytes, named by their hash. Renames update marker references, and removing a

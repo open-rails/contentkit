@@ -49,7 +49,7 @@ var routes = []httpapi.Route[*Store]{
 		Query: []httpapi.Param{languageParam}, Responses: []httpapi.Reply{httpapi.OK(catalog.Content{})}, Errors: []string{httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handleGet)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/versions", Resource: "contents", Auth: httpapi.Staff, Perm: access.ContentViewRestricted.String(),
-		Doc:   "Editions' catalog status by version id, for hosts that keep references to them: content, kind, languages, deletion, live and live_from, in ids' order. A purged edition is absent. No event fires when live_from passes; compare it with the time.",
+		Doc:   "Editions' catalog status by version id, for hosts that keep references to them: content, kind, languages, deletion, live, released and live_from, in ids' order. A purged edition is absent. No event fires when live_from passes: a released edition is open from live_from, or always when it is absent.",
 		Query: []httpapi.Param{httpapi.List("ids", "required: 1-100 version ids")}, Responses: []httpapi.Reply{httpapi.OK([]catalog.VersionStatus{})}},
 		Serve: httpapi.H((*Store).handleVersionStatuses)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/versions/{vid}", Resource: "contents", Auth: httpapi.Public,
@@ -708,7 +708,7 @@ func (s *Store) Manage(ctx context.Context, actor access.Actor, q catalog.Manage
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, query+" ORDER BY c.created_at DESC, c.id DESC LIMIT $8 OFFSET $9", args...)
+	rows, err := s.pool.Query(ctx, query+" ORDER BY c.created_at DESC NULLS LAST, c.id DESC LIMIT $8 OFFSET $9", args...)
 	if err != nil {
 		return nil, err
 	}

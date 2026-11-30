@@ -86,6 +86,12 @@ One edition of an item, such as an English or Chinese post. All authored content
 Versions retain independent language, files and publication state. Channel-free content may
 also use the application's configured per-version access policy.
 
+**Directory**:
+A named folder of a version's pages, which readers browse as a small file
+system. A directory is organization only: it has no access, publication,
+comments or ratings of its own, and its version's apply to everything in it.
+_Avoid_: Sub-gallery or folder as a separate item; a version is an alternative edition, not a directory
+
 **Channel**:
 The authoring home of content items, with its own public identity and AuthKit
 permission group. A site blog, creator feed or community uses the same channel

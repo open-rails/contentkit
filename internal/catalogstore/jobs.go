@@ -74,7 +74,8 @@ const (
 )
 
 // PurgeDeleted erases content and versions deleted longer than the retention
-// ago, including purchased content. Billing products and purchase history stay;
+// ago (from deleted_at, else from when ContentKit recorded a deletion of
+// unknown time), including purchased content. Billing products and purchase history stay;
 // holders lose access to the erased media. It returns the number erased.
 func (s *Store) PurgeDeleted(ctx context.Context) (total int, resultErr error) {
 	defer func() {
@@ -170,7 +171,7 @@ func (s *Store) erase(ctx context.Context, cutoff time.Time, after string) (coun
 		return 0, next, err
 	}
 	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, `SELECT id, kind FROM `+s.t.items+` WHERE tenant_id = $1 AND state = 'deleted' AND deleted_at < $2 AND id > $3
+	rows, err := tx.Query(ctx, `SELECT id, kind FROM `+s.t.items+` WHERE tenant_id = $1 AND state = 'deleted' AND coalesce(deleted_at, deletion_recorded_at) < $2 AND id > $3
  ORDER BY id LIMIT `+strconv.Itoa(purgeBatch)+` FOR UPDATE SKIP LOCKED`, s.tenant, cutoff, after)
 	if err != nil {
 		return 0, next, err
@@ -239,7 +240,7 @@ func (s *Store) erase(ctx context.Context, cutoff time.Time, after string) (coun
 		defer tx.Rollback(ctx)
 		// Never substitute another batch after releasing the claim locks.
 		rows, err = tx.Query(ctx, `SELECT id,kind FROM `+s.t.items+`
- WHERE tenant_id=$1 AND id=ANY($3) AND state='deleted' AND deleted_at<$2 ORDER BY id FOR UPDATE SKIP LOCKED`, s.tenant, cutoff, ids)
+ WHERE tenant_id=$1 AND id=ANY($3) AND state='deleted' AND coalesce(deleted_at, deletion_recorded_at)<$2 ORDER BY id FOR UPDATE SKIP LOCKED`, s.tenant, cutoff, ids)
 		if err != nil {
 			return 0, next, err
 		}
@@ -299,8 +300,8 @@ func (s *Store) eraseVersionBatch(ctx context.Context, cutoff time.Time, after s
 	// within one parent with more than purgeBatch failed or locked versions.
 	rows, err := tx.Query(ctx, `SELECT v.id,v.content_id FROM `+s.t.versions+` v
  JOIN `+s.t.items+` c ON c.tenant_id=v.tenant_id AND c.id=v.content_id
- WHERE v.tenant_id=$1 AND v.id>$3 AND v.state='deleted' AND v.deleted_at<$2
- AND (c.state<>'deleted' OR c.deleted_at IS NULL OR c.deleted_at>=$2)
+ WHERE v.tenant_id=$1 AND v.id>$3 AND v.state='deleted' AND coalesce(v.deleted_at, v.deletion_recorded_at)<$2
+ AND (c.state<>'deleted' OR coalesce(c.deleted_at, c.deletion_recorded_at)>=$2)
  ORDER BY v.id LIMIT `+strconv.Itoa(purgeBatch), s.tenant, cutoff, after)
 	if err != nil {
 		return 0, "", err
@@ -323,7 +324,7 @@ func (s *Store) eraseVersionBatch(ctx context.Context, cutoff time.Time, after s
 	}
 	parentIDs = slices.Compact(slices.Sorted(slices.Values(parentIDs)))
 	rows, err = tx.Query(ctx, `SELECT id FROM `+s.t.items+`
- WHERE tenant_id=$1 AND id=ANY($3) AND (state<>'deleted' OR deleted_at IS NULL OR deleted_at>=$2)
+ WHERE tenant_id=$1 AND id=ANY($3) AND (state<>'deleted' OR coalesce(deleted_at, deletion_recorded_at)>=$2)
  ORDER BY id FOR UPDATE SKIP LOCKED`, s.tenant, cutoff, parentIDs)
 	if err != nil {
 		return 0, "", err
@@ -338,7 +339,7 @@ func (s *Store) eraseVersionBatch(ctx context.Context, cutoff time.Time, after s
 	rows, err = tx.Query(ctx, `SELECT v.id,v.content_id,c.kind FROM `+s.t.versions+` v
  JOIN `+s.t.items+` c ON c.tenant_id=v.tenant_id AND c.id=v.content_id
  WHERE v.tenant_id=$1 AND v.id=ANY($3) AND v.content_id=ANY($4)
- AND v.state='deleted' AND v.deleted_at<$2
+ AND v.state='deleted' AND coalesce(v.deleted_at, v.deletion_recorded_at)<$2
  ORDER BY v.id FOR UPDATE OF v SKIP LOCKED`, s.tenant, cutoff, candidates, parents)
 	if err != nil {
 		return 0, "", err
@@ -395,7 +396,7 @@ func (s *Store) eraseVersionBatch(ctx context.Context, cutoff time.Time, after s
 		}
 		rows, err = tx.Query(ctx, `SELECT v.id,v.content_id,c.kind FROM `+s.t.versions+` v
  JOIN `+s.t.items+` c ON c.tenant_id=v.tenant_id AND c.id=v.content_id
- WHERE v.tenant_id=$1 AND v.id=ANY($3) AND v.state='deleted' AND v.deleted_at<$2 ORDER BY v.id FOR UPDATE OF v SKIP LOCKED`, s.tenant, cutoff, vids)
+ WHERE v.tenant_id=$1 AND v.id=ANY($3) AND v.state='deleted' AND coalesce(v.deleted_at, v.deletion_recorded_at)<$2 ORDER BY v.id FOR UPDATE OF v SKIP LOCKED`, s.tenant, cutoff, vids)
 		if err != nil {
 			return 0, "", err
 		}

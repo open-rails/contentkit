@@ -135,8 +135,7 @@ func (p *polls) update(ctx context.Context, actor access.Actor, id string, in co
 		return content.Poll{}, err
 	}
 	defer tx.Rollback(ctx)
-	var liveAt time.Time
-	var closesAt *time.Time
+	var liveAt, closesAt *time.Time
 	err = tx.QueryRow(ctx, `SELECT live_at, closes_at FROM `+p.s.t.pollQuestions+`
 		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL FOR NO KEY UPDATE`, id, p.s.tenant).Scan(&liveAt, &closesAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -146,12 +145,12 @@ func (p *polls) update(ctx context.Context, actor access.Actor, id string, in co
 		return content.Poll{}, err
 	}
 	if in.LiveAt != nil {
-		liveAt = *in.LiveAt
+		liveAt = in.LiveAt
 	}
 	if in.ClosesAt.Set {
 		closesAt = in.ClosesAt.Value
 	}
-	if (in.LiveAt != nil || in.ClosesAt.Set) && closesAt != nil && !closesAt.After(liveAt) {
+	if (in.LiveAt != nil || in.ClosesAt.Set) && closesAt != nil && liveAt != nil && !closesAt.After(*liveAt) {
 		return content.Poll{}, badRequest("closes_at must be after live_at")
 	}
 	_, err = tx.Exec(ctx, `UPDATE `+p.s.t.pollQuestions+`
@@ -225,11 +224,15 @@ type listFilter struct {
 	limit, offset int
 }
 
+// pollLive: live_at has passed, or is unknown (an imported poll, live since
+// an unknown time).
+const pollLive = `(live_at IS NULL OR live_at <= now())`
+
 // pollStates are the staff list's state filters.
 var pollStates = map[string]string{
-	"live":      `is_active AND live_at <= now() AND (closes_at IS NULL OR closes_at > now())`,
+	"live":      `is_active AND ` + pollLive + ` AND (closes_at IS NULL OR closes_at > now())`,
 	"scheduled": `is_active AND live_at > now()`,
-	"closed":    `is_active AND live_at <= now() AND closes_at <= now()`,
+	"closed":    `is_active AND ` + pollLive + ` AND closes_at <= now()`,
 	"inactive":  `NOT is_active`,
 }
 
@@ -243,7 +246,7 @@ func (p *polls) list(ctx context.Context, actor access.Actor, f listFilter) ([]c
 	from, to, hasWindow := parseWindow(f.month, f.date)
 	sql := `SELECT ` + pollCols + ` FROM ` + p.s.t.pollQuestions + ` WHERE tenant_id = $1 AND deleted_at IS NULL`
 	if !f.admin {
-		sql += ` AND live_at <= now()`
+		sql += ` AND ` + pollLive
 		// Only the default (windowless) view is restricted to the active poll;
 		// an explicit month/date archive shows all live polls in that window.
 		if !hasWindow {
@@ -271,7 +274,7 @@ func (p *polls) list(ctx context.Context, actor access.Actor, f listFilter) ([]c
 	if q := strings.TrimSpace(f.query); q != "" {
 		sql += ` AND strpos(lower(question), lower(` + arg(q) + `)) > 0`
 	}
-	sql += ` ORDER BY live_at DESC, id DESC LIMIT ` + arg(f.limit) + ` OFFSET ` + arg(f.offset)
+	sql += ` ORDER BY live_at DESC NULLS LAST, id DESC LIMIT ` + arg(f.limit) + ` OFFSET ` + arg(f.offset)
 
 	rows, err := p.s.pool.Query(ctx, sql, args...)
 	if err != nil {
@@ -314,7 +317,7 @@ func parseWindow(month, date string) (from, to time.Time, ok bool) {
 	return time.Time{}, time.Time{}, false
 }
 
-const pollCols = `id::text, question, language, is_active, coalesce(image_name,''), live_at, closes_at, live_at > now(), closes_at IS NOT NULL AND closes_at <= now()`
+const pollCols = `id::text, question, language, is_active, coalesce(image_name,''), live_at, closes_at, coalesce(live_at > now(), false), closes_at IS NOT NULL AND closes_at <= now()`
 
 // scan reads pollCols and derives Closed by the database clock, as open
 // does, and whether live_at is still ahead. ImageURL holds the image name
@@ -430,8 +433,10 @@ func (p *polls) votesFor(ctx context.Context, q querier, actor access.Actor, ids
 	if !ok {
 		return map[string]string{}, nil
 	}
-	rows, err := q.Query(ctx, `SELECT question_id::text, option_id::text FROM `+p.s.t.pollVotes+`
-		WHERE tenant_id = $1 AND question_id = ANY($2::uuid[]) AND `+voterPred(userID, 3), p.s.tenant, ids, voterArg(userID, ip))
+	// An address's own vote, else the latest of its imported keyed votes.
+	rows, err := q.Query(ctx, `SELECT DISTINCT ON (question_id) question_id::text, option_id::text FROM `+p.s.t.pollVotes+`
+		WHERE tenant_id = $1 AND question_id = ANY($2::uuid[]) AND `+voterPred(userID, 3)+`
+		ORDER BY question_id, import_key IS NOT NULL, created_at DESC NULLS LAST, id DESC`, p.s.tenant, ids, voterArg(userID, ip))
 	if err != nil {
 		return nil, err
 	}
@@ -487,13 +492,18 @@ func (p *polls) vote(ctx context.Context, actor access.Actor, pollID, optionID s
 		return content.Poll{}, err
 	}
 
+	target, voted := pollVoteUser, ""
 	if userID != "" {
 		ip = ""
+	} else {
+		// An address holding imported keyed votes on this poll has voted.
+		target, voted = pollVoteIP, ` WHERE NOT EXISTS (SELECT 1 FROM `+p.s.t.pollVotes+`
+		WHERE tenant_id = $5 AND question_id = $1 AND user_id IS NULL AND ip = $4 AND import_key IS NOT NULL)`
 	}
 	// ON CONFLICT DO NOTHING makes a duplicate voter BLOCK then no-op (0 rows) —
 	// a bare INSERT would raise 23505, aborting the whole tx (25P02).
-	tag, err := tx.Exec(ctx, `INSERT INTO `+p.s.t.pollVotes+`
-		(tenant_id, question_id, option_id, user_id, ip) VALUES ($5, $1, $2, $3, $4)`+pollVoteConflict(userID),
+	tag, err := tx.Exec(ctx, `INSERT INTO `+p.s.t.pollVotes+` (tenant_id, question_id, option_id, user_id, ip)
+		SELECT $5::text, $1::uuid, $2::uuid, $3::text, $4::text`+voted+` ON CONFLICT `+target+` DO NOTHING`,
 		pollID, optionID, nullIf(userID), nullIf(ip), p.s.tenant)
 	if err != nil {
 		return content.Poll{}, err
@@ -521,7 +531,7 @@ func (p *polls) open(ctx context.Context, q querier, pollID string) error {
 	}
 	var active, closed bool
 	err := q.QueryRow(ctx, `SELECT is_active, closes_at IS NOT NULL AND closes_at <= now() FROM `+p.s.t.pollQuestions+`
-		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL AND live_at <= now() FOR SHARE`, pollID, p.s.tenant).Scan(&active, &closed)
+		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL AND `+pollLive+` FOR SHARE`, pollID, p.s.tenant).Scan(&active, &closed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -552,13 +562,12 @@ func (p *polls) lockChoices(ctx context.Context, tx pgx.Tx, id string) error {
 	return nil
 }
 
-// pollVoteConflict targets the partial unique index for the voter's dedup key.
-func pollVoteConflict(userID string) string {
-	if userID != "" {
-		return ` ON CONFLICT (tenant_id, question_id, user_id) WHERE user_id IS NOT NULL DO NOTHING`
-	}
-	return ` ON CONFLICT (tenant_id, question_id, ip) WHERE user_id IS NULL AND ip IS NOT NULL DO NOTHING`
-}
+// pollVoteUser and pollVoteIP target the partial unique indexes of a voter:
+// one vote per account, and one unkeyed vote per address (import_key NULL).
+const (
+	pollVoteUser = `(tenant_id, question_id, user_id) WHERE user_id IS NOT NULL`
+	pollVoteIP   = `(tenant_id, question_id, ip, import_key) WHERE user_id IS NULL AND ip IS NOT NULL`
+)
 
 var pollRoutes = []httpapi.Route[*polls]{
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/polls", Resource: "polls", Auth: httpapi.Public,

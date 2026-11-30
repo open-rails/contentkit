@@ -10,6 +10,7 @@ import (
 	"github.com/open-rails/contentkit/contentref"
 	contenturl "github.com/open-rails/contentkit/contenturl"
 	"github.com/open-rails/contentkit/internal/codes"
+	"github.com/open-rails/contentkit/internal/edition"
 	"github.com/open-rails/contentkit/internal/search"
 )
 
@@ -219,7 +220,7 @@ func (s *Store) Versions(ctx context.Context, keys []contenturl.VersionKey) (map
 	rows, err := s.q().Query(ctx, fmt.Sprintf(`SELECT v.content_id, v.code, v.id FROM unnest($2::text[], $3::text[]) AS k(content_id, code)
 JOIN %[1]s.content_versions v ON v.tenant_id = $1 AND v.content_id = k.content_id AND v.code = k.code
 JOIN %[1]s.content_facets f ON f.tenant_id = v.tenant_id AND f.version_id = v.id
-WHERE NOT f.deleted AND f.live_from <= now()`, s.qs), s.tenant, contents, cs)
+WHERE NOT f.deleted AND `+edition.Open("f", "now()"), s.qs), s.tenant, contents, cs)
 	if err != nil {
 		return nil, err
 	}

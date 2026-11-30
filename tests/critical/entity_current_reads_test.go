@@ -37,7 +37,7 @@ func TestEntityListContentKindEligibility(t *testing.T) {
 		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: kind, Versions: versions})
 		must(t, err)
 		result, err := w.pool.Exec(t.Context(), `UPDATE `+pgx.Identifier{w.schema, "content_facets"}.Sanitize()+`
- SET live_from=now()-interval '1 hour', published_at=now()-interval '1 hour', access_level='public',
+ SET released=true, live_from=now()-interval '1 hour', published_at=now()-interval '1 hour', access_level='public',
  languages=ARRAY[$3]::text[], entity_ids=$4::text[], owner_entity_id=nullif($5, '')
  WHERE tenant_id=$1 AND content_id=$2`, a.cfg.Scope.AppID.String(), item.ID, language, members, string(owner))
 		must(t, err)

@@ -534,7 +534,7 @@ func (s *Service) interactions(ctx context.Context, actor access.Actor, refs []c
 	reacted, err := s.o.Pool.Query(ctx, `SELECT r.n, x.value FROM unnest($3::text[], $4::text[], $5::text[]) WITH ORDINALITY AS r(kind, id, version, n)
  JOIN LATERAL (SELECT a.value FROM `+s.t.reactions+` a WHERE a.tenant_id = $1 AND a.user_id = $2 AND a.content_kind = r.kind AND a.content_id = r.id
   AND a.value <> 0 AND (a.content_version_id IS NULL OR a.content_version_id = nullif(r.version, ''))
-  ORDER BY a.content_version_id IS NULL, a.updated_at DESC LIMIT 1) x ON true`, s.o.Tenant, actor.AccountID(), kinds, ids, versions)
+  ORDER BY a.content_version_id IS NULL, a.updated_at DESC NULLS LAST LIMIT 1) x ON true`, s.o.Tenant, actor.AccountID(), kinds, ids, versions)
 	if err != nil {
 		return err
 	}

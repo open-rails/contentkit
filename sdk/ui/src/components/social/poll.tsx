@@ -189,7 +189,7 @@ function PollFooter({ poll, results, action }: { poll: PollData; results: boolea
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border pt-2" data-ckui="poll-footer">
       <p className={cn("flex min-w-0 flex-wrap justify-between gap-x-3 gap-y-1 text-xs tabular-nums text-muted-foreground", action ? "flex-1" : "w-full")}>
-        <time dateTime={poll.live_at}>{formatDate(m, poll.live_at, false)}</time>
+        {poll.live_at && <time dateTime={poll.live_at}>{formatDate(m, poll.live_at, false)}</time>}
         {results && <span>{m.plural("poll.votes", total)}</span>}
       </p>
       {action && <div className="ms-auto shrink-0">{action}</div>}

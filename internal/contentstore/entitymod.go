@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strconv"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/open-rails/contentkit/access"
@@ -296,6 +295,6 @@ func trimHeld(p *content.HeldPage, limit int) {
 	if len(p.Items) > limit {
 		p.Items = p.Items[:limit]
 		last := p.Items[limit-1]
-		p.Next = strconv.FormatInt(last.CreatedAt.UnixMicro(), 10) + ":" + last.ID
+		p.Next = heldCursor(last)
 	}
 }

@@ -37,15 +37,17 @@ func RatingSQL(likes, dislikes string) string {
 
 // orderBy builds an ORDER BY clause for a count-sortable list from a `sort`
 // query value: "likes" = most likes; "best" = Wilson lower bound; else newest.
-// id breaks ties so offset pages neither repeat nor skip rows. Column names
-// are trusted (kit-internal), never user input.
+// id breaks ties so offset pages neither repeat nor skip rows; an unknown
+// creation time sorts after every known one. Column names are trusted
+// (kit-internal), never user input.
 func orderBy(sort, likes, dislikes, created, id string) string {
+	newest := created + " DESC NULLS LAST, " + id + " DESC"
 	switch sort {
 	case "likes":
-		return "ORDER BY " + likes + " DESC, " + created + " DESC, " + id + " DESC"
+		return "ORDER BY " + likes + " DESC, " + newest
 	case "best":
-		return "ORDER BY " + RatingSQL(likes, dislikes) + " DESC, " + created + " DESC, " + id + " DESC"
+		return "ORDER BY " + RatingSQL(likes, dislikes) + " DESC, " + newest
 	default:
-		return "ORDER BY " + created + " DESC, " + id + " DESC"
+		return "ORDER BY " + newest
 	}
 }

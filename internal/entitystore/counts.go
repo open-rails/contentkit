@@ -8,13 +8,14 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	entities "github.com/open-rails/contentkit/entities"
+	"github.com/open-rails/contentkit/internal/edition"
 	"github.com/open-rails/contentkit/kinds"
 )
 
-// LiveListed reads completed-publication facets. live_from is populated only
-// after durable publication; a scheduled date alone never creates availability.
+// LiveListed reads completed-publication facets. released is set only after
+// durable publication; a scheduled date alone never creates availability.
 // Counts and automatic covers follow committed edits without projection jobs.
-const LiveListed = `NOT f.deleted AND f.live_from IS NOT NULL AND f.live_from <= now()`
+var LiveListed = "NOT f.deleted AND " + edition.Open("f", "now()")
 
 // coveredKinds are the content kinds whose locked view shows covers.
 func (s *Store) coveredKinds() []string {
