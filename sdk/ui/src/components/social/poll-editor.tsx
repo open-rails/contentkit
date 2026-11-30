@@ -23,6 +23,10 @@ import { localInput } from "./bans.js";
 import { SortableList } from "../sortable-list.js";
 import { ConfirmDialog, contentError, ErrorLine, formatDate } from "./parts.js";
 import { PageHeading } from "../page-heading.js";
+import { admin, contentManager } from "../../locales/admin/en.js";
+
+// The admin namespaces this module shows, as English defaults.
+const WORDS = { ...admin, ...contentManager };
 
 export interface PollEditorProps {
   /** The poll to edit; none creates one. */
@@ -66,7 +70,7 @@ const dot: Record<PollState, string> = { live: "bg-success", scheduled: "bg-sky-
 
 /** A poll's state as a coloured dot and its name, like the content list's status. */
 export function PollStateDot({ state, className }: { state: PollState; className?: string }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   return (
     <span className={cn("inline-flex items-center gap-2 whitespace-nowrap font-medium text-foreground", className)}>
       <span aria-hidden className={cn("size-2 shrink-0 rounded-full", dot[state])} />
@@ -83,7 +87,7 @@ export function PollStateDot({ state, className }: { state: PollState; className
  * change as it is made. A live preview shows it as voters will.
  */
 export function PollEditor(p: PollEditorProps) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const ed = usePollEditor(p.poll ?? null, { client: p.client });
   const report = useErrorReporter(p.onError);
@@ -219,7 +223,7 @@ function CreateFields(p: {
   onAttempt: () => void;
   onCreate: (input: Parameters<ReturnType<typeof usePollEditor>["create"]>[0], images: { question: File | null; options: (File | null)[] }) => Promise<void>;
 }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const ids = useId();
   const languageName = useLanguageName();
   const langs = useMemo(() => (p.languages ?? []).map((l) => (typeof l === "string" ? { value: l, label: languageName(l) } : l)), [p.languages, languageName]);
@@ -394,7 +398,7 @@ function EditFields(p: {
   onAttempt: () => void;
   onSaved: (poll: Poll) => void;
 }) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const ids = useId();
   const { poll, editor } = p;
@@ -561,7 +565,7 @@ function Preview(p: {
   options: { key: string; label: string; empty?: boolean; votes?: number; image?: string }[];
   closesAt?: string;
 }) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const total = p.total ?? 0;
   const percent = new Intl.NumberFormat(m.language, { style: "percent", maximumFractionDigits: 0 });
@@ -637,7 +641,7 @@ function OptionRow(p: {
   onImage: (file: File | null) => void;
   onRemove?: () => void;
 }) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const [label, setLabel] = useState(p.label);
   useEffect(() => setLabel(p.label), [p.label]);
@@ -677,7 +681,7 @@ function OptionRow(p: {
 }
 
 function ImageField(p: { label: string; url?: string | null; compact?: boolean; disabled?: boolean; onPick: (file: File) => void; onRemove: () => void }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const input = useRef<HTMLInputElement>(null);
   const pick = (
     <input

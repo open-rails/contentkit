@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ContentKitClient } from "../client/client.js";
 import { ContentKitError, throwIfAborted, toContentKitError } from "../client/errors.js";
-import type { FileDownload, Pending, PlanSegment, ReaderPlan } from "../client/generated/wire.js";
+import type { FileDownload, Pending, PlanSegment, ReadResult, ReaderPlan, RefBody } from "../client/generated/wire.js";
 import { isPending } from "../client/versions.js";
 import { sleep } from "../client/media/client.js";
 import { useMessages } from "../i18n/context.js";
 import type { Translator } from "../i18n/messages.js";
-import { useMediaRead, type ReadWindow } from "./read.js";
+import { usePageActive } from "./page-active.js";
+import { useVersionParam } from "./location.js";
+import { useMediaGrantExpired, useMediaRead, type MediaReadOptions, type ReadWindow, type UseMediaRead } from "./read.js";
 import { keyOf, useContentScope, useResource } from "./use-resource.js";
 
 export interface UseReaderPlan {
@@ -21,22 +23,29 @@ export interface UseReaderPlan {
 
 // setTimeout's longest delay.
 const MAX_DELAY = 2 ** 31 - 1;
+/** An overdue release is asked about this many times (about two and a half minutes), then again only when the page wakes. */
+const OVERDUE_TRIES = 6;
+/** A failed read is retried this many times (about a quarter of an hour), then again only when the page wakes. */
+const FAILURE_TRIES = 8;
 
-/** The next publication boundary to observe, including an overdue operation. */
-export function nextRelease(plan: ReaderPlan | null, now = Date.now(), overdue = 2000): number | null {
+/**
+ * The next publication boundary to observe: the earliest scheduled release,
+ * or now + overdue while one is past due (storage work may still be running).
+ * A null overdue skips past ones.
+ */
+export function nextRelease(plan: ReaderPlan | null, now = Date.now(), overdue: number | null = 2000): number | null {
   const next = (plan as ReaderPlan & { next_release_at?: string } | null)?.next_release_at;
   const at = [
     ...(next ? [Date.parse(next)] : []),
     ...(plan?.segments ?? []).flatMap((s) => (!s.released && s.release_at ? [Date.parse(s.release_at)] : [])),
   ].filter(Number.isFinite);
-  // Past dates mean storage work may still be running. Ask again without
-  // pretending the chapter has already become available in this plan.
-  if (at.some((time) => time <= now)) return now + overdue;
-  return at.length ? Math.min(...at) : null;
+  if (overdue !== null && at.some((time) => time <= now)) return now + overdue;
+  const ahead = at.filter((time) => time > now);
+  return ahead.length ? Math.min(...ahead) : null;
 }
 
 /** Refresh an inspection grant before expiry and observe durable chapter completion. */
-export function nextReaderRefresh(plan: ReaderPlan | null, now = Date.now(), overdue = 2000): number | null {
+export function nextReaderRefresh(plan: ReaderPlan | null, now = Date.now(), overdue: number | null = 2000): number | null {
   const release = nextRelease(plan, now, overdue);
   if (!plan?.expires) return release;
   const renewal = Math.max(now + 5000, plan.expires * 1000 - 60_000);
@@ -48,27 +57,98 @@ export function overdueDelay(attempt: number): number {
   return Math.min(60_000, 2500 * 2 ** attempt);
 }
 
-/**
- * The back-off after answer. It grows while the same overdue or pending answer
- * repeats, and starts again when the live release or next_release_at changes.
- */
-export function overdueAttempts(answer: ReaderPlan | Pending | null | undefined, last: { mark: string | null; attempt: number }, now = Date.now()): { mark: string | null; attempt: number } {
-  const plan = isPending(answer) ? null : answer ?? null;
-  const mark = isPending(answer) ? "pending" : plan && nextRelease(plan, now, 0) === now ? `${plan.publication_id} ${plan.next_release_at ?? ""}` : null;
-  return { mark, attempt: mark !== null && mark === last.mark ? last.attempt + 1 : 0 };
+/** Retry interval after the nth failure in a row: 5 s doubling to 5 minutes, never sooner than the server's Retry-After. */
+export function failureDelay(failures: number, retryAfter?: number): number {
+  return Math.max((retryAfter ?? 0) * 1000, Math.min(300_000, 5000 * 2 ** Math.max(0, failures - 1)));
+}
+
+/** Some page or preview of the plan has no identity yet: processing still hashes its source. */
+export function unidentified(plan: ReaderPlan): boolean {
+  return plan.segments.some((s) => s.pages?.some((p) => !p.id)) || plan.previews.some((p) => !p.id);
 }
 
 /**
- * A version's reader plan for this viewer: its segments (released or not,
- * open or locked), previews, playback item and reader metadata. It asks again
- * while the version is being published, when its next segment is released,
- * and before an inspection grant expires. While a release is overdue it asks
- * again after 2.5 s, doubling to once a minute.
+ * What the answer waits for, and how often it was asked: the attempt grows
+ * while the same pending, unidentified or overdue answer repeats, and starts
+ * again when it changes.
  */
-export function useReaderPlan(content: string | null | undefined, version: string | null | undefined, o: { poll?: number; client?: ContentKitClient } = {}): UseReaderPlan {
-  const { client, store, scope } = useContentScope(o.client);
-  const key = content && version ? keyOf("reader-plan", scope, content, version) : null;
-  const r = useResource<ReaderPlan | Pending>(store, key, { type: "reader-plan", id: version ?? undefined }, (s) => client.versions.reader(content!, version!, s));
+export function overdueAttempts(answer: ReaderPlan | Pending | null | undefined, last: { mark: string | null; attempt: number }, now = Date.now()): { mark: string | null; attempt: number } {
+  const plan = isPending(answer) ? null : answer ?? null;
+  const mark = isPending(answer)
+    ? "pending"
+    : plan && unidentified(plan)
+      ? `identity ${plan.publication_id}`
+      : plan && nextRelease(plan, now, 0) === now
+        ? `overdue ${plan.publication_id} ${plan.next_release_at ?? ""}`
+        : null;
+  return { mark, attempt: mark !== null && mark === last.mark ? last.attempt + 1 : 0 };
+}
+
+/** useReaderPlan's polling state: the last answer and failure, and their repeats. */
+export interface PlanPoll {
+  answer?: unknown;
+  error?: ContentKitError;
+  mark: string | null;
+  attempt: number;
+  failures: number;
+}
+
+/**
+ * When to read the plan again (ms since the epoch), or null to wait for a
+ * change event, a wake or a reload. Failures back off, honouring
+ * Retry-After; a pending or unidentified plan backs off to once a minute;
+ * an overdue release is asked about a few times. Records the answer in poll.
+ */
+export function nextPlanRead(answer: ReaderPlan | Pending | undefined, error: ContentKitError | undefined, poll: PlanPoll, now = Date.now()): number | null {
+  if (error) {
+    if (poll.error !== error) Object.assign(poll, { error, failures: poll.failures + 1 });
+    return poll.failures <= FAILURE_TRIES ? now + failureDelay(poll.failures, error.retryAfter) : null;
+  }
+  Object.assign(poll, { error: undefined, failures: 0 });
+  if (poll.answer !== answer) Object.assign(poll, overdueAttempts(answer, poll, now), { answer });
+  const delay = overdueDelay(poll.attempt);
+  if (isPending(answer)) return now + delay;
+  const plan = answer ?? null;
+  const refresh = nextReaderRefresh(plan, now, poll.mark?.startsWith("overdue") && poll.attempt < OVERDUE_TRIES ? delay : null);
+  if (!poll.mark?.startsWith("identity")) return refresh;
+  return refresh === null ? now + delay : Math.min(refresh, now + delay);
+}
+
+/** The page woke (shown, or back online): stopped polls start again. */
+export function wakePlanPoll(poll: PlanPoll): void {
+  Object.assign(poll, { attempt: 0, failures: 0 });
+}
+
+export interface ReaderPlanOptions {
+  /** The version to open, by id or code; default the page's ?v=. Unknown or not live: the language's default, as useContentDetail shows. */
+  version?: string | null;
+  /** The language whose default version opens; default the provider's. */
+  language?: string;
+  /** The page's location for its ?v=; default window.location. */
+  location?: string;
+  client?: ContentKitClient;
+}
+
+/**
+ * The reader plan of the version content (its id or code) opens for this
+ * viewer, the one useContentDetail with the same version and language
+ * shows, so the two read side by side: its segments (released or not, open
+ * or locked), previews, playback item, reader metadata and the signed read
+ * of its first page window (usePlanRead). It asks again while the version is
+ * being published or its pages identified (2.5 s, doubling to once a
+ * minute), when its next segment is released, before an inspection grant
+ * expires and when this client's media changes for the content. An overdue
+ * release is asked about for a few minutes; a failure is retried with
+ * back-off and Retry-After. Nothing is asked while the tab is hidden or
+ * offline; showing it again resumes.
+ */
+export function useReaderPlan(content: string | null | undefined, o: ReaderPlanOptions = {}): UseReaderPlan {
+  const { client, store, scope, language: provided } = useContentScope(o.client);
+  const language = o.language ?? provided;
+  const [param] = useVersionParam({ location: o.location });
+  const version = (o.version === undefined ? param : o.version) || null;
+  const key = content ? keyOf("reader-plan", scope, content, version, language) : null;
+  const r = useResource<ReaderPlan | Pending>(store, key, { type: "reader-plan", id: content ?? undefined }, (s) => client.versions.reader(content!, { version, language }, s));
   const pending = isPending(r.data);
   const terminal = !!r.error && ([401, 403, 404, 410].includes(r.error.status) || ["unauthorized", "forbidden", "not_found", "gone"].includes(r.error.code));
   // Keep a denied plan hidden until a successful response, including across
@@ -78,20 +158,22 @@ export function useReaderPlan(content: string | null | undefined, version: strin
   if (deniedKey === key && r.loaded && !r.loading && !r.error) setDeniedKey(null);
   const denied = terminal || deniedKey === key && (r.loading || !!r.error);
   const plan = !denied && r.data && !pending ? (r.data as ReaderPlan) : null;
-  const { data, reload } = r;
-  const backoff = useRef<{ answer?: unknown; mark: string | null; attempt: number }>({ mark: null, attempt: 0 });
-  // Every answer schedules the next look: a pending one polls, a plan waits for its next release.
+  const { data, reload, error, loading } = r;
+  const active = usePageActive();
+  const poll = useRef<PlanPoll & { key: string | null; active: boolean }>({ key, active, mark: null, attempt: 0, failures: 0 });
+  // Every answer schedules the next look while the page is active.
   useEffect(() => {
-    if (r.loading || terminal) return;
-    const now = Date.now();
-    const b = backoff.current;
-    if (b.answer !== data) Object.assign(b, overdueAttempts(data, b, now), { answer: data });
-    const overdue = overdueDelay(b.attempt) - 500; // the timer adds 500 ms
-    const at = r.error ? now + (o.poll ?? 5000) : isPending(data) ? now + overdue : nextReaderRefresh(data ? (data as ReaderPlan) : null, now, overdue);
+    const p = poll.current;
+    if (p.key !== key) Object.assign(p, { key, answer: undefined, error: undefined, mark: null, attempt: 0, failures: 0 });
+    if (active && !p.active) wakePlanPoll(p);
+    p.active = active;
+    if (loading || terminal || !active) return;
+    const at = nextPlanRead(data, error, p, client.now());
     if (at === null) return;
-    const t = setTimeout(reload, Math.min(MAX_DELAY, Math.max(0, at - Date.now()) + 500));
+    // The timer adds 500 ms, so a release's own time has passed.
+    const t = setTimeout(reload, Math.min(MAX_DELAY, Math.max(0, at - client.now()) + 500));
     return () => clearTimeout(t);
-  }, [data, reload, o.poll, r.loading, r.error, terminal]);
+  }, [key, data, error, loading, terminal, active, reload, client]);
   return { plan, pending, loading: !!key && (r.loading || !r.loaded), error: r.error, reload };
 }
 
@@ -113,17 +195,59 @@ export interface UseSegmentPages {
   error?: ContentKitError;
 }
 
+const NO_ITEM: RefBody = { kind: "", id: "" };
+const NO_PATHS: string[] = [];
+
+/** The plan's first-window read stops covering paths this long before it expires (s), so a full read takes over. */
+const FIRST_WINDOW_MARGIN = 60;
+
+/** first's signed files among paths, and the read of the rest merged over them. */
+export function mergePlanRead(first: ReadResult | null, paths: readonly string[], rest: ReadResult | null): ReadResult | null {
+  const signed = new Map((first?.files ?? []).flatMap((f) => (f.url && paths.includes(f.path) ? [[f.path, f] as const] : [])));
+  if (!signed.size) return rest;
+  if (!rest) return { ...first!, files: [...signed.values()], total: signed.size, offset: 0, limit: signed.size };
+  const listed = new Set(rest.files.map((f) => f.path));
+  const files = rest.files.map((f) => (!f.url && signed.has(f.path) ? signed.get(f.path)! : f));
+  for (const [path, f] of signed) if (!listed.has(path)) files.push(f);
+  return { ...rest, files, expires: Math.min(rest.expires || first!.expires, first!.expires) };
+}
+
+/**
+ * A read of the plan's version item for paths: the files the plan's own
+ * first-window read signed serve until a minute before it expires, and only
+ * the rest is read, so the first pages need no request of their own. Shaped
+ * as useMediaRead's answer; editor (inspection) reads always read.
+ */
+export function usePlanRead(plan: ReaderPlan | null | undefined, o: Omit<MediaReadOptions, "window" | "offset" | "limit" | "read"> & { paths: string[] }): UseMediaRead {
+  const first = plan?.read && !o.editor ? plan.read : null;
+  const expiring = useMediaGrantExpired(first ? first.expires - FIRST_WINDOW_MARGIN : undefined);
+  const covered = first && !expiring ? first : null;
+  const rest = useMemo(() => {
+    const signed = new Set((covered?.files ?? []).flatMap((f) => (f.url ? [f.path] : [])));
+    const out = o.paths.filter((p) => !signed.has(p));
+    return out.length ? out : NO_PATHS;
+  }, [covered, o.paths]);
+  const item = plan?.segments.find((s) => !s.locked && s.item)?.item ?? null;
+  const r = useMediaRead(item ?? NO_ITEM, { ...o, paths: rest, read: item && rest.length ? undefined : null });
+  const read = useMemo(() => mergePlanRead(covered, o.paths, r.read), [covered, o.paths, r.read]);
+  return { ...r, read, loading: rest.length ? r.loading : false };
+}
+
 /**
  * An open segment's pages with URLs of one rendition. The local page window
  * selects exact paths in the version's shared media item; chapter boundaries
- * never change those paths. Active URLs refresh before expiry.
+ * never change those paths. The plan's first-window read signs the first
+ * pages; active URLs refresh before expiry.
  */
-export function useSegmentPages(segment: PlanSegment | null | undefined, rendition: string, o: { window?: ReadWindow; client?: ContentKitClient } = {}): UseSegmentPages {
+export function useSegmentPages(plan: ReaderPlan | null | undefined, segment: PlanSegment | null | undefined, rendition: string, o: { window?: ReadWindow; client?: ContentKitClient } = {}): UseSegmentPages {
   const item = segment?.item ?? null;
   const start = Math.max(0, o.window?.start ?? 0);
-  const selected = (segment?.pages ?? []).slice(start, Math.max(start, o.window?.end ?? 50));
-  const paths = selected.flatMap((p) => p.files[rendition] ? [p.files[rendition]!] : []);
-  const read = useMediaRead(item ?? { kind: "", id: "" }, { paths, editor: segment?.inspection || undefined, read: item && paths.length ? undefined : null, client: o.client });
+  const end = o.window?.end ?? 50;
+  const paths = useMemo(
+    () => (segment?.pages ?? []).slice(start, Math.max(start, end)).flatMap((p) => (p.files[rendition] ? [p.files[rendition]!] : [])),
+    [segment, start, end, rendition],
+  );
+  const read = usePlanRead(item ? plan : null, { paths, editor: segment?.inspection || undefined, client: o.client });
   const pages = useMemo(() => {
     const urls = new Map((read.read?.files ?? []).flatMap((f) => (f.url ? [[f.path, f.url] as const] : [])));
     return (segment?.pages ?? []).map((p) => {

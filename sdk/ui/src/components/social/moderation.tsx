@@ -20,6 +20,10 @@ import { AdminRoot, NoAccess, Pager, Rows, pageOf, useGuarded, type AdminFlowPro
 import { CommentBanDialog, CommentBans } from "./bans.js";
 import { BannedWords, IPBans } from "./rules.js";
 import { ContentTarget, contentError, ErrorLine, RelativeTime, useContentTitles, UserAvatar, UserName } from "./parts.js";
+import { moderationRules } from "../../locales/admin/en.js";
+
+// The admin namespaces this module shows, as English defaults.
+const WORDS = { ...moderationRules };
 
 export type ModerationSection = "comments" | "queue" | "bans" | "words" | "ips";
 
@@ -63,7 +67,7 @@ type Rest = Omit<CommentModerationProps, "client" | "baseUrl" | "auth" | "guard"
 };
 
 function Moderation({ sections, basePath, navigation, ...p }: Rest & { sections: readonly ModerationSection[]; basePath?: string; navigation?: CommentModerationProps["navigation"] }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const loc = useAdminLocation(basePath, navigation);
   const access = useCommentModerationAccess({ client: p.client });
   const allowed = sections.filter((s) => access.allowed[s]);
@@ -136,7 +140,7 @@ function status(c: AdminComment): "deleted" | "held" | "rejected" | "published" 
 }
 
 function AllComments({ loc, view, client, ...p }: SectionProps) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const ids = useId();
   const kinds = useMemo(() => (p.contentKinds ?? []).map((k) => (typeof k === "string" ? { value: k, label: k } : k)), [p.contentKinds]);
@@ -261,7 +265,7 @@ function AllComments({ loc, view, client, ...p }: SectionProps) {
 }
 
 function Queue(p: Rest) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const queue = useModerationQueue({ kind: "comment", pageSize: p.pageSize, client: p.client });
   const titles = useContentTitles(p.client, queue.items.map((it) => it.ref.content_id));
@@ -290,7 +294,7 @@ function HeldRow(p: {
   reload: () => void;
   onError?: ContentKitErrorHandler;
 }) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const report = useErrorReporter(p.onError);
   const guarded = useGuarded();
@@ -355,7 +359,7 @@ function HeldRow(p: {
 }
 
 function Listing(p: { loading: boolean; error?: ContentKitError; empty: string; count: number; reload: () => void; children: React.ReactNode }) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   if (p.loading && !p.count) {
     return (

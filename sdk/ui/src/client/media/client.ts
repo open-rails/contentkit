@@ -4,11 +4,14 @@ import type { CommitBody, Edit, FileInfo, InlineImage, Op, PresetRule, PresignRe
 import type { HlsLoader, Http } from "../http.js";
 import { call } from "../route.js";
 import { MediaApi, type ReadOptions } from "./api.js";
-import { sha256Hex } from "./hash.js";
+import type { HashOptions } from "./hash.js";
 import { Pacer } from "./pacer.js";
 import { itemRef } from "./ref.js";
 import { defaultTransport, type Transport } from "./transport.js";
 import { uuidv4, uuidv7 } from "../uuid.js";
+
+// Hashing (a worker and @noble/hashes) loads with the first upload, not with the client.
+const sha256Hex = (blob: Blob, o?: HashOptions) => import("./hash.js").then((m) => m.sha256Hex(blob, o));
 
 /** Upload tuning for the media module. */
 export interface MediaOptions {

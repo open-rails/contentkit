@@ -14,6 +14,10 @@ import { Label } from "#ckui/ui/label";
 import { Switch } from "#ckui/ui/switch";
 import { LoadFailed, Rows } from "../admin/shell.js";
 import { ErrorLine, formatDate, useAction } from "./parts.js";
+import { moderationRules } from "../../locales/admin/en.js";
+
+// The admin namespaces this module shows, as English defaults.
+const WORDS = { ...moderationRules };
 
 export interface ModerationRulesProps {
   client?: ContentKitClient;
@@ -33,7 +37,7 @@ export function wordsOf(text: string): string[] {
  * text, switch what one does, or unban it.
  */
 export function BannedWords({ client, onError, className, appearance }: ModerationRulesProps) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const ids = useId();
   const rules = useBannedWords({ client });
   const save = useAction("rules.save", onError);
@@ -126,7 +130,7 @@ export function BannedWords({ client, onError, className, appearance }: Moderati
  * lift a ban. Holders of root:comments:moderate are never refused.
  */
 export function IPBans({ client, onError, className, appearance }: ModerationRulesProps) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const ids = useId();
   const rules = useIPBans({ client });

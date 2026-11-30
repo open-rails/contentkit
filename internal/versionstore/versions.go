@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"sync"
 	"time"
 
@@ -28,6 +29,15 @@ import (
 // Facets is the catalog callback for listing and publication updates.
 type Facets interface {
 	RefreshTx(ctx context.Context, tx pgx.Tx, vers []string) error
+}
+
+// Editions picks the version a content item opens for a request's viewer:
+// the catalog's choice for its detail page.
+type Editions interface {
+	// Edition is the version content (its id or code) opens: version (an id or
+	// code) when the viewer sees it live or edits it, else the default for the
+	// request's language. found is false for content the viewer does not see.
+	Edition(r *http.Request, content, version string) (t versions.Target, found bool, err error)
 }
 
 // Others answer the media kinds of neither contents nor groups: posts' and
@@ -59,6 +69,7 @@ type Options struct {
 	// Gate answers the tiers a viewer holds for download quotas; optional.
 	Gate      *entitlement.Gate
 	Facets    Facets
+	Editions  Editions                // the catalog: which version a reader plan opens
 	Others    Others                  // nil refuses every other kind
 	Policy    versions.DownloadPolicy // the host's download policy; nil allows every download and marks none
 	Downloads versions.Downloads
@@ -95,8 +106,8 @@ type tables struct {
 
 // New validates o. When media is configured, build it with Hooks, then Bind it.
 func New(o Options) (*Service, error) {
-	if o.Tenant == "" || o.Schema == "" || o.Pool == nil || o.Resolver == nil || o.Facets == nil {
-		return nil, errors.New("versions: Tenant, Schema, Pool, Resolver and Facets are required")
+	if o.Tenant == "" || o.Schema == "" || o.Pool == nil || o.Resolver == nil || o.Facets == nil || o.Editions == nil {
+		return nil, errors.New("versions: Tenant, Schema, Pool, Resolver, Facets and Editions are required")
 	}
 	if o.Locks == nil {
 		o.Locks = pglock.New(o.Pool.Config())

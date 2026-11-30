@@ -18,10 +18,18 @@ pnpm add @openrails/contentkit-ui@X.Y.Z
 | `@openrails/contentkit-ui/urls` | content codes, `[/{lang}]/{route}/{CODE}[/{slug}]` paths, `canonical` | nothing |
 | `@openrails/contentkit-ui/editor` | `RichTextEditor`, `richTextEditor` (ContentManager's body editor) | the optional peers `@tiptap/core`, `@tiptap/pm`, `@tiptap/react`, `@tiptap/starter-kit`, `@tiptap/extension-image`, `@tiptap/extensions` (3.31+) |
 | `@openrails/contentkit-ui/locales/{de,es,ja,ko,zh}` | message bundles (English is built in) | |
-| `@openrails/contentkit-ui/styles.css` | the stylesheet, scoped under `.ckui` (the root entry also installs it) | |
+| `@openrails/contentkit-ui/styles.css` | the stylesheet, scoped under `.ckui`; import it once | |
 
 `react` and `react-dom` are optional peers, so `/client` and `/urls` work
-without React. hls.js loads on first play.
+without React. hls.js loads on first play; the cropper, the release-date calendar and upload hashing load when first used. Admin flows bring their own English; public pages never carry it.
+
+The components need the stylesheet, a file the browser caches apart from the JavaScript. Import it once, in the host's entry:
+
+```ts
+import "@openrails/contentkit-ui/styles.css";
+```
+
+A read the hooks share is kept 30 seconds after the last component showing it unmounts (at most 64 of them), so going back shows it at once; a change through the client drops it.
 
 ## Client and providers
 
@@ -375,6 +383,8 @@ keyword selection may report `truncated`; its tiles and contextual filter
 counts then show `≥` to identify lower bounds. Clicking a filtered tile opens
 the shared filter dialog with this selection's per-entity counts.
 
+Lists page by **Load more** (the default), `infinite` scroll, or `pagination="pages"`: numbered pages between `Pagination` controls, each page with its selection's `summary.total` (a lower bound, `≥`, when `truncated`; the API pages the first 10,000 items by number). `ContentGrid`, `SearchResults`, `ContentHistory`, `ContentFavorites`, `PostList` and `EntityDirectory` take it; `page` with `onPageChange` keeps the page in the host's URL and `pageHref` links each page. A history or favorites page the reader's own removals empty steps back to the last page left. For a custom layout, `useContentsPage`, `useSearchPage`, `useHistoryPage` and `useMyFavoritesPage` read one numbered page.
+
 Preview policy belongs to the host. Set `showFilteredSummary={false}` to omit
 that tile, `lockedSummaryMinColumns={6}` to offer a locked tile only when six
 grid columns fit, and `cardLimit={6}` / `mobileCardLimit={4}` to limit mounted
@@ -402,7 +412,7 @@ Current visibility and access rules still apply to historical windows.
 so older dates need no month-by-month paging. It selects one day, disables
 future dates, and closes after selection; there is no typed input or reset
 button. Keep its controlled value in your router for shared URLs and
-back/forward navigation. The app chooses placement and the listing window:
+back/forward navigation. The calendar's code loads when the picker is about to open (hover, focus or touch), not with the page. The app chooses placement and the listing window:
 
 ```tsx
 <ReleaseDatePicker value={date} onValueChange={setDate} />
@@ -770,9 +780,10 @@ and language. An added version begins empty and receives explicit uploads.
 
 `Content.title`, `Content.body` and other display fields are read-only projections
 of `selected_version_id`. Editors use `version.text`; there is no parent text
-map or sibling body fallback. `useContentDetail` retains the visible edition index
-for navigation while resolving text and image URLs from the exact selected
-edition. Inline images resolve only against that edition's
+map or sibling body fallback. `useContentDetail` reads the item once with the
+page's `?v=` (`GET /contents/{id}?v=`): the server selects that edition when the
+reader sees it live or edits it, else the language's default, and returns its
+text and image URLs beside every live version for navigation. Inline images resolve only against that edition's
 media. A host using `title_policy: original_and_version` displays that version's
 localized title or its own original title, never another version's title.
 
@@ -963,7 +974,7 @@ The host still owns navigation outside the flow, including browser Back handling
   ```
 
   The per-item queue engine behind `useUploadQueue` is `ItemUploadQueue` in
-  `/client`.
+  `/client`. The hook disposes its queue on unmount or a new ref, so uploads and processing polls stop and the files are released; a processing poll backs off to 15 s while nothing changes and stops on a refusal.
 
 - **`EntityManager`**: entities per kind (tabs at `basePath/{kind}`): by
   letter, order and language; a new entity at `basePath/{kind}/new`; an entity
@@ -1183,7 +1194,7 @@ Requests carry `ContentKit-UTC-Offset` and, signed out, `ContentKit-Anonymous-Id
 
 Cards report an open when clicked, with the list's surface, the 1-based position and, for search results, the page's `request_id`; the reader page's own open is then skipped. `useOpen()` reports one for a custom card. `ActivityReporter` (`reporterFor(client)`) batches events into `POST /activity` and stops while the content model's `signals` is false; `ProgressTracker` is the framework-free tracker.
 
-The server turns these into reading state about 15 minutes later: each card's `viewer` carries `seen`, `completed`, `outcome`, `progress`/`progress_max`/`percent` and `position`, for signed-out readers too. `useContinue()` lists what the reader started and did not finish (`GET /me/continue`); `view_status: "unseen"` lists only what is new to them. `useHistory` is the signed-in reader's history.
+The server turns these into reading state about 15 minutes later: each card's `viewer` carries `seen`, `completed`, `outcome`, `progress`/`progress_max`/`percent` and `position`, for signed-out readers too. `useContinue()` lists what the reader started and did not finish (`GET /me/continue`); `view_status: "unseen"` lists only what is new to them. `useHistory` is the signed-in reader's history (`useHistoryPage` by numbered page); only what their listing shows takes a place, so its pages are full and match `summary.total`.
 
 `useHide(contentId, { hidden: card.viewer?.hidden })` hides an item from every list the reader is served, optimistically, with `undo()`; `client.discovery.hide(id)`/`unhide(id)` are the plain calls.
 
@@ -1244,8 +1255,10 @@ Every chapter shares its version's access policy. Publication moves the selected
 files from that version's `internal` area into `public` or `private`; one item
 token opens its private folder and never a sibling version. Reader plans expose
 completed chapters and an optional `next_release_at` observation hint, without
-revealing future file paths. A due hint triggers another read, not local access;
-while it stays overdue, `useReaderPlan` backs off to one read a minute.
+revealing future file paths.
+
+A gallery page reads its plan beside its detail: `useReaderPlan(code or id, { version, language })` reads `GET /contents/{id}/reader`, which opens the version `useContentDetail` with the same `?v=` and language shows, and signs the first page window itself (`plan.read`: every rendition of the first open pages, at most 64 files). `usePlanRead(plan, { paths })` answers like `useMediaRead` but reads only the paths the plan did not sign, so the first images need no request after the plan; `useSegmentPages(plan, segment, rendition)` uses it. Opening a gallery from its code takes one round trip before the first page image, not four. A due hint triggers another read, not local access;
+while it stays overdue, `useReaderPlan` backs off (2.5 s doubling to a minute) and stops after about two and a half minutes. A pending plan, or one whose pages or previews have no `id` yet, is read again at the same back-off until it settles, and this client's own `media.committed` / `media.processed` changes for the version re-read it at once: hosts need no poll of their own. A failed read is retried at 5 s doubling to 5 minutes, never sooner than `Retry-After`, about a quarter of an hour in all. Nothing is read while the tab is hidden or offline; showing it again resumes.
 
 The bulk upload queue retains the exact commit batch until the server confirms
 it. A retry reuses that batch ID and ordered operations. Browser persistence
@@ -1261,7 +1274,7 @@ editor reads current server state; browser upload records are not processing
 state. Account or item changes and unmount cancel the stream. A disconnect
 reconnects up to three times with its cursor; retention expiry explicitly sends
 a fresh `resync` snapshot. Exhausted reconnects show a retry action. There is no
-processing poll option; signed URL expiry refresh remains independent.
+processing poll option; signed URL expiry refresh remains independent. It waits while the tab is hidden or offline and compares expiries with the server's clock as estimated from its `Date` headers (`client.now()`).
 
 `client.media.watch(ref, receive, signal, after?)` uses the client's normal
 fetch, headers, token and credentials. It delivers `snapshot`, `progress`,

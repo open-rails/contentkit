@@ -1,20 +1,20 @@
-import { useCallback, useContext, useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import type { ContentKitClient } from "../client/client.js";
 import { ContentKitContext } from "./context.js";
 import { useReadingProgress } from "./use-reading.js";
-import { useContentScope } from "./use-resource.js";
 
 // A guest's posts read in this browser, and since when it has followed the list.
-// Signed-in readers use their measured server history instead.
+// Signed-in readers use their measured server history instead. One record per
+// browser, whatever the language or filters: at most MAX ids.
 interface Reads {
   since: number;
   read: readonly string[];
 }
 
-const PREFIX = "ckui:post-reads:";
+const KEY = "ckui:post-reads";
 const MAX = 500;
 const listeners = new Set<() => void>();
-const snapshots = new Map<string, Reads>();
+let snapshot: Reads | undefined;
 
 function storage(): Storage | null {
   try {
@@ -24,36 +24,40 @@ function storage(): Storage | null {
   }
 }
 
-function load(scope: string): Reads {
-  const cached = snapshots.get(scope);
-  if (cached) return cached;
+function load(): Reads {
+  if (snapshot) return snapshot;
   let reads: Reads = { since: Date.now(), read: [] };
   try {
-    const raw = storage()?.getItem(PREFIX + scope);
+    const raw = storage()?.getItem(KEY);
     const parsed = raw ? (JSON.parse(raw) as Partial<Reads>) : null;
-    if (parsed && typeof parsed.since === "number" && Array.isArray(parsed.read)) reads = { since: parsed.since, read: parsed.read.filter((id) => typeof id === "string") };
+    if (parsed && typeof parsed.since === "number" && Array.isArray(parsed.read)) reads = { since: parsed.since, read: parsed.read.filter((id) => typeof id === "string").slice(0, MAX) };
   } catch {
     // unreadable storage: everything older than now counts as read
   }
-  snapshots.set(scope, reads);
-  return reads;
+  return (snapshot = reads);
 }
 
-function save(scope: string, reads: Reads) {
-  snapshots.set(scope, reads);
+function save(reads: Reads) {
+  snapshot = reads;
   try {
-    storage()?.setItem(PREFIX + scope, JSON.stringify(reads));
+    storage()?.setItem(KEY, JSON.stringify(reads));
   } catch {
     // private mode or full storage: keep this tab's copy
   }
   for (const l of listeners) l();
 }
 
+/** Marks a post read in this browser. */
+export function markPostRead(id: string): void {
+  const reads = load();
+  if (!reads.read.includes(id)) save({ since: reads.since, read: [id, ...reads.read].slice(0, MAX) });
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   const sync = (e: StorageEvent) => {
-    if (!e.key?.startsWith(PREFIX)) return;
-    snapshots.delete(e.key.slice(PREFIX.length));
+    if (e.key !== KEY && e.key !== null) return;
+    snapshot = undefined;
     listener();
   };
   window.addEventListener("storage", sync);
@@ -74,17 +78,16 @@ export interface PostReads {
  * list and not read here.
  */
 export function usePostReads(windowDays = 30): PostReads {
-  const { scope } = useContentScope();
   const member = useContext(ContentKitContext)?.viewer != null;
-  const reads = useSyncExternalStore(subscribe, () => load(scope), () => load(scope));
+  const reads = useSyncExternalStore(subscribe, load, load);
   useEffect(() => {
     if (member) return;
     try {
-      if (!storage()?.getItem(PREFIX + scope)) save(scope, load(scope));
+      if (!storage()?.getItem(KEY)) save(load());
     } catch {
       // storage unavailable
     }
-  }, [scope, member]);
+  }, [member]);
   const unread = useCallback(
     (id: string, publishedAt?: string, seen?: boolean) => {
       if (!publishedAt) return false;
@@ -108,30 +111,46 @@ export interface PostReadingOptions {
  * read after guestReadAfter of attention.
  */
 export function usePostReading(contentId: string | null | undefined, options: PostReadingOptions = {}): (element: HTMLElement | null) => void {
-  const { scope } = useContentScope();
   const guest = useContext(ContentKitContext)?.viewer === null;
   const reading = useReadingProgress(contentId, { client: options.client, length: 1 });
-  const body = useRef<HTMLElement | null>(null);
+  const [body, setBody] = useState<HTMLElement | null>(null);
   const after = options.guestReadAfter ?? 3000;
+  // Attention is shown, visible and focused time, counted from events with one timer for the rest.
   useEffect(() => {
-    if (!guest || !contentId || load(scope).read.includes(contentId)) return;
-    let attended = 0;
-    const tick = 500;
-    const timer = setInterval(() => {
-      const box = body.current?.getBoundingClientRect();
-      const shown = !!box && box.height > 0 && box.bottom > 0 && box.top < window.innerHeight;
+    if (!guest || !contentId || !body || typeof IntersectionObserver === "undefined" || load().read.includes(contentId)) return;
+    let shown = false, attended = 0, since: number | undefined, timer: ReturnType<typeof setTimeout> | undefined;
+    const update = () => {
+      const now = performance.now();
+      if (since !== undefined) attended += now - since;
+      since = undefined;
+      clearTimeout(timer);
+      if (attended >= after) return finish(true);
       if (!shown || document.visibilityState === "hidden" || !document.hasFocus()) return;
-      if ((attended += tick) < after) return;
-      clearInterval(timer);
-      const reads = load(scope);
-      if (!reads.read.includes(contentId)) save(scope, { since: reads.since, read: [contentId, ...reads.read].slice(0, MAX) });
-    }, tick);
-    return () => clearInterval(timer);
-  }, [guest, contentId, scope, after]);
+      since = now;
+      timer = setTimeout(update, after - attended);
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      shown = !!entry?.isIntersecting;
+      update();
+    });
+    const finish = (read: boolean) => {
+      clearTimeout(timer);
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", update);
+      removeEventListener("focus", update);
+      removeEventListener("blur", update);
+      if (read) markPostRead(contentId);
+    };
+    observer.observe(body);
+    document.addEventListener("visibilitychange", update);
+    addEventListener("focus", update);
+    addEventListener("blur", update);
+    return () => finish(false);
+  }, [guest, contentId, body, after]);
   const { text } = reading;
   return useCallback(
     (element: HTMLElement | null) => {
-      body.current = element;
+      setBody(element);
       text(element);
     },
     [text],

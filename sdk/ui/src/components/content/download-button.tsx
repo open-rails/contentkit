@@ -37,17 +37,20 @@ export function VersionDownloadButton({ content, version, onDownload, onLocked, 
   const { t } = useMessages();
   const d = useVersionDownload(content, version, { client });
   const report = useErrorReporter(onError);
-  // The clock the quota's countdown reads, kept while one holds.
+  // The clock the quota's countdown reads: moved when its minute changes, until the quota frees.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (d.retryAt === undefined) return;
-    const tick = () => setNow(Date.now());
-    const first = setTimeout(tick, 0);
-    const every = setInterval(tick, 15_000);
-    return () => {
-      clearTimeout(first);
-      clearInterval(every);
+    const until = d.retryAt;
+    if (until === undefined) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      const at = Date.now();
+      setNow(at);
+      const left = until - at;
+      if (left > 0) timer = setTimeout(tick, ((left - 1) % 60_000) + 1);
     };
+    timer = setTimeout(tick, 0);
+    return () => clearTimeout(timer);
   }, [d.retryAt]);
   const left = d.retryAt === undefined ? 0 : d.retryAt - now;
   const limited = left > 0;

@@ -112,16 +112,19 @@ function vttSeconds(s: string): number {
   return parts.reduce((acc, p) => acc * 60 + p, 0);
 }
 
-/** The cues of a sprite.vtt; tile URLs resolve against the cue sheet's. */
+/** The cues of a sprite.vtt; tile URLs resolve against the cue sheet's, one string per image shared by its cues. */
 export function parseSpriteVtt(text: string, base: string): SpriteCue[] {
   const cues: SpriteCue[] = [];
+  const urls = new Map<string, string>();
   const lines = text.split(/\r?\n/);
   for (let i = 0; i < lines.length - 1; i++) {
     const timing = lines[i]!.match(/^\s*([\d:.]+)\s+-->\s+([\d:.]+)/);
     const tile = timing && lines[i + 1]!.trim().match(/^(\S+)#xywh=(\d+),(\d+),(\d+),(\d+)$/);
     if (!timing || !tile) continue;
     const [x, y, w, h] = tile.slice(2).map(Number) as [number, number, number, number];
-    cues.push({ start: vttSeconds(timing[1]!), end: vttSeconds(timing[2]!), url: new URL(tile[1]!, base).href, x, y, w, h });
+    let url = urls.get(tile[1]!);
+    if (url === undefined) urls.set(tile[1]!, (url = new URL(tile[1]!, base).href));
+    cues.push({ start: vttSeconds(timing[1]!), end: vttSeconds(timing[2]!), url, x, y, w, h });
   }
   return cues;
 }

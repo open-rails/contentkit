@@ -1,6 +1,6 @@
 // @openrails/contentkit-ui: styled ContentKit components, ContentKitUiProvider
 // and i18n. Components that talk to ContentKit need ContentKitProvider from
-// `./react`. The entry installs its isolated stylesheet once in browsers.
+// `./react`. Their isolated stylesheet is `./styles.css`, which hosts import.
 import "./styles.css";
 
 export { ContentKitUiProvider, type ContentKitUiProviderProps } from "./provider.js";

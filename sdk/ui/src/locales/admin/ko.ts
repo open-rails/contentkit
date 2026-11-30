@@ -1,6 +1,6 @@
-import type { admin as en } from "./en.js";
+import type { AdminMessages } from "./en.js";
 
-export const admin: typeof en = {
+export const admin: AdminMessages = {
   entitySave: {
     unsaved: "저장하지 않은 변경 사항",
     leaveEntity: "이 엔터티를 나갈까요?",
@@ -79,7 +79,6 @@ export const admin: typeof en = {
     previous: "이전",
     next: "다음",
     page: "{page}페이지",
-    typeToConfirm: "확인하려면 {word}을(를) 입력하세요",
     deleteWord: "삭제",
     first: "처음",
     last: "마지막",

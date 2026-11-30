@@ -23,6 +23,7 @@ export const ja: ContentKitUiMessageBundle = {
     channel: "チャンネル",
   },
   common: {
+    typeToConfirm: "確認のため「{word}」と入力してください",
     cancel: "キャンセル",
     close: "閉じる",
     save: "保存",

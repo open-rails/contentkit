@@ -49,12 +49,16 @@ export interface QueueOptions {
   autoStart?: boolean;
   /** Called with every item state change, to persist resumable state. */
   onState?: (item: QueueItem, state: UploadState | null) => void;
-  /** Milliseconds between processing polls of unattached uploads. Default 2000. */
+  /** Milliseconds before the first processing poll of unattached uploads, and between polls while they change; polls that find no change back off to 15 s. Default 2000. */
   pollInterval?: number;
 }
 
 /** An op index past the end of the list: the upload is appended. */
 const END = 2 ** 31 - 1;
+/** Longest wait between processing polls that find nothing new. */
+const IDLE_POLL = 15_000;
+/** Longest wait after failed polls. */
+const FAILED_POLL = 60_000;
 
 /**
  * An ordered file queue for one item: uploads in the background, keeps the
@@ -72,6 +76,8 @@ export class ItemUploadQueue {
   /** In-flight unattached commits, by item id. */
   private staging = new Map<string, Promise<FileInfo | undefined>>();
   private poll?: ReturnType<typeof setTimeout>;
+  private pollDelay?: number;
+  private pollFailures = 0;
   private disposed = false;
   private batch?: { input: string; operationID: string };
 
@@ -275,13 +281,19 @@ export class ItemUploadQueue {
     return files.filter((f) => !f.unattached);
   }
 
-  /** Aborts running uploads and stops polling; call on unmount. */
+  /** Aborts running uploads and stops polling for good, so nothing holds the files; call on unmount. */
   dispose(): void {
     this.started = false;
     this.disposed = true;
     for (const c of this.running.values()) c.abort();
     clearTimeout(this.poll);
+    this.poll = undefined;
     this.listeners.clear();
+  }
+
+  /** dispose() was called. */
+  get isDisposed(): boolean {
+    return this.disposed;
   }
 
   /** Commits an uploaded file unattached, so the host processes it now. */
@@ -296,6 +308,10 @@ export class ItemUploadQueue {
         (files) => {
           const f = files.find((x) => x.unattached && x.create_id === id) ?? files.find((x) => x.unattached && samePath(x.path, stem(item.path)));
           if (f && this.find(id)) this.patch(id, { unattached: true, path: f.path, result: { ...item.result!, path: f.path } });
+          // A new upload processes now: poll at the short interval again.
+          this.pollDelay = undefined;
+          clearTimeout(this.poll);
+          this.poll = undefined;
           this.schedulePoll();
           return f;
         },
@@ -311,34 +327,50 @@ export class ItemUploadQueue {
     this.staging.set(id, p);
   }
 
-  private schedulePoll(): void {
+  private schedulePoll(delay = this.pollDelay ?? this.o.pollInterval ?? 2000): void {
     if (this.poll || this.disposed) return;
     this.poll = setTimeout(() => {
       this.poll = undefined;
-      void this.refresh().finally(() => {
-        if (this.items.some((i) => i.unattached && !i.processed)) this.schedulePoll();
+      void this.refresh().then((next) => {
+        if (next !== null) this.schedulePoll(next);
       });
-    }, this.o.pollInterval ?? 2000);
+    }, delay);
   }
 
-  /** Reads the processing state of unattached uploads still processing. */
-  private async refresh(): Promise<void> {
+  /**
+   * Reads the processing state of unattached uploads still processing; the
+   * next poll's delay, or null to stop (none left, a refusal, disposed).
+   */
+  private async refresh(): Promise<number | null> {
     const pending = this.items.filter((i) => i.unattached && !i.processed);
-    if (pending.length === 0) return;
+    if (pending.length === 0 || this.disposed) return null;
+    const base = this.o.pollInterval ?? 2000;
     let files: FileInfo[];
     try {
       files = (await this.client.read(this.o.ref, { editor: true })).files;
-    } catch {
-      return;
+    } catch (e) {
+      const error = toContentKitError(e);
+      // A refusal will not change by asking again; the next staging polls anew.
+      if (this.disposed || (error.refusal && error.status !== 408 && !error.isLimit)) return null;
+      this.pollFailures++;
+      return Math.max((error.retryAfter ?? 0) * 1000, Math.min(FAILED_POLL, base * 2 ** this.pollFailures));
     }
+    this.pollFailures = 0;
+    if (this.disposed) return null;
     const byPath = new Map(files.filter((f) => f.upload).map((f) => [f.path, f]));
     let changed = false;
     for (const i of pending) {
       const f = byPath.get(i.path);
       if (!f) continue;
-      changed = this.set(i.id, { processing: f, processed: !!f.failed || (!f.pending?.length && !f.staged) }) || changed;
+      const processed = !!f.failed || (!f.pending?.length && !f.staged);
+      const current = this.find(i.id);
+      if (current && processed === !!current.processed && JSON.stringify(current.processing) === JSON.stringify(f)) continue;
+      changed = this.set(i.id, { processing: f, processed }) || changed;
     }
     if (changed) this.changed();
+    if (!this.items.some((i) => i.unattached && !i.processed)) return null;
+    this.pollDelay = changed ? base : Math.min(IDLE_POLL, Math.round((this.pollDelay ?? base) * 1.5));
+    return this.pollDelay;
   }
 
   private find(id: string): QueueItem | undefined {

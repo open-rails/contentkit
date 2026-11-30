@@ -140,7 +140,7 @@ export function ConfirmDialog(p: {
         </AlertDialogHeader>
         {p.typed && (
           <div className="grid gap-1.5">
-            <Label htmlFor={`${id}-typed`}>{t("admin.typeToConfirm", { word: p.typed })}</Label>
+            <Label htmlFor={`${id}-typed`}>{t("common.typeToConfirm", { word: p.typed })}</Label>
             <Input id={`${id}-typed`} value={word} autoComplete="off" onChange={(e) => setWord(e.target.value)} />
           </div>
         )}

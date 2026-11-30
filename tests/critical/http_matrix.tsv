@@ -45,9 +45,9 @@ CK-API-049	GET	/v1/global-comment-bans/{user}	staff	root:comments:ban	included-c
 CK-API-050	PUT	/v1/global-comment-bans/{user}	staff	root:comments:ban	included-critical functionality and security
 CK-API-051	DELETE	/v1/global-comment-bans/{user}	staff	root:comments:ban	included-critical functionality and security
 CK-API-052	GET	/v1/channels/{id}/held-comments	person		included-critical functionality and security
-CK-API-053	GET	/v1/channels/{id}/comment-bans	person		included-critical functionality and security
-CK-API-054	PUT	/v1/channels/{id}/comment-bans/{user}	person		included-critical functionality and security
-CK-API-055	DELETE	/v1/channels/{id}/comment-bans/{user}	person		included-critical functionality and security
+CK-API-053	GET	/v1/channels/{id}/comment-bans	editor	root:comments:ban	included-critical functionality and security
+CK-API-054	PUT	/v1/channels/{id}/comment-bans/{user}	editor	root:comments:ban	included-critical functionality and security
+CK-API-055	DELETE	/v1/channels/{id}/comment-bans/{user}	editor	root:comments:ban	included-critical functionality and security
 CK-API-056	GET	/v1/contents/{id}/can-comment	public		included-critical functionality and security
 CK-API-058	GET	/v1/moderation/held	staff	root:moderation:review	included-critical functionality and security
 CK-API-059	POST	/v1/moderation/{kind}/{id}/resolve	staff	root:moderation:review	included-critical functionality and security
@@ -115,7 +115,7 @@ CK-API-125	PUT	/v1/contents/{id}/versions/{vid}/entities	staff	root:entities:wri
 CK-API-132	GET	/v1/contents/{id}/versions/{version}/page-notices	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
 CK-API-133	POST	/v1/contents/{id}/versions/{version}/page-notices/{notice}/dismiss	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
 CK-API-134	POST	/v1/contents/{id}/versions/{version}/page-notices/{notice}/restore	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
-CK-API-135	GET	/v1/contents/{id}/versions/{version}/reader	public		partial-security-only; positive/full functionality deferred P1
+CK-API-135	GET	/v1/contents/{id}/reader	public		partial-security-only; positive/full functionality deferred P1
 CK-API-136	PUT	/v1/contents/{id}/versions/{version}/reader	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
 CK-API-138	GET	/v1/contents/{id}/versions/{version}/download	public		included-critical functionality and security
 CK-API-139	GET	/v1/contents/{id}/versions/{version}/archive	public		included-critical functionality and security

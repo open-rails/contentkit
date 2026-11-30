@@ -19,6 +19,10 @@ import { Textarea } from "#ckui/ui/textarea";
 import { ErrorLine, formatDate, useAction } from "../social/parts.js";
 import { AdminRoot, LoadFailed, NoAccess, Rows, Segmented, useConfirm, type AdminFlowProps } from "./shell.js";
 import { PageHeading } from "../page-heading.js";
+import { locationRules } from "../../locales/admin/en.js";
+
+// The admin namespaces this module shows, as English defaults.
+const WORDS = { ...locationRules };
 
 export type LocationRuleManagerProps = AdminFlowProps;
 
@@ -78,7 +82,7 @@ const ACTIONS = {
 } as const;
 
 function useCountryName(): (code: string) => string {
-  const { language } = useMessages();
+  const { language } = useMessages(WORDS);
   return useMemo(() => {
     let names: Intl.DisplayNames | undefined;
     try {
@@ -126,7 +130,7 @@ const entryKey = (e: LocationEntry) => e.country ?? e.subdivision ?? e.network ?
 const targetLabel = (t: LocationRuleTarget) => t.title || t.name || t.id;
 
 function Rules({ client, onError }: { client: ContentKitClient; onError?: AdminFlowProps["onError"] }) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const access = useLocationRuleManagerAccess({ client });
   const rules = useLocationRules({ client, enabled: !access.loading && access.allowed.locations });
@@ -269,7 +273,7 @@ function RuleTargetSummary({ rule, t }: { rule: LocationRule; t: Translator["t"]
 
 /** Where an address resolves, and which rules cover it on each domain, with a way to open them. */
 function CheckAddress({ client, rules, onEdit }: { client: ContentKitClient; rules: LocationRule[]; onEdit: (r: LocationRule) => void }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const ids = useId();
   const entryName = useEntryName();
   const country = useCountryName();
@@ -364,7 +368,7 @@ interface RuleDialogProps {
 }
 
 function RuleDialog({ rule, domains: offered, client, onError, onClose, onSave }: RuleDialogProps) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const ids = useId();
   const entryName = useEntryName();
   const save = useAction("rules.save", onError);
@@ -521,7 +525,7 @@ function RuleDialog({ rule, domains: offered, client, onError, onClose, onSave }
 
 /** Countries and US states from a searchable list, several at once; or an address range. */
 function AddEntry({ entries, onToggle }: { entries: LocationEntry[]; onToggle: (e: LocationEntry) => void }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const ids = useId();
   const [type, setType] = useState<"place" | "network">("place");
   const [network, setNetwork] = useState("");
@@ -577,7 +581,7 @@ function AddEntry({ entries, onToggle }: { entries: LocationEntry[]; onToggle: (
 
 /** A combobox over every country and US state; choosing one toggles it and keeps the list open. */
 function PlacePicker({ selected, onToggle }: { selected: LocationEntry[]; onToggle: (e: LocationEntry) => void }) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const id = useId();
   const places = usePlaces();
   const [text, setText] = useState("");
@@ -655,7 +659,7 @@ function PlacePicker({ selected, onToggle }: { selected: LocationEntry[]; onTogg
 
 /** A typeahead over the staff search: contents, or entities of any kind. */
 function TargetPicker({ client, contents, exclude, label, onPick }: { client: ContentKitClient; contents: boolean; exclude: readonly string[]; label: string; onPick: (p: Picked) => void }) {
-  const { t, language } = useMessages();
+  const { t, language } = useMessages(WORDS);
   const id = useId();
   const [text, setText] = useState("");
   const [found, setFound] = useState<Picked[]>([]);
@@ -757,7 +761,7 @@ function changes(t: Translator["t"], entryName: (e: LocationEntry) => string, no
 }
 
 function HistoryDialog({ rule, client, onClose }: { rule?: LocationRule; client: ContentKitClient; onClose: () => void }) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const entryName = useEntryName();
   const [items, setItems] = useState<LocationRuleHistory[] | null>(null);

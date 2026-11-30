@@ -203,9 +203,9 @@ var routes = []httpapi.Route[handler]{
 		Query: []httpapi.Param{httpapi.Text("language", "the language of entity names")}, Request: discovery.FeedbackInput{},
 		Responses: []httpapi.Reply{httpapi.OK(discovery.ReactionFeedback{})}, Errors: []string{httpapi.CodeForbidden, httpapi.CodeNotFound}}, Serve: httpapi.H(handler.answerFeedback)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/me/history", Resource: "discovery", Auth: httpapi.User,
-		Doc: "The contents the reader engaged with, most recent first, with their progress.",
-		Query: params([]httpapi.Param{httpapi.Text("kind", "only this content kind"), httpapi.Text("status", "seen, in_progress or completed; any by default"), httpapi.Bool("summary", "selection-wide filtered and locked counts on the first page"),
-			cardEntities}, readerParams, []httpapi.Param{httpapi.Text("cursor", "the previous page's next_cursor"), httpapi.Int("limit", "page size: 24 by default, at most 100")}),
+		Doc: "The contents the reader engaged with and their listing shows, most recent first, with their progress.",
+		Query: params([]httpapi.Param{httpapi.Text("kind", "only this content kind"), httpapi.Text("status", "seen, in_progress or completed; any by default"),
+			httpapi.Bool("summary", "selection-wide total, filtered and locked counts on the first page or every numbered page"), cardEntities}, readerParams, pageParams, []httpapi.Param{numberedPage}),
 		Responses: []httpapi.Reply{httpapi.OK(discovery.ContentPage{})}}, Serve: httpapi.H(handler.history)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/me/continue", Resource: "discovery", Auth: httpapi.Public,
 		Doc: "Continue reading and watching: the reader's contents started but not finished, most recent first, each card with its position; bounced, finished, hidden and disliked ones are left out. A signed-out reader's come from its anonymous id. Filters and access apply.",
@@ -469,9 +469,14 @@ func (h handler) history(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	pageNumber, err := intParam(r, "page")
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	q := r.URL.Query()
 	page, err := h.s.History(r.Context(), discovery.HistoryOptions{Reader: readerOf(r), Kind: q.Get("kind"), Status: q.Get("status"),
-		CardEntities: list(q.Get("card_entities")), Cursor: q.Get("cursor"), Limit: limit, Summary: summary})
+		CardEntities: list(q.Get("card_entities")), Cursor: q.Get("cursor"), Page: pageNumber, Limit: limit, Summary: summary})
 	h.reply(w, r, page, err)
 }
 

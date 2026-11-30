@@ -792,21 +792,21 @@ func (q GetChannelCommentBansQuery) values() url.Values {
 	return v
 }
 
-// GetChannelCommentBans is GET /v1/channels/{id}/comment-bans (person). The bans on commenting on a user-owned group and the content it owns, newest first, expired ones included: for root:comments:ban holders and the group's comment moderators.
+// GetChannelCommentBans is GET /v1/channels/{id}/comment-bans (editor). The bans on commenting on a user-owned group and the content it owns, newest first, expired ones included: for root:comments:ban holders and the group's comment moderators.
 func (c *Client) GetChannelCommentBans(ctx context.Context, id string, q GetChannelCommentBansQuery) ([]content.CommentBan, error) {
 	var out []content.CommentBan
 	err := c.call(ctx, http.MethodGet, expand("/v1/channels/{id}/comment-bans", "{id}", url.PathEscape(id)), q.values(), nil, &out)
 	return out, err
 }
 
-// PutChannelCommentBan is PUT /v1/channels/{id}/comment-bans/{user} (person). Bans a user from commenting on a user-owned group and the content it owns, or replaces the ban: for root:comments:ban holders and the group's comment moderators.
+// PutChannelCommentBan is PUT /v1/channels/{id}/comment-bans/{user} (editor). Bans a user from commenting on a user-owned group and the content it owns, or replaces the ban: for root:comments:ban holders and the group's comment moderators.
 func (c *Client) PutChannelCommentBan(ctx context.Context, id string, user string, body content.BanInput) (content.CommentBan, error) {
 	var out content.CommentBan
 	err := c.call(ctx, http.MethodPut, expand("/v1/channels/{id}/comment-bans/{user}", "{id}", url.PathEscape(id), "{user}", url.PathEscape(user)), nil, body, &out)
 	return out, err
 }
 
-// DeleteChannelCommentBan is DELETE /v1/channels/{id}/comment-bans/{user} (person). Lifts a user's ban on a user-owned group and its content.
+// DeleteChannelCommentBan is DELETE /v1/channels/{id}/comment-bans/{user} (editor). Lifts a user's ban on a user-owned group and its content.
 func (c *Client) DeleteChannelCommentBan(ctx context.Context, id string, user string) error {
 	return c.call(ctx, http.MethodDelete, expand("/v1/channels/{id}/comment-bans/{user}", "{id}", url.PathEscape(id), "{user}", url.PathEscape(user)), nil, nil, nil)
 }
@@ -1135,12 +1135,17 @@ func (c *Client) GetCatalogTotals(ctx context.Context, q GetCatalogTotalsQuery) 
 type GetContentQuery struct {
 	// the language to show text in; the site's first language, then any, when it has none
 	Language string
+	// a version id or code (the page's ?v=) to select when the viewer sees it live or edits it: its text, cover, body and verdict, beside every version; else the language's default
+	V string
 }
 
 func (q GetContentQuery) values() url.Values {
 	v := url.Values{}
 	if q.Language != "" {
 		v.Set("language", q.Language)
+	}
+	if q.V != "" {
+		v.Set("v", q.V)
 	}
 	return v
 }
@@ -2427,9 +2432,28 @@ func (c *Client) PostContentVersionPageNoticeRestore(ctx context.Context, id str
 	return out, err
 }
 
-// GetContentVersionReader is GET /v1/contents/{id}/versions/{version}/reader (public). A version's reader plan: its segments with their release state, the canonical version item for released spans, the public preview pages of a locked version, playback and reader metadata. 202 while it has no current publication; 404 for a deleted version.
-func (c *Client) GetContentVersionReader(ctx context.Context, id string, version string) (*Reply, error) {
-	return c.raw(ctx, http.MethodGet, expand("/v1/contents/{id}/versions/{version}/reader", "{id}", url.PathEscape(id), "{version}", url.PathEscape(version)), nil, nil)
+// GetContentReaderQuery is the query of GetContentReader.
+type GetContentReaderQuery struct {
+	// a version id or code (the page's ?v=), opened when the viewer sees it live or edits it; else the language's default
+	V string
+	// the language whose default version opens; the site's first language, then any, when it has none
+	Language string
+}
+
+func (q GetContentReaderQuery) values() url.Values {
+	v := url.Values{}
+	if q.V != "" {
+		v.Set("v", q.V)
+	}
+	if q.Language != "" {
+		v.Set("language", q.Language)
+	}
+	return v
+}
+
+// GetContentReader is GET /v1/contents/{id}/reader (public). The reader plan of the version a content item (id is its id or code) opens for the viewer, the one GET /contents/{id} with the same v and language selects: its segments with their release state, the canonical version item for released spans, the public preview pages of a locked version, playback and reader metadata, and the signed read of its first page window. 202 while that version has no current publication; 404 for content the viewer does not see.
+func (c *Client) GetContentReader(ctx context.Context, id string, q GetContentReaderQuery) (*Reply, error) {
+	return c.raw(ctx, http.MethodGet, expand("/v1/contents/{id}/reader", "{id}", url.PathEscape(id)), q.values(), nil)
 }
 
 // PutContentVersionReader is PUT /v1/contents/{id}/versions/{version}/reader (editor). Sets a version's reader metadata (editors and staff): anchors and audio cues on its pages and audio uploads.
@@ -3507,7 +3531,7 @@ type GetMeHistoryQuery struct {
 	Kind string
 	// seen, in_progress or completed; any by default
 	Status string
-	// selection-wide filtered and locked counts on the first page
+	// selection-wide total, filtered and locked counts on the first page or every numbered page
 	Summary *bool
 	// the group kinds cards name; every kind with a page by default
 	CardEntities []string
@@ -3521,6 +3545,8 @@ type GetMeHistoryQuery struct {
 	Cursor string
 	// page size: 24 by default, at most 100
 	Limit int
+	// a numbered page from 1 instead of cursor; summary then comes with every page; page × limit is at most 10,000
+	Page int
 }
 
 func (q GetMeHistoryQuery) values() url.Values {
@@ -3552,10 +3578,13 @@ func (q GetMeHistoryQuery) values() url.Values {
 	if q.Limit != 0 {
 		v.Set("limit", fmt.Sprint(q.Limit))
 	}
+	if q.Page != 0 {
+		v.Set("page", fmt.Sprint(q.Page))
+	}
 	return v
 }
 
-// GetMeHistory is GET /v1/me/history (user). The contents the reader engaged with, most recent first, with their progress.
+// GetMeHistory is GET /v1/me/history (user). The contents the reader engaged with and their listing shows, most recent first, with their progress.
 func (c *Client) GetMeHistory(ctx context.Context, q GetMeHistoryQuery) (discovery.ContentPage, error) {
 	var out discovery.ContentPage
 	err := c.call(ctx, http.MethodGet, "/v1/me/history", q.values(), nil, &out)
@@ -3649,7 +3678,9 @@ type GetMeFavoritesQuery struct {
 	Cursor string
 	// page size: 24 by default, at most 100
 	Limit int
-	// matching content counts for this caller, on the first page only
+	// a numbered page from 1 instead of cursor; summary then comes with every page; page × limit is at most 10,000
+	Page int
+	// this caller's matching content total, filtered and locked counts on the first page or every numbered page
 	Summary *bool
 	// only content with a live version in this language
 	Language string
@@ -3675,6 +3706,9 @@ func (q GetMeFavoritesQuery) values() url.Values {
 	}
 	if q.Limit != 0 {
 		v.Set("limit", fmt.Sprint(q.Limit))
+	}
+	if q.Page != 0 {
+		v.Set("page", fmt.Sprint(q.Page))
 	}
 	if q.Summary != nil {
 		v.Set("summary", fmt.Sprint(*q.Summary))

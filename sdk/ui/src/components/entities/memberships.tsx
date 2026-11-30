@@ -14,6 +14,10 @@ import { contentError, ErrorLine, useAction } from "../social/parts.js";
 import { EntityChips, type VersionChoice } from "./entity-chips.js";
 import { labelOf, type Labels } from "./parts.js";
 import { EditorSaveContext, useEditorSaveTask } from "../content/editor-save.js";
+import { contentAdmin } from "../../locales/admin/en.js";
+
+// The admin namespaces this module shows, as English defaults.
+const WORDS = { ...contentAdmin };
 
 export type { VersionChoice } from "./entity-chips.js";
 
@@ -50,7 +54,7 @@ const same = (a: Membership[], b: Membership[]) => JSON.stringify(a) === JSON.st
  * content for the kinds shown.
  */
 export function MembershipEditor(p: MembershipEditorProps) {
-  const m = useMessages();
+  const m = useMessages(WORDS);
   const { t } = m;
   const { kinds, loading: kindsLoading } = useKinds({ client: p.client });
   const cg = useContentEntities(p.content, { language: p.language, client: p.client });

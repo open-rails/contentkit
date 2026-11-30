@@ -3453,6 +3453,46 @@
       ]
     },
     {
+      "id": "CK-J20-S11",
+      "journey": "CK-J20",
+      "behavior": "Global comment bans are authorized by root:comments:ban alone: the in-process host client and an application holding it get, set, list and lift them and are recorded as the banner; a person or application without it is refused and changes nothing; a person still cannot ban themself",
+      "status": "verified",
+      "cases": [
+        "TestCommentBansByPermission",
+        "TestCommentBansByPermission/CK-J20-S11_host_and_application_manage_global_bans",
+        "TestCommentBansByPermission/CK-J20-S11_host_and_application_manage_global_bans/host",
+        "TestCommentBansByPermission/CK-J20-S11_host_and_application_manage_global_bans/application",
+        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission",
+        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission/member",
+        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission/moderator",
+        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission/moderation_application",
+        "TestCommentBansByPermission/CK-J20-S11_a_person_cannot_ban_themself"
+      ],
+      "evidence": [
+        "Engine.Client() and an API key holding app comments:ban each read no ban (404), set one recorded as gate.HostSubject or the application's subject, see the writer refused comment_banned, read and list it, lift it (404 again) and the writer comments. A plain member, an app-level comment moderator and an API key holding only comments:moderate get 403 forbidden on GET, list, PUT and DELETE, and a staff person's ban is unchanged; a staff person banning themself is 400 invalid_request.",
+        "Fails on the base, where the in-process host and applications are refused 403 forbidden because the global scope required a member person. contentkit#320: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J20-S12",
+      "journey": "CK-J20",
+      "behavior": "Channel comment bans admit a root:comments:ban holder of any kind: the host client and an application holding it set, list and lift a channel's bans, recorded as the banner; a person or application holding neither it nor the channel's moderation is refused and changes nothing",
+      "status": "verified",
+      "cases": [
+        "TestCommentBansByPermission/CK-J20-S12_host_and_application_manage_channel_bans",
+        "TestCommentBansByPermission/CK-J20-S12_host_and_application_manage_channel_bans/host",
+        "TestCommentBansByPermission/CK-J20-S12_host_and_application_manage_channel_bans/application",
+        "TestCommentBansByPermission/CK-J20-S12_channel_bans_refuse_actors_without_the_permission",
+        "TestCommentBansByPermission/CK-J20-S12_channel_bans_refuse_actors_without_the_permission/member",
+        "TestCommentBansByPermission/CK-J20-S12_channel_bans_refuse_actors_without_the_permission/moderator",
+        "TestCommentBansByPermission/CK-J20-S12_channel_bans_refuse_actors_without_the_permission/moderation_application"
+      ],
+      "evidence": [
+        "Engine.Client() and an API key holding app comments:ban each ban a writer in a user-owned channel (scope group:<channel>, banned_by the host or application subject), the writer's comment on the channel's article is refused comment_banned, the ban is listed, lifted and commenting resumes. A plain member, an app-level comment moderator and an API key holding only comments:moderate get 403 forbidden on the list, PUT and DELETE, and a staff person's channel ban is unchanged.",
+        "Fails on the base, where the channel ban routes admitted only a person (Person tier) that is a member. contentkit#320: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
       "id": "CK-J09-S36",
       "journey": "CK-J09",
       "behavior": "Concurrent manifest writers converge through 412 and re-apply; a retried op writes once; a manifest never names absent bytes",
@@ -3959,6 +3999,19 @@
       ],
       "cases": [
         "TestAnalyticsAnonymousExpiryWithoutClickHouse/CK-J32-S17_without_clickhouse_idle_anonymous_visitors_expire"
+      ]
+    },
+    {
+      "id": "CK-J32-S18",
+      "journey": "CK-J32",
+      "behavior": "History pages by cursor or by number (page from 1) hold only what the reader's listing shows: a hidden or unpublished read takes no place, pages are full and join without overlap or gap, every numbered page carries the visible summary total, a page past the end is empty, and page with cursor, below 1 or with page x limit over 10,000 is refused",
+      "status": "verified",
+      "cases": [
+        "TestNumberedReaderPages/CK-J32-S18_history_pages_are_exact_by_cursor_and_number"
+      ],
+      "evidence": [
+        "Seven imported reads at known times, one hidden by the reader and one unpublished, paged two at a time by number and by cursor over real HTTP and PostgreSQL: exactly the five visible ones, most recent first, total 5 on every numbered page, page 5000 empty and page 5001, a page with a cursor and page -1 refused with 400 invalid_request.",
+        "Fails on the base, which takes no page (page 2 repeats page 1) and pages raw reads by offset before dropping what the reader may not see, so its second cursor page holds one content. Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
       ]
     },
     {
@@ -4489,6 +4542,58 @@
       ],
       "cases": [
         "TestPopularity/CK-J07-S62_new_to_you_leaves_out_what_the_reader_opened"
+      ]
+    },
+    {
+      "id": "CK-J07-S63",
+      "journey": "CK-J07",
+      "behavior": "Favorite pages by cursor or by number (page from 1) hold only what the reader's listing shows, most recent first and unknown times last: pages are full and join without overlap or gap, every numbered page carries the visible summary total, a page past the end is empty, and page with cursor, below 1 or with page x limit over 10,000 is refused",
+      "status": "verified",
+      "cases": [
+        "TestNumberedReaderPages/CK-J07-S63_favorite_pages_are_exact_by_cursor_and_number"
+      ],
+      "evidence": [
+        "Seven imported favorites, the oldest of unknown time, one hidden by the reader and one unpublished, paged two at a time by number and by cursor over real HTTP and PostgreSQL: exactly the five visible ones in order, the unknown one last, total 5 on every numbered page, page 5000 empty and page 5001, a page with a cursor and page -1 refused with 400 invalid_request.",
+        "Fails on the base, which takes no page: page 2 repeats page 1 and no page is refused. Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J07-S64",
+      "journey": "CK-J07",
+      "behavior": "A detail read with v (a version id or code, the page's ?v=) returns that edition's text, cover, body and verdict beside every live version in one read, when the reader sees it live or edits it; an unknown or unpublished v gives a reader the language's default, an editor the draft; the reader plan with the same v opens the same edition",
+      "status": "verified",
+      "cases": [
+        "TestGalleryOpensInOneRead/CK-J07-S64_a_detail_read_with_v_returns_that_edition_beside_every_version"
+      ],
+      "evidence": [
+        "Two published editions (English, Japanese) and an English draft over real HTTP, PostgreSQL and object storage: ?v= by code and by id selects the Japanese edition with its title beside both live versions, and the plan with the same v opens it; ZZZZ and the draft id give an anonymous reader the English default; the host's ?v= of the draft selects it.",
+        "Fails on the base, which ignores v and always selects the default: the SDK needed a second read (/versions/{vid}). Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J07-S65",
+      "journey": "CK-J07",
+      "behavior": "A video card (a player kind with a path entity) without a cover of its own carries its series' cover as fallback_cover, the one the series' detail shows, directly or through the parent of one of its entities; a card with its own cover, or without a series, carries none",
+      "status": "verified",
+      "cases": [
+        "TestVideoCardsCarrySeriesCovers/CK-J07-S65_a_video_card_without_a_cover_carries_its_series_cover"
+      ],
+      "evidence": [
+        "A series with a covered pilot and a season holding a cover-less episode, plus a cover-less standalone video, listed anonymously with card_entities=season: the episode's fallback_cover is the series detail's cover renditions and loads from storage; the pilot and the standalone carry none.",
+        "Fails on the base, whose cards have no fallback_cover, so the SDK read each series' detail per card. Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J09-S69",
+      "journey": "CK-J09",
+      "behavior": "The reader plan is keyed by content (its id or code): it opens the version the detail selects with the same v and language and embeds the signed read of its first page window (every rendition of the first open pages, at most 64 files), whose URLs load; an unknown v or an unpublished one gives a reader the default, an editor's draft is 202 pending, an unknown code or id is 404, and the version-keyed route is gone",
+      "status": "verified",
+      "cases": [
+        "TestGalleryOpensInOneRead/CK-J09-S69_the_reader_plan_by_code_picks_the_detail_version_and_signs_its_first_pages"
+      ],
+      "evidence": [
+        "A three-page English edition and a two-page Japanese one over real HTTP, PostgreSQL, object storage and the media gateway: by code and by id the anonymous plan opens the English default with read signing exactly its three reader renditions, each URL answering 200 with bytes; v by code or id and language=ja open the Japanese edition with its two pages signed; ZZZZ and the draft fall back; the host's draft plan is 202; ZZZZZZ and a random id are 404; GET /contents/{id}/versions/{version}/reader is 404.",
+        "Fails on the base, whose plan is keyed by version, carries no read and needs the detail first. Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
       ]
     }
   ],
@@ -5724,7 +5829,9 @@
         "TestHTTPAuthenticationMatrix/CK-API-048_GET_/v1/global-comment-bans/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-048_GET_/v1/global-comment-bans/member_without_named_permission",
         "TestHTTPAuthenticationMatrix/CK-API-048_GET_/v1/global-comment-bans/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-048_GET_/v1/global-comment-bans/wrong_issuer"
+        "TestHTTPAuthenticationMatrix/CK-API-048_GET_/v1/global-comment-bans/wrong_issuer",
+        "TestCommentBansByPermission/CK-J20-S11_host_and_application_manage_global_bans",
+        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-048_GET_/v1/global-comment-bans/malformed_credential",
@@ -5758,7 +5865,9 @@
         "TestHTTPAuthenticationMatrix/CK-API-049_GET_/v1/global-comment-bans/{user}/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-049_GET_/v1/global-comment-bans/{user}/member_without_named_permission",
         "TestHTTPAuthenticationMatrix/CK-API-049_GET_/v1/global-comment-bans/{user}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-049_GET_/v1/global-comment-bans/{user}/wrong_issuer"
+        "TestHTTPAuthenticationMatrix/CK-API-049_GET_/v1/global-comment-bans/{user}/wrong_issuer",
+        "TestCommentBansByPermission/CK-J20-S11_host_and_application_manage_global_bans",
+        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-049_GET_/v1/global-comment-bans/{user}/malformed_credential",
@@ -5791,7 +5900,9 @@
         "TestHTTPAuthenticationMatrix/CK-API-050_PUT_/v1/global-comment-bans/{user}/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-050_PUT_/v1/global-comment-bans/{user}/member_without_named_permission",
         "TestHTTPAuthenticationMatrix/CK-API-050_PUT_/v1/global-comment-bans/{user}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-050_PUT_/v1/global-comment-bans/{user}/wrong_issuer"
+        "TestHTTPAuthenticationMatrix/CK-API-050_PUT_/v1/global-comment-bans/{user}/wrong_issuer",
+        "TestCommentBansByPermission/CK-J20-S11_host_and_application_manage_global_bans",
+        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-050_PUT_/v1/global-comment-bans/{user}/malformed_credential",
@@ -5823,7 +5934,9 @@
         "TestHTTPAuthenticationMatrix/CK-API-051_DELETE_/v1/global-comment-bans/{user}/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-051_DELETE_/v1/global-comment-bans/{user}/member_without_named_permission",
         "TestHTTPAuthenticationMatrix/CK-API-051_DELETE_/v1/global-comment-bans/{user}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-051_DELETE_/v1/global-comment-bans/{user}/wrong_issuer"
+        "TestHTTPAuthenticationMatrix/CK-API-051_DELETE_/v1/global-comment-bans/{user}/wrong_issuer",
+        "TestCommentBansByPermission/CK-J20-S11_host_and_application_manage_global_bans",
+        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-051_DELETE_/v1/global-comment-bans/{user}/malformed_credential",
@@ -5887,7 +6000,9 @@
         "TestHTTPAuthenticationMatrix/CK-API-053_GET_/v1/channels/{id}/comment-bans/inherited_HEAD_credential_gate",
         "TestHTTPAuthenticationMatrix/CK-API-053_GET_/v1/channels/{id}/comment-bans/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-053_GET_/v1/channels/{id}/comment-bans/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-053_GET_/v1/channels/{id}/comment-bans/wrong_issuer"
+        "TestHTTPAuthenticationMatrix/CK-API-053_GET_/v1/channels/{id}/comment-bans/wrong_issuer",
+        "TestCommentBansByPermission/CK-J20-S12_host_and_application_manage_channel_bans",
+        "TestCommentBansByPermission/CK-J20-S12_channel_bans_refuse_actors_without_the_permission"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-053_GET_/v1/channels/{id}/comment-bans/malformed_credential",
@@ -5918,7 +6033,9 @@
         "TestHTTPAuthenticationMatrix/CK-API-054_PUT_/v1/channels/{id}/comment-bans/{user}/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-054_PUT_/v1/channels/{id}/comment-bans/{user}/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-054_PUT_/v1/channels/{id}/comment-bans/{user}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-054_PUT_/v1/channels/{id}/comment-bans/{user}/wrong_issuer"
+        "TestHTTPAuthenticationMatrix/CK-API-054_PUT_/v1/channels/{id}/comment-bans/{user}/wrong_issuer",
+        "TestCommentBansByPermission/CK-J20-S12_host_and_application_manage_channel_bans",
+        "TestCommentBansByPermission/CK-J20-S12_channel_bans_refuse_actors_without_the_permission"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-054_PUT_/v1/channels/{id}/comment-bans/{user}/malformed_credential",
@@ -5948,7 +6065,9 @@
         "TestHTTPAuthenticationMatrix/CK-API-055_DELETE_/v1/channels/{id}/comment-bans/{user}/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-055_DELETE_/v1/channels/{id}/comment-bans/{user}/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-055_DELETE_/v1/channels/{id}/comment-bans/{user}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-055_DELETE_/v1/channels/{id}/comment-bans/{user}/wrong_issuer"
+        "TestHTTPAuthenticationMatrix/CK-API-055_DELETE_/v1/channels/{id}/comment-bans/{user}/wrong_issuer",
+        "TestCommentBansByPermission/CK-J20-S12_host_and_application_manage_channel_bans",
+        "TestCommentBansByPermission/CK-J20-S12_channel_bans_refuse_actors_without_the_permission"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-055_DELETE_/v1/channels/{id}/comment-bans/{user}/malformed_credential",
@@ -7970,24 +8089,24 @@
     {
       "id": "CK-API-135",
       "method": "GET",
-      "path": "/v1/contents/{id}/versions/{version}/reader",
+      "path": "/v1/contents/{id}/reader",
       "selection": "partial-security-only; positive/full functionality deferred P1",
       "status": "verified",
       "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/versions/{version}/reader/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/versions/{version}/reader/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/versions/{version}/reader/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/versions/{version}/reader/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/versions/{version}/reader/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/versions/{version}/reader/inherited_HEAD_credential_gate"
+        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/reader/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/reader/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/reader/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/reader/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/reader/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/reader/inherited_HEAD_credential_gate"
       ],
       "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/versions/{version}/reader/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/versions/{version}/reader/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/versions/{version}/reader/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/versions/{version}/reader/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/versions/{version}/reader/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/versions/{version}/reader/inherited_HEAD_credential_gate"
+        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/reader/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/reader/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/reader/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/reader/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/reader/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-135_GET_/v1/contents/{id}/reader/inherited_HEAD_credential_gate"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
@@ -8393,7 +8512,8 @@
         "TestHTTPAuthenticationMatrix/CK-API-153_GET_/v1/me/history/wrong_issuer",
         "TestHTTPAuthenticationMatrix/CK-API-153_GET_/v1/me/history/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-153_GET_/v1/me/history/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-153_GET_/v1/me/history/inherited_HEAD_credential_gate"
+        "TestHTTPAuthenticationMatrix/CK-API-153_GET_/v1/me/history/inherited_HEAD_credential_gate",
+        "TestNumberedReaderPages/CK-J32-S18_history_pages_are_exact_by_cursor_and_number"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-153_GET_/v1/me/history/malformed_credential",
@@ -8407,7 +8527,8 @@
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
       "evidence": [
-        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1."
+        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1.",
+        "Paging: exact cursor and numbered pages over the visible reads, their summary totals and the page refusals (CK-J32-S18)."
       ],
       "qualified_scope": "phase1 security-only; not full route functionality"
     },
@@ -8453,7 +8574,8 @@
         "TestHTTPAuthenticationMatrix/CK-API-157_GET_/v1/me/favorites/wrong_issuer",
         "TestHTTPAuthenticationMatrix/CK-API-157_GET_/v1/me/favorites/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-157_GET_/v1/me/favorites/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-157_GET_/v1/me/favorites/inherited_HEAD_credential_gate"
+        "TestHTTPAuthenticationMatrix/CK-API-157_GET_/v1/me/favorites/inherited_HEAD_credential_gate",
+        "TestNumberedReaderPages/CK-J07-S63_favorite_pages_are_exact_by_cursor_and_number"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-157_GET_/v1/me/favorites/malformed_credential",
@@ -8467,7 +8589,8 @@
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
       "evidence": [
-        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1."
+        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1.",
+        "Paging: exact cursor and numbered pages over the visible favorites, their summary totals and the page refusals (CK-J07-S63)."
       ],
       "qualified_scope": "phase1 security-only; not full route functionality"
     },

@@ -23,6 +23,7 @@ export const zh: ContentKitUiMessageBundle = {
     channel: "频道",
   },
   common: {
+    typeToConfirm: "输入“{word}”以确认",
     cancel: "取消",
     close: "关闭",
     save: "保存",

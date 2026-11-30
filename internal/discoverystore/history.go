@@ -3,8 +3,10 @@ package discoverystore
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -13,6 +15,7 @@ import (
 	"github.com/open-rails/contentkit/access"
 	"github.com/open-rails/contentkit/contentref"
 	discovery "github.com/open-rails/contentkit/discovery"
+	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	"github.com/open-rails/contentkit/internal/readingstore"
 	"github.com/open-rails/contentkit/internal/signalstore"
 	"github.com/open-rails/contentkit/internal/subject"
@@ -38,25 +41,21 @@ func historyStatus(status string) (string, error) {
 	return "", fmt.Errorf("%w: status %q is seen, in_progress or completed", ErrInvalid, status)
 }
 
-// readIDs pages the content ids subject opened, most recent first, of kind
-// (every kind when empty) and status.
-func (s *Service) readIDs(ctx context.Context, who uuid.UUID, kind, status string, limit, offset int) ([]string, error) {
+// reads is subject's reads of status over reading_state r.
+func (s *Service) reads(who uuid.UUID, status string) (string, pgx.NamedArgs, error) {
 	pred, err := historyStatus(status)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
-	rows, err := s.o.Pool.Query(ctx, `SELECT c.id FROM `+s.t.reading+` r JOIN `+s.t.items+` c ON c.tenant_id = $1 AND c.id = r.content_id::text
- WHERE r.app_id = $2 AND r.subject = $3 AND r.last_seen_at IS NOT NULL AND ($4 = '' OR c.kind = $4) AND `+pred+`
- ORDER BY r.last_seen_at DESC, r.content_id LIMIT $5 OFFSET $6`, s.o.Tenant, s.app(), who, kind, limit, offset)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowTo[string])
+	return "r.app_id = @h_app AND r.subject = @h_subject AND r.last_seen_at IS NOT NULL AND " + pred, pgx.NamedArgs{"h_app": s.app(), "h_subject": who}, nil
 }
 
 // History pages the contents the signed-in reader opened, most recent
-// first. Current domain, publication, preferences and access rules apply.
+// first, by cursor or numbered page. Only what the reader's listing shows
+// (current domain, publication, preferences and access) takes a place, so
+// pages are full and agree with the summary's total.
 func (s *Service) History(ctx context.Context, o discovery.HistoryOptions) (discovery.ContentPage, error) {
+	ctx = entitlement.WithMemo(ctx)
 	empty := discovery.ContentPage{Contents: []discovery.Card{}}
 	if !o.Actor.Member() {
 		return empty, fmt.Errorf("%w: history belongs to a signed-in reader", ErrInvalid)
@@ -65,34 +64,58 @@ func (s *Service) History(ctx context.Context, o discovery.HistoryOptions) (disc
 	if !ok {
 		return empty, nil
 	}
-	if _, err := historyStatus(o.Status); err != nil {
-		return empty, err
-	}
-	if o.Kind != "" {
-		if _, ok := s.o.Kinds.Kinds[o.Kind]; !ok {
-			return empty, fmt.Errorf("%w: kind %q is not configured", ErrInvalid, o.Kind)
-		}
-	}
-	offset := 0
-	if o.Cursor != "" {
-		n, err := strconv.Atoi(o.Cursor)
-		if err != nil || n < 0 {
-			return empty, fmt.Errorf("%w: cursor", ErrInvalid)
-		}
-		offset = n
-	}
-	limit := pageLimit(o.Limit, 24)
-	ids, err := s.readIDs(ctx, who, o.Kind, o.Status, limit+1, offset)
+	read, readArgs, err := s.reads(who, o.Status)
 	if err != nil {
 		return empty, err
 	}
-	next := ""
-	if len(ids) > limit {
-		ids, next = ids[:limit], strconv.Itoa(offset+limit)
+	limit := pageLimit(o.Limit, 24)
+	offset, err := pageOffset(o.Page, limit, o.Cursor, "")
+	if err != nil {
+		return empty, err
+	}
+	afterAt, afterID, err := decodeTimeCursor(o.Cursor)
+	if err != nil || o.Cursor != "" && (afterAt == nil || uuid.Validate(afterID) != nil) {
+		return empty, fmt.Errorf("%w: cursor", ErrInvalid)
 	}
 	q, err := s.compileKnown(ctx, o.Reader, Filter{Kind: o.Kind})
 	if err != nil {
 		return empty, err
+	}
+	args := maps.Clone(q.args)
+	maps.Copy(args, readArgs)
+	args["h_limit"], args["h_offset"] = limit+1, offset
+	after := ""
+	if afterAt != nil {
+		after = " AND (r.last_seen_at, r.content_id) < (@h_after_at::timestamptz, @h_after_id::uuid)"
+		args["h_after_at"], args["h_after_id"] = *afterAt, afterID
+	}
+	// The reader's reads lead: their recent index ends the scan at the page.
+	rows, err := s.o.Pool.Query(ctx, fmt.Sprintf(`SELECT r.content_id::text, r.last_seen_at FROM %s r
+ WHERE %s%s AND EXISTS (SELECT 1 FROM %s f WHERE f.content_id = r.content_id::text AND %s)
+ ORDER BY r.last_seen_at DESC, r.content_id DESC LIMIT @h_limit OFFSET @h_offset`, s.t.reading, read, after, s.t.facets, q.predicate()), args)
+	if err != nil {
+		return empty, err
+	}
+	type seen struct {
+		id string
+		at time.Time
+	}
+	got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (seen, error) {
+		var x seen
+		err := r.Scan(&x.id, &x.at)
+		return x, err
+	})
+	if err != nil {
+		return empty, err
+	}
+	next := ""
+	if len(got) > limit {
+		got = got[:limit]
+		next = encodeTimeCursor(&got[limit-1].at, got[limit-1].id)
+	}
+	ids := make([]string, len(got))
+	for i, x := range got {
+		ids[i] = x.id
 	}
 	picks, err := s.pickAmong(ctx, q, ids)
 	if err != nil {
@@ -103,19 +126,16 @@ func (s *Service) History(ctx context.Context, o discovery.HistoryOptions) (disc
 		return empty, err
 	}
 	out := discovery.ContentPage{Contents: cards, NextCursor: next}
-	if o.Summary && offset == 0 {
-		// Bound the caller's own selection. Large histories are explicitly
-		// lower-bound summaries rather than invented totals.
-		const summaryLimit = 100_000
-		all, err := s.readIDs(ctx, who, o.Kind, o.Status, summaryLimit, 0)
-		if err != nil {
-			return empty, err
-		}
+	if o.Summary && o.Cursor == "" {
 		sort, err := s.parseSort(ctx, discovery.SortNewest, Filter{Kind: o.Kind})
 		if err != nil {
 			return empty, err
 		}
-		out.Summary, err = s.listingSummary(ctx, Filter{Kind: o.Kind}, q, sort, &summaryCandidates{visible: all, relaxed: all, truncated: len(all) == summaryLimit})
+		selection := func(selected *sel) *sel {
+			// Per facet: probe reading_state's primary key in its own type.
+			return selected.with(fmt.Sprintf(`EXISTS (SELECT 1 FROM %s r WHERE %s AND r.content_id = f.content_id::uuid)`, s.t.reading, read), readArgs)
+		}
+		out.Summary, err = s.listingSummary(ctx, Filter{Kind: o.Kind}, q, sort, &summaryCandidates{selection: selection})
 		if err != nil {
 			return empty, err
 		}

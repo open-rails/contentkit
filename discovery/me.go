@@ -23,9 +23,12 @@ type MineOptions struct {
 	Kind         string
 	CardEntities []string
 	Cursor       string
+	// Page numbers pages from 1 instead of Cursor.
+	Page int
 	// Limit defaults to 24 and is capped at 100.
 	Limit int
-	// Summary adds counts scoped to this reader's matching contents, before pagination.
+	// Summary adds counts of this reader's matching contents on the first
+	// page, or on every numbered page.
 	Summary bool
 }
 

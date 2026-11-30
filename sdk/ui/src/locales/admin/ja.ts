@@ -1,6 +1,6 @@
-import type { admin as en } from "./en.js";
+import type { AdminMessages } from "./en.js";
 
-export const admin: typeof en = {
+export const admin: AdminMessages = {
   entitySave: {
     unsaved: "未保存の変更があります",
     leaveEntity: "このエンティティから移動しますか？",
@@ -79,7 +79,6 @@ export const admin: typeof en = {
     previous: "前へ",
     next: "次へ",
     page: "{page} ページ",
-    typeToConfirm: "確認のため「{word}」と入力してください",
     deleteWord: "削除",
     first: "最初",
     last: "最後",

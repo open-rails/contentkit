@@ -678,8 +678,8 @@ reactions, favorites or votes. Scopes:
 
 - `owner:<id>`: content whose resolver `Owner` is `<id>`; managed by that
   owner, any signed-in user, over their own scope only.
-- `global`: the whole tenant; managed by holders of `root:comments:ban` (an
-  operator permission, e.g. AuthKit `root:comments:ban`), over that scope only.
+- `group:<id>`: a channel and the content it owns (`/channels/{id}/comment-bans...`); managed by holders of `root:comments:ban` and the channel's comment moderators.
+- `global`: the whole tenant; managed by holders of `root:comments:ban`, a person or an application (`Engine.Client()` holds every permission), over that scope only.
 
 | Route | Scope | Result |
 |---|---|---|
@@ -692,7 +692,7 @@ reactions, favorites or votes. Scopes:
 `until` is optional (absent: until lifted) and must be in the future; an
 expired ban stays listed with `expired: true` until lifted or replaced.
 `CommentBan` carries `user_id`, `user` (Authors), `scope`,
-`reason`, `until`, `banned_by`, `banned_at` and `expired`. A banned write is
+`reason`, `until`, `banned_by` (the person or application that set it, `contentkit` for `Engine.Client()`), `banned_at` and `expired`. A banned write is
 `403 comment_banned` with `ban: {scope, reason, until}` (never who banned);
 when both scopes apply it reports the one lasting longer
 (`*content.BannedError`, `errors.Is(err, content.ErrCommentBanned)`). Anonymous
@@ -961,12 +961,8 @@ that fits the reader (`display_language` first, then position).
   host's CORS policy, and prune stale browser choices against a public
   `GET /content-filters` without the header before attaching them to reads.
   Account language remains the host's existing profile preference.
-- `GET|DELETE /me/history`, `GET /me/continue` (started, unfinished reads),
-  `PUT|DELETE /contents/{id}/hidden`, `POST /activity` (opens and progress),
-  `POST /me/anonymous-link` (sent once at sign-in); see
-  [activity and reading state](#activity-and-reading-state).
-- `GET /me/favorites`: what the reader favorited, contents as cards or
-  channels, most recent first.
+- `GET|DELETE /me/history`, `GET /me/continue` (started, unfinished reads), `PUT|DELETE /contents/{id}/hidden`, `POST /activity` (opens and progress), `POST /me/anonymous-link` (sent once at sign-in); see [activity and reading state](#activity-and-reading-state). History pages by `cursor` or numbered `page` (from 1, page × limit at most 10,000, `summary` on every page) over only what the reader's listing shows, so its pages are full and match `summary.total`.
+- `GET /me/favorites`: what the reader favorited, contents as cards or channels, most recent first, by `cursor` or numbered `page` as history pages.
 - `GET /sitemap/contents?kind=`, `GET /sitemap/entities?kind=` (open): the
   request site's live, listed pages by id (`cursor`, up to 10000 a page),
   each with `lastmod` and its path per language it serves. Content filters
@@ -1036,7 +1032,8 @@ layouts.
   audio onto `content_versions` (`Facets` refreshes listings). A `Publish`
   kind's reader (its page segments, a locked version's previews (its rule's,
   else its kind's `preview`) and its playback) is planned by
-  `GET /v1/contents/{id}/versions/{vid}/reader`. Page-archive
+  `GET /v1/contents/{id}/reader` (id or code; `v` and `language` pick the
+  version as the detail does), which also signs its first page window. Page-archive
   imports, reader metadata and downloads (a host watermark, download quotas)
   complete it. A reader version with no cover of its own gets its leading
   released page as its cover (an upload marked `auto_cover`); a cover an

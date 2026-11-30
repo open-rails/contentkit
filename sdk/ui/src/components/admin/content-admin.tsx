@@ -14,6 +14,10 @@ import { PollManager, type PollManagerProps } from "./poll-manager.js";
 import { AdminRoot, LoadFailed, Rows, type AdminFlowProps, type AdminRouteProps } from "./shell.js";
 import { StatsDashboard } from "./stats-dashboard.js";
 import { NestedPageHeadings } from "../page-heading.js";
+import { contentAdmin, pollManager, contentManager, stats } from "../../locales/admin/en.js";
+
+// The admin namespaces this module shows, as English defaults.
+const WORDS = { ...contentAdmin, ...pollManager, ...contentManager, ...stats };
 
 export type ContentAdminSection = "contents" | "entities" | "moderation" | "polls" | "statistics";
 
@@ -86,7 +90,7 @@ function childNavigation(base: string, view: string, loc: AdminLocation): AdminN
 }
 
 function Workbench({ client, basePath, navigation, sections: wanted, contentKinds: requestedContents, entityKinds: requestedEntities, labels, guard, onError, content, entities, moderation, polls }: WorkbenchProps) {
-  const { t } = useMessages();
+  const { t } = useMessages(WORDS);
   const id = useId();
   const loc = useAdminLocation(basePath, navigation);
   const model = useKinds({ client });
