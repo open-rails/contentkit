@@ -3962,6 +3962,19 @@
       ]
     },
     {
+      "id": "CK-J32-S18",
+      "journey": "CK-J32",
+      "behavior": "History pages by cursor or by number (page from 1) hold only what the reader's listing shows: a hidden or unpublished read takes no place, pages are full and join without overlap or gap, every numbered page carries the visible summary total, a page past the end is empty, and page with cursor, below 1 or with page x limit over 10,000 is refused",
+      "status": "verified",
+      "cases": [
+        "TestNumberedReaderPages/CK-J32-S18_history_pages_are_exact_by_cursor_and_number"
+      ],
+      "evidence": [
+        "Seven imported reads at known times, one hidden by the reader and one unpublished, paged two at a time by number and by cursor over real HTTP and PostgreSQL: exactly the five visible ones, most recent first, total 5 on every numbered page, page 5000 empty and page 5001, a page with a cursor and page -1 refused with 400 invalid_request.",
+        "Fails on the base, which takes no page (page 2 repeats page 1) and pages raw reads by offset before dropping what the reader may not see, so its second cursor page holds one content. Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
       "id": "CK-J40-S01",
       "journey": "CK-J40",
       "behavior": "A feedback prompt follows only the reader's own current like, favorite or dislike, and offers only answers the item can name",
@@ -4489,6 +4502,19 @@
       ],
       "cases": [
         "TestPopularity/CK-J07-S62_new_to_you_leaves_out_what_the_reader_opened"
+      ]
+    },
+    {
+      "id": "CK-J07-S63",
+      "journey": "CK-J07",
+      "behavior": "Favorite pages by cursor or by number (page from 1) hold only what the reader's listing shows, most recent first and unknown times last: pages are full and join without overlap or gap, every numbered page carries the visible summary total, a page past the end is empty, and page with cursor, below 1 or with page x limit over 10,000 is refused",
+      "status": "verified",
+      "cases": [
+        "TestNumberedReaderPages/CK-J07-S63_favorite_pages_are_exact_by_cursor_and_number"
+      ],
+      "evidence": [
+        "Seven imported favorites, the oldest of unknown time, one hidden by the reader and one unpublished, paged two at a time by number and by cursor over real HTTP and PostgreSQL: exactly the five visible ones in order, the unknown one last, total 5 on every numbered page, page 5000 empty and page 5001, a page with a cursor and page -1 refused with 400 invalid_request.",
+        "Fails on the base, which takes no page: page 2 repeats page 1 and no page is refused. Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
       ]
     }
   ],
@@ -8393,7 +8419,8 @@
         "TestHTTPAuthenticationMatrix/CK-API-153_GET_/v1/me/history/wrong_issuer",
         "TestHTTPAuthenticationMatrix/CK-API-153_GET_/v1/me/history/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-153_GET_/v1/me/history/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-153_GET_/v1/me/history/inherited_HEAD_credential_gate"
+        "TestHTTPAuthenticationMatrix/CK-API-153_GET_/v1/me/history/inherited_HEAD_credential_gate",
+        "TestNumberedReaderPages/CK-J32-S18_history_pages_are_exact_by_cursor_and_number"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-153_GET_/v1/me/history/malformed_credential",
@@ -8407,7 +8434,8 @@
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
       "evidence": [
-        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1."
+        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1.",
+        "Paging: exact cursor and numbered pages over the visible reads, their summary totals and the page refusals (CK-J32-S18)."
       ],
       "qualified_scope": "phase1 security-only; not full route functionality"
     },
@@ -8453,7 +8481,8 @@
         "TestHTTPAuthenticationMatrix/CK-API-157_GET_/v1/me/favorites/wrong_issuer",
         "TestHTTPAuthenticationMatrix/CK-API-157_GET_/v1/me/favorites/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-157_GET_/v1/me/favorites/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-157_GET_/v1/me/favorites/inherited_HEAD_credential_gate"
+        "TestHTTPAuthenticationMatrix/CK-API-157_GET_/v1/me/favorites/inherited_HEAD_credential_gate",
+        "TestNumberedReaderPages/CK-J07-S63_favorite_pages_are_exact_by_cursor_and_number"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-157_GET_/v1/me/favorites/malformed_credential",
@@ -8467,7 +8496,8 @@
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
       "evidence": [
-        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1."
+        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1.",
+        "Paging: exact cursor and numbered pages over the visible favorites, their summary totals and the page refusals (CK-J07-S63)."
       ],
       "qualified_scope": "phase1 security-only; not full route functionality"
     },
