@@ -961,12 +961,8 @@ that fits the reader (`display_language` first, then position).
   host's CORS policy, and prune stale browser choices against a public
   `GET /content-filters` without the header before attaching them to reads.
   Account language remains the host's existing profile preference.
-- `GET|DELETE /me/history`, `GET /me/continue` (started, unfinished reads),
-  `PUT|DELETE /contents/{id}/hidden`, `POST /activity` (opens and progress),
-  `POST /me/anonymous-link` (sent once at sign-in); see
-  [activity and reading state](#activity-and-reading-state).
-- `GET /me/favorites`: what the reader favorited, contents as cards or
-  channels, most recent first.
+- `GET|DELETE /me/history`, `GET /me/continue` (started, unfinished reads), `PUT|DELETE /contents/{id}/hidden`, `POST /activity` (opens and progress), `POST /me/anonymous-link` (sent once at sign-in); see [activity and reading state](#activity-and-reading-state). History pages by `cursor` or numbered `page` (from 1, page × limit at most 10,000, `summary` on every page) over only what the reader's listing shows, so its pages are full and match `summary.total`.
+- `GET /me/favorites`: what the reader favorited, contents as cards or channels, most recent first, by `cursor` or numbered `page` as history pages.
 - `GET /sitemap/contents?kind=`, `GET /sitemap/entities?kind=` (open): the
   request site's live, listed pages by id (`cursor`, up to 10000 a page),
   each with `lastmod` and its path per language it serves. Content filters

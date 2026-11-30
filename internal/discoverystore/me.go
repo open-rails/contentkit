@@ -17,9 +17,9 @@ import (
 )
 
 // Favorites pages what the signed-in reader favorited, most recent first and
-// those of unknown time (imported) last: the content items their listing
-// shows (one card per item, whichever version they favorited) or the
-// channels. Favorites are keyed by app_id and uuids.
+// those of unknown time (imported) last, by cursor or numbered page: the
+// content items their listing shows (one card per item, whichever version
+// they favorited) or the channels. Favorites are keyed by app_id and uuids.
 func (s *Service) Favorites(ctx context.Context, o discovery.MineOptions) (discovery.InteractionPage, error) {
 	return s.mine(ctx, o, s.t.favorites, "x.value = 1", "x.created_at")
 }
@@ -54,7 +54,12 @@ func (s *Service) mine(ctx context.Context, o discovery.MineOptions, table, valu
 	if o.Kind != "" {
 		kinds = []string{o.Kind}
 	}
-	afterAt, afterID, err := decodeMineCursor(o.Cursor)
+	afterAt, afterID, err := decodeTimeCursor(o.Cursor)
+	if err != nil {
+		return out, err
+	}
+	limit := pageLimit(o.Limit, 24)
+	offset, err := pageOffset(o.Page, limit, o.Cursor, "")
 	if err != nil {
 		return out, err
 	}
@@ -62,8 +67,8 @@ func (s *Service) mine(ctx context.Context, o discovery.MineOptions, table, valu
 	if !isUUID(account) {
 		return out, nil // an account with another id holds none
 	}
-	limit := pageLimit(o.Limit, 24)
-	args := pgx.NamedArgs{"d_tenant": s.o.Tenant, "d_app": s.o.Tenant, "d_user": account, "d_kinds": kinds, "d_limit": limit + 1, "d_after_at": afterAt, "d_after_id": afterID}
+	args := pgx.NamedArgs{"d_tenant": s.o.Tenant, "d_app": s.o.Tenant, "d_user": account, "d_kinds": kinds, "d_limit": limit + 1, "d_offset": offset,
+		"d_after_at": afterAt, "d_after_id": afterID}
 	var q *sel
 	exists := fmt.Sprintf(`EXISTS (SELECT 1 FROM %s g WHERE g.tenant_id = @d_tenant AND g.id = x.content_id::text AND g.kind = x.content_kind AND g.state = 'active' AND NOT g.internal)`, s.t.entities)
 	if o.Target == discovery.TargetChannels {
@@ -100,7 +105,7 @@ func (s *Service) mine(ctx context.Context, o discovery.MineOptions, table, valu
  ORDER BY x.content_id, %[1]s DESC NULLS LAST) m
 WHERE @d_after_id = '' OR CASE WHEN @d_after_at::timestamptz IS NULL THEN at IS NULL AND id < @d_after_id
  ELSE at IS NULL OR (at, id) < (@d_after_at::timestamptz, @d_after_id) END
-ORDER BY at DESC NULLS LAST, id DESC LIMIT @d_limit`, at, table, value, exists), args)
+ORDER BY at DESC NULLS LAST, id DESC LIMIT @d_limit OFFSET @d_offset`, at, table, value, exists), args)
 	if err != nil {
 		return out, err
 	}
@@ -119,12 +124,7 @@ ORDER BY at DESC NULLS LAST, id DESC LIMIT @d_limit`, at, table, value, exists),
 	}
 	if len(got) > limit {
 		got = got[:limit]
-		last := got[limit-1]
-		at := ""
-		if last.at != nil {
-			at = last.at.UTC().Format(time.RFC3339Nano)
-		}
-		out.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(at + "|" + last.id))
+		out.NextCursor = encodeTimeCursor(got[limit-1].at, got[limit-1].id)
 	}
 	ids := make([]string, len(got))
 	for i, x := range got {
@@ -166,8 +166,18 @@ ORDER BY at DESC NULLS LAST, id DESC LIMIT @d_limit`, at, table, value, exists),
 	return out, nil
 }
 
-// decodeMineCursor reads "<RFC 3339 time>|<id>", the time empty when unknown.
-func decodeMineCursor(raw string) (*time.Time, string, error) {
+// encodeTimeCursor continues a list after the item id of time at, nil when
+// unknown: "<RFC 3339 time>|<id>".
+func encodeTimeCursor(at *time.Time, id string) string {
+	t := ""
+	if at != nil {
+		t = at.UTC().Format(time.RFC3339Nano)
+	}
+	return base64.RawURLEncoding.EncodeToString([]byte(t + "|" + id))
+}
+
+// decodeTimeCursor reads encodeTimeCursor's cursor.
+func decodeTimeCursor(raw string) (*time.Time, string, error) {
 	if raw == "" {
 		return nil, "", nil
 	}
