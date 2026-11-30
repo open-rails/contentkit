@@ -3453,6 +3453,46 @@
       ]
     },
     {
+      "id": "CK-J20-S11",
+      "journey": "CK-J20",
+      "behavior": "Global comment bans are authorized by root:comments:ban alone: the in-process host client and an application holding it get, set, list and lift them and are recorded as the banner; a person or application without it is refused and changes nothing; a person still cannot ban themself",
+      "status": "verified",
+      "cases": [
+        "TestCommentBansByPermission",
+        "TestCommentBansByPermission/CK-J20-S11_host_and_application_manage_global_bans",
+        "TestCommentBansByPermission/CK-J20-S11_host_and_application_manage_global_bans/host",
+        "TestCommentBansByPermission/CK-J20-S11_host_and_application_manage_global_bans/application",
+        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission",
+        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission/member",
+        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission/moderator",
+        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission/moderation_application",
+        "TestCommentBansByPermission/CK-J20-S11_a_person_cannot_ban_themself"
+      ],
+      "evidence": [
+        "Engine.Client() and an API key holding app comments:ban each read no ban (404), set one recorded as gate.HostSubject or the application's subject, see the writer refused comment_banned, read and list it, lift it (404 again) and the writer comments. A plain member, an app-level comment moderator and an API key holding only comments:moderate get 403 forbidden on GET, list, PUT and DELETE, and a staff person's ban is unchanged; a staff person banning themself is 400 invalid_request.",
+        "Fails on the base, where the in-process host and applications are refused 403 forbidden because the global scope required a member person. contentkit#320: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J20-S12",
+      "journey": "CK-J20",
+      "behavior": "Channel comment bans admit a root:comments:ban holder of any kind: the host client and an application holding it set, list and lift a channel's bans, recorded as the banner; a person or application holding neither it nor the channel's moderation is refused and changes nothing",
+      "status": "verified",
+      "cases": [
+        "TestCommentBansByPermission/CK-J20-S12_host_and_application_manage_channel_bans",
+        "TestCommentBansByPermission/CK-J20-S12_host_and_application_manage_channel_bans/host",
+        "TestCommentBansByPermission/CK-J20-S12_host_and_application_manage_channel_bans/application",
+        "TestCommentBansByPermission/CK-J20-S12_channel_bans_refuse_actors_without_the_permission",
+        "TestCommentBansByPermission/CK-J20-S12_channel_bans_refuse_actors_without_the_permission/member",
+        "TestCommentBansByPermission/CK-J20-S12_channel_bans_refuse_actors_without_the_permission/moderator",
+        "TestCommentBansByPermission/CK-J20-S12_channel_bans_refuse_actors_without_the_permission/moderation_application"
+      ],
+      "evidence": [
+        "Engine.Client() and an API key holding app comments:ban each ban a writer in a user-owned channel (scope group:<channel>, banned_by the host or application subject), the writer's comment on the channel's article is refused comment_banned, the ban is listed, lifted and commenting resumes. A plain member, an app-level comment moderator and an API key holding only comments:moderate get 403 forbidden on the list, PUT and DELETE, and a staff person's channel ban is unchanged.",
+        "Fails on the base, where the channel ban routes admitted only a person (Person tier) that is a member. contentkit#320: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
       "id": "CK-J09-S36",
       "journey": "CK-J09",
       "behavior": "Concurrent manifest writers converge through 412 and re-apply; a retried op writes once; a manifest never names absent bytes",
@@ -5750,7 +5790,9 @@
         "TestHTTPAuthenticationMatrix/CK-API-048_GET_/v1/global-comment-bans/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-048_GET_/v1/global-comment-bans/member_without_named_permission",
         "TestHTTPAuthenticationMatrix/CK-API-048_GET_/v1/global-comment-bans/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-048_GET_/v1/global-comment-bans/wrong_issuer"
+        "TestHTTPAuthenticationMatrix/CK-API-048_GET_/v1/global-comment-bans/wrong_issuer",
+        "TestCommentBansByPermission/CK-J20-S11_host_and_application_manage_global_bans",
+        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-048_GET_/v1/global-comment-bans/malformed_credential",
@@ -5784,7 +5826,9 @@
         "TestHTTPAuthenticationMatrix/CK-API-049_GET_/v1/global-comment-bans/{user}/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-049_GET_/v1/global-comment-bans/{user}/member_without_named_permission",
         "TestHTTPAuthenticationMatrix/CK-API-049_GET_/v1/global-comment-bans/{user}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-049_GET_/v1/global-comment-bans/{user}/wrong_issuer"
+        "TestHTTPAuthenticationMatrix/CK-API-049_GET_/v1/global-comment-bans/{user}/wrong_issuer",
+        "TestCommentBansByPermission/CK-J20-S11_host_and_application_manage_global_bans",
+        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-049_GET_/v1/global-comment-bans/{user}/malformed_credential",
@@ -5817,7 +5861,9 @@
         "TestHTTPAuthenticationMatrix/CK-API-050_PUT_/v1/global-comment-bans/{user}/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-050_PUT_/v1/global-comment-bans/{user}/member_without_named_permission",
         "TestHTTPAuthenticationMatrix/CK-API-050_PUT_/v1/global-comment-bans/{user}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-050_PUT_/v1/global-comment-bans/{user}/wrong_issuer"
+        "TestHTTPAuthenticationMatrix/CK-API-050_PUT_/v1/global-comment-bans/{user}/wrong_issuer",
+        "TestCommentBansByPermission/CK-J20-S11_host_and_application_manage_global_bans",
+        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-050_PUT_/v1/global-comment-bans/{user}/malformed_credential",
@@ -5849,7 +5895,9 @@
         "TestHTTPAuthenticationMatrix/CK-API-051_DELETE_/v1/global-comment-bans/{user}/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-051_DELETE_/v1/global-comment-bans/{user}/member_without_named_permission",
         "TestHTTPAuthenticationMatrix/CK-API-051_DELETE_/v1/global-comment-bans/{user}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-051_DELETE_/v1/global-comment-bans/{user}/wrong_issuer"
+        "TestHTTPAuthenticationMatrix/CK-API-051_DELETE_/v1/global-comment-bans/{user}/wrong_issuer",
+        "TestCommentBansByPermission/CK-J20-S11_host_and_application_manage_global_bans",
+        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-051_DELETE_/v1/global-comment-bans/{user}/malformed_credential",
@@ -5913,7 +5961,9 @@
         "TestHTTPAuthenticationMatrix/CK-API-053_GET_/v1/channels/{id}/comment-bans/inherited_HEAD_credential_gate",
         "TestHTTPAuthenticationMatrix/CK-API-053_GET_/v1/channels/{id}/comment-bans/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-053_GET_/v1/channels/{id}/comment-bans/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-053_GET_/v1/channels/{id}/comment-bans/wrong_issuer"
+        "TestHTTPAuthenticationMatrix/CK-API-053_GET_/v1/channels/{id}/comment-bans/wrong_issuer",
+        "TestCommentBansByPermission/CK-J20-S12_host_and_application_manage_channel_bans",
+        "TestCommentBansByPermission/CK-J20-S12_channel_bans_refuse_actors_without_the_permission"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-053_GET_/v1/channels/{id}/comment-bans/malformed_credential",
@@ -5944,7 +5994,9 @@
         "TestHTTPAuthenticationMatrix/CK-API-054_PUT_/v1/channels/{id}/comment-bans/{user}/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-054_PUT_/v1/channels/{id}/comment-bans/{user}/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-054_PUT_/v1/channels/{id}/comment-bans/{user}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-054_PUT_/v1/channels/{id}/comment-bans/{user}/wrong_issuer"
+        "TestHTTPAuthenticationMatrix/CK-API-054_PUT_/v1/channels/{id}/comment-bans/{user}/wrong_issuer",
+        "TestCommentBansByPermission/CK-J20-S12_host_and_application_manage_channel_bans",
+        "TestCommentBansByPermission/CK-J20-S12_channel_bans_refuse_actors_without_the_permission"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-054_PUT_/v1/channels/{id}/comment-bans/{user}/malformed_credential",
@@ -5974,7 +6026,9 @@
         "TestHTTPAuthenticationMatrix/CK-API-055_DELETE_/v1/channels/{id}/comment-bans/{user}/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-055_DELETE_/v1/channels/{id}/comment-bans/{user}/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-055_DELETE_/v1/channels/{id}/comment-bans/{user}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-055_DELETE_/v1/channels/{id}/comment-bans/{user}/wrong_issuer"
+        "TestHTTPAuthenticationMatrix/CK-API-055_DELETE_/v1/channels/{id}/comment-bans/{user}/wrong_issuer",
+        "TestCommentBansByPermission/CK-J20-S12_host_and_application_manage_channel_bans",
+        "TestCommentBansByPermission/CK-J20-S12_channel_bans_refuse_actors_without_the_permission"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-055_DELETE_/v1/channels/{id}/comment-bans/{user}/malformed_credential",
