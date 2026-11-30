@@ -47,13 +47,13 @@ func TestGalleryOpensInOneRead(t *testing.T) {
 	_, err := admin.PostContentPublish(t.Context(), english.ID, catalog.PublishInput{})
 	must(t, err)
 	awaitEditionPublication(t, a, admin, english.ID, english.Version)
-	japanese, err := admin.PostContentVersions(t.Context(), english.ID, catalog.VersionInput{Languages: []string{"ja"}, Text: map[string]catalog.VersionText{"ja": {Title: "日本語のギャラリー"}}})
+	german, err := admin.PostContentVersions(t.Context(), english.ID, catalog.VersionInput{Languages: []string{"de"}, Text: map[string]catalog.VersionText{"de": {Title: "Galerie auf Deutsch"}}})
 	must(t, err)
-	jaRef := media.RefBody{Kind: english.Kind, ID: english.ID, Version: japanese.ID}
-	pages(jaRef, 2, 90)
-	_, err = admin.PatchContentVersion(t.Context(), english.ID, japanese.ID, catalog.VersionInput{State: "published"})
+	deRef := media.RefBody{Kind: english.Kind, ID: english.ID, Version: german.ID}
+	pages(deRef, 2, 90)
+	_, err = admin.PatchContentVersion(t.Context(), english.ID, german.ID, catalog.VersionInput{State: "published"})
 	must(t, err)
-	awaitEditionPublication(t, a, admin, english.ID, japanese.ID)
+	awaitEditionPublication(t, a, admin, english.ID, german.ID)
 	draft, err := admin.PostContentVersions(t.Context(), english.ID, catalog.VersionInput{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Unpublished edition"}}})
 	must(t, err)
 	content, err := anonymous.GetContent(t.Context(), english.ID, ck.GetContentQuery{})
@@ -106,9 +106,9 @@ func TestGalleryOpensInOneRead(t *testing.T) {
 		if !slices.Equal(got, want) || read.Expires == 0 || read.Access != media.AccessFull {
 			t.Fatalf("first window signed %v (access %s, expires %d), want every page's rendition %v", got, read.Access, read.Expires, want)
 		}
-		for _, q := range []ck.GetContentReaderQuery{{V: japanese.Code}, {V: japanese.ID}, {Language: "ja"}} {
-			if p := plan(anonymous, content.Code, q); p.Version != japanese.ID || p.Read == nil || len(p.Read.Files) != 2 {
-				t.Fatalf("plan %+v opened %s with %+v, want the Japanese edition's two signed pages", q, p.Version, p.Read)
+		for _, q := range []ck.GetContentReaderQuery{{V: german.Code}, {V: german.ID}, {Language: "de"}} {
+			if p := plan(anonymous, content.Code, q); p.Version != german.ID || p.Read == nil || len(p.Read.Files) != 2 {
+				t.Fatalf("plan %+v opened %s with %+v, want the German edition's two signed pages", q, p.Version, p.Read)
 			}
 		}
 		for _, q := range []ck.GetContentReaderQuery{{V: "ZZZZ"}, {V: draft.ID}} {
@@ -134,15 +134,15 @@ func TestGalleryOpensInOneRead(t *testing.T) {
 	})
 
 	t.Run("CK-J07-S64_a_detail_read_with_v_returns_that_edition_beside_every_version", func(t *testing.T) {
-		for _, v := range []string{japanese.Code, japanese.ID} {
+		for _, v := range []string{german.Code, german.ID} {
 			got, err := anonymous.GetContent(t.Context(), english.ID, ck.GetContentQuery{V: v})
 			must(t, err)
 			ids := []string{}
 			for _, ver := range got.Versions {
 				ids = append(ids, ver.ID)
 			}
-			if got.SelectedVersionID != japanese.ID || got.Title != "日本語のギャラリー" || !slices.Contains(ids, english.Version) || !slices.Contains(ids, japanese.ID) {
-				t.Fatalf("?v=%s selected %s (%q) among %v, want the Japanese edition beside both live versions", v, got.SelectedVersionID, got.Title, ids)
+			if got.SelectedVersionID != german.ID || got.Title != "Galerie auf Deutsch" || !slices.Contains(ids, english.Version) || !slices.Contains(ids, german.ID) {
+				t.Fatalf("?v=%s selected %s (%q) among %v, want the German edition beside both live versions", v, got.SelectedVersionID, got.Title, ids)
 			}
 			p := plan(anonymous, content.Code, ck.GetContentReaderQuery{V: v})
 			if p.Version != got.SelectedVersionID {
