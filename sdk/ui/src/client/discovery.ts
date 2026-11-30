@@ -122,7 +122,12 @@ export type DailyReleasesQuery = Omit<ContentFilterQuery, "released_on" | "tz"> 
 };
 /** Explicit known IDs under current reader policy. */
 export type KnownCardsQuery = ReaderQuery & CardQuery & { ids: readonly string[]; kind?: string; summary?: boolean };
-export type HistoryQuery = ReaderQuery & CardQuery & PageQuery & { kind?: string; status?: "seen" | "in_progress" | "completed"; summary?: boolean };
+export type HistoryQuery = ReaderQuery & CardQuery & PageQuery & NumberedPageQuery & {
+  kind?: string;
+  status?: "seen" | "in_progress" | "completed";
+  /** Selection-wide metadata, total included; on the first page or every numbered page. */
+  summary?: boolean;
+};
 /** Continue reading and watching: started, not finished, newest first. */
 export type ContinueQuery = ReaderQuery & CardQuery & PageQuery & { kind?: string };
 export interface TypeaheadQuery extends ReaderQuery {

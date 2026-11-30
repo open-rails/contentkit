@@ -41,7 +41,7 @@ export function useContents(q: ContentQuery | null, o: { client?: ContentKitClie
   return { ...list, metadata:list.metadata?.summary, summary: list.metadata?.summary, popularity:list.metadata?.popularity };
 }
 
-/** One numbered page of a list or search: its cards and the selection's summary (total included). */
+/** One numbered page of a list, search, history or favorites: its cards and the selection's summary (total included). */
 export interface UseContentsPage {
   items: Card[];
   /** A search's request_id: opens of its results send it back. */
@@ -56,9 +56,9 @@ export interface UseContentsPage {
 const NO_CARDS: Card[] = [];
 const NO_ENTITIES: EntityCard[] = [];
 
-function useNumbered(key: string | null, fetch: (signal: AbortSignal) => Promise<ContentPage>, o: { client?: ContentKitClient }): UseContentsPage {
+function useNumbered(key: string | null, fetch: (signal: AbortSignal) => Promise<ContentPage>, o: { client?: ContentKitClient }, type = "cards"): UseContentsPage {
   const { store } = useContentScope(o.client);
-  const r = useResource<ContentPage>(store, key, { type: "cards" }, fetch);
+  const r = useResource<ContentPage>(store, key, { type }, fetch);
   return { items: r.data?.contents ?? NO_CARDS, popularity:r.data?.popularity, summary: r.data?.summary, loading: r.loading || (!!key && !r.loaded), error: r.error, reload: r.reload };
 }
 
@@ -178,19 +178,37 @@ export interface UseHistory extends UseContents {
   forget: (o?: { kind?: string; content_id?: string }) => Promise<void>;
 }
 
+function useForgetHistory(client: ContentKitClient, scope: string, viewer: string | null | undefined): UseHistory["forget"] {
+  const guarded = useGuarded();
+  const isCurrent = useCurrentDiscoveryScope(client, scope);
+  return useCallback((filter: { kind?: string; content_id?: string } = {}) => {
+    if (!isCurrent() || typeof viewer !== "string") return Promise.resolve();
+    return guarded(() => client.discovery.forgetHistory(filter));
+  }, [client, viewer, guarded, isCurrent]);
+}
+
 /** The signed-in reader's history, most recent first; nothing signed out. */
 export function useHistory(q: HistoryQuery | null = {}, o: { client?: ContentKitClient } = {}): UseHistory {
   const { client, store, scope, viewer } = useContentScope(o.client);
   const query = useDisplay(q);
-  const guarded = useGuarded();
-  const isCurrent = useCurrentDiscoveryScope(client, scope);
   const list = useList(store, !query || typeof viewer !== "string" ? null : keyOf("history", scope, query), { type: "history" }, async (cursor, signal) =>
     page(await client.discovery.history({ ...query, cursor: cursor as string | undefined, summary: cursor ? undefined : query?.summary }, signal)));
-  const forget = useCallback((filter: { kind?: string; content_id?: string } = {}) => {
-    if (!isCurrent() || typeof viewer !== "string") return Promise.resolve();
-    return guarded(() => client.discovery.forgetHistory(filter));
-  }, [client, viewer, guarded, isCurrent]);
-  return { ...list, summary: list.metadata, forget };
+  return { ...list, summary: list.metadata, forget: useForgetHistory(client, scope, viewer) };
+}
+
+export interface UseHistoryPage extends UseContentsPage {
+  /** Erases the reader's history: of one content item, one kind, or (no argument) everything. The page then refetches. */
+  forget: UseHistory["forget"];
+}
+
+/** Page `page` (from 1) of the signed-in reader's history, with its summary; nothing signed out. */
+export function useHistoryPage(q: HistoryQuery | null, page: number, o: { client?: ContentKitClient } = {}): UseHistoryPage {
+  const { client, scope, viewer } = useContentScope(o.client);
+  const query = useDisplay(q);
+  const n = Math.max(1, Math.floor(page));
+  const key = !query || typeof viewer !== "string" ? null : keyOf("history", scope, "page", query, n);
+  const result = useNumbered(key, (signal) => client.discovery.history({ ...query!, cursor: undefined, page: n, summary: query!.summary ?? true }, signal), o, "history");
+  return { ...result, forget: useForgetHistory(client, scope, viewer) };
 }
 
 /** Continue reading and watching: started, not finished, newest first, each card with its position; signed out, the browser's. */
@@ -262,6 +280,18 @@ export function useMyFavorites(q: MineQuery = {}, o: { client?: ContentKitClient
     interactions(await client.favorites.mine({ ...query, cursor: cursor as string | undefined, summary: cursor ? undefined : query.summary }, signal)),
   );
   return { ...list, summary: list.metadata };
+}
+
+/** Page `page` (from 1) of the signed-in reader's favorite contents as cards, with their summary; nothing signed out. */
+export function useMyFavoritesPage(q: Omit<MineQuery, "target"> | null, page: number, o: { client?: ContentKitClient } = {}): UseContentsPage {
+  const { client, store, scope, viewer } = useContentScope(o.client);
+  const query = useDisplay(q);
+  const n = Math.max(1, Math.floor(page));
+  const key = !query || viewer === null ? null : keyOf("favorites", scope, "page", query, n);
+  const r = useResource<InteractionPage>(store, key, { type: "favorites" }, (signal) =>
+    client.favorites.mine({ ...query!, target: "contents", cursor: undefined, page: n, summary: query!.summary ?? true }, signal));
+  const items = useMemo(() => r.data?.items.flatMap((x) => (x.content ? [x.content] : [])) ?? NO_CARDS, [r.data]);
+  return { items, summary: r.data?.summary, loading: r.loading || (!!key && !r.loaded), error: r.error, reload: r.reload };
 }
 
 export interface UseContentFilters {

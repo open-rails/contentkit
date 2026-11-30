@@ -375,6 +375,8 @@ keyword selection may report `truncated`; its tiles and contextual filter
 counts then show `≥` to identify lower bounds. Clicking a filtered tile opens
 the shared filter dialog with this selection's per-entity counts.
 
+Lists page by **Load more** (the default), `infinite` scroll, or `pagination="pages"`: numbered pages between `Pagination` controls, each page with its selection's `summary.total` (a lower bound, `≥`, when `truncated`; the API pages the first 10,000 items by number). `ContentGrid`, `SearchResults`, `ContentHistory`, `ContentFavorites`, `PostList` and `EntityDirectory` take it; `page` with `onPageChange` keeps the page in the host's URL and `pageHref` links each page. A history or favorites page the reader's own removals empty steps back to the last page left. For a custom layout, `useContentsPage`, `useSearchPage`, `useHistoryPage` and `useMyFavoritesPage` read one numbered page.
+
 Preview policy belongs to the host. Set `showFilteredSummary={false}` to omit
 that tile, `lockedSummaryMinColumns={6}` to offer a locked tile only when six
 grid columns fit, and `cardLimit={6}` / `mobileCardLimit={4}` to limit mounted
@@ -1183,7 +1185,7 @@ Requests carry `ContentKit-UTC-Offset` and, signed out, `ContentKit-Anonymous-Id
 
 Cards report an open when clicked, with the list's surface, the 1-based position and, for search results, the page's `request_id`; the reader page's own open is then skipped. `useOpen()` reports one for a custom card. `ActivityReporter` (`reporterFor(client)`) batches events into `POST /activity` and stops while the content model's `signals` is false; `ProgressTracker` is the framework-free tracker.
 
-The server turns these into reading state about 15 minutes later: each card's `viewer` carries `seen`, `completed`, `outcome`, `progress`/`progress_max`/`percent` and `position`, for signed-out readers too. `useContinue()` lists what the reader started and did not finish (`GET /me/continue`); `view_status: "unseen"` lists only what is new to them. `useHistory` is the signed-in reader's history.
+The server turns these into reading state about 15 minutes later: each card's `viewer` carries `seen`, `completed`, `outcome`, `progress`/`progress_max`/`percent` and `position`, for signed-out readers too. `useContinue()` lists what the reader started and did not finish (`GET /me/continue`); `view_status: "unseen"` lists only what is new to them. `useHistory` is the signed-in reader's history (`useHistoryPage` by numbered page); only what their listing shows takes a place, so its pages are full and match `summary.total`.
 
 `useHide(contentId, { hidden: card.viewer?.hidden })` hides an item from every list the reader is served, optimistically, with `undo()`; `client.discovery.hide(id)`/`unhide(id)` are the plain calls.
 
