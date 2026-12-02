@@ -13,6 +13,7 @@ import type { Translator } from "../../i18n/messages.js";
 import { useAdminLocation, useFlowClient, useStaffAccess, type AdminLocation, type FlowClientOptions, type StaffAccess } from "../../react/admin.js";
 import { useErrorReporter, type ContentKitErrorHandler } from "../../react/context.js";
 import { useContent } from "../../react/contents.js";
+import { useRevisionBase } from "../../react/revision-base.js";
 import { useKinds } from "../../react/entities.js";
 import { keyOf, useContentScope, usePaged, useResource } from "../../react/use-resource.js";
 import { Button, buttonVariants } from "#ckui/ui/button";
@@ -809,6 +810,11 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
     }),
     [form?.body, imageSrc],
   );
+  // A text save sends the version revision its edits were made against (409
+  // once another editor changed it); a panel this page saves first moves it.
+  const loaded = ed.version?.text?.[language];
+  const textBase = useRevisionBase(client, ed.version ? { kind: "version", id: ed.version.id } : undefined, ed.version?.revision,
+    !!form && (form.title.trim() !== (loaded?.title ?? "") || form.description.trim() !== (loaded?.description ?? "") || form.body !== (loaded?.body ?? "")));
   if (id && !form) {
     if (ed.error) return <LoadFailed error={ed.error} message={t("contentManager.loadFailed")} retry={ed.reload} />;
     return (
@@ -854,7 +860,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
       // text save would advance underneath them.
       const blocked = await coordinator.save(() => true);
       if (blocked) return setError(t("contentManager.sectionNotSaved", { section: blocked }));
-      synced(await ed.saveText(text()));
+      synced(await ed.saveText(text(), textBase.current));
       setNotice(t("pollEditor.saved"));
     } catch (e) {
       fail(e);
@@ -870,7 +876,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
         const blocked = await coordinator.save(() => true);
         if (blocked) return setError(t("readerEditor.fixSection", { section: blocked }));
       }
-      if (live && dirty) synced(await ed.saveText(text()));
+      if (live && dirty) synced(await ed.saveText(text(), textBase.current));
       if (live) await ed.publish(f.publishAt ? new Date(f.publishAt).toISOString() : undefined);
       else await ed.unpublish();
       setNotice(t(live ? "contentManager.publishedNotice" : "contentManager.unpublishedNotice"));

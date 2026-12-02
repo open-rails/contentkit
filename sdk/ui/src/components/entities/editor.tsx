@@ -8,8 +8,9 @@ import { toContentKitError, type ContentKitError } from "../../client/errors.js"
 import { fold, parseAttributes, slugify } from "../../client/entity-fields.js";
 import type { Entity, EntityCard, EntityDetail, EntityKind, EntityUpdate, EntitiesText as Text, MergeReport, Name } from "../../client/generated/wire.js";
 import { useLanguageName, useMessages } from "../../i18n/context.js";
-import { ContentKitContext, type ContentKitErrorHandler } from "../../react/context.js";
+import { ContentKitContext, useContentKitClient, type ContentKitErrorHandler } from "../../react/context.js";
 import { useEntity, useKinds, type UseEntity } from "../../react/entities.js";
+import { useRevisionBase } from "../../react/revision-base.js";
 import { useDraft } from "../../react/use-draft.js";
 import { ContentKitUiRoot } from "../../scope.js";
 import { Switch } from "#ckui/ui/switch";
@@ -143,6 +144,9 @@ function EditForm({ entity, spec, languages, g, onLeaveGuard, ...p }: EntityEdit
   const save = useAction("entity.save", p.onError);
   const dirty = draft.dirty.some((key) => key !== "newName") || !!newName.trim();
   const unsaved = dirty || save.pending;
+  // A save sends the revision the edits were made against (409 once another
+  // editor changed the entity); an image this page saves now moves it.
+  const base = useRevisionBase(useContentKitClient(p.client), { kind: "entity", id: entity.id }, entity.revision, dirty);
   const pendingNames = () => addNames(names, (nameKind === "alias" ? newName.split(/[,\n]/) : [newName]).map((name) => name.trim()).filter(Boolean).map((name) => ({ language, kind: nameKind, name })));
   const { confirm, dialog } = useConfirm();
   useEffect(() => {
@@ -163,7 +167,7 @@ function EditForm({ entity, spec, languages, g, onLeaveGuard, ...p }: EntityEdit
     setInvalid(null);
     setSaved(false);
     setFailedParts("");
-    const patch: EntityUpdate = {};
+    const patch: EntityUpdate = { revision: base.current };
     const parts: string[] = [];
     if (draft.dirty.includes("details")) {
       parts.push(t("entityEditor.details"));
@@ -192,6 +196,7 @@ function EditForm({ entity, spec, languages, g, onLeaveGuard, ...p }: EntityEdit
       setFailedParts(parts.join(", "));
       return;
     }
+    base.current = done.revision;
     setSaved(settle({
       details: { ...details, slug: done.slug, internal: done.internal, attrs: formOf(spec.attributes ?? {}, done.attributes) },
       names: patch.names ?? names,

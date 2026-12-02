@@ -460,6 +460,8 @@ func (s *Store) inheritingVersions(ctx context.Context, tx pgx.Tx, id string, ch
 
 var errStale = errors.Join(ErrConflict, errors.New("the content changed since it was read"))
 
+var errStaleVersion = errors.Join(ErrConflict, errors.New("the version changed since it was read"))
+
 // fenceAccounts locks the accounts a write stores, before its other locks,
 // and refuses an erased one (contentstore.ErrSubjectErased).
 func (s *Store) fenceAccounts(ctx context.Context, tx pgx.Tx, ids ...string) error {
@@ -1039,6 +1041,15 @@ func (s *Store) updateVersion(ctx context.Context, tx pgx.Tx, contentID, kind st
 	}
 	if err != nil {
 		return err
+	}
+	if v.Revision != nil {
+		var rev int64
+		if err := tx.QueryRow(ctx, `SELECT revision FROM `+s.t.versions+` WHERE tenant_id = $1 AND id = $2`, s.tenant, id).Scan(&rev); err != nil {
+			return err
+		}
+		if rev != *v.Revision {
+			return errStaleVersion
+		}
 	}
 	was := cur.state
 	if was == catalog.StateDeleted && v.State != "" && v.State != catalog.StateDeleted {

@@ -548,6 +548,9 @@ func (s *Store) UpdateEntities(ctx context.Context, updates []entities.EntityUpd
 			if g.State == entities.StateMerged {
 				return fmt.Errorf("%w: group %s is merged", ErrConflict, g.ID)
 			}
+			if u.Revision != nil && *u.Revision != g.Revision {
+				return fmt.Errorf("%w: group %s changed since revision %d", ErrConflict, g.ID, *u.Revision)
+			}
 			row, moved, err := s.apply(g, u)
 			if err != nil {
 				return err

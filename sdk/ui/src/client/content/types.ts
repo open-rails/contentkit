@@ -1,4 +1,4 @@
-import type { CommentBan, CommentStanding, Comment, Content, Poll, ReactionCounts, ResolveInput } from "../generated/wire.js";
+import type { CommentBan, CommentStanding, Comment, Content, Entity, Poll, ReactionCounts, ResolveInput, Version } from "../generated/wire.js";
 
 /** What an interaction targets: a content item, one of its versions (by the version's own id), a metadata entity or a channel. */
 export interface Target {
@@ -43,8 +43,8 @@ export type ContentChange =
   | { type: "content.saved"; content: Content }
   /** The item changed (a version added or reordered): refetch it. */
   | { type: "content.changed"; id: string }
-  /** A version, by its id, changed: refetch the items holding it. */
-  | { type: "version.changed"; id: string }
+  /** A version, by its id, changed: refetch the items holding it. version is the one this write returned, if it returned one. */
+  | { type: "version.changed"; id: string; version?: Version }
   | { type: "content.deleted"; id: string }
   /** target is the commented item. */
   | { type: "comment.created"; target: Target; comment: Comment }
@@ -68,7 +68,8 @@ export type ContentChange =
   | { type: "rules.changed"; rules: RuleSet }
   /** A version's reader metadata changed: its reader plan reads again. */
   | { type: "reader.changed"; version: string }
-  | { type: "entities.changed" }
+  /** entity is the one this write returned, if it returned one. */
+  | { type: "entities.changed"; entity?: Entity }
   | { type: "channels.changed"; id?: string }
   | { type: "channel.reposts.changed"; id: string }
   /** The reader's content filters changed: every list reads again. */

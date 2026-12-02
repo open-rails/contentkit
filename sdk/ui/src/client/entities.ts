@@ -53,11 +53,11 @@ export class EntitiesClient {
     return this.write(call(this.http, "POST", "/entities", { body: entities }));
   }
   update(id: string, patch: EntityUpdate): Promise<Entity> {
-    return this.write(call(this.http, "PATCH", "/entities/{id}", { params: { id }, body: patch }));
+    return this.writeEntity(call(this.http, "PATCH", "/entities/{id}", { params: { id }, body: patch }));
   }
   /** Marks the entity deleted. */
   remove(id: string): Promise<Entity> {
-    return this.write(call(this.http, "DELETE", "/entities/{id}", { params: { id } }));
+    return this.writeEntity(call(this.http, "DELETE", "/entities/{id}", { params: { id } }));
   }
   /** Replaces, adds or removes names and aliases; resolves with the entity's names. */
   names(id: string, op: "set" | "add" | "remove", names: Name[]): Promise<Name[]> {
@@ -117,5 +117,12 @@ export class EntitiesClient {
     const out = await p;
     emit({ type: "entities.changed" });
     return out;
+  }
+
+  private async writeEntity(p: Promise<Entity>): Promise<Entity> {
+    const emit = this.http.captureChanges();
+    const entity = await p;
+    emit({ type: "entities.changed", entity });
+    return entity;
   }
 }

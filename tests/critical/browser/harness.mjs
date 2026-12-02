@@ -7,7 +7,7 @@ import { useContentDetail } from "../../../sdk/ui/dist/react/detail.js";
 import { useFavorite } from "../../../sdk/ui/dist/react/engagement.js";
 import { useLatestComments } from "../../../sdk/ui/dist/react/comments.js";
 import "../../../sdk/ui/dist/styles.css";
-import { ChannelFeed, Comments, RepostButton, ContentEditor, PollEditor } from "../../../sdk/ui/dist/index.js";
+import { ChannelFeed, Comments, RepostButton, ContentEditor, PollEditor, EntityEditor } from "../../../sdk/ui/dist/index.js";
 
 let fixture, bearer, currentViewer, client, root;
 const target = () => ({ type: "contents", id: fixture.item });
@@ -94,6 +94,25 @@ window.critical = {
       enURL:en,zhURL:zh,id,
     };
   },
+  async mountEntityEditor() {
+    const [tag]=await client.entities.create([{kind:"tag",slug:`browser-conflict-${Date.now()}`,names:[{language:"en",kind:"name",name:"Browser conflict"}]}]);
+    root ??= createRoot(document.querySelector("#root"));
+    root.render(React.createElement(ContentKitProvider, { client, viewer: currentViewer, language: "en" }, React.createElement(EntityEditor, { id: tag.id, kind: "tag", management: true })));
+    return tag.id;
+  },
+  // Another editor's session saves an alias while this one edits.
+  async renameElsewhere(id) {
+    const other=createContentKitClient({baseUrl:"/content",token:()=>fixture.aliceToken});
+    const current=await other.entities.getForManagement(id,"en");
+    await other.entities.update(id,{names:[...current.names,{language:"en",kind:"alias",name:"Elsewhere alias"}],revision:current.revision});
+  },
+  // Another editor's session saves an edition's text while this one edits it.
+  async editElsewhere(version) {
+    const other=createContentKitClient({baseUrl:"/content",token:()=>fixture.aliceToken});
+    const current=await other.contents.version(version,"en");
+    await other.contents.updateVersion(version,{text:{...current.text,en:{...current.text.en,title:"Other editor's title"}},revision:current.revision});
+  },
+  async entityNames(id) { return (await client.entities.getForManagement(id,"en")).names.map(n=>n.name); },
   mountVersionReader(version) {
     root ??= createRoot(document.querySelector("#root"));
     root.render(React.createElement(ContentKitProvider, { client, viewer: currentViewer, language: "en" }, React.createElement(VersionReader, {version})));

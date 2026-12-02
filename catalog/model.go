@@ -137,6 +137,8 @@ type Version struct {
 	Decision Decision  `json:"decision"`
 	// Text is every authored language of this edition, for editors.
 	Text map[string]VersionText `json:"text,omitempty"`
+	// Revision is the editors' to send back with an edit (VersionInput.Revision).
+	Revision int64 `json:"revision,omitempty"`
 	// Viewer is the signed-in reader's standing with the version.
 	Viewer *ViewerState `json:"viewer,omitempty"`
 }

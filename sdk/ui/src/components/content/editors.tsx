@@ -12,6 +12,7 @@ import { fromLocalInput, parseAttributes, toLocalInput } from "../../client/enti
 import type { Content, ContentModel, Rule, SegmentInput, Version, VersionState } from "../../client/generated/wire.js";
 import { useLanguageName, useMessages } from "../../i18n/context.js";
 import { useContentKitClient, type ContentKitErrorHandler } from "../../react/context.js";
+import { useRevisionBase } from "../../react/revision-base.js";
 import { useKinds } from "../../react/entities.js";
 import { useChannel } from "../../react/channels.js";
 import { ChannelPicker } from "../channels/directory.js";
@@ -693,12 +694,14 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
   const save = useAction("content.save", p.onError);
   const remove = useAction("content.save", p.onError);
   const valid=langs.length>0&&complete(rule);
+  // A save sends the revision its edits were made against (409 once another editor changed the version).
+  const base=useRevisionBase(client,{kind:"version",id:v.id},v.revision,fields.dirty.length>0);
   const submit=async(state?: VersionState)=>{
     if(!valid)return false;
     setSaved(false);
     const settle=fields.checkpoint();
     const accessChanged = !content.channel_id && fields.dirty.includes("rule");
-    const out=await save.run(()=>client.contents.updateVersion(v.id,{languages:langs,traits,publish_at:fromLocalInput(at),...(state?{state}:{}),...(accessChanged?{access:cleanRule(rule)}:{})}));
+    const out=await save.run(()=>client.contents.updateVersion(v.id,{languages:langs,traits,publish_at:fromLocalInput(at),...(state?{state}:{}),...(accessChanged?{access:cleanRule(rule)}:{}),revision:base.current}));
     if(!out)return false;
     const clean=settle(seed(out));setSaved(clean);return clean;
   };

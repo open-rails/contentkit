@@ -5450,7 +5450,7 @@
         "tags": [
           "contents"
         ],
-        "summary": "Edits a version: languages, traits, label, state and schedule, access, attributes, text, segments and cover; a hidden version takes its cover, own access policy or state=published to restore it. Publication is durably accepted and remains pending while its media is processing. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.",
+        "summary": "Edits a version: languages, traits, label, state and schedule, access, attributes, text, segments and cover; a hidden version takes its cover, own access policy or state=published to restore it. Publication is durably accepted and remains pending while its media is processing. With revision, an edit of a version changed since is 409 conflict. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.",
         "parameters": [
           {
             "name": "id",
@@ -5495,6 +5495,7 @@
         "x-contentkit-module": "contents",
         "x-contentkit-auth": "public",
         "x-contentkit-errors": [
+          "conflict",
           "forbidden",
           "not_found"
         ],
@@ -16186,6 +16187,9 @@
             "items": {
               "$ref": "#/components/schemas/EntitiesText"
             }
+          },
+          "revision": {
+            "type": "integer"
           }
         }
       },
@@ -20329,6 +20333,9 @@
               "$ref": "#/components/schemas/VersionText"
             }
           },
+          "revision": {
+            "type": "integer"
+          },
           "viewer": {
             "$ref": "#/components/schemas/ViewerState"
           }
@@ -20395,6 +20402,9 @@
             }
           },
           "ordinal": {
+            "type": "integer"
+          },
+          "revision": {
             "type": "integer"
           },
           "cover": {

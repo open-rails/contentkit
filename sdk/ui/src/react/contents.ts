@@ -38,8 +38,11 @@ export interface UseContent {
   /** Creates the item as a draft; the hook then edits it. */
   create: (input: ContentInput) => Promise<Content>;
   update: (patch: ContentPatch) => Promise<Content>;
-  /** Sets the text in the hook's language; a body from the editor is stored with image references (storedBody). */
-  saveText: (text: VersionText) => Promise<Version>;
+  /**
+   * Sets the text in the hook's language; a body from the editor is stored with image references (storedBody).
+   * revision is the version's the edit was made against (default the loaded one's): a stale one is 409 conflict.
+   */
+  saveText: (text: VersionText, revision?: number) => Promise<Version>;
   /** Publishes now, or schedules for at. */
   publish: (at?: string) => Promise<Content>;
   unpublish: () => Promise<Content>;
@@ -223,10 +226,11 @@ export function useContent(
   );
   const update = useCallback((patch: ContentPatch) => run(() => client.contents.update(need(), patch)), [client, run, need]);
   const saveText = useCallback(
-    (text: VersionText) => run(() => client.contents.updateVersion(needVersion(), {
+    (text: VersionText, revision?: number) => run(() => client.contents.updateVersion(needVersion(), {
       text: { ...version?.text, [language]: text.body === undefined ? text : { ...text, body: storedBody(text.body) } },
+      revision: revision ?? version?.revision,
     })),
-    [client, run, needVersion, version?.text, language, storedBody],
+    [client, run, needVersion, version?.text, version?.revision, language, storedBody],
   );
   const publish = useCallback((at?: string) => run(() => client.contents.publish(need(), at)), [client, run, need]);
   const unpublish = useCallback(() => run(() => client.contents.unpublish(need())), [client, run, need]);

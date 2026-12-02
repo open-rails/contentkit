@@ -865,6 +865,7 @@ export interface EntityUpdate {
   avatar?: Avatar;
   names?: Name[];
   text?: EntitiesText[];
+  revision?: number;
 }
 
 export interface ErrorDetails {
@@ -2061,6 +2062,7 @@ export interface Version {
   segments: Segment[];
   decision: Decision;
   text?: Record<string, VersionText>;
+  revision?: number;
   viewer?: ViewerState;
 }
 
@@ -2076,6 +2078,7 @@ export interface VersionInput {
   text?: Record<string, VersionText>;
   segments?: SegmentInput[];
   ordinal?: number;
+  revision?: number;
   cover?: string;
   original_title?: string;
   original_language?: string;

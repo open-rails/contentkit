@@ -75,6 +75,22 @@ try {
     await rendered.getByText(body,{exact:true}).waitFor();
     assert.equal(await rendered.locator("img[onerror], b").count(),0,"a comment body became markup");
     assert.equal(await page.evaluate(()=>window.ckInjected),undefined,"a comment body ran script");
+  } else if(scenario==="CK-J29-S11") {
+    // A save sends the revision the edits were made against: another
+    // editor's change since is refused and shown, never overwritten.
+    const id=await page.evaluate(()=>window.critical.mountEntityEditor());
+    const alias=page.getByPlaceholder("Aliases, separated by commas",{exact:true});
+    await alias.waitFor();
+    await alias.fill("Browser alias");
+    await page.evaluate(id=>window.critical.renameElsewhere(id),id);
+    const answered=page.waitForResponse(r=>r.request().method()==="PATCH"&&r.url().endsWith(`/entities/${id}`));
+    await page.locator('[data-ckui="entity-save"] button').click();
+    const answer=await answered;
+    assert.equal(answer.status(),409,await answer.text());
+    await page.getByText("This was changed elsewhere.",{exact:false}).waitFor();
+    const names=await page.evaluate(id=>window.critical.entityNames(id),id);
+    assert.ok(names.includes("Elsewhere alias"),"the stale save overwrote the other editor's alias");
+    assert.ok(!names.includes("Browser alias"),"the stale save landed");
   } else if(scenario==="CK-J29-S02") {
     assert.match(await page.evaluate(()=>window.critical.binding()),/^[a-f0-9-]{36}$/);
   } else if(scenario==="CK-J29-S03") {
@@ -166,6 +182,21 @@ try {
     await page.waitForFunction(version=>{const el=document.querySelector("#version-reader");return el?.dataset.version===version&&el.dataset.loading==="false"&&el.textContent==="只有中文更新";},fixture.zhVersion);
     await page.evaluate(version=>window.critical.mountVersionReader(version),fixture.enVersion);
     await page.waitForFunction(version=>{const el=document.querySelector("#version-reader");return el?.dataset.version===version&&el.dataset.loading==="false"&&el.textContent==="English body only";},fixture.enVersion);
+  } else if(scenario==="CK-J29-S12") {
+    // A text save sends the revision its edits were made against: another
+    // editor's save since is refused and shown, never overwritten.
+    await page.evaluate(()=>window.critical.mountVersionEditor());
+    const title=page.getByRole("textbox",{name:"Title",exact:true});
+    await page.waitForFunction(()=>document.querySelector('[aria-label="Body"]')?.value==="English body only");
+    await title.fill("Stale English title");
+    await page.evaluate(version=>window.critical.editElsewhere(version),fixture.enVersion);
+    const answered=page.waitForResponse(r=>r.request().method()==="PATCH"&&r.url().includes(`/versions/${fixture.enVersion}`));
+    await page.getByRole("button",{name:"Save",exact:true}).first().click();
+    const answer=await answered;
+    assert.equal(answer.status(),409,await answer.text());
+    await page.getByText("This was changed elsewhere.",{exact:false}).first().waitFor();
+    const stored=await page.evaluate(fixture=>window.client.contents.getByVersion(fixture.enVersion,"en"),fixture);
+    assert.equal(stored.title,"Other editor's title","the stale save overwrote the other editor's text");
   } else throw Error(`unknown browser scenario ${scenario}`);
   receipts.push({scenario,status:"passed"});
   } finally {await context.close();}

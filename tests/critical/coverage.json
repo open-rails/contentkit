@@ -2806,6 +2806,30 @@
       ]
     },
     {
+      "id": "CK-J03-S75",
+      "journey": "CK-J03",
+      "behavior": "An entity or version edit naming a stale revision is refused (409 conflict) and changes nothing; editors read each version's revision",
+      "status": "verified",
+      "evidence": [
+        "Two editors read a tag and an article's version at one revision; the first edit lands and advances the revision, the second, sent with the read revision, answers 409 conflict and leaves the first editor's names and title in place."
+      ],
+      "cases": [
+        "TestStaleEditsAreRefused/CK-J03-S75_stale_entity_and_version_edits_are_refused"
+      ]
+    },
+    {
+      "id": "CK-J03-S76",
+      "journey": "CK-J03",
+      "behavior": "Release bookkeeping is not an edit: a version's first release and its withdrawal leave the item's and version's revisions as editors read them",
+      "status": "verified",
+      "evidence": [
+        "An editor reads an article's revisions from its publish answer; after the release completes, a version edit and a content edit sent with those revisions both land; after an unpublish's withdrawal completes, a version edit at the unpublish answer's revision lands."
+      ],
+      "cases": [
+        "TestStaleEditsAreRefused/CK-J03-S76_release_bookkeeping_is_not_an_edit"
+      ]
+    },
+    {
       "id": "CK-J30-S01",
       "journey": "CK-J30",
       "behavior": "Only predefined-choice polls accept creation, import and votes; choices lock after voting while scope, closure, final-vote and erasure counts remain correct; a deleted poll keeps no votes",
@@ -2894,6 +2918,30 @@
       ],
       "evidence": [
         "Reviewed actual shipped UI browser journey creates English and Chinese editions, switches and edits Chinese, verifies English unchanged and both choices retained. Final runtime evidence remains required."
+      ]
+    },
+    {
+      "id": "CK-J29-S11",
+      "journey": "CK-J29",
+      "behavior": "The shipped entity editor saves with the revision its edits were made against and shows a conflict instead of overwriting another editor's change",
+      "status": "verified",
+      "evidence": [
+        "In a real browser over the real server, a tag's editor has an unsaved alias when another session saves a different alias; Save is answered 409, the editor shows the conflict message, and the server keeps the other alias without the stale one."
+      ],
+      "cases": [
+        "TestShippedBrowserClient/CK-J29-S11"
+      ]
+    },
+    {
+      "id": "CK-J29-S12",
+      "journey": "CK-J29",
+      "behavior": "The shipped content editor saves text with the revision its edits were made against and shows a conflict instead of overwriting another editor's save",
+      "status": "verified",
+      "evidence": [
+        "In a real browser over the real server, the editor holds an unsaved English title when another session saves that edition's text; Save is answered 409, the conflict message shows, and the server keeps the other session's title."
+      ],
+      "cases": [
+        "TestShippedVersionContentBrowser/CK-J29-S12"
       ]
     },
     {
