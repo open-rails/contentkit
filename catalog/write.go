@@ -77,12 +77,10 @@ type Publish struct {
 	At        *time.Time
 }
 
-// VersionPut creates (VersionID "") or edits a version.
+// VersionPut creates a version of ContentID, or edits VersionID: a version
+// is named by its own id alone, so an edit names no content.
 type VersionPut struct {
 	ContentID string
 	VersionID string
 	VersionInput
 }
-
-// VersionKey names one version.
-type VersionKey struct{ ContentID, VersionID string }

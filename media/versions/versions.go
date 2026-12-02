@@ -1,6 +1,7 @@
 // Package versions publishes content versions and binds their optional media.
-// A kind's media items are its versions, {kind, content, version}; a content has none of
-// its own. This package answers media's
+// A kind's media items are its versions, {kind, version id}: a version is
+// named by its own id and a content has no item of its own. This package
+// answers media's
 // hooks from the content model (who uploads, who reads, the facts a
 // version's media yields), records immutable ready-file snapshots for viewers
 // (chapter metadata, signed previews and playback), and serves the reader plan,

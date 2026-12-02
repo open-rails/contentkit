@@ -90,7 +90,7 @@ func TestMediaSSEUpload(t *testing.T) {
 	archivePath := filepath.Join(t.TempDir(), "Progress_25_pages.zip")
 	must(t, os.WriteFile(archivePath, archive, 0600))
 
-	observed := make(chan media.RefBody, 1)
+	observed := make(chan versionRef, 1)
 	checked := make(chan struct{})
 	base, err := url.Parse(m.app.server.URL)
 	must(t, err)
@@ -114,7 +114,7 @@ func TestMediaSSEUpload(t *testing.T) {
 		_ = json.NewEncoder(out).Encode(map[string]string{"token": short})
 	})
 	mux.HandleFunc("/fixture/ref", func(out http.ResponseWriter, r *http.Request) {
-		var ref media.RefBody
+		var ref versionRef
 		if r.Method != http.MethodPost || json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&ref) != nil || ref.Kind != "gallery" || ref.ID == "" || ref.Version == "" {
 			http.Error(out, "invalid fixture ref", 400)
 			return
@@ -151,7 +151,7 @@ func TestMediaSSEUpload(t *testing.T) {
 	must(t, command.Start())
 	browserDone := make(chan error, 1)
 	go func() { browserDone <- command.Wait() }()
-	var ref media.RefBody
+	var ref versionRef
 	select {
 	case ref = <-observed:
 	case err := <-browserDone:
@@ -166,11 +166,11 @@ func TestMediaSSEUpload(t *testing.T) {
 	case <-browserContext.Done():
 		t.Fatal("real ZIP never reached its ninth page")
 	}
-	first := watchMediaSnapshot(t, client, ref, "")
+	first := watchMediaSnapshot(t, client, ref.Media(), "")
 	if first.Read.Status.Archives.Pages == nil || first.Read.Status.Archives.Pages.Completed != 8 || first.Read.Status.Archives.Pages.Total != 25 || first.Read.Status.State != media.StateProcessing {
 		t.Fatalf("partial SSE disagrees with real extraction: %+v", first.Read.Status)
 	}
-	reconnected := watchMediaSnapshot(t, client, ref, first.Cursor)
+	reconnected := watchMediaSnapshot(t, client, ref.Media(), first.Cursor)
 	if reconnected.Read.Status.Archives.Pages.Completed != 8 {
 		t.Fatalf("reconnect lost durable progress: %+v", reconnected.Read.Status)
 	}
@@ -178,7 +178,7 @@ func TestMediaSSEUpload(t *testing.T) {
 		t.Run("SSE_refuses_"+name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			err := m.app.client(credential).WatchMedia(ctx, ref, "", func(ck.MediaProgress) error {
+			err := m.app.client(credential).WatchMedia(ctx, ref.Media(), "", func(ck.MediaProgress) error {
 				t.Error("unauthorized stream disclosed a snapshot")
 				return errors.New("unexpected snapshot")
 			})
@@ -192,7 +192,7 @@ func TestMediaSSEUpload(t *testing.T) {
 	// A signed thumbnail is readable over the actual gateway, independently
 	// of the browser's rendering assertions below.
 	waitForWithin(t, 15*time.Second, func() bool {
-		read, err := client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true})
+		read, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
 		must(t, err)
 		for _, file := range read.Files {
 			if file.Path == "thumbs/001.webp" && file.URL != "" {
@@ -229,7 +229,7 @@ func TestMediaSSEUpload(t *testing.T) {
 		must(t, err)
 		return len(jobs.Jobs) == 0
 	})
-	final := watchMediaSnapshot(t, client, ref, first.Cursor)
+	final := watchMediaSnapshot(t, client, ref.Media(), first.Cursor)
 	if final.Read.Status.State != media.StateReady || final.Read.Status.Archives.Pages.Completed != 25 {
 		t.Fatalf("completed stream disagrees with browser: %+v", final.Read.Status)
 	}
@@ -242,7 +242,7 @@ func TestMediaSSEUpload(t *testing.T) {
 		before := m.clock.now()
 		m.clock.set(before.Add(91 * 24 * time.Hour))
 		defer m.clock.set(before)
-		resync := watchMediaSnapshot(t, client, ref, first.Cursor, "resync")
+		resync := watchMediaSnapshot(t, client, ref.Media(), first.Cursor, "resync")
 		if resync.Read.Status.State != media.StateReady || resync.Read.Status.Archives.Pages.Completed != 25 {
 			t.Fatalf("retention resync lost current media: %+v", resync.Read.Status)
 		}
@@ -254,7 +254,7 @@ func TestMediaSSEUpload(t *testing.T) {
 		var callbacks atomic.Int32
 		stop := errors.New("observed later processing event")
 		go func() {
-			done <- client.WatchMedia(ctx, ref, final.Cursor, func(update ck.MediaProgress) error {
+			done <- client.WatchMedia(ctx, ref.Media(), final.Cursor, func(update ck.MediaProgress) error {
 				if update.Read == nil {
 					return nil
 				}
@@ -278,7 +278,7 @@ func TestMediaSSEUpload(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("stream produced no initial snapshot")
 		}
-		_, err := client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpRename, Path: "pages/001.png", To: "pages/001-renamed.png"}}})
+		_, err := client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpRename, Path: "pages/001.png", To: "pages/001-renamed.png"}}})
 		must(t, err)
 		// Confirm the real producer has committed a later fact while the first
 		// callback remains held. This read neither ACKs nor manufactures events.
@@ -301,7 +301,7 @@ func TestMediaSSEUpload(t *testing.T) {
 		}
 		cancelled, stopCancelled := context.WithCancel(t.Context())
 		defer stopCancelled()
-		err = client.WatchMedia(cancelled, ref, "", func(update ck.MediaProgress) error {
+		err = client.WatchMedia(cancelled, ref.Media(), "", func(update ck.MediaProgress) error {
 			if update.Read != nil {
 				stopCancelled()
 			}
@@ -317,7 +317,7 @@ func TestMediaSSEUpload(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		defer cancel()
 		observations := 0
-		err = m.app.client(short).WatchMedia(ctx, ref, "", func(update ck.MediaProgress) error {
+		err = m.app.client(short).WatchMedia(ctx, ref.Media(), "", func(update ck.MediaProgress) error {
 			if update.Read != nil {
 				observations++
 			}
@@ -337,7 +337,7 @@ func TestMediaSSEUpload(t *testing.T) {
 		done := make(chan error, 1)
 		var callbacks atomic.Int32
 		go func() {
-			done <- m.app.client(observerToken).WatchMedia(ctx, ref, "", func(update ck.MediaProgress) error {
+			done <- m.app.client(observerToken).WatchMedia(ctx, ref.Media(), "", func(update ck.MediaProgress) error {
 				if update.Read != nil && callbacks.Add(1) == 1 {
 					first <- struct{}{}
 				}

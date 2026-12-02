@@ -72,15 +72,14 @@ export interface Config {
 // The content kinds (kinds.json): their media lives in their versions' items.
 export const VERSIONED: ReadonlySet<string> = new Set(["gallery", "video", "album", "abr", "watch", "comic", "note", "channel", "file", "blog", "movie"]);
 
-/** The item an item's uploads go to: its version, for a content kind. */
-export function mediaRef(it: { kind: string; id: string; version?: string }): { kind: string; id: string; version?: string } {
-  return VERSIONED.has(it.kind) && it.version ? { kind: it.kind, id: it.id, version: it.version } : { kind: it.kind, id: it.id };
+/** The media item an item's uploads go to: for a content kind, its version's, named by the version's id. */
+export function mediaRef(it: { kind: string; id: string; version?: string }): { kind: string; id: string } {
+  return { kind: it.kind, id: VERSIONED.has(it.kind) && it.version ? it.version : it.id };
 }
 
-/** An item as a demo page's query parameter: "{id}" or, for a version's media, "{id}~{version}". */
+/** An item as a demo page's query parameter: its media item's id. */
 export function itemParam(it: { kind: string; id: string; version?: string }): string {
-  const ref = mediaRef(it);
-  return ref.version ? `${ref.id}~${ref.version}` : ref.id;
+  return mediaRef(it).id;
 }
 
 export class Harness {
@@ -120,16 +119,15 @@ export class Harness {
   }
 
   /** The stored bytes of an item's file (by path or upload stem) or public name; null when absent. */
-  async object(ref: { kind: string; id: string; version?: string }, name: string, at: "path" | "public" = "path"): Promise<{ size: number; sha256: string } | null> {
+  async object(ref: { kind: string; id: string }, name: string, at: "path" | "public" = "path"): Promise<{ size: number; sha256: string } | null> {
     const q = new URLSearchParams({ kind: ref.kind, id: ref.id, [at]: name });
-    if (ref.version) q.set("version", ref.version);
     const res = await fetch(`${this.origin}/__test/object?${q}`);
     return res.ok ? res.json() : null;
   }
 
-  /** A version's publication jobs, its publications and its item's files, for a failing wait. */
-  publication(ref: { kind: string; id: string; version: string }): Promise<unknown> {
-    return this.call("GET", `/publication?${new URLSearchParams(ref)}`);
+  /** A version's publication jobs and its item's files, for a failing wait; ref is its media item (the version's id). */
+  publication(ref: { kind: string; id: string }): Promise<unknown> {
+    return this.call("GET", `/publication?${new URLSearchParams({ kind: ref.kind, id: ref.id })}`);
   }
 
   faults(rules: Fault[]): Promise<(Fault & { id: number; hits: number })[]> {

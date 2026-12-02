@@ -52,7 +52,7 @@ func (s *Service) applyCover(ctx context.Context, k *mediastore.RegisteredKind, 
 	case auto != nil && sameBlob(auto.Blob, page.Blob):
 		return nil
 	default:
-		ops = []media.Op{{Op: media.OpCopy, From: &media.CopyFrom{ID: t.Content, Version: t.Version, Path: page.Path}, To: coverTo(k, cover.From, auto),
+		ops = []media.Op{{Op: media.OpCopy, From: &media.CopyFrom{ID: t.Version, Path: page.Path}, To: coverTo(k, cover.From, auto),
 			Meta: map[string]any{media.MetaAutoCover: true}}}
 	}
 	_, err = s.m.Uploads.Commit(ctx, system, ref, uuidv7.NewString(), ops)

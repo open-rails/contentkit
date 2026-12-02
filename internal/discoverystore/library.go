@@ -14,9 +14,9 @@ import (
 	"github.com/open-rails/contentkit/kinds"
 )
 
-// Library lists the editions actor holds an exact version key of: the
-// keys under the tenant's content prefix, from the request's one billing
-// read. Deleted content is listed too, as purchase history, within the
+// Library lists the editions actor holds a version key of, grouped by their
+// content: the keys under the tenant's content prefix, from the request's one
+// billing read. Deleted content is listed too, as purchase history, within the
 // current domain's hard visibility boundary; it is not readable.
 func (s *Service) Library(ctx context.Context, actor access.Actor, q discovery.LibraryQuery) (discovery.LibraryPage, error) {
 	if q.Limit <= 0 {
@@ -27,16 +27,9 @@ func (s *Service) Library(ctx context.Context, actor access.Actor, q discovery.L
 	if err != nil {
 		return discovery.LibraryPage{}, err
 	}
-	versions := map[string][]string{}
-	for v, c := range f.Versions() {
-		versions[c] = append(versions[c], v)
-	}
-	ids := make([]string, 0, len(versions))
-	for c := range versions {
-		ids = append(ids, c)
-	}
+	held := f.Versions()
 	page := discovery.LibraryPage{Items: []discovery.LibraryItem{}, Complete: f.Complete()}
-	if len(ids) == 0 {
+	if len(held) == 0 {
 		return page, nil
 	}
 	policies, err := s.libraryDomain(ctx)
@@ -60,22 +53,14 @@ func (s *Service) Library(ctx context.Context, actor access.Actor, q discovery.L
 	for k, v := range more {
 		args[k] = v
 	}
-	versionIDs := []string{}
-	versionParents := []string{}
-	for parent, ids := range versions {
-		versionIDs = append(versionIDs, ids...)
-		for range ids {
-			versionParents = append(versionParents, parent)
-		}
-	}
 	editionTitles := []string{}
 	for name, kind := range s.o.Kinds.Kinds {
 		if kind.TitlePolicy == kinds.TitleOriginalAndVersion {
 			editionTitles = append(editionTitles, name)
 		}
 	}
-	args["tenant"], args["ids"], args["language"], args["languages"], args["cursor"], args["limit"] = s.o.Tenant, ids, q.Language, s.o.Kinds.Languages, q.Cursor, q.Limit+1
-	args["versions"], args["version_parents"], args["edition_titles"] = versionIDs, versionParents, editionTitles
+	args["tenant"], args["language"], args["languages"], args["cursor"], args["limit"] = s.o.Tenant, q.Language, s.o.Kinds.Languages, q.Cursor, q.Limit+1
+	args["versions"], args["edition_titles"] = held, editionTitles
 	args["now"] = s.o.Now()
 	// Eligibility is evaluated for each granted version. An unowned sibling
 	// may never qualify the parent and reveal a blocked purchased edition.
@@ -94,15 +79,14 @@ func (s *Service) Library(ctx context.Context, actor access.Actor, q discovery.L
   LEFT JOIN `+s.t.facets+` f ON f.tenant_id=v.tenant_id AND f.version_id=v.id
   LEFT JOIN LATERAL (SELECT coalesce(nullif(title,''),CASE WHEN c.kind=ANY(@edition_titles::text[]) THEN nullif(v.original_title,'') END,'') title,language FROM `+s.t.versionText+` x WHERE x.tenant_id=v.tenant_id AND x.version_id=v.id
    ORDER BY x.language=@language DESC,array_position(v.languages,x.language),array_position(@languages::text[],x.language),x.language LIMIT 1) vt ON true
-  WHERE v.tenant_id=c.tenant_id AND v.content_id=c.id
-   AND EXISTS (SELECT 1 FROM unnest(@versions::text[], @version_parents::text[]) held(version_id, content_id)
-    WHERE held.version_id=v.id AND held.content_id=c.id)
+  WHERE v.tenant_id=c.tenant_id AND v.content_id=c.id AND v.id=ANY(@versions::text[])
    AND `+edition.Open("f", "@now::timestamptz")+`
    AND `+scope+`
   HAVING count(*)>0
  ) ed ON true
 
- WHERE c.tenant_id=@tenant AND c.id=ANY(@ids::text[]) AND (@cursor='' OR c.id<@cursor)
+ WHERE c.tenant_id=@tenant AND (@cursor='' OR c.id<@cursor)
+  AND c.id IN (SELECT h.content_id FROM `+s.t.versions+` h WHERE h.tenant_id=@tenant AND h.id=ANY(@versions::text[]))
  ORDER BY c.id DESC LIMIT @limit`, args)
 	if err != nil {
 		return discovery.LibraryPage{}, err

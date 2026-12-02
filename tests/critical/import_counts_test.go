@@ -68,7 +68,7 @@ CREATE TRIGGER critical_live_reply BEFORE INSERT ON %s.content_comments FOR EACH
 			}
 			live := make(chan error, 1)
 			go func() {
-				_, err := a.client(token).PostContentComments(ctx, item.ID, content.CommentInput{Body: "Concurrent live reply", ReplyToID: parent.ID}, ck.PostContentCommentsQuery{})
+				_, err := a.client(token).PostContentComments(ctx, item.ID, content.CommentInput{Body: "Concurrent live reply", ReplyToID: parent.ID})
 				live <- err
 			}()
 			livePID := blockedBy(holder.Conn().PgConn().PID())
@@ -272,7 +272,7 @@ CREATE TRIGGER critical_import_recount BEFORE UPDATE OF reply_count ON %s.conten
 			}
 			importPID := blockedBy(holder.Conn().PgConn().PID())
 			go func() {
-				_, err := a.client(token).PostContentComments(ctx, item.ID, content.CommentInput{Body: "Live reply after import", ReplyToID: parent.ID}, ck.PostContentCommentsQuery{})
+				_, err := a.client(token).PostContentComments(ctx, item.ID, content.CommentInput{Body: "Live reply after import", ReplyToID: parent.ID})
 				live <- err
 			}()
 			blockedBy(importPID)

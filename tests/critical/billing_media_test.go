@@ -37,16 +37,16 @@ func TestCommerceMediaGrantRevocation(t *testing.T) {
 	})
 	admin := a.engine.Client()
 	ref := galleryRef(t, admin, "Paid gallery")
-	_, err := admin.PatchContentVersion(t.Context(), ref.ID, ref.Version, catalog.VersionInput{Access: &access.Rule{Level: access.PPV}})
+	_, err := admin.PatchVersion(t.Context(), ref.Version, catalog.VersionInput{Access: &access.Rule{Level: access.PPV}})
 	must(t, err)
 	payload := imageBytes(t)
-	_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(payload)}})
+	_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(payload)}})
 	must(t, err)
-	awaitMediaReady(t, admin, ref)
+	awaitMediaReady(t, admin, ref.Media())
 	_, err = admin.PostContentPublish(t.Context(), ref.ID, catalog.PublishInput{})
 	must(t, err)
 	awaitEditionPublication(t, a, admin, ref.ID, ref.Version)
-	key, err := access.VersionKey(a.cfg.Scope.AppID.String(), ref.ID, ref.Version)
+	key, err := access.VersionKey(a.cfg.Scope.AppID.String(), ref.Version)
 	must(t, err)
 	product, err := b.merchant.CreateProduct(t.Context(), billing.CreateProductParams{Key: "paid-gallery", DisplayName: "Paid gallery", Entitlements: []string{key.String()}})
 	must(t, err)
@@ -55,7 +55,7 @@ func TestCommerceMediaGrantRevocation(t *testing.T) {
 		must(t, err)
 		registry, err := mediastore.NewRegistry(config, mediastore.Hooks{})
 		must(t, err)
-		target, err := registry.VersionRef(ref.Kind, ref.ID, ref.Version)
+		target, err := registry.Ref(ref.Kind, ref.Version)
 		must(t, err)
 		item, err := registry.Item(target)
 		must(t, err)
@@ -102,7 +102,7 @@ func TestCommerceMediaGrantRevocation(t *testing.T) {
 				client := a.client(credential)
 				var download versions.FileDownload
 				waitFor(t, func() bool {
-					reply, err := client.GetContentVersionDownload(t.Context(), ref.ID, ref.Version)
+					reply, err := client.GetVersionDownload(t.Context(), ref.Version)
 					must(t, err)
 					if reply.Status == 202 {
 						return false
@@ -110,13 +110,13 @@ func TestCommerceMediaGrantRevocation(t *testing.T) {
 					must(t, reply.Decode(&download))
 					return download.URL != ""
 				})
-				read, err := client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+				read, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 				must(t, err)
 				if len(read.Files) != 1 || read.Files[0].URL == "" {
 					t.Fatalf("paid reader did not receive actual rendition: %+v", read)
 				}
 				assertDownloadSourceUnserved(read.Files[0].URL)
-				base, err := url.Parse(fmt.Sprintf("%s/content/v1/contents/%s/versions/%s/download", a.server.URL, ref.ID, ref.Version))
+				base, err := url.Parse(fmt.Sprintf("%s/content/v1/versions/%s/download", a.server.URL, ref.Version))
 				must(t, err)
 				relative, err := url.Parse(download.URL)
 				must(t, err)
@@ -140,12 +140,12 @@ func TestCommerceMediaGrantRevocation(t *testing.T) {
 					b.clock.Advance(grants[0].EndsAt.Sub(b.clock.Now()))
 					w.clock.set(*grants[0].EndsAt)
 				}
-				read, err = client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+				read, err = client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 				must(t, err)
 				if len(read.Files) != 0 {
 					t.Fatalf("ended entitlement still issued private media: %+v", read.Files)
 				}
-				_, err = client.GetContentVersionDownload(t.Context(), ref.ID, ref.Version)
+				_, err = client.GetVersionDownload(t.Context(), ref.Version)
 				requireError(t, err, 403, "forbidden")
 				response, err = http.Get(archiveURL)
 				must(t, err)
@@ -160,7 +160,7 @@ func TestCommerceMediaGrantRevocation(t *testing.T) {
 		ref := galleryRef(t, admin, "Timed chapters")
 		base := b.clock.Now()
 		chapterAt, publicAt := base.Add(time.Hour), base.Add(2*time.Hour)
-		_, err := admin.PatchContentVersion(t.Context(), ref.ID, ref.Version, catalog.VersionInput{Access: &access.Rule{Level: access.TierLevel, Tiers: []string{"gold"}, Releases: []access.Release{{At: publicAt, Level: access.Public}}}})
+		_, err := admin.PatchVersion(t.Context(), ref.Version, catalog.VersionInput{Access: &access.Rule{Level: access.TierLevel, Tiers: []string{"gold"}, Releases: []access.Release{{At: publicAt, Level: access.Public}}}})
 		must(t, err)
 		secondImage := image.NewNRGBA(image.Rect(0, 0, 80, 60))
 		for y := 0; y < 60; y++ {
@@ -170,13 +170,13 @@ func TestCommerceMediaGrantRevocation(t *testing.T) {
 		}
 		var secondPayload bytes.Buffer
 		must(t, png.Encode(&secondPayload, secondImage))
-		_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{
+		_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{
 			{Path: "pages/first.png", Type: "image/png", Body: bytes.NewReader(payload)},
 			{Path: "pages/second.png", Type: "image/png", Body: bytes.NewReader(secondPayload.Bytes())},
 		})
 		must(t, err)
-		awaitMediaReady(t, admin, ref)
-		_, err = admin.PutContentVersionSegments(t.Context(), ref.ID, ref.Version, catalog.SegmentsInput{Segments: []catalog.SegmentInput{{Position: 0, Title: "Available chapter", StartPage: "pages/first.png"}, {Position: 1, Title: "Later chapter", StartPage: "pages/second.png", ReleaseAt: &chapterAt}}})
+		awaitMediaReady(t, admin, ref.Media())
+		_, err = admin.PutVersionSegments(t.Context(), ref.Version, catalog.SegmentsInput{Segments: []catalog.SegmentInput{{Position: 0, Title: "Available chapter", StartPage: "pages/first.png"}, {Position: 1, Title: "Later chapter", StartPage: "pages/second.png", ReleaseAt: &chapterAt}}})
 		must(t, err)
 		_, err = admin.PostContentPublish(t.Context(), ref.ID, catalog.PublishInput{})
 		must(t, err)
@@ -193,7 +193,7 @@ func TestCommerceMediaGrantRevocation(t *testing.T) {
 		reader, anonymous := a.client(credential), a.client("")
 		setTime := func(at time.Time) { b.clock.Advance(at.Sub(b.clock.Now())); w.clock.set(at) }
 		assertFiles := func(client *ck.Client, count int) {
-			read, err := client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+			read, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 			must(t, err)
 			if len(read.Files) != count || read.Total != count {
 				t.Fatalf("timed reader got %d files/total%d, expected%d", len(read.Files), read.Total, count)
@@ -203,7 +203,7 @@ func TestCommerceMediaGrantRevocation(t *testing.T) {
 			deadline := time.Now().Add(45 * time.Second)
 			for time.Now().Before(deadline) {
 				wakeDuePublicationJobs(t, a)
-				read, err := client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+				read, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 				if err == nil && len(read.Files) == count && read.Total == count {
 					return
 				}
@@ -211,10 +211,10 @@ func TestCommerceMediaGrantRevocation(t *testing.T) {
 			}
 			assertFiles(client, count)
 		}
-		archive := func(client *ck.Client, want int) ck.GetContentVersionArchiveQuery {
+		archive := func(client *ck.Client, want int) ck.GetVersionArchiveQuery {
 			var grant versions.FileDownload
 			waitFor(t, func() bool {
-				response, err := client.GetContentVersionDownload(t.Context(), ref.ID, ref.Version)
+				response, err := client.GetVersionDownload(t.Context(), ref.Version)
 				must(t, err)
 				if response.Status == 202 {
 					return false
@@ -225,8 +225,8 @@ func TestCommerceMediaGrantRevocation(t *testing.T) {
 			u, err := url.Parse(grant.URL)
 			must(t, err)
 			q := u.Query()
-			query := ck.GetContentVersionArchiveQuery{For: q.Get("for"), Account: q.Get("account"), AccountSet: q.Get("account_set"), Kind: q.Get("kind"), Editor: q.Get("editor"), Claims: q.Get("claims"), Mark: q.Get("mark"), Name: q.Get("name"), Revision: q.Get("revision"), Pages: q.Get("pages"), Ticket: q.Get("ticket")}
-			response, err := client.GetContentVersionArchive(t.Context(), ref.ID, ref.Version, query)
+			query := ck.GetVersionArchiveQuery{For: q.Get("for"), Account: q.Get("account"), AccountSet: q.Get("account_set"), Kind: q.Get("kind"), Editor: q.Get("editor"), Claims: q.Get("claims"), Mark: q.Get("mark"), Name: q.Get("name"), Revision: q.Get("revision"), Pages: q.Get("pages"), Ticket: q.Get("ticket")}
+			response, err := client.GetVersionArchive(t.Context(), ref.Version, query)
 			must(t, err)
 			zipFile, err := zip.NewReader(bytes.NewReader(response.Body), int64(len(response.Body)))
 			must(t, err)
@@ -242,7 +242,7 @@ func TestCommerceMediaGrantRevocation(t *testing.T) {
 		assertFiles(anonymous, 0)
 		firstTicket := archive(reader, 1)
 		firstTicket.Pages = "2"
-		_, err = reader.GetContentVersionArchive(t.Context(), ref.ID, ref.Version, firstTicket)
+		_, err = reader.GetVersionArchive(t.Context(), ref.Version, firstTicket)
 		requireError(t, err, 404, "not_found")
 		setTime(chapterAt)
 		assertFiles(reader, 1) // time alone does not promote prepared files

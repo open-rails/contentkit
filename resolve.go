@@ -64,10 +64,9 @@ func (m siteMedia) CanUpload(ctx context.Context, actor access.Actor, t media.Up
 	return media.UploadGrant{Allowed: ok}, err
 }
 
-// site reports a site image item: one id, no version, in the site's own
-// namespace.
+// site reports a site image item in the site's own namespace.
 func (m siteMedia) site(ref contentref.ContentRef) bool {
-	return ref.ContentKind != pollFolder && ref.ContentVersionID == nil && ref.TenantID == m.e.media.reg.Namespace()
+	return ref.ContentKind != pollFolder && ref.TenantID == m.e.media.reg.Namespace()
 }
 
 func (m siteMedia) writer(ctx context.Context, actor access.Actor) (bool, error) {

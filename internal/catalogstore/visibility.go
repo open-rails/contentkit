@@ -468,7 +468,7 @@ func (v *Viewer) decide(ctx context.Context, ids []string, every bool) (map[stri
 	}
 	items := make([]access.Item, 0, len(live))
 	for _, r := range live {
-		items = append(items, access.Item{Content: r.contentID, Version: r.versionID, Rule: r.rule})
+		items = append(items, access.Item{Version: r.versionID, Rule: r.rule})
 	}
 	ds, err := v.gateDecide(ctx, items)
 	if err != nil {

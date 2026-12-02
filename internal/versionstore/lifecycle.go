@@ -25,7 +25,7 @@ func (s *Service) DeleteTx(ctx context.Context, tx pgx.Tx, targets []versions.Ta
 	}
 	_, err := tx.Exec(ctx, `UPDATE `+s.t.versions+` v SET purge_claimed_at = coalesce(v.purge_claimed_at, now())
 FROM (SELECT v.id FROM `+s.t.versions+` v JOIN unnest($2::text[], $3::text[]) AS t(content, version)
- ON v.content_id = t.content AND (t.version = '' OR v.id = t.version) WHERE v.tenant_id = $1 ORDER BY v.id FOR UPDATE OF v) claimed
+ ON v.id = t.version OR t.version = '' AND v.content_id = t.content WHERE v.tenant_id = $1 ORDER BY v.id FOR UPDATE OF v) claimed
 WHERE v.tenant_id = $1 AND v.id = claimed.id`, s.o.Tenant, contents, ids)
 	return err
 }
@@ -76,7 +76,7 @@ func (s *Service) CheckRestorableTx(ctx context.Context, tx pgx.Tx, targets []ve
 	}
 	var claimed bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM `+s.t.versions+` v JOIN unnest($2::text[], $3::text[]) AS t(content, version)
- ON v.content_id = t.content AND (t.version = '' OR v.id = t.version) WHERE v.tenant_id = $1 AND v.purge_claimed_at IS NOT NULL)`,
+ ON v.id = t.version OR t.version = '' AND v.content_id = t.content WHERE v.tenant_id = $1 AND v.purge_claimed_at IS NOT NULL)`,
 		s.o.Tenant, contents, vers).Scan(&claimed); err != nil {
 		return err
 	}
@@ -110,8 +110,8 @@ func (s *Service) itemRefs(ctx context.Context, q querier, targets []versions.Ta
 		contents[i], vers[i] = t.Content, t.Version
 	}
 	rows, err := q.Query(ctx, `SELECT c.kind, c.id, v.id FROM unnest($2::text[], $3::text[]) AS t(content, version)
-JOIN `+s.t.items+` c ON c.tenant_id = $1 AND c.id = t.content
-JOIN `+s.t.versions+` v ON v.tenant_id = $1 AND v.content_id = c.id AND (t.version = '' OR v.id = t.version)`, s.o.Tenant, contents, vers)
+JOIN `+s.t.versions+` v ON v.tenant_id = $1 AND (v.id = t.version OR t.version = '' AND v.content_id = t.content)
+JOIN `+s.t.items+` c ON c.tenant_id = $1 AND c.id = v.content_id`, s.o.Tenant, contents, vers)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -120,7 +120,7 @@ JOIN `+s.t.versions+` v ON v.tenant_id = $1 AND v.content_id = c.id AND (t.versi
 	byKind := map[string][]string{}
 	seen := map[contentref.ContentKey]bool{}
 	add := func(kind, id, version string) {
-		ref, err := s.reg.VersionRef(kind, id, version)
+		ref, err := s.reg.Ref(kind, version)
 		if err == nil && !seen[ref.Key()] {
 			seen[ref.Key()] = true
 			refs = append(refs, ref)

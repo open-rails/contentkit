@@ -137,7 +137,7 @@ window.critical = {
   async cancellation() {return window.cancelled;},
   async imageUpload() {
     const created=await client.contents.create({kind:"gallery",versions:[{languages:["en"],text:{en:{title:"Browser accepted draft"}}}]});
-    const ref={kind:"gallery",id:created.id,version:created.versions[0].id};
+    const ref={kind:"gallery",id:created.versions[0].id};
     const blob=await (await fetch("/fixture.png")).blob();
     await client.media.put(new File([blob],"one.png",{type:"image/png"}),{ref,path:"pages/one.png",timeout:20000});
     const read=await client.media.read(ref,{editor:true});
@@ -150,7 +150,7 @@ window.critical = {
     try {await anonymous.favorites.mine();throw Error("anonymous private listing accepted");}
     catch(error) {if(error.status!==401||error.code!=="unauthorized"||!error.refusal)throw error;}
     const created=await client.contents.create({kind:"gallery",versions:[{languages:["en"],text:{en:{title:"Typed upload refusal"}}}]});
-    try {await client.media.api.presign({ref:{kind:"gallery",id:created.id,version:created.versions[0].id},path:"pages/large.png",type:"image/png",size:2097152,sha256:"ab".repeat(32)});throw Error("oversize upload accepted");}
+    try {await client.media.api.presign({ref:{kind:"gallery",id:created.versions[0].id},path:"pages/large.png",type:"image/png",size:2097152,sha256:"ab".repeat(32)});throw Error("oversize upload accepted");}
     catch(error) {if(error.status!==413||error.code!=="too_large"||error.transient||!error.refusal)throw error;return {status:error.status,code:error.code,details:error.details};}
   },
 };

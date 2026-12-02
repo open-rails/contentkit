@@ -216,7 +216,7 @@ func banRoutes() []httpapi.Route[*Runtime] {
 		out = append(out, httpapi.Route[*Runtime]{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/" + string(typ) + "/{id}/can-comment", Resource: "bans", Auth: httpapi.Public,
 			Doc:       "Whether the caller may comment on " + targetNoun(typ) + ", the ban that stops it, and the authoritative visible top-level comment count. Counts include tombstones and the author's held/rejected rows; omitted when comments are hidden or locked.",
 			Query:     targetQuery(typ, httpapi.Text("language", "only this language's thread; all languages by default")),
-			Responses: []httpapi.Reply{httpapi.OK(content.CommentStanding{})}, Errors: []string{content.CodeNotFound}},
+			Responses: []httpapi.Reply{httpapi.OK(content.CommentStanding{})}, Errors: targetErrors(typ, content.CodeNotFound)},
 			Serve: func(rt *Runtime) http.HandlerFunc { return rt.targetHandler(typ, rt.handleCanComment) }})
 	}
 	return out

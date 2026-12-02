@@ -46,7 +46,7 @@ func TestVideoPosterPickerBrowser(t *testing.T) {
 	admin := f.app.engine.Client()
 	item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "clip", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Poster from another clip"}}}}})
 	must(t, err)
-	other := media.RefBody{Kind: "clip", ID: item.ID, Version: item.Versions[0].ID}
+	other := versionRef{Kind: "clip", ID: item.ID, Version: item.Versions[0].ID}
 	app, err := url.Parse(f.app.server.URL)
 	must(t, err)
 	gateway, err := url.Parse(f.storage.gateway.URL)
@@ -82,15 +82,15 @@ func TestVideoPosterPickerBrowser(t *testing.T) {
 		t.Fatalf("browser did not complete the picker journey: %s", output.String())
 	}
 	// The worker grabbed both from the source, as the browser chose them.
-	own := awaitPoster(t, admin, f.Ref)
+	own := awaitPoster(t, admin, f.Ref.Media())
 	if own.Frame == nil || own.Frame.T != 1.625 || own.Frame.From != nil || own.Edit == nil || own.Edit.Crop == nil || own.W != 256 || own.H != 144 {
 		t.Fatalf("own poster: %+v frame %+v edit %+v", own, own.Frame, own.Edit)
 	}
 	if c := own.Edit.Crop; c.W >= 256 || c.X+c.W > 256 || c.Y+c.H > 144 || c.W*9 < c.H*16-16 || c.W*9 > c.H*16+16 {
 		t.Fatalf("crop is not a 16:9 region of the 256x144 source: %+v", c)
 	}
-	grabbed := awaitPoster(t, admin, other)
-	want := media.CopyFrom{Kind: "clip", ID: f.Ref.ID, Version: f.Ref.Version, Path: "source.mp4"}
+	grabbed := awaitPoster(t, admin, other.Media())
+	want := media.CopyFrom{Kind: "clip", ID: f.Ref.Version, Path: "source.mp4"}
 	if grabbed.Frame == nil || grabbed.Frame.From == nil || *grabbed.Frame.From != want || grabbed.Frame.T != 0.5 || grabbed.W != 256 {
 		t.Fatalf("poster from another clip: %+v frame %+v", grabbed, grabbed.Frame)
 	}

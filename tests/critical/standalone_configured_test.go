@@ -31,9 +31,9 @@ func TestConfiguredStandaloneParity(t *testing.T) {
 	configureDiscoverySignals(t, w, a)
 	m := attachMedia(t, w, a)
 	ref := galleryRef(t, a.engine.Client(), "Configured standalone gallery")
-	_, err := a.engine.Client().IngestMedia(t.Context(), nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
+	_, err := a.engine.Client().IngestMedia(t.Context(), nil, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
 	must(t, err)
-	awaitMediaReady(t, a.engine.Client(), ref)
+	awaitMediaReady(t, a.engine.Client(), ref.Media())
 	_, err = a.engine.Client().PostContentPublish(t.Context(), ref.ID, catalog.PublishInput{})
 	must(t, err)
 	awaitEditionPublication(t, a, a.engine.Client(), ref.ID, ref.Version)
@@ -83,9 +83,9 @@ func TestConfiguredStandaloneParity(t *testing.T) {
 		if len(left) == 0 || !reflect.DeepEqual(left, right) {
 			t.Fatalf("configured preset contract diverged: %+v / %+v", left, right)
 		}
-		local, err := a.client("").GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+		local, err := a.client("").GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 		must(t, err)
-		remote, err := client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+		remote, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 		must(t, err)
 		if len(local.Files) != 1 || len(remote.Files) != 1 || remote.Files[0].Path != "reader/one.webp" || remote.Files[0].W != 48 || remote.Files[0].H != 32 || local.Files[0].Path != remote.Files[0].Path {
 			t.Fatalf("configured media read diverged: %+v / %+v", local, remote)
@@ -96,14 +96,14 @@ func TestConfiguredStandaloneParity(t *testing.T) {
 		key, err := w.tenant[0].CreateAPIKey(t.Context(), iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "Standalone editor", Role: persona.OwnerRole()})
 		must(t, err)
 		staff := ck.NewClient(base+"/configured", &http.Client{Transport: bearerTransport{token: key.Secret, base: http.DefaultTransport}})
-		editor, err := staff.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true})
+		editor, err := staff.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
 		must(t, err)
 		if len(editor.Uploads) == 0 || editor.State == "" {
 			t.Fatal("standalone did not resolve real app-key editor authority")
 		}
 		foreign, err := w.tenant[0].CreateAPIKey(t.Context(), iam.SystemIdentity(), w.apps[1].group, iam.NewAPIKey{Name: "Foreign standalone editor", Role: persona.OwnerRole()})
 		must(t, err)
-		_, err = ck.NewClient(base+"/configured", &http.Client{Transport: bearerTransport{token: foreign.Secret, base: http.DefaultTransport}}).GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true})
+		_, err = ck.NewClient(base+"/configured", &http.Client{Transport: bearerTransport{token: foreign.Secret, base: http.DefaultTransport}}).GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
 		requireError(t, err, 403, "forbidden")
 		visitor := uuid.NewString()
 		browser := ck.NewClient(base+"/configured", &http.Client{Transport: readerTransport{test: t, w: w, anonymous: visitor}})
@@ -175,7 +175,7 @@ func TestConfiguredStandaloneParity(t *testing.T) {
 		var events []string
 		opened := time.Now()
 		heartbeat := errors.New("heartbeat")
-		err = staff.WatchMedia(ctx, ref, "", func(p ck.MediaProgress) error {
+		err = staff.WatchMedia(ctx, ref.Media(), "", func(p ck.MediaProgress) error {
 			if events = append(events, p.Event); p.Event == "heartbeat" {
 				return heartbeat
 			}
@@ -187,7 +187,7 @@ func TestConfiguredStandaloneParity(t *testing.T) {
 	})
 	stop()
 	must(t, a.deps.ClickHouse.Exec(t.Context(), "SELECT 1"))
-	read, err := a.client("").GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+	read, err := a.client("").GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 	must(t, err)
 	assertImage(t, read.Files[0].URL, 48, 32)
 }

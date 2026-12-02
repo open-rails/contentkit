@@ -101,9 +101,9 @@ CREATE TRIGGER critical_recount BEFORE UPDATE ON %[1]s.content_interaction_count
 	// Live writes land on the stale counts while the targets wait.
 	live := a.client(token)
 	postComment(t, live, item.ID, "Live comment during")
-	_, err = live.PostContentLike(ctx, item.ID, ck.PostContentLikeQuery{})
+	_, err = live.PostContentLike(ctx, item.ID)
 	must(t, err)
-	_, err = live.PostContentFavorite(ctx, item.ID, ck.PostContentFavoriteQuery{})
+	_, err = live.PostContentFavorite(ctx, item.ID)
 	must(t, err)
 	_, err = live.PostPollVote(ctx, pollID, content.PollVote{OptionID: options["second"]})
 	must(t, err)
@@ -293,25 +293,25 @@ func TestImportEngagementRemovals(t *testing.T) {
 	write("legacy-b", []string{other.ID}, false, false)
 	for _, token := range []string{nativeToken, adoptedToken} {
 		client := a.client(token)
-		_, err := client.PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+		_, err := client.PostContentFavorite(t.Context(), item.ID)
 		must(t, err)
-		_, err = client.PostContentLike(t.Context(), item.ID, ck.PostContentLikeQuery{})
+		_, err = client.PostContentLike(t.Context(), item.ID)
 		must(t, err)
-		_, err = client.PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{Version: item.Versions[0].ID})
+		_, err = client.PostVersionFavorite(t.Context(), item.Versions[0].ID)
 		must(t, err)
-		_, err = client.PostContentLike(t.Context(), item.ID, ck.PostContentLikeQuery{Version: item.Versions[0].ID})
+		_, err = client.PostVersionLike(t.Context(), item.Versions[0].ID)
 		must(t, err)
 	}
 	// A value-changing native write also takes over an imported row.
 	client := a.client(changedToken)
 	for _, id := range []string{"", item.Versions[0].ID} {
-		_, err := client.DeleteContentFavorite(t.Context(), item.ID, ck.DeleteContentFavoriteQuery{Version: id})
+		_, err := client.DeleteVersionFavorite(t.Context(), id)
 		must(t, err)
-		_, err = client.PostContentDislike(t.Context(), item.ID, ck.PostContentDislikeQuery{Version: id})
+		_, err = client.PostVersionDislike(t.Context(), id)
 		must(t, err)
-		_, err = client.PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{Version: id})
+		_, err = client.PostVersionFavorite(t.Context(), id)
 		must(t, err)
-		_, err = client.PostContentLike(t.Context(), item.ID, ck.PostContentLikeQuery{Version: id})
+		_, err = client.PostVersionLike(t.Context(), id)
 		must(t, err)
 	}
 	// Simulate imported rows written before provenance existed.

@@ -52,17 +52,17 @@ func TestCopiedPageChapterPlacement(t *testing.T) {
 	})
 	admin, viewer := a.engine.Client(), a.client("")
 	source := galleryRef(t, admin, "Copy source")
-	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, source, uuid.NewString(), []ck.MediaFile{{Path: "pages/source.png", Type: "image/png", Body: bytes.NewReader(chapterImage(t, 41))}})
+	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, source.Media(), uuid.NewString(), []ck.MediaFile{{Path: "pages/source.png", Type: "image/png", Body: bytes.NewReader(chapterImage(t, 41))}})
 	must(t, err)
-	awaitMediaReady(t, admin, source)
+	awaitMediaReady(t, admin, source.Media())
 	ref := galleryRef(t, admin, "Independent copied pages")
-	_, err = admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{
-		{Op: media.OpCopy, From: &media.CopyFrom{ID: source.ID, Version: source.Version, Path: "pages/source.png"}, To: "pages/01.png"},
-		{Op: media.OpCopy, From: &media.CopyFrom{ID: source.ID, Version: source.Version, Path: "pages/source.png"}, To: "pages/20.png"},
-		{Op: media.OpCopy, From: &media.CopyFrom{ID: ref.ID, Version: ref.Version, Path: "pages/01.png"}, To: "pages/30.png"},
+	_, err = admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{
+		{Op: media.OpCopy, From: &media.CopyFrom{ID: source.Version, Path: "pages/source.png"}, To: "pages/01.png"},
+		{Op: media.OpCopy, From: &media.CopyFrom{ID: source.Version, Path: "pages/source.png"}, To: "pages/20.png"},
+		{Op: media.OpCopy, From: &media.CopyFrom{ID: ref.Version, Path: "pages/01.png"}, To: "pages/30.png"},
 	}})
 	must(t, err)
-	ready := awaitMediaReady(t, admin, ref)
+	ready := awaitMediaReady(t, admin, ref.Media())
 	requireMediaPaths(t, ready, "cover.png", "pages/01.png", "pages/20.png", "pages/30.png", "reader/01.webp", "reader/20.webp", "reader/30.webp")
 	if len(ready.Public) != 1 || len(ready.Public[0].Renditions) != 2 {
 		t.Fatalf("automatic cover renditions incomplete: %+v", ready.Public)
@@ -72,16 +72,16 @@ func TestCopiedPageChapterPlacement(t *testing.T) {
 	}
 	// The existing page-quality policy excludes duplicate images by default.
 	// Explicitly retain them through the editor API before assigning chapters.
-	notices, err := admin.GetContentVersionPageNotices(t.Context(), ref.ID, ref.Version)
+	notices, err := admin.GetVersionPageNotices(t.Context(), ref.Version)
 	must(t, err)
 	for _, notice := range notices.Notices {
 		if notice.Kind == "removed" {
-			_, err = admin.PostContentVersionPageNoticeRestore(t.Context(), ref.ID, ref.Version, notice.ID)
+			_, err = admin.PostVersionPageNoticeRestore(t.Context(), ref.Version, notice.ID)
 			must(t, err)
 		}
 	}
 	future := w.clock.now().Add(time.Hour)
-	_, err = admin.PutContentVersionSegments(t.Context(), ref.ID, ref.Version, catalog.SegmentsInput{Segments: []catalog.SegmentInput{
+	_, err = admin.PutVersionSegments(t.Context(), ref.Version, catalog.SegmentsInput{Segments: []catalog.SegmentInput{
 		{Position: 0, StartPage: "pages/01.png"},
 		{Position: 1, StartPage: "pages/20.png", ReleaseAt: &future},
 	}})
@@ -91,7 +91,7 @@ func TestCopiedPageChapterPlacement(t *testing.T) {
 	awaitPaths := func(want ...string) {
 		t.Helper()
 		waitForChapterPublication(t, func() bool {
-			read, err := viewer.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+			read, err := viewer.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 			var paths []string
 			for _, f := range read.Files {
 				if f.URL != "" {
@@ -114,7 +114,7 @@ func TestCopiedPageChapterPlacement(t *testing.T) {
 	// Identical bytes in three source entries must follow their own chapter.
 	// Moving the same-item copy publishes it without exposing the other copy.
 	index := 1
-	_, err = admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpMove, Path: "pages/30.png", Index: &index}}})
+	_, err = admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpMove, Path: "pages/30.png", Index: &index}}})
 	must(t, err)
 	awaitPaths("reader/01.webp", "reader/30.webp")
 	// The catalog records the release just after the manifest serves it.
@@ -149,11 +149,11 @@ func TestChapterPlacementReconciliation(t *testing.T) {
 	for i, path := range []string{"pages/01.png", "pages/17.png", "pages/20.png", "pages/40.png"} {
 		files = append(files, ck.MediaFile{Path: path, Type: "image/png", Body: bytes.NewReader(chapterImage(t, uint8(7+i*23)))})
 	}
-	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), files)
+	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), files)
 	must(t, err)
-	awaitMediaReady(t, admin, ref)
+	awaitMediaReady(t, admin, ref.Media())
 	future := w.clock.now().Add(time.Hour)
-	_, err = admin.PutContentVersionSegments(t.Context(), ref.ID, ref.Version, catalog.SegmentsInput{Segments: []catalog.SegmentInput{
+	_, err = admin.PutVersionSegments(t.Context(), ref.Version, catalog.SegmentsInput{Segments: []catalog.SegmentInput{
 		{Position: 0, Title: "One", StartPage: "pages/01.png"},
 		{Position: 1, Title: "Two", StartPage: "pages/20.png", ReleaseAt: &future},
 	}})
@@ -163,7 +163,7 @@ func TestChapterPlacementReconciliation(t *testing.T) {
 	readPaths := func() (media.ReadResult, []string, error) {
 		// This media fixture disables the HTTP read limiter.
 		time.Sleep(50 * time.Millisecond)
-		read, err := viewer.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+		read, err := viewer.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 		var paths []string
 		for _, f := range read.Files {
 			if f.URL != "" {
@@ -195,10 +195,10 @@ func TestChapterPlacementReconciliation(t *testing.T) {
 	}
 	// A virtual filename inserted before the next start marker joins chapter
 	// one automatically. No membership list or per-file identifier is authored.
-	op := stageFile(t, admin, ref, "pages/19b.png", chapterImage(t, 101))
+	op := stageFile(t, admin, ref.Media(), "pages/19b.png", chapterImage(t, 101))
 	index := 2
 	op.Index = &index
-	_, err = admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{op}})
+	_, err = admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{op}})
 	must(t, err)
 	inserted := awaitPaths("reader/01.webp", "reader/17.webp", "reader/19b.webp")
 	var oldURL string
@@ -213,7 +213,7 @@ func TestChapterPlacementReconciliation(t *testing.T) {
 	// Moving the same source past chapter two's marker withdraws it through
 	// the publication worker, without waiting for a periodic purge.
 	index = 4
-	_, err = admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpMove, Path: "pages/19b.png", Index: &index}}})
+	_, err = admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpMove, Path: "pages/19b.png", Index: &index}}})
 	must(t, err)
 	awaitPaths("reader/01.webp", "reader/17.webp")
 	waitForWithin(t, 15*time.Second, func() bool {
@@ -253,7 +253,7 @@ type hiddenStartGallery struct {
 	w             *world
 	a             *application
 	admin, viewer *ck.Client
-	ref           media.RefBody
+	ref           versionRef
 	images        map[string][]byte
 	start         time.Time
 	premium       bool
@@ -264,7 +264,7 @@ func newHiddenStartGallery(t *testing.T, w *world, premium bool, pages []string,
 	g := &hiddenStartGallery{w: w, a: a, admin: a.engine.Client(), viewer: a.client(""), images: map[string][]byte{}, start: w.clock.now(), premium: premium}
 	g.ref = galleryRef(t, g.admin, "Hidden chapter start")
 	if premium {
-		_, err := g.admin.PatchContentVersion(t.Context(), g.ref.ID, g.ref.Version, catalog.VersionInput{Access: &access.Rule{Level: access.PPV}})
+		_, err := g.admin.PatchVersion(t.Context(), g.ref.Version, catalog.VersionInput{Access: &access.Rule{Level: access.PPV}})
 		must(t, err)
 	}
 	var files []ck.MediaFile
@@ -272,10 +272,10 @@ func newHiddenStartGallery(t *testing.T, w *world, premium bool, pages []string,
 		g.images[path] = chapterImage(t, uint8(9+i*29))
 		files = append(files, ck.MediaFile{Path: path, Type: "image/png", Body: bytes.NewReader(g.images[path])})
 	}
-	_, err := g.admin.IngestMedia(t.Context(), http.DefaultClient, g.ref, uuid.NewString(), files)
+	_, err := g.admin.IngestMedia(t.Context(), http.DefaultClient, g.ref.Media(), uuid.NewString(), files)
 	must(t, err)
-	awaitMediaReady(t, g.admin, g.ref)
-	_, err = g.admin.PutContentVersionSegments(t.Context(), g.ref.ID, g.ref.Version, catalog.SegmentsInput{Segments: chapters(g.start)})
+	awaitMediaReady(t, g.admin, g.ref.Media())
+	_, err = g.admin.PutVersionSegments(t.Context(), g.ref.Version, catalog.SegmentsInput{Segments: chapters(g.start)})
 	must(t, err)
 	_, err = g.admin.PostContentPublish(t.Context(), g.ref.ID, catalog.PublishInput{})
 	must(t, err)
@@ -287,17 +287,17 @@ func (g *hiddenStartGallery) insert(t *testing.T, at int, pages map[string][]byt
 	var ops []media.Op
 	for i, path := range order {
 		g.images[path] = pages[path]
-		op := stageFile(t, g.admin, g.ref, path, pages[path])
+		op := stageFile(t, g.admin, g.ref.Media(), path, pages[path])
 		index := at + i
 		op.Index = &index
 		ops = append(ops, op)
 	}
-	_, err := g.admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: g.ref, OperationID: uuid.NewString(), Ops: ops})
+	_, err := g.admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: g.ref.Media(), OperationID: uuid.NewString(), Ops: ops})
 	must(t, err)
 }
 
 func (g *hiddenStartGallery) paths(t *testing.T, client *ck.Client) ([]string, media.ReadResult) {
-	read, err := client.GetMediaVersion(t.Context(), g.ref.Kind, g.ref.ID, g.ref.Version, ck.GetMediaVersionQuery{})
+	read, err := client.GetMedia(t.Context(), g.ref.Kind, g.ref.Version, ck.GetMediaQuery{})
 	if err != nil {
 		return []string{"error: " + err.Error()}, read
 	}
@@ -379,11 +379,11 @@ func (g *hiddenStartGallery) archive(t *testing.T) []string {
 	t.Helper()
 	var grant versions.FileDownload
 	waitForWithin(t, 45*time.Second, func() bool {
-		reply, err := g.viewer.GetContentVersionDownload(t.Context(), g.ref.ID, g.ref.Version)
+		reply, err := g.viewer.GetVersionDownload(t.Context(), g.ref.Version)
 		must(t, err)
 		return reply.Status != http.StatusAccepted && reply.Decode(&grant) == nil && grant.URL != ""
 	})
-	base, err := url.Parse(g.a.server.URL + "/content/v1/contents/" + g.ref.ID + "/versions/" + g.ref.Version + "/download")
+	base, err := url.Parse(g.a.server.URL + "/content/v1/versions/" + g.ref.Version + "/download")
 	must(t, err)
 	relative, err := url.Parse(grant.URL)
 	must(t, err)
@@ -448,7 +448,7 @@ func hiddenChapterStartKeepsPublishing(t *testing.T, w *world) {
 	})
 	g.readable(t, "reader/01.webp", "reader/02.webp")
 
-	_, err := g.admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: g.ref, OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpRemove, Path: "pages/10.png"}}})
+	_, err := g.admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: g.ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpRemove, Path: "pages/10.png"}}})
 	var refused *ck.Error
 	if !errors.As(err, &refused) || refused.Status != http.StatusBadRequest || !strings.Contains(refused.Message, "choose a new chapter start") {
 		t.Errorf("removing a chapter start: %v", err)
@@ -460,7 +460,7 @@ func hiddenChapterStartKeepsPublishing(t *testing.T, w *world) {
 		"pages/03.png", "pages/04.png", "pages/05.png")
 	flagged := map[string]int{}
 	waitForWithin(t, 45*time.Second, func() bool {
-		notices, err := g.admin.GetContentVersionPageNotices(t.Context(), g.ref.ID, g.ref.Version)
+		notices, err := g.admin.GetVersionPageNotices(t.Context(), g.ref.Version)
 		must(t, err)
 		clear(flagged)
 		for _, n := range notices.Notices {
@@ -548,9 +548,9 @@ func blankAndLastChapterStarts(t *testing.T, w *world) {
 	g := newHiddenStartGallery(t, w, false, []string{"pages/01.png", "pages/02.png", "pages/10.png", "pages/11.png", "pages/20.png"}, laterChapters(time.Hour, 2*time.Hour))
 	g.readable(t, "reader/01.webp", "reader/02.webp")
 	blank := blankPage(t)
-	op := stageFile(t, g.admin, g.ref, "pages/10.png", blank)
+	op := stageFile(t, g.admin, g.ref.Media(), "pages/10.png", blank)
 	op.Replace = true
-	_, err := g.admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: g.ref, OperationID: uuid.NewString(), Ops: []media.Op{op}})
+	_, err := g.admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: g.ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{op}})
 	must(t, err)
 	g.images["pages/10.png"] = blank
 	g.insert(t, 2, map[string][]byte{"pages/03.png": g.images["pages/20.png"], "pages/05.png": chapterImage(t, 201)}, "pages/03.png", "pages/05.png")

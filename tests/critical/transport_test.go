@@ -158,7 +158,7 @@ func TestAnonymousIPv6Prefix(t *testing.T) {
 		first, second, third, fourth := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 		like := func(t *testing.T, browser, ip, id string) content.ReactionCounts {
 			t.Helper()
-			got, err := browserAt(a, browser, ip).PostContentLike(t.Context(), id, ck.PostContentLikeQuery{})
+			got, err := browserAt(a, browser, ip).PostContentLike(t.Context(), id)
 			must(t, err)
 			return got
 		}

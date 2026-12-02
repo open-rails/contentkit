@@ -83,7 +83,7 @@ func TestClickHouseErasureRetry(t *testing.T) {
 	partition := a.cfg.Scope.AppID.String()
 	for _, token := range []string{aliceToken, bobToken} {
 		opened(t, a.client(token), item.ID)
-		_, err = a.client(token).PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+		_, err = a.client(token).PostContentFavorite(t.Context(), item.ID)
 		must(t, err)
 	}
 	present := func(id string) bool { return logged(t, direct, database, partition, uuid.MustParse(id)) > 0 }
@@ -95,9 +95,9 @@ func TestClickHouseErasureRetry(t *testing.T) {
 		if err := a.engine.AnonymizeAccount(ctx, alice.ID); err == nil {
 			t.Fatal("unavailable CH falsely completed account deletion")
 		}
-		_, err = a.client(aliceToken).PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+		_, err = a.client(aliceToken).PostContentFavorite(t.Context(), item.ID)
 		requireError(t, err, 403, "forbidden")
-		current, err := a.client(bobToken).GetContentFavorite(t.Context(), item.ID, ck.GetContentFavoriteQuery{})
+		current, err := a.client(bobToken).GetContentFavorite(t.Context(), item.ID)
 		must(t, err)
 		if !current.Favorited {
 			t.Fatal("failed erasure spilled into sibling account")

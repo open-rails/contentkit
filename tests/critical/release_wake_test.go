@@ -33,8 +33,8 @@ func TestReleaseWakesWhenProcessingSettles(t *testing.T) {
 		})
 	})
 	admin, reader := m.app.engine.Client(), m.app.client("")
-	served := func(ref media.RefBody) map[string]string {
-		view, err := reader.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+	served := func(ref versionRef) map[string]string {
+		view, err := reader.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 		if err != nil {
 			return nil
 		}
@@ -57,7 +57,7 @@ func TestReleaseWakesWhenProcessingSettles(t *testing.T) {
 
 	// Both editions are published before any processing runs.
 	gallery := galleryRef(t, admin, "Wakes on settle")
-	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, gallery, uuid.NewString(), []ck.MediaFile{
+	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, gallery.Media(), uuid.NewString(), []ck.MediaFile{
 		{Path: "pages/01.png", Type: "image/png", Body: bytes.NewReader(chapterImage(t, 31))},
 		{Path: "pages/02.png", Type: "image/png", Body: bytes.NewReader(chapterImage(t, 97))},
 		{Path: "pages/03.png", Type: "image/png", Body: bytes.NewReader(chapterImage(t, 151))},
@@ -73,31 +73,31 @@ func TestReleaseWakesWhenProcessingSettles(t *testing.T) {
 	must(t, err)
 	item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "clip", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Wakes on settle"}}}}})
 	must(t, err)
-	clip := media.RefBody{Kind: "clip", ID: item.ID, Version: item.Versions[0].ID}
-	_, err = admin.IngestMedia(t.Context(), http.DefaultClient, clip, uuid.NewString(), []ck.MediaFile{{Path: "source.mp4", Type: "video/mp4", Body: bytes.NewReader(video)}})
+	clip := versionRef{Kind: "clip", ID: item.ID, Version: item.Versions[0].ID}
+	_, err = admin.IngestMedia(t.Context(), http.DefaultClient, clip.Media(), uuid.NewString(), []ck.MediaFile{{Path: "source.mp4", Type: "video/mp4", Body: bytes.NewReader(video)}})
 	must(t, err)
-	for _, ref := range []media.RefBody{gallery, clip} {
+	for _, ref := range []versionRef{gallery, clip} {
 		_, err = admin.PostContentPublish(t.Context(), ref.ID, catalog.PublishInput{})
 		must(t, err)
 	}
 	// No worker processes yet: each release runs, finds processing, holds.
-	for _, ref := range []media.RefBody{gallery, clip} {
+	for _, ref := range []versionRef{gallery, clip} {
 		waitForWithin(t, 45*time.Second, func() bool { return currentPublicationJob(t, m.app, ref.Version).ID == 0 })
 	}
 	if files := served(gallery); len(files) != 0 {
 		t.Fatalf("a gallery still processing serves %v", paths(files))
 	}
-	if view, err := admin.GetContentVersion(t.Context(), clip.ID, clip.Version, ck.GetContentVersionQuery{}); err != nil || view.Live {
+	if view, err := getVersion(t.Context(), admin, clip.Version); err != nil || view.Live {
 		t.Fatalf("a video still processing went live: %+v %v", view, err)
 	}
 	startVideoFailureWorker(t, m)
 
-	awaitMediaReady(t, admin, gallery)
+	awaitMediaReady(t, admin, gallery.Media())
 	pages := []string{"reader/01.webp", "reader/02.webp", "reader/03.webp", "reader/04.webp"}
 	waitForWithin(t, 20*time.Second, func() bool { return slices.Equal(paths(served(gallery)), pages) })
-	awaitMediaReady(t, admin, clip)
+	awaitMediaReady(t, admin, clip.Media())
 	waitForWithin(t, 20*time.Second, func() bool {
-		view, err := admin.GetContentVersion(t.Context(), clip.ID, clip.Version, ck.GetContentVersionQuery{})
+		view, err := getVersion(t.Context(), admin, clip.Version)
 		return err == nil && view.Live
 	})
 	var checkpoints int
@@ -109,7 +109,7 @@ func TestReleaseWakesWhenProcessingSettles(t *testing.T) {
 	// A later chapter waits for its date. Replacing a released page re-plans
 	// once its processing settles; the date stays.
 	future := m.clock.now().Add(time.Hour)
-	_, err = admin.PutContentVersionSegments(t.Context(), gallery.ID, gallery.Version, catalog.SegmentsInput{Segments: []catalog.SegmentInput{
+	_, err = admin.PutVersionSegments(t.Context(), gallery.Version, catalog.SegmentsInput{Segments: []catalog.SegmentInput{
 		{Title: "One", StartPage: "pages/01.png"}, {Title: "Two", StartPage: "pages/03.png", ReleaseAt: &future},
 	}})
 	must(t, err)
@@ -123,9 +123,9 @@ func TestReleaseWakesWhenProcessingSettles(t *testing.T) {
 	}
 	waiting()
 	before := served(gallery)["reader/02.webp"]
-	_, err = admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: gallery, OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpEdit, Path: "pages/02.png", Edit: &media.Edit{Rotate: 90}}}})
+	_, err = admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: gallery.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpEdit, Path: "pages/02.png", Edit: &media.Edit{Rotate: 90}}}})
 	must(t, err)
-	awaitMediaReady(t, admin, gallery)
+	awaitMediaReady(t, admin, gallery.Media())
 	waitForWithin(t, 20*time.Second, func() bool {
 		after := served(gallery)["reader/02.webp"]
 		return after != "" && after != before

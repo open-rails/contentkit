@@ -240,6 +240,9 @@ type EditOptions struct {
 	// (Manifest.Ops), so a retry after later writes is recognised and a
 	// reused Op with another Sum is ErrOpReused.
 	Sum string
+	// Persist writes the manifest even when the edit changes nothing: its
+	// stored form is older than the one it decodes to.
+	Persist bool
 	// Grace overrides how long what this edit stops referencing stays
 	// retired; negative is due at once.
 	Grace time.Duration
@@ -358,7 +361,7 @@ func (m *Manifests) try(ctx context.Context, item Item, o EditOptions, fn func(*
 	if err != nil {
 		return nil, "", false, err
 	}
-	if etag != "" && unchanged(cur, next) {
+	if etag != "" && unchanged(cur, next) && !o.Persist {
 		return cur, etag, false, nil
 	}
 	if err := next.Validate(); err != nil {
@@ -371,7 +374,6 @@ func (m *Manifests) try(ctx context.Context, item Item, o EditOptions, fn func(*
 			next.Ops = next.Ops[n-maxReceipts:]
 		}
 	}
-	next.Item = item.identity()
 	body, err := encodeManifest(next)
 	if err != nil {
 		return nil, "", false, err
@@ -590,22 +592,6 @@ func (m *Manifests) get(ctx context.Context, key string) (*Manifest, string, err
 	}
 	m.cache.put(key, obj.ETag, man)
 	return man, obj.ETag, nil
-}
-
-// identity names item in its manifest.
-func (i Item) identity() *ItemIdentity {
-	return &ItemIdentity{Kind: i.ref.ContentKind, Content: i.ref.ContentID, Version: i.ref.Version()}
-}
-
-// Ref rebuilds the reference a manifest names, in the registry's namespace.
-func (r *Registry) RefOf(id *ItemIdentity) (contentref.ContentRef, error) {
-	if id == nil {
-		return contentref.ContentRef{}, errors.New("media: manifest names no item")
-	}
-	if id.Version != "" {
-		return r.VersionRef(id.Kind, id.Content, id.Version)
-	}
-	return r.Ref(id.Kind, id.Content)
 }
 
 // keyOf is a blob's object key in item.

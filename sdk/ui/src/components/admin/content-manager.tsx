@@ -346,11 +346,11 @@ function List({ loc, open, client, kind, languages: offered, contentHref, labels
   const removeVersion = (c: Content) => {
     const version = c.versions.find((v) => v.state !== "deleted");
     if (!version) throw new Error("contentkit-ui: the item has no undeleted version");
-    return client.contents.removeVersion(c.id, version.id);
+    return client.contents.removeVersion(version.id);
   };
   const restore = async (c: Content) => {
     const version = c.versions.find((v) => v.state === "deleted");
-    if (version) await client.contents.updateVersion(c.id, version.id, { state: "published" });
+    if (version) await client.contents.updateVersion(version.id, { state: "published" });
     else await client.contents.restore(c.id);
   };
   const remove = async (c: Content) => {

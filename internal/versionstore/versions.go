@@ -154,9 +154,23 @@ var system = access.Actor{ID: "contentkit", Kind: "contentkit:system"}
 
 func isSystem(a access.Actor) bool { return a.Kind == system.Kind && a.ID == system.ID && !a.Anonymous }
 
-// ref is the media ref of a target of kind.
+// ref is the media ref of a target of kind: its version's item.
 func (s *Service) ref(kind string, t versions.Target) (contentref.ContentRef, error) {
-	return s.reg.VersionRef(kind, t.Content, t.Version)
+	return s.reg.Ref(kind, t.Version)
+}
+
+// targetOf is the version vid names, with its parent read from the catalog:
+// a version is named by its id alone. ErrNotFound when there is none.
+func (s *Service) targetOf(ctx context.Context, q querier, vid string) (versions.Target, error) {
+	t := versions.Target{Version: vid}
+	if contentref.ValidateID(vid) != nil {
+		return t, ErrNotFound
+	}
+	err := q.QueryRow(ctx, `SELECT content_id FROM `+s.t.versions+` WHERE tenant_id = $1 AND id = $2`, s.o.Tenant, vid).Scan(&t.Content)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return t, ErrNotFound
+	}
+	return t, err
 }
 
 // decide resolves targets of kind for actor.
@@ -183,15 +197,16 @@ type version struct {
 	Language string
 }
 
-// versions loads the versions of targets that exist, keyed by target.
+// versions loads the versions of targets that exist, found by version id
+// and keyed by target.
 func (s *Service) versions(ctx context.Context, q querier, targets []versions.Target) (map[versions.Target]version, error) {
-	contents, ids := make([]string, len(targets)), make([]string, len(targets))
+	ids := make([]string, len(targets))
 	for i, t := range targets {
-		contents[i], ids[i] = t.Content, t.Version
+		ids[i] = t.Version
 	}
-	rows, err := q.Query(ctx, `SELECT v.content_id, v.id, c.kind, v.languages[1] FROM unnest($2::text[], $3::text[]) AS t(content, version)
-JOIN `+s.t.versions+` v ON v.tenant_id = $1 AND v.id = t.version AND v.content_id = t.content
-JOIN `+s.t.items+` c ON c.tenant_id = $1 AND c.id = v.content_id`, s.o.Tenant, contents, ids)
+	rows, err := q.Query(ctx, `SELECT v.content_id, v.id, c.kind, v.languages[1] FROM `+s.t.versions+` v
+JOIN `+s.t.items+` c ON c.tenant_id = $1 AND c.id = v.content_id
+WHERE v.tenant_id = $1 AND v.id = ANY($2::text[])`, s.o.Tenant, ids)
 	if err != nil {
 		return nil, err
 	}

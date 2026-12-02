@@ -63,18 +63,18 @@ func TestMediaDefaultSubtitles(t *testing.T) {
 		t.Helper()
 		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "clip", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Subtitled"}}}}})
 		must(t, err)
-		ref := media.RefBody{Kind: "clip", ID: item.ID, Version: item.Versions[0].ID}
-		_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{{Path: "source.mp4", Type: "video/mp4", Body: bytes.NewReader(data), Meta: meta}})
+		ref := versionRef{Kind: "clip", ID: item.ID, Version: item.Versions[0].ID}
+		_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "source.mp4", Type: "video/mp4", Body: bytes.NewReader(data), Meta: meta}})
 		must(t, err)
 		waitForWithin(t, 2*time.Minute, func() bool {
 			time.Sleep(50 * time.Millisecond)
-			read := editorRead(t, admin, ref)
+			read := editorRead(t, admin, ref.Media())
 			if read.Status != nil && read.Status.FailureCount != 0 {
 				t.Fatalf("processing failed: %+v", read.Status.Failures)
 			}
 			return read.State == media.StateReady && len(read.HLS) == 1
 		})
-		playlist, err := admin.GetMediaVersionHls(t.Context(), ref.Kind, ref.ID, ref.Version, "streams/master.m3u8", ck.GetMediaVersionHlsQuery{Editor: true})
+		playlist, err := admin.GetMediaHls(t.Context(), ref.Kind, ref.Version, "streams/master.m3u8", ck.GetMediaHlsQuery{Editor: true})
 		must(t, err)
 		if playlist.Status != http.StatusOK {
 			t.Fatalf("master: %d %s", playlist.Status, playlist.Body)

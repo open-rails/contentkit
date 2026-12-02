@@ -9,7 +9,7 @@ import type { UseMediaFolder } from "./folder.js";
 
 /** Page order, removal and filenames stay local until the containing editor saves. */
 export function useReaderFileDraft(source: UseMediaFolder, client: ContentKitClient) {
-  const key = `${source.ref?.id ?? ""}:${source.ref?.version ?? ""}`;
+  const key = source.ref?.id ?? "";
   const orderKey = JSON.stringify(Object.fromEntries(source.groups.filter((g) => g.rule?.page).map((g) => [g.path, g.files.map((f) => f.path)])));
   const seed = useMemo(() => ({ key, order: JSON.parse(orderKey) as Record<string, string[]>, removed: [] as string[], names: {} as Record<string, string> }), [key, orderKey]);
   const draft = useDraft(seed);

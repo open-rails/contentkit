@@ -140,7 +140,7 @@ func TestSecondaryDefaultAvatar(t *testing.T) {
 		// A person without an avatar is shown with it beside what they wrote.
 		_, token := w.person(t, 0)
 		item := publishedArticle(t, secondary, "default avatar")
-		comment, err := secondary.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "No avatar yet"}, ck.PostContentCommentsQuery{})
+		comment, err := secondary.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "No avatar yet"})
 		must(t, err)
 		got := readComment(t, secondary, item.ID, comment.ID)
 		if got.Author == nil || got.Author.Avatar == "" || got.Author.AvatarSrcSet != image.SrcSet() {

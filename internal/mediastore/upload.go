@@ -609,7 +609,7 @@ func (u *Uploads) authorizeOps(ctx context.Context, actor access.Actor, item Ite
 			t.Path, _ = splitExt(op.Path)
 		}
 		if op.Op == media.OpCopy {
-			src, err := u.reg.VersionRef(item.Kind().Name, op.From.ID, op.From.Version)
+			src, err := u.reg.Ref(item.Kind().Name, op.From.ID)
 			if err != nil {
 				return media.UploadGrant{}, uploadErr(media.CodeInvalid, "copy from %q: not a media item of this kind", op.From.ID)
 			}
@@ -642,7 +642,7 @@ func (u *Uploads) authorizeOps(ctx context.Context, actor access.Actor, item Ite
 
 // frameRef is the item a frame op's From names, in item's namespace.
 func (u *Uploads) frameRef(item Item, op media.Op) (contentref.ContentRef, error) {
-	src, err := u.reg.VersionRef(cmpOr(op.From.Kind, item.Kind().Name), op.From.ID, op.From.Version)
+	src, err := u.reg.Ref(cmpOr(op.From.Kind, item.Kind().Name), op.From.ID)
 	if err != nil || src.TenantID != item.Ref().TenantID {
 		return src, uploadErr(media.CodeInvalid, "frame from %q: not a media item here", op.From.ID)
 	}
@@ -746,7 +746,7 @@ func (u *Uploads) copies(ctx context.Context, actor access.Actor, grant media.Up
 		if op.Op != media.OpCopy {
 			continue
 		}
-		src, err := u.reg.VersionRef(item.Kind().Name, op.From.ID, op.From.Version)
+		src, err := u.reg.Ref(item.Kind().Name, op.From.ID)
 		if err != nil {
 			return nil, uploadErr(media.CodeInvalid, "copy from %q: not a media item of this kind", op.From.ID)
 		}

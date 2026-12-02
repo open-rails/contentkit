@@ -99,13 +99,13 @@ export class MediaApi {
   }
 
   /**
-   * The item under the read API: `{media}/{kind}/{id}`, a version's at `…/versions/{version}`.
-   * An account ref whose id is not a UUIDv7 passes once the client has read the content model.
+   * The item under the read API: `{media}/{kind}/{id}`, a content kind's item
+   * named by its version's id. An account ref whose id is not a UUIDv7 passes
+   * once the client has read the content model.
    */
   itemURL(ref: RefBody): string {
     checkRef(ref, accountKinds.get(this.http));
-    const item = `${this.http.mount("media", ref)}/${encodeURIComponent(ref.kind)}/${encodeURIComponent(ref.id)}`;
-    return ref.version ? `${item}/versions/${encodeURIComponent(ref.version)}` : item;
+    return `${this.http.mount("media", ref)}/${encodeURIComponent(ref.kind)}/${encodeURIComponent(ref.id)}`;
   }
 
   private async post<T>(ref: RefBody, path: string, body: object, signal?: AbortSignal) {

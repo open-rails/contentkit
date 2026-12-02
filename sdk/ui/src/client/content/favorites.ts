@@ -29,16 +29,13 @@ export class FavoritesClient {
 
   /** The target's favorite count and whether the caller favorited it (never, signed out). */
   get(t: CommentTarget, signal?: AbortSignal): Promise<FavoriteState> {
-    const o = { params: { id: t.id }, signal };
-    return call(this.http, "GET", `/${t.type}/{id}/favorite`, { ...o, ...(t.type === "contents" ? { query: { version: t.version } } : {}) });
+    return call(this.http, "GET", `/${t.type}/{id}/favorite`, { params: { id: t.id }, signal });
   }
   /** Favorites or unfavorites the target (signed in); repeating is a no-op. Resolves with the new state and count. */
   async set(t: CommentTarget, favorited: boolean): Promise<FavoriteState> {
     const emit = this.http.captureChanges();
     const method = favorited ? "POST" : "DELETE";
-    const o = { params: { id: t.id } };
-    const state: FavoriteState =
-      await call(this.http, method, `/${t.type}/{id}/favorite`, { ...o, ...(t.type === "contents" ? { query: { version: t.version } } : {}) });
+    const state: FavoriteState = await call(this.http, method, `/${t.type}/{id}/favorite`, { params: { id: t.id } });
     emit({ type: "favorite.changed", target: t, favorited: state.favorited, count: state.count });
     return state;
   }

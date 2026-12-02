@@ -59,7 +59,7 @@ func TestCommentBansByPermission(t *testing.T) {
 				if ban.Scope != content.ScopeGlobal || ban.UserID != writer.ID || ban.Reason != "Converged ban" || ban.BannedBy != by.by {
 					t.Fatalf("wrong global ban by %s: %+v", by.name, ban)
 				}
-				_, err = a.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "blocked globally"}, ck.PostContentCommentsQuery{})
+				_, err = a.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "blocked globally"})
 				requireError(t, err, 403, "comment_banned")
 				got, err := by.client.GetGlobalCommentBan(t.Context(), writer.ID)
 				must(t, err)
@@ -116,7 +116,7 @@ func TestCommentBansByPermission(t *testing.T) {
 				if ban.Scope != contentstore.ChannelScope(id) || ban.UserID != writer.ID || ban.BannedBy != by.by {
 					t.Fatalf("wrong channel ban by %s: %+v", by.name, ban)
 				}
-				_, err = a.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "blocked in channel"}, ck.PostContentCommentsQuery{})
+				_, err = a.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "blocked in channel"})
 				requireError(t, err, 403, "comment_banned")
 				bans, err := by.client.GetChannelCommentBans(t.Context(), id, ck.GetChannelCommentBansQuery{})
 				must(t, err)

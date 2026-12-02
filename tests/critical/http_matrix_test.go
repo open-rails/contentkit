@@ -77,14 +77,17 @@ func TestHTTPAuthenticationMatrix(t *testing.T) {
 		if auth == "open" {
 			continue
 		}
+		// A version's routes and a content kind's media name the version alone.
+		byVersion := strings.HasPrefix(path, "/v1/versions/") || strings.HasPrefix(path, "/v1/media/{kind}/{id}")
 		path = parameter.ReplaceAllStringFunc(path, func(slot string) string {
 			switch slot {
 			case "{kind}":
 				return "gallery"
 			case "{id}":
+				if byVersion {
+					return item.Versions[0].ID
+				}
 				return item.ID
-			case "{vid}", "{version}":
-				return item.Versions[0].ID
 			case "{language}":
 				return "en"
 			case "{path...}":

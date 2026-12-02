@@ -46,10 +46,10 @@ See [Go module retractions](https://go.dev/ref/mod#go-mod-file-retract).
 | `Scope.TenantID` | the business owning an account directory and its apps |
 | `Scope.AppID` | one tenant-owned app and its separate content catalog, such as Doujins or Hentai0 |
 | `content_id` | the host-owned work: a gallery, a video, a listing; a canonical UUIDv7, never reused ([Content ids](HOST_INTEGRATION.md#content-ids)) |
-| `content_version_id` | one selectable version of that work (optional) |
+| `content_version_id` | one selectable version of that work (optional), a canonical UUIDv7 of its own: every address of a version names it alone |
 | `channel_id` | the overall item's primary authoring channel |
 | `entity_id` | an associated tag, artist, series, character, playlist or featured rail |
-| `ContentRef` | `{TenantID, ContentKind, ContentID, ContentVersionID *string}` — the typed reference every API, key, index and cursor carries |
+| `ContentRef` | `{TenantID, ContentKind, ContentID, ContentVersionID *string}` — the target of interactions, search documents and signals: a work, or a version beside its parent as the catalog reads it. Routes, entitlement keys and media refs name a version by its id alone |
 
 A language is metadata on a document or version, never part of a reference.
 Each engine serves the app pinned by `Scope`. Apps can share tenant-owned
@@ -158,7 +158,7 @@ normalization and the editor's reversible [page review](docs/api/uploads.md#page
 |---|---|---|
 | `ContentRoutes` | `/v1`: the content model (`GET /v1/kinds`), content items and versions (`/v1/contents`, `/v1/manage or /v1/manage/{kind}`), catalog totals, comments, reactions, favorites, polls, comment bans, moderation | always |
 | `UploadRoutes` | `/v1/media/upload` | `Config.Media` |
-| `MediaRoutes` | `/v1/media`: reads and HLS playlists; `/v1/contents/{id}/reader`: reader plan; `/v1/contents/{id}/versions/{vid}/…`: reader metadata, download | `Config.Media` |
+| `MediaRoutes` | `/v1/media`: reads and HLS playlists; `/v1/contents/{id}/reader`: the plan of the version a content's page opens; `/v1/versions/{id}/…`: a version's reader plan and metadata, page notices, download | `Config.Media` |
 | `CodeRoutes` | `/v1/codes/{code}` | always |
 | `EntityRoutes` | `/v1/entities`, `/v1/contents/{id}/entities`: listings and pages, writes for `root:entities:write` | always |
 | `DiscoveryRoutes` | public lists/search, history and `/v1/me/library` for purchased content | always; purchased access uses `Deps.Billing` |
@@ -264,8 +264,7 @@ interpreting their syntax:
 
 | Key | Opens |
 |---|---|
-| `access.ContentKey` → `<tenant>:content:<id>` | legacy audit/migration only; grants no edition access |
-| `access.VersionKey` → `<tenant>:content:<id>/<version>` | one version |
+| `access.VersionKey` → `<tenant>:content:<version id>` | one version, named by its own id |
 | `access.ChannelKey` → `<tenant>:group:<id>` | channel-owned content whose parent policy requires that membership |
 | `access.TierKey` → `premium` | versions whose rule names that tier |
 
@@ -279,7 +278,7 @@ For example, after creating a ContentKit item, its authoring flow can create a
 native OpenRails product and price with the OpenRails Go client:
 
 ```go
-key, err := access.VersionKey(tenant, contentID, versionID)
+key, err := access.VersionKey(tenant, versionID)
 if err != nil { return err }
 product, err := billingClient.CreateProduct(ctx, billing.CreateProductParams{
     Key: "edition-" + versionID, DisplayName: title,
@@ -332,9 +331,9 @@ _accounts/{kind}/{id}/…          the tenant's account media (avatars) and thei
 
 **One bucket per app.** The bucket is the tenancy boundary: no key names a tenant or an app, and two apps never share a bucket. The tenant and app IDs (`Config.Scope`) name database partitions and refs, never objects. A hosted deployment gives each tenant app its own bucket and S3 credentials. Top-level names starting with `_` and `work/` are reserved, so no kind takes them.
 
-For versioned content, `id` is the version ID. Its parent content ID exists only in the database and has no media folder. Covers, pages and body images belong to the version. Domain APIs still use `{kind, content, version}` for authorization and relationships. Other kinds use their own item ID. Media URLs add `/v1/` before the storage key.
+For versioned content, `id` is the version ID. Its parent content ID exists only in the database and has no media folder. Covers, pages and body images belong to the version. A version is addressed by its id alone everywhere: media refs (`{kind, id}`), routes (`/v1/versions/{id}/…`), entitlement keys and download tickets; the catalog reads its parent from `content_versions`. Other kinds use their own item ID. Media URLs add `/v1/` before the storage key.
 
-`GET /v1/contents/{id}` reads the database-only parent and reports its selected default edition in `selected_version_id`. `GET /v1/versions/{vid}` reads a specific edition, returning the same parent detail with only that version. Shared entities remain in `Content.entities`; version-specific associations remain in `Version.entities`. Their effective set is the union, without copying shared memberships into each edition.
+`GET /v1/contents/{id}` reads the database-only parent and reports its selected default edition in `selected_version_id`. `GET /v1/versions/{id}` reads a specific edition, returning the same parent detail with only that version. Shared entities remain in `Content.entities`; version-specific associations remain in `Version.entities`. Their effective set is the union, without copying shared memberships into each edition.
 
 `Config.Media` is the registry (`media.Config`, without hooks) and how it is served; the engine builds the uploads, reads, cache, worker queue and jobs from it and `Deps.Store`. Every media item is ContentKit's: content kinds' through the catalog's resolver, entities', avatars' and, when the registry declares the `poll` kind, poll images.
 
@@ -354,7 +353,7 @@ The user-avatar kind comes from `github.com/open-rails/contentkit/media/avatar`;
 
 **Media gateway** (`cmd/media-gateway`, `media/gateway`, image `ghcr.io/open-rails/contentkit-media-gateway:{tag}`) reads no manifest or database. It serves each media host's bucket: `public/` to anyone and `private/` with the item's token, bound to the bucket and carried by the `mt` cookie path-scoped to that item's `private/` (or `?t=` for applications); `internal/`, `tmp/` and the manifest are never served. Served names are hashes, so every answer is `max-age=31536000, immutable` (private ones add `CDN-Cache-Control: no-store`, and every answer `Referrer-Policy: no-referrer`). `?dl={name}` serves the file as a download under that name when it has the file's type. A soft-deleted or erased item's reserved `public/_contentkit_erased` fence refuses all of its files, checked with one HEAD per read. Everything else and every denial is one `no-store` 404. It keeps no state: rate limit the media host at the ingress; the read API limits the items a viewer opens per hour (`ReaderOptions.Issuance`). It needs `MEDIA_GATEWAY_S3_ENDPOINT`, a key reading only `*/private/*` and `*/public/*`, `MEDIA_GATEWAY_TOKEN_KEY` and `_TOKEN_KEY_PREVIOUS`, and `MEDIA_GATEWAY_ROUTES` (a JSON list of `{host, bucket, accounts, origins}`, one per media host: its app's bucket and, in `accounts`, the bucket holding the tenant's `_accounts/` media, the avatar primary's).
 
-**The media worker** (`media/worker`) runs every producer from the host's worker River schema (`MEDIA_WORKER_SCHEMA`, per host: hosts sharing a database never share one): images, public presets and editor views (libvips) and HLS, subtitles and frames (ffmpeg). The host presigns, commits and reads through the engine: hosts link no codecs and need no ffmpeg, so they build with `CGO_ENABLED=0` (CI checks every package but `internal/media/{image,video}`, `media/worker` and `cmd/media-worker`). The editor's poster picker decodes the encoded video in the browser. The stock build (`cmd/media-worker`, image `ghcr.io/open-rails/contentkit-media-worker`) needs only the registry as JSON (`MEDIA_KINDS_FILE`): an engine's is `Config.MediaRegistry()`, which `contentkit media-config -config contentkit.yaml` prints. Every host runs this image, or one of its own whose binary is `media/worker.Main` with its master hooks; `MigratePostgres` migrates its queue. Its subcommands are `publish-defaults` and `rebuild`.
+**The media worker** (`media/worker`) runs every producer from the host's worker River schema (`MEDIA_WORKER_SCHEMA`, per host: hosts sharing a database never share one): images, public presets and editor views (libvips) and HLS, subtitles and frames (ffmpeg). The host presigns, commits and reads through the engine: hosts link no codecs and need no ffmpeg, so they build with `CGO_ENABLED=0` (CI checks every package but `internal/media/{image,video}`, `media/worker` and `cmd/media-worker`). The editor's poster picker decodes the encoded video in the browser. The stock build (`cmd/media-worker`, image `ghcr.io/open-rails/contentkit-media-worker`) needs only the registry as JSON (`MEDIA_KINDS_FILE`): an engine's is `Config.MediaRegistry()`, which `contentkit media-config -config contentkit.yaml` prints. Every host runs this image, or one of its own whose binary is `media/worker.Main` with its master hooks; `MigratePostgres` migrates its queue. Its subcommands are `publish-defaults`, `rebuild` and `migrate` (brings the bucket's manifests to a new release, once, before its workers).
 
 It never exits for a missing dependency: `Run` takes no jobs until the bucket answers, and `MEDIA_METRICS_ADDR` serves `/livez`, `/readyz`, `/statusz` and `app_dependency_up` with /metrics. With `Config.Metrics`, the worker leading its River schema also exports the queue backlog (`media_video_jobs`, `media_video_tenant_backlog`, ...); hosts collect none.
 
@@ -394,7 +393,7 @@ A public listing of one kind defaults to `sort=popular`: the sum of its contents
 
 Reader editors use one page per stable version code. Shared entity edits use
 `PUT /contents/{id}/entities/shared`; per-version credits use
-`PUT /contents/{id}/versions/{vid}/entities`. Catalog responses keep the same
+`PUT /versions/{id}/entities`. Catalog responses keep the same
 separation: `Content.entities` contains shared associations only, while each
 `Version.entities` contains that version's own associations. The UI SDK's
 `entitiesForVersion(content, version)` combines and deduplicates the two for

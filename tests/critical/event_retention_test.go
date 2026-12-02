@@ -64,7 +64,7 @@ func TestExpiredEventPositionResyncs(t *testing.T) {
 		resync()
 		must(t, poll())
 		saved := cursor
-		must(t, admin.DeleteContentVersion(ctx, gone.ID, gone.Versions[0].ID))
+		must(t, admin.DeleteVersion(ctx, gone.Versions[0].ID))
 
 		w.clock.set(base.Add(13 * 24 * time.Hour))
 		page, err := admin.ListEvents(ctx, catalog.EventQuery{After: saved, Types: types})
@@ -96,7 +96,7 @@ func TestExpiredEventPositionResyncs(t *testing.T) {
 		if !deleted[gone.ID] || deleted[kept.ID] {
 			t.Fatalf("resync missed the deletion inside the gap: %v", deleted)
 		}
-		must(t, admin.DeleteContentVersion(ctx, kept.ID, kept.Versions[0].ID))
+		must(t, admin.DeleteVersion(ctx, kept.Versions[0].ID))
 		must(t, poll())
 		if !deleted[kept.ID] {
 			t.Fatal("a fact after the resync did not reach the reader")

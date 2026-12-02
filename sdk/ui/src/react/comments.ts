@@ -67,17 +67,17 @@ export function useComments(target: CommentTarget, o: UseCommentsOptions = {}): 
   const size = o.pageSize ?? 20;
   const sort = o.sort ?? "newest";
   const language = o.language || undefined;
-  const { type, id, version } = target;
-  const key = keyOf("comments", scope, type, id, version, language, sort, size);
+  const { type, id } = target;
+  const key = keyOf("comments", scope, type, id, language, sort, size);
   const list = useList(
     store,
     key,
-    { type: "comments", target: { type, id, version }, language },
-    offsetPages(size, (q, signal) => client.comments.list({ type, id, version }, { ...q, sort, language }, signal)),
+    { type: "comments", target: { type, id }, language },
+    offsetPages(size, (q, signal) => client.comments.list({ type, id }, { ...q, sort, language }, signal)),
   );
   const post = useCallback<UseComments["post"]>(
-    (body, p = {}) => client.comments.create({ type, id, version }, { body, reply_to_id: p.replyTo, anon_name: p.anonName, language: p.replyTo ? undefined : language }),
-    [client, type, id, version, language],
+    (body, p = {}) => client.comments.create({ type, id }, { body, reply_to_id: p.replyTo, anon_name: p.anonName, language: p.replyTo ? undefined : language }),
+    [client, type, id, language],
   );
   const edit = useCallback((cid: string, body: string) => client.comments.edit(cid, body), [client]);
   const remove = useCallback((cid: string) => client.comments.delete(cid), [client]);
@@ -97,10 +97,10 @@ export function useCommentReplies(id: string, o: { pageSize?: number; enabled?: 
 /** Commenting permissions and the entire visible thread's count in language, independent of loaded pages. Hidden/locked threads withhold the count. */
 export function useCanComment(target: CommentTarget, o: { language?: string; client?: ContentKitClient } = {}) {
   const { client, store, scope } = useContentScope(o.client);
-  const { type, id, version } = target;
+  const { type, id } = target;
   const language = o.language || undefined;
-  const r = useResource<CommentStanding>(store, keyOf("standing", scope, type, id, version, language), { type: "standing", target: { type, id, version }, language }, (s) =>
-    client.comments.standing({ type, id, version }, s, { language }),
+  const r = useResource<CommentStanding>(store, keyOf("standing", scope, type, id, language), { type: "standing", target: { type, id }, language }, (s) =>
+    client.comments.standing({ type, id }, s, { language }),
   );
   return { standing: r.data ?? null, loading: r.loading || !r.loaded, error: r.error, reload: r.reload };
 }

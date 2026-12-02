@@ -53,11 +53,11 @@ func TestRestoreKeepsPublicationState(t *testing.T) {
 		item := article(t, "", "Unpublished, then its last edition deleted")
 		version := item.Versions[0].ID
 		unpublish(t, item.ID)
-		must(t, admin.DeleteContentVersion(t.Context(), item.ID, version))
+		must(t, admin.DeleteVersion(t.Context(), version))
 		if got := state(t, item.ID); got != catalog.StateDeleted {
 			t.Fatalf("deleting the last edition left its parent %s", got)
 		}
-		_, err := admin.PatchContentVersion(t.Context(), item.ID, version, catalog.VersionInput{State: catalog.StatePublished})
+		_, err := admin.PatchVersion(t.Context(), version, catalog.VersionInput{State: catalog.StatePublished})
 		must(t, err)
 		awaitDuePublications(t, a)
 		if got := state(t, item.ID); got != catalog.StateDraft {

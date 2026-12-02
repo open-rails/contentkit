@@ -46,13 +46,13 @@ func TestMediaVideoScratch(t *testing.T) {
 			Private: []media.Private{{Name: "stream", From: "source", To: "streams/", HLS: &media.HLS{Ladder: []int{240, 144}}}},
 		})
 	}
-	clip := func(t *testing.T, m *resilientMedia, title string) (media.RefBody, string) {
+	clip := func(t *testing.T, m *resilientMedia, title string) (versionRef, string) {
 		t.Helper()
 		admin := m.app.engine.Client()
 		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "clip", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: title}}}}})
 		must(t, err)
-		ref := media.RefBody{Kind: "clip", ID: item.ID, Version: item.Versions[0].ID}
-		_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{{Path: "source.mp4", Type: "video/mp4", Body: bytes.NewReader(video)}})
+		ref := versionRef{Kind: "clip", ID: item.ID, Version: item.Versions[0].ID}
+		_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "source.mp4", Type: "video/mp4", Body: bytes.NewReader(video)}})
 		must(t, err)
 		return ref, layout.Prefix(ref.Kind, ref.Version)
 	}
@@ -99,9 +99,9 @@ func TestMediaVideoScratch(t *testing.T) {
 		_, err := admin.PostContentPublish(t.Context(), ref.ID, catalog.PublishInput{})
 		must(t, err)
 		startVideoFailureWorker(t, m)
-		awaitMediaReady(t, admin, ref)
+		awaitMediaReady(t, admin, ref.Media())
 		waitForWithin(t, 30*time.Second, func() bool {
-			view, err := admin.GetContentVersion(t.Context(), ref.ID, ref.Version, ck.GetContentVersionQuery{})
+			view, err := getVersion(t.Context(), admin, ref.Version)
 			return err == nil && view.Live
 		})
 		chunks := encoded(t, m)
@@ -165,14 +165,14 @@ func TestMediaVideoScratch(t *testing.T) {
 		admin := m.app.engine.Client()
 		ref, folder := clip(t, m, "Erased after encoding")
 		startVideoFailureWorker(t, m)
-		awaitMediaReady(t, admin, ref)
+		awaitMediaReady(t, admin, ref.Media())
 		encoded(t, m)
 		// What a killed run and an older worker leave beside the item's files.
 		for _, key := range []string{folder + "tmp/w-" + uuid.NewString() + "-0-v144-h264-0.mp4", folder + "tmp/" + uuid.NewString() + "-0-v144-h264-0.mp4"} {
 			_, err := m.storage.management.PutObject(t.Context(), &awss3.PutObjectInput{Bucket: &m.storage.bucket, Key: &key, Body: strings.NewReader("chunk")})
 			must(t, err)
 		}
-		must(t, admin.DeleteContentVersion(t.Context(), ref.ID, ref.Version))
+		must(t, admin.DeleteVersion(t.Context(), ref.Version))
 		awaitPublicationJobsIdle(t, m.world, m.app)
 		deleted, err := admin.GetManage(t.Context(), ck.GetManageQuery{State: "deleted", Ids: []string{ref.ID}})
 		must(t, err)

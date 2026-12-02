@@ -15,8 +15,8 @@ type Reader interface {
 	NamedURLs(ctx context.Context, ref contentref.ContentRef, actor access.Actor, names []string) (map[string]string, error)
 }
 
-// BodyImageInput names a body image uploaded to one version (Upload.Body).
+// BodyImageInput names a body image uploaded to the route's version
+// (Upload.Body).
 type BodyImageInput struct {
-	Image   *string `json:"image"`
-	Version string  `json:"version"`
+	Image *string `json:"image"`
 }

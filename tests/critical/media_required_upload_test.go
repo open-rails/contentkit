@@ -95,26 +95,26 @@ func TestRequiredUploadHoldsRelease(t *testing.T) {
 		return ck.MediaFile{Path: "poster.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}
 	}
 	admin := m.app.engine.Client()
-	publish := func(ref media.RefBody) {
+	publish := func(ref versionRef) {
 		_, err := admin.PostContentPublish(t.Context(), ref.ID, catalog.PublishInput{})
 		must(t, err)
 	}
-	draft := func(title string, files ...ck.MediaFile) media.RefBody {
+	draft := func(title string, files ...ck.MediaFile) versionRef {
 		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "clip", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: title}}}}})
 		must(t, err)
-		ref := media.RefBody{Kind: "clip", ID: item.ID, Version: item.Versions[0].ID}
-		_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), files)
+		ref := versionRef{Kind: "clip", ID: item.ID, Version: item.Versions[0].ID}
+		_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), files)
 		must(t, err)
 		return ref
 	}
-	clip := func(title string, files ...ck.MediaFile) media.RefBody {
+	clip := func(title string, files ...ck.MediaFile) versionRef {
 		ref := draft(title, files...)
 		publish(ref)
 		return ref
 	}
-	gallery := func(title string, files ...ck.MediaFile) media.RefBody {
+	gallery := func(title string, files ...ck.MediaFile) versionRef {
 		ref := galleryRef(t, admin, title)
-		_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), files)
+		_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), files)
 		must(t, err)
 		publish(ref)
 		return ref
@@ -122,19 +122,19 @@ func TestRequiredUploadHoldsRelease(t *testing.T) {
 	cover := func() ck.MediaFile {
 		return ck.MediaFile{Path: "cover.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}
 	}
-	version := func(ref media.RefBody) catalog.Version {
-		v, err := admin.GetContentVersion(t.Context(), ref.ID, ref.Version, ck.GetContentVersionQuery{})
+	version := func(ref versionRef) catalog.Version {
+		v, err := getVersion(t.Context(), admin, ref.Version)
 		must(t, err)
 		return v
 	}
-	publication := func(ref media.RefBody) string {
+	publication := func(ref versionRef) string {
 		if p := version(ref).Publication; p != nil {
 			return p.State
 		}
 		return ""
 	}
-	itemState := func(ref media.RefBody) string {
-		read, err := admin.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true})
+	itemState := func(ref versionRef) string {
+		read, err := admin.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
 		must(t, err)
 		if read.Status == nil || read.Status.State != read.State {
 			t.Fatalf("editor read state %q disagrees with its status %+v", read.State, read.Status)
@@ -151,7 +151,7 @@ func TestRequiredUploadHoldsRelease(t *testing.T) {
 		slices.Sort(ids)
 		return ids
 	}
-	ids := func(refs ...media.RefBody) []string {
+	ids := func(refs ...versionRef) []string {
 		var out []string
 		for _, ref := range refs {
 			out = append(out, ref.ID)
@@ -167,7 +167,7 @@ func TestRequiredUploadHoldsRelease(t *testing.T) {
 	legacy := clip("Released without a source", poster())
 	paged := gallery("Pages before the rule", ck.MediaFile{Path: "pages/01.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}, cover())
 	pageless := gallery("Released without pages", cover())
-	for _, ref := range []media.RefBody{kept, legacy, paged, pageless} {
+	for _, ref := range []versionRef{kept, legacy, paged, pageless} {
 		awaitEditionPublication(t, m.app, admin, ref.ID, ref.Version)
 	}
 	waitForWithin(t, 20*time.Second, func() bool {
@@ -210,7 +210,7 @@ func TestRequiredUploadHoldsRelease(t *testing.T) {
 	if !version(kept).Live || !version(paged).Live {
 		t.Fatal("Reconcile withdrew a release that holds its required upload")
 	}
-	for _, ref := range []media.RefBody{legacy, pageless} {
+	for _, ref := range []versionRef{legacy, pageless} {
 		if state := itemState(ref); state != media.StateMissing {
 			t.Fatalf("editors read a %s without its required upload as %q, want missing", ref.Kind, state)
 		}
@@ -234,7 +234,7 @@ func TestRequiredUploadHoldsRelease(t *testing.T) {
 	hold := m.wire.pause(t, func(r *http.Request) bool {
 		return r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/internal/") && strings.HasPrefix(r.Header.Get("Content-Type"), "video/mp4") && !strings.HasSuffix(r.URL.Path, digestBytes(video))
 	})
-	_, err = admin.IngestMedia(t.Context(), http.DefaultClient, legacy, uuid.NewString(), []ck.MediaFile{source()})
+	_, err = admin.IngestMedia(t.Context(), http.DefaultClient, legacy.Media(), uuid.NewString(), []ck.MediaFile{source()})
 	must(t, err)
 	select {
 	case <-hold.arrived:
@@ -246,7 +246,7 @@ func TestRequiredUploadHoldsRelease(t *testing.T) {
 		t.Fatalf("a version released while its source encoded: state=%q", state)
 	}
 	hold.unblock()
-	awaitMediaReady(t, admin, legacy)
+	awaitMediaReady(t, admin, legacy.Media())
 	awaitEditionPublication(t, m.app, admin, legacy.ID, legacy.Version)
 	waitForWithin(t, 20*time.Second, func() bool { return slices.Equal(listed("clip"), ids(kept, legacy)) })
 	reconciled, err = m.app.engine.Reconcile(t.Context())

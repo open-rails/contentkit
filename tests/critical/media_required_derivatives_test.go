@@ -41,8 +41,8 @@ func TestRequiredMixedDerivativesBeforeRelease(t *testing.T) {
 	admin := m.app.engine.Client()
 	item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "mixed", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "All required outputs"}}}}})
 	must(t, err)
-	ref := media.RefBody{Kind: "mixed", ID: item.ID, Version: item.Versions[0].ID}
-	_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{{Path: "image.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}, {Path: "source.mp4", Type: "video/mp4", Body: bytes.NewReader(video)}})
+	ref := versionRef{Kind: "mixed", ID: item.ID, Version: item.Versions[0].ID}
+	_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "image.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}, {Path: "source.mp4", Type: "video/mp4", Body: bytes.NewReader(video)}})
 	must(t, err)
 	_, err = admin.PostContentPublish(t.Context(), item.ID, catalog.PublishInput{})
 	must(t, err)
@@ -86,7 +86,7 @@ func TestRequiredMixedDerivativesBeforeRelease(t *testing.T) {
 	case <-time.After(60 * time.Second):
 		t.Fatal("video output never reached the held S3 boundary")
 	}
-	editor, err := admin.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true})
+	editor, err := admin.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
 	must(t, err)
 	imageReady := false
 	for _, f := range editor.Files {
@@ -105,7 +105,7 @@ func TestRequiredMixedDerivativesBeforeRelease(t *testing.T) {
 		t.Fatal("partial derivatives activated a release")
 	}
 	hold.unblock()
-	awaitMediaReady(t, admin, ref)
+	awaitMediaReady(t, admin, ref.Media())
 	awaitEditionPublication(t, m.app, admin, item.ID, ref.Version)
 	visible, err := m.app.client("").GetVersion(t.Context(), ref.Version, ck.GetVersionQuery{})
 	must(t, err)
@@ -122,16 +122,16 @@ func TestRequiredMixedDerivativesBeforeRelease(t *testing.T) {
 	hold = m.wire.pause(t, func(r *http.Request) bool {
 		return r.Method == http.MethodPut && strings.HasPrefix(r.Header.Get("Content-Type"), "image/webp")
 	})
-	before, err := m.app.client("").GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+	before, err := m.app.client("").GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 	must(t, err)
-	_, err = admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpEdit, Path: "image.png", Edit: &media.Edit{Rotate: 90}}}})
+	_, err = admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpEdit, Path: "image.png", Edit: &media.Edit{Rotate: 90}}}})
 	must(t, err)
 	select {
 	case <-hold.arrived:
 	case <-time.After(30 * time.Second):
 		t.Fatal("replacement image did not reach held output")
 	}
-	during, err := m.app.client("").GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+	during, err := m.app.client("").GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 	must(t, err)
 	if len(during.Files) != len(before.Files) || len(during.HLS) != len(before.HLS) {
 		t.Fatal("pending replacement changed the completed reader snapshot")
@@ -143,5 +143,5 @@ func TestRequiredMixedDerivativesBeforeRelease(t *testing.T) {
 		}
 	}
 	hold.unblock()
-	awaitMediaReady(t, admin, ref)
+	awaitMediaReady(t, admin, ref.Media())
 }

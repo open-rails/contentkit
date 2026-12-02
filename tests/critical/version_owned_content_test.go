@@ -87,7 +87,7 @@ func TestVersionOwnedContent(t *testing.T) {
 		if zh == "" {
 			t.Fatal("new version absent")
 		}
-		_, err = admin.PatchContentVersion(ctx, item.ID, zh, catalog.VersionInput{Text: map[string]catalog.VersionText{"zh": {Title: "中文标题", Description: "中文简介", Body: "中文 contentkit:i-22222222-2222-4222-8222-222222222222"}}, State: catalog.StatePublished})
+		_, err = admin.PatchVersion(ctx, zh, catalog.VersionInput{Text: map[string]catalog.VersionText{"zh": {Title: "中文标题", Description: "中文简介", Body: "中文 contentkit:i-22222222-2222-4222-8222-222222222222"}}, State: catalog.StatePublished})
 		must(err)
 		got, err := admin.GetVersion(ctx, en, ck.GetVersionQuery{})
 		must(err)
@@ -201,7 +201,7 @@ func TestVersionOwnedContent(t *testing.T) {
 		}
 		tags, err := admin.PostEntities(ctx, []entities.EntityInput{{Kind: "tag", Slug: "edition-keyword", Names: []entities.Name{{Language: "en", Kind: entities.NameCanonical, Name: "EditionMetadataNeedle"}}}})
 		must(err)
-		_, err = admin.PutContentVersionEntities(ctx, searchable.ID, searchable.Versions[1].ID, entities.ContentEntities{Memberships: []entities.Membership{{EntityID: tags[0].ID}}}, ck.PutContentVersionEntitiesQuery{})
+		_, err = admin.PutVersionEntities(ctx, searchable.Versions[1].ID, entities.ContentEntities{Memberships: []entities.Membership{{EntityID: tags[0].ID}}}, ck.PutVersionEntitiesQuery{})
 		must(err)
 		waitKeyword := func(word string) {
 			t.Helper()

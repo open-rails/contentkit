@@ -88,17 +88,16 @@ type Op struct {
 	Takedown bool `json:"takedown,omitempty"`
 }
 
-// CopyFrom names an upload of an item of the same kind, including this item:
-// of a versioned kind, one version's. Into
-// a published kind's item, it names a file of a version of the kind it
-// publishes: an upload, or a finished output, which comes alone, as an upload.
-// A frame op's names a video upload of any item of the app (Kind,
-// default this item's) the editor may edit; the worker grabs it once.
+// CopyFrom names an upload of an item of the same kind, including this item,
+// by the item's own id (a versioned kind's, a version's). Into a published
+// kind's item, it names a file of a version of the kind it publishes: an
+// upload, or a finished output, which comes alone, as an upload. A frame op's
+// names a video upload of any item of the app (Kind, default this item's) the
+// editor may edit; the worker grabs it once.
 type CopyFrom struct {
-	Kind    string `json:"kind,omitempty"` // frame only
-	ID      string `json:"id"`
-	Version string `json:"version,omitempty"`
-	Path    string `json:"path"`
+	Kind string `json:"kind,omitempty"` // frame only
+	ID   string `json:"id"`
+	Path string `json:"path"`
 }
 
 // NamedPrefix starts the names the server gives Named uploads.

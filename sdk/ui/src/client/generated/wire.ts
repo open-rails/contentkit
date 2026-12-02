@@ -205,7 +205,6 @@ export interface Batch {
 
 export interface BodyImageInput {
   image?: string;
-  version: string;
 }
 
 export interface Card {
@@ -598,7 +597,6 @@ export interface CopyBody {
 export interface CopyFrom {
   kind?: string;
   id: string;
-  version?: string;
   path: string;
 }
 
@@ -1313,7 +1311,7 @@ export interface MemberPage {
 }
 
 export interface MemberRef {
-  content_id: string;
+  content_id?: string;
   version_id?: string;
 }
 
@@ -1836,7 +1834,6 @@ export interface Ref {
 export interface RefBody {
   kind: string;
   id: string;
-  version?: string;
 }
 
 export interface Release {

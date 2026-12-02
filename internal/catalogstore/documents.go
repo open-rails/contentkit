@@ -53,30 +53,28 @@ func (s *Store) ListDocuments(ctx context.Context, kind, language, cursor string
 // BuildDocuments returns exactly the requested editions. A missing, unpublished
 // or nonmatching-language edition deletes its own document, not another version.
 func (s *Store) BuildDocuments(ctx context.Context, kind, language string, refs []contentref.ContentRef) ([]search.KeywordDocument, error) {
-	var ids, versions []string
+	var versions []string
 	for _, ref := range refs {
 		if ref.TenantID == s.tenant && ref.ContentKind == kind && ref.Version() != "" {
-			ids = append(ids, ref.ContentID)
 			versions = append(versions, ref.Version())
 		}
 	}
-	if len(ids) == 0 {
+	if len(versions) == 0 {
 		return nil, nil
 	}
 	rows, err := s.pool.Query(ctx, `SELECT c.id,v.id,coalesce(t.title,''),coalesce(t.aliases,'{}'::text[]),coalesce(v.original_title,''),
  ARRAY(SELECT k.name FROM `+s.t.entities+` g CROSS JOIN LATERAL (
   SELECT n.name,n.kind='alias' AS alias,n.language FROM `+s.t.entityNames+` n
-  WHERE n.tenant_id=g.tenant_id AND n.entity_id=g.id AND (n.kind='alias' OR n.language IN($3,$5))
+  WHERE n.tenant_id=g.tenant_id AND n.entity_id=g.id AND (n.kind='alias' OR n.language IN($2,$4))
   UNION ALL SELECT coalesce((SELECT n.name FROM `+s.t.entityNames+` n WHERE n.tenant_id=g.tenant_id AND n.entity_id=g.id AND n.kind='name' ORDER BY n.language LIMIT 1),g.slug),false,''
-  WHERE NOT EXISTS(SELECT 1 FROM `+s.t.entityNames+` n WHERE n.tenant_id=g.tenant_id AND n.entity_id=g.id AND n.kind='name' AND n.language IN($3,$5))) k
+  WHERE NOT EXISTS(SELECT 1 FROM `+s.t.entityNames+` n WHERE n.tenant_id=g.tenant_id AND n.entity_id=g.id AND n.kind='name' AND n.language IN($2,$4))) k
  WHERE g.tenant_id=c.tenant_id AND g.state='active' AND NOT g.internal AND g.id=ANY(f.entity_ids)
- ORDER BY k.alias,g.kind,g.slug,k.language=$3 DESC,k.name)
- FROM unnest($2::text[],$6::text[]) wanted(content_id,version_id)
- JOIN `+s.t.items+` c ON c.tenant_id=$1 AND c.id=wanted.content_id
- JOIN `+s.t.versions+` v ON v.tenant_id=c.tenant_id AND v.content_id=c.id AND v.id=wanted.version_id
+ ORDER BY k.alias,g.kind,g.slug,k.language=$2 DESC,k.name)
+ FROM `+s.t.versions+` v
+ JOIN `+s.t.items+` c ON c.tenant_id=v.tenant_id AND c.id=v.content_id
  JOIN `+s.t.facets+` f ON f.tenant_id=v.tenant_id AND f.version_id=v.id
- LEFT JOIN `+s.t.versionText+` t ON t.tenant_id=v.tenant_id AND t.version_id=v.id AND t.language=$3
- WHERE c.kind=$4 AND c.state='published' AND v.state='published' AND v.released AND $3=ANY(v.languages)`, s.tenant, ids, language, kind, s.defaultLanguage(), versions)
+ LEFT JOIN `+s.t.versionText+` t ON t.tenant_id=v.tenant_id AND t.version_id=v.id AND t.language=$2
+ WHERE v.tenant_id=$1 AND v.id=ANY($5::text[]) AND c.kind=$3 AND c.state='published' AND v.state='published' AND v.released AND $2=ANY(v.languages)`, s.tenant, language, kind, s.defaultLanguage(), versions)
 	if err != nil {
 		return nil, err
 	}

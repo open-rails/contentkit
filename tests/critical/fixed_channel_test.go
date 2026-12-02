@@ -119,7 +119,7 @@ func TestFixedSiteChannelPolicy(t *testing.T) {
 		requireError(t, err, 404, "not_found")
 		_, err = writer.PatchContent(t.Context(), published.ID, catalog.ContentPatch{Access: &access.Rule{Level: access.Public}})
 		requireError(t, err, 403, "forbidden")
-		err = writer.DeleteContentVersion(t.Context(), published.ID, published.Versions[0].ID)
+		err = writer.DeleteVersion(t.Context(), published.Versions[0].ID)
 		requireError(t, err, 403, "forbidden")
 		visible, err := writer.GetContent(t.Context(), published.ID, ck.GetContentQuery{})
 		must(t, err)
@@ -173,7 +173,7 @@ func TestFixedSiteChannelMigration(t *testing.T) {
 	}
 	_, err = admin.PatchContent(t.Context(), paid.ID, catalog.ContentPatch{Access: &access.Rule{Level: access.Public}})
 	must(t, err)
-	_, err = admin.PatchContentVersion(t.Context(), paid.ID, paid.Versions[0].ID, catalog.VersionInput{Access: &access.Rule{Level: access.Public}})
+	_, err = admin.PatchVersion(t.Context(), paid.Versions[0].ID, catalog.VersionInput{Access: &access.Rule{Level: access.Public}})
 	must(t, err)
 	err = ck.MigratePostgres(t.Context(), w.pool, cfg, ck.MigrationOptions{Scopes: a.deps.Scopes})
 	must(t, err)

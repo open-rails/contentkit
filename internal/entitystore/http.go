@@ -118,7 +118,7 @@ var routes = []httpapi.Route[handler]{
 		entities.ContentEntities{}, httpapi.OK(entities.ContentMemberships{}), httpapi.H(handler.setContentEntities), writes, language),
 	staff(httpapi.PUT, "/contents/{id}/entities/shared", "Replaces only shared content memberships in the named entity kinds, preserving every version's memberships. Entity kinds must allow the content membership scope; omitted kinds select all such kinds. New names attach to the shared content.",
 		entities.ContentEntities{}, httpapi.OK(entities.ContentMemberships{}), httpapi.H(handler.setSharedContentEntities), writes, language),
-	staff(httpapi.PUT, "/contents/{id}/versions/{vid}/entities", "Replaces only this version's memberships in the named entity kinds, preserving shared and sibling-version memberships. Entity kinds must allow the version membership scope; omitted kinds select all such kinds. New names attach to this version. The version must belong to the content and not be deleted.",
+	staff(httpapi.PUT, "/versions/{id}/entities", "Replaces only this version's memberships in the named entity kinds, preserving shared and sibling-version memberships, and answers its content's memberships. Entity kinds must allow the version membership scope; omitted kinds select all such kinds. New names attach to this version. The version must not be deleted.",
 		entities.ContentEntities{}, httpapi.OK(entities.ContentMemberships{}), httpapi.H(handler.setVersionContentEntities), writes, language),
 }
 
@@ -465,23 +465,33 @@ func (h handler) setSharedContentEntities(w http.ResponseWriter, r *http.Request
 }
 
 func (h handler) setVersionContentEntities(w http.ResponseWriter, r *http.Request) {
-	version := r.PathValue("vid")
-	h.setContentEntitiesScoped(w, r, &version)
+	version := r.PathValue("id")
+	ms, err := h.s.versionMembers(r.Context(), h.s.pool, []entities.Membership{{VersionID: version}}, false)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	h.setScoped(w, r, ms[0].ContentID, &version)
 }
 
 func (h handler) setContentEntitiesScoped(w http.ResponseWriter, r *http.Request, versionScope *string) {
+	h.setScoped(w, r, r.PathValue("id"), versionScope)
+}
+
+func (h handler) setScoped(w http.ResponseWriter, r *http.Request, contentID string, versionScope *string) {
 	var set entities.ContentEntities
 	if err := decode(r, &set); err != nil {
 		fail(w, err)
 		return
 	}
-	set.ContentID = r.PathValue("id")
+	set.ContentID = contentID
 	set.VersionScope = versionScope
 	if err := h.s.SetContentEntities(r.Context(), []entities.ContentEntities{set}); err != nil {
 		fail(w, err)
 		return
 	}
-	h.contentEntities(w, r)
+	out, err := h.s.contentMemberships(r.Context(), contentID, r.URL.Query().Get("language"))
+	reply(w, http.StatusOK, out, err)
 }
 
 // contentMemberships is one content's memberships with their entities' cards.

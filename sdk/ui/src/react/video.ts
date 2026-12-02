@@ -280,7 +280,7 @@ export function useVideoPoster(o: VideoPosterOptions): UseVideoPoster {
     saveAuto: useCallback(() => frame({ auto: true }), [frame]),
     saveFrameFrom: useCallback(
       (video, path, time, edit) =>
-        frame({ t: round3(time), from: { kind: video.kind, id: video.id, ...(video.version ? { version: video.version } : {}), path }, ...(edit ? { edit } : {}) }),
+        frame({ t: round3(time), from: { kind: video.kind, id: video.id, path }, ...(edit ? { edit } : {}) }),
       [frame],
     ),
     reset: useCallback(() => setState({ status: "idle" }), []),

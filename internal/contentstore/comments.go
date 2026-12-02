@@ -903,20 +903,20 @@ func commentRoutes() []httpapi.Route[*comments] {
 	for _, typ := range commentFavoriteTargets {
 		noun := targetNoun(typ)
 		withheld := ""
-		if typ == content.TargetContent {
+		if isContent(typ) {
 			withheld = " Withheld (empty) where the caller can't open the content; the standing says so."
 		}
 		out = append(out,
 			httpapi.Route[*comments]{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/" + string(typ) + "/{id}/comments", Resource: "comments", Auth: httpapi.Public,
 				Doc:       "The top-level comments on " + noun + " with reply counts; the caller also sees its own held and rejected ones." + withheld,
 				Query:     targetQuery(typ, append([]httpapi.Param{languageParam, sortParam}, httpapi.Page...)...),
-				Responses: []httpapi.Reply{httpapi.OK([]content.Comment{})}, Errors: []string{content.CodeNotFound}},
+				Responses: []httpapi.Reply{httpapi.OK([]content.Comment{})}, Errors: targetErrors(typ, content.CodeNotFound)},
 				Serve: func(c *comments) http.HandlerFunc { return c.rt.targetHandler(typ, c.handleList) }},
 			httpapi.Route[*comments]{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/" + string(typ) + "/{id}/comments", Resource: "comments", Auth: httpapi.Public,
 				Doc:     "Comments on " + noun + " in a language's thread, or replies to a top-level comment; a signed-out caller gives anon_name, where Config.anonymous.comments allows it. 202 when the moderator holds it.",
 				Query:   targetQuery(typ),
 				Request: content.CommentInput{}, Responses: []httpapi.Reply{httpapi.Created(content.Comment{}), httpapi.Accepted(content.Comment{})},
-				Errors: []string{content.CodeCommentBanned, content.CodeCommentTooLong, content.CodeCommentsClosed, content.CodeCommentsLocked, content.CodeForbidden, content.CodeModerationRejected, content.CodeDuplicateComment, content.CodeNotFound, content.CodeRateLimited, content.CodeUnauthorized}},
+				Errors: targetErrors(typ, content.CodeCommentBanned, content.CodeCommentTooLong, content.CodeCommentsClosed, content.CodeCommentsLocked, content.CodeForbidden, content.CodeModerationRejected, content.CodeDuplicateComment, content.CodeNotFound, content.CodeRateLimited, content.CodeUnauthorized)},
 				Serve: func(c *comments) http.HandlerFunc { return c.handleCreate(typ) }})
 	}
 	return append(append(out, otherCommentRoutes...), commentModerationRoutes...)

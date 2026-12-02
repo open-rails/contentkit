@@ -35,16 +35,10 @@ func (f *Filter) SQL(alias string, mode access.Mode) (string, map[string]any, er
 			tiers = append(tiers, t)
 		}
 	}
-	versions := sortedKeys(f.versions)
-	parents := make([]string, len(versions))
-	for i, version := range versions {
-		parents[i] = f.versions[version]
-	}
 	args := map[string]any{
 		"access_tiers":             tiers,
 		"access_groups":            f.Channels(),
-		"access_versions":          versions,
-		"access_version_contents":  parents,
+		"access_versions":          f.Versions(),
 		"access_contents_complete": f.anonymous || f.contentsComplete,
 		"access_groups_complete":   f.anonymous || f.entitiesComplete,
 	}
@@ -55,8 +49,7 @@ func (f *Filter) SQL(alias string, mode access.Mode) (string, map[string]any, er
  OR (release->>'level' = 'group' AND release->>'group_id' = ANY(@access_groups::text[]))))
  OR (%[1]s.access_level = 'tier' AND %[1]s.access_tiers && @access_tiers::text[])
  OR (%[1]s.access_level = 'group' AND %[1]s.access_entity_id = ANY(@access_groups::text[]))
- OR EXISTS (SELECT 1 FROM unnest(@access_versions::text[], @access_version_contents::text[]) held(version_id, content_id)
-  WHERE held.version_id = %[1]s.version_id AND held.content_id = %[1]s.content_id)
+ OR %[1]s.version_id = ANY(@access_versions::text[])
  OR NOT @access_contents_complete::boolean
  OR (NOT @access_groups_complete::boolean AND (%[1]s.access_level = 'group' OR EXISTS (SELECT 1 FROM jsonb_array_elements(%[1]s.access_releases) release WHERE release->>'level' = 'group' AND (release->>'at')::timestamptz <= now()))))`, alias), args, nil
 }

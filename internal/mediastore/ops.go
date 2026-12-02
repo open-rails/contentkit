@@ -165,7 +165,7 @@ func (o *opRun) apply(n int, op media.Op) error {
 		return o.frame(n, op)
 	case media.OpCopy:
 		src := o.copies[n]
-		if op.From.ID == o.ref.ContentID && op.From.Version == o.ref.Version() {
+		if op.From.ID == o.ref.ContentID {
 			src = copyFiles(m, op.From.Path)
 		}
 		return o.copy(op, src)
@@ -565,7 +565,7 @@ func (o *opRun) frame(n int, op media.Op) error {
 				return err
 			}
 		}
-		from := &media.CopyFrom{Kind: cmpOr(op.From.Kind, k.Name), ID: op.From.ID, Version: op.From.Version, Path: v.Path}
+		from := &media.CopyFrom{Kind: cmpOr(op.From.Kind, k.Name), ID: op.From.ID, Path: v.Path}
 		return o.placeFrame(g, stem, op, &media.Frame{Auto: op.Auto, From: from})
 	}
 	video := -1
@@ -669,7 +669,7 @@ func (o *opRun) copy(op media.Op, src []media.File) error {
 	dir := "" // a page copied within the item stays in its directory unless dir moves it
 	if op.Dir != nil {
 		dir = *op.Dir
-	} else if op.From.ID == o.ref.ContentID && op.From.Version == o.ref.Version() && k.IsPageUpload(media.File{Path: to}) {
+	} else if op.From.ID == o.ref.ContentID && k.IsPageUpload(media.File{Path: to}) {
 		dir = f.Dir
 	}
 	if k.IsPageUpload(media.File{Path: to}) {
@@ -720,7 +720,7 @@ func (o *opRun) copy(op media.Op, src []media.File) error {
 	// Two pages can belong to different chapters after an order edit. Their
 	// derived allocations must therefore move independently. Same-item copies
 	// retain the internal original and render fresh outputs for the new path.
-	if k.Versions && op.From.ID == o.ref.ContentID && op.From.Version == o.ref.Version() {
+	if k.Versions && op.From.ID == o.ref.ContentID {
 		if f.Gone {
 			return uploadErr(media.CodeNotFound, "upload %q: original is no longer available", from)
 		}

@@ -382,6 +382,38 @@ func Rebuild(ctx context.Context, c Config) (int, error) {
 	return jobs.Rebuild(ctx, cache, kinds...)
 }
 
+// Migrate stores the bucket's manifests in this release's form: a frame
+// whose source named another item's version beside its content is stored
+// naming the version alone (mediastore.Jobs.MigrateFrameSources). Reading
+// either form gives the same frame, so it may run any time after upgrading;
+// repeating it writes nothing.
+func Migrate(ctx context.Context, c Config) (int, error) {
+	if err := c.defaults(); err != nil {
+		return 0, err
+	}
+	queue, err := workqueue.NewWithAccounts(c.Pool, c.reg, c.Schema, c.AccountWorkerSchema)
+	if err != nil {
+		return 0, err
+	}
+	cache, err := c.cache(queue)
+	if err != nil {
+		return 0, err
+	}
+	manifests, err := mediastore.NewManifests(c.Store, c.reg, mediastore.ManifestOptions{Written: cache.Record})
+	if err != nil {
+		return 0, err
+	}
+	jobs, err := mediastore.NewJobs(mediastore.JobsConfig{Manifests: manifests, Processes: queue, Logger: c.Logger})
+	if err != nil {
+		return 0, err
+	}
+	var kinds []string
+	for _, k := range c.reg.Kinds() {
+		kinds = append(kinds, k.Name)
+	}
+	return jobs.MigrateFrameSources(ctx, kinds...)
+}
+
 // checkTimeout bounds one readiness check, so a bucket that accepts
 // connections and never answers cannot wedge Run.
 const checkTimeout = 10 * time.Second

@@ -183,18 +183,15 @@ if (group === "catalog_publication") {
   assert.equal(totals.kinds.article.languages.en.public, 3);
   proved("CatalogClient.totals");
   await refused(
-    () => reader.contents.removeVersion(draft.id, draft.versions[0].id),
+    () => reader.contents.removeVersion(draft.versions[0].id),
     403,
     "forbidden",
   );
-  const preservedVersion = await owner.contents.version(
-    draft.id,
-    draft.versions[0].id,
-  );
+  const preservedVersion = await owner.contents.version(draft.versions[0].id);
   assert.equal(preservedVersion.id, draft.versions[0].id);
   assert.equal(preservedVersion.state, "published");
   assert.equal((await owner.contents.get(draft.id)).live, true);
-  await owner.contents.removeVersion(draft.id, draft.versions[0].id);
+  await owner.contents.removeVersion(draft.versions[0].id);
   await refused(() => anonymous.contents.get(draft.id), 404, "not_found");
   const retired = await owner.contents.manage({
     ids: [draft.id],

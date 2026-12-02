@@ -109,7 +109,7 @@ func TestDurableTextPublication(t *testing.T) {
 	}
 	// Changing the gallery default must not alter an existing edition. A new
 	// edition copies the current default as its own independent access policy.
-	edition, err := admin.GetContentVersion(t.Context(), item.ID, item.Versions[0].ID, ck.GetContentVersionQuery{})
+	edition, err := getVersion(t.Context(), admin, item.Versions[0].ID)
 	must(t, err)
 	if edition.Access == nil || edition.Access.Level != access.Public {
 		t.Fatalf("parent default changed existing edition policy: %+v", edition.Access)
@@ -120,7 +120,7 @@ func TestDurableTextPublication(t *testing.T) {
 		t.Fatalf("new edition did not copy its creation default: %+v", added.Access)
 	}
 	must(t, fleet.Stop(t.Context()))
-	must(t, admin.DeleteContentVersion(t.Context(), item.ID, edition.ID))
+	must(t, admin.DeleteVersion(t.Context(), edition.ID))
 	if currentPublicationJob(t, a, edition.ID).ID == 0 || unfinished(edition.ID) != 1 {
 		t.Fatalf("deletion woke %d release jobs, want one", unfinished(edition.ID))
 	}
@@ -130,11 +130,11 @@ func TestDurableTextPublication(t *testing.T) {
 	// completed publication for exact-key holders until physical purge.
 	_, err = reader.GetVersion(t.Context(), edition.ID, ck.GetVersionQuery{})
 	requireError(t, err, 404, "not_found")
-	_, err = admin.PatchContentVersion(t.Context(), item.ID, edition.ID, catalog.VersionInput{State: catalog.StatePublished})
+	_, err = admin.PatchVersion(t.Context(), edition.ID, catalog.VersionInput{State: catalog.StatePublished})
 	must(t, err)
 	awaitDuePublications(t, a)
 	waitFor(t, func() bool {
-		got, err := reader.GetContentVersion(t.Context(), item.ID, edition.ID, ck.GetContentVersionQuery{})
+		got, err := getVersion(t.Context(), reader, edition.ID)
 		return err == nil && got.Live
 	})
 	publicAt := actual.Add(time.Hour)
@@ -170,15 +170,15 @@ func TestInvalidManifestPublicationIsNotRetried(t *testing.T) {
 	})
 	admin := a.engine.Client()
 	ref := galleryRef(t, admin, "Invalid manifest")
-	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
+	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
 	must(t, err)
-	awaitMediaReady(t, admin, ref)
+	awaitMediaReady(t, admin, ref.Media())
 
 	config, err := a.cfg.MediaKinds()
 	must(t, err)
 	registry, err := mediastore.NewRegistry(config, mediastore.Hooks{})
 	must(t, err)
-	target, err := registry.VersionRef(ref.Kind, ref.ID, ref.Version)
+	target, err := registry.Ref(ref.Kind, ref.Version)
 	must(t, err)
 	item, err := registry.Item(target)
 	must(t, err)
@@ -216,7 +216,7 @@ func TestInvalidManifestPublicationIsNotRetried(t *testing.T) {
 	must(t, err)
 	// Reads trust the item cache's revision: drop its row so the release
 	// reads the rewritten manifest.
-	_, err = w.pool.Exec(t.Context(), `DELETE FROM `+pgx.Identifier{w.schema, "content_media_items"}.Sanitize()+` WHERE content_version_id=$1`, ref.Version)
+	_, err = w.pool.Exec(t.Context(), `DELETE FROM `+pgx.Identifier{w.schema, "content_media_items"}.Sanitize()+` WHERE content_id=$1`, ref.Version)
 	must(t, err)
 
 	_, err = admin.PostContentPublish(t.Context(), ref.ID, catalog.PublishInput{})

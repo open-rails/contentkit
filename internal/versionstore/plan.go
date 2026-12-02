@@ -149,7 +149,7 @@ func (s *Service) Plan(ctx context.Context, actor access.Actor, t versions.Targe
 	for _, g := range d.segs {
 		byPos[g.Position] = g
 	}
-	item := &media.RefBody{Kind: ref.ContentKind, ID: ref.ContentID, Version: ref.Version()}
+	item := &media.RefBody{Kind: ref.ContentKind, ID: ref.ContentID}
 	readable := map[string]bool{}
 	for _, span := range spans(d.segs, len(snap.Pages)) {
 		seg := versions.PlanSegment{Position: span.Segment, Start: span.Start, End: span.End, Released: span.End <= cut, Locked: !d.res.Visible || !(d.res.Accessible || d.res.Editor || d.res.ReadRestricted)}
@@ -280,7 +280,7 @@ pages:
 	if item == nil {
 		return
 	}
-	ref, err := s.reg.VersionRef(item.Kind, item.ID, item.Version)
+	ref, err := s.reg.Ref(item.Kind, item.ID)
 	if err != nil {
 		return
 	}

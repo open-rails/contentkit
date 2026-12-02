@@ -12,7 +12,7 @@ import { pageNotices } from "../../locales/admin/en.js";
 const WORDS = { ...pageNotices };
 
 export interface PageNoticesProps {
-  content: string;
+  /** The version, by its id. */
   version: string;
   client?: ContentKitClient;
   onError?: ContentKitErrorHandler;
@@ -37,10 +37,10 @@ function imageURL(value?: string): string | undefined {
  * archive put into name order. Collapsed by default; nothing here blocks
  * saving or publishing. Renders nothing without notices.
  */
-export function PageNotices({ content, version, client, onError, className }: PageNoticesProps) {
+export function PageNotices({ version, client, onError, className }: PageNoticesProps) {
   const m = useMessages(WORDS);
   const { t } = m;
-  const r = usePageNotices(content, version, { client });
+  const r = usePageNotices(version, { client });
   const act = useAction("reader.save", onError);
   if (!r.notices.length) return null;
   const names = (pages: PageNotice["pages"]) => {

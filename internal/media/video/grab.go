@@ -84,7 +84,7 @@ func (e *Encoder) grabFrames(ctx context.Context, item mediastore.Item) error {
 // frameFrom is the video a frame From names, with its item and manifest;
 // v is zero when the item or upload is gone or not a video.
 func (e *Encoder) frameFrom(ctx context.Context, item mediastore.Item, from *media.CopyFrom) (mediastore.Item, *mediastore.Manifest, media.File, error) {
-	ref, err := e.ms.Registry().VersionRef(from.Kind, from.ID, from.Version)
+	ref, err := e.ms.Registry().Ref(from.Kind, from.ID)
 	if err != nil || ref.TenantID != item.Ref().TenantID {
 		return item, nil, media.File{}, nil
 	}

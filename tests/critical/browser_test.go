@@ -15,7 +15,6 @@ import (
 
 	"github.com/open-rails/authkit/authtest"
 	"github.com/open-rails/authkit/iam"
-	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/content"
 )
 
@@ -47,7 +46,7 @@ func TestShippedBrowserClient(t *testing.T) {
 	var fixtures []map[string]any
 	for _, scenario := range scenarios {
 		item := publishedArticle(t, a, "Browser "+scenario)
-		_, err := a.client(aliceToken).PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+		_, err := a.client(aliceToken).PostContentFavorite(t.Context(), item.ID)
 		must(t, err)
 		fixtures = append(fixtures, map[string]any{"scenario": scenario, "fixture": map[string]string{"url": server.URL, "item": item.ID, "alice": alice.ID, "aliceToken": aliceToken, "bob": bob.ID, "bobToken": bobToken}})
 	}

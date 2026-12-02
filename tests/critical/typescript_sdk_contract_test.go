@@ -122,7 +122,7 @@ func TestTypeScriptPublicContracts(t *testing.T) {
 		_, err = a.engine.Client().PostContentPublish(t.Context(), paid.ID, catalog.PublishInput{})
 		must(t, err)
 		awaitEditionPublication(t, a, a.engine.Client(), paid.ID, paid.Versions[0].ID)
-		key, err := access.VersionKey(a.cfg.Scope.AppID.String(), paid.ID, paid.Versions[0].ID)
+		key, err := access.VersionKey(a.cfg.Scope.AppID.String(), paid.Versions[0].ID)
 		must(t, err)
 		product, err := commerce.merchant.CreateProduct(t.Context(), billing.CreateProductParams{Key: "typescript-library", DisplayName: "Library", Entitlements: []string{key.String()}})
 		must(t, err)

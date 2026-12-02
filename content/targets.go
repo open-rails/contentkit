@@ -1,12 +1,16 @@
 package content
 
-// TargetType is what an interaction route names: a content item (optionally
-// one of its versions) or an entity. Rows store the target under its kind from
-// kinds.Config and its id.
+// TargetType is what an interaction route names: a content item, a version
+// (by its own id), an entity or a channel. Rows store the target under its
+// kind from kinds.Config and its id; a version's beside its content's.
 type TargetType string
 
 const (
 	TargetContent TargetType = "contents"
+)
+
+const (
+	TargetVersion TargetType = "versions"
 )
 
 const (

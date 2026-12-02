@@ -123,7 +123,7 @@ func (g *Gate) Filter(ctx context.Context, actor access.Actor) (*Filter, error) 
 
 func (g *Gate) read(ctx context.Context, actor access.Actor) *Filter {
 	claimed := g.claimed(actor)
-	f := &Filter{g: g, tiers: map[string]bool{}, contents: map[string]bool{}, versions: map[string]string{}, entities: map[string]bool{},
+	f := &Filter{g: g, tiers: map[string]bool{}, versions: map[string]bool{}, entities: map[string]bool{},
 		contentsComplete: true, entitiesComplete: true}
 	q := access.Query{Prefixes: g.prefixes, Limit: access.HeldLimit}
 	for _, t := range g.tiers {
@@ -277,7 +277,7 @@ func (g *Gate) plan(ctx context.Context, items []access.Item) []itemPlan {
 	for i, it := range items {
 		p, err := g.planOne(it)
 		if err != nil {
-			g.log.ErrorContext(ctx, "access: denying an invalid item", "content", it.Content, "version", it.Version, "err", err)
+			g.log.ErrorContext(ctx, "access: denying an invalid item", "version", it.Version, "err", err)
 			p = itemPlan{invalid: true}
 		}
 		out[i] = p
@@ -291,7 +291,7 @@ func (g *Gate) planOne(it access.Item) (itemPlan, error) {
 		return p, err
 	}
 	var err error
-	if p.version, err = access.VersionKey(g.tenant, it.Content, it.Version); err != nil {
+	if p.version, err = access.VersionKey(g.tenant, it.Version); err != nil {
 		return p, err
 	}
 	switch it.Rule.Level {

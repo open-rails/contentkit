@@ -84,7 +84,10 @@ share that channel's editorial authority and parent access policy.
 One edition of an item, such as an English or Chinese post. All authored content
 (title, summary, body/HTML, original title and media) belongs to its version.
 Versions retain independent language, files and publication state. Channel-free content may
-also use the application's configured per-version access policy.
+also use the application's configured per-version access policy. A version has
+its own id and is addressed by it alone (routes, keys, media); its content item
+only links it to its siblings.
+_Avoid_: naming a version by its content's id and its own together
 
 **Directory**:
 A named folder of a version's pages, which readers browse as a small file
@@ -147,7 +150,7 @@ merging their content.
 
 **Product**:
 An OpenRails catalog item that grants one or more entitlements when acquired.
-Products can grant access to specific content, a version, a channel or a site tier.
+Products can grant access to a version (by its own id), a channel or a site tier.
 _Avoid_: ContentKit offer
 
 **Price**:

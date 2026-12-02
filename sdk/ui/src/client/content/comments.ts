@@ -31,8 +31,7 @@ export class CommentsClient {
 
   /** The target's top-level comments with reply counts; the caller also gets its own held and rejected ones. */
   list(t: CommentTarget, q: CommentQuery = {}, signal?: AbortSignal): Promise<Comment[]> {
-    const o = { params: { id: t.id }, signal };
-    return call(this.http, "GET", `/${t.type}/{id}/comments`, { ...o, query: { ...q, ...(t.type === "contents" ? { version: t.version } : {}) } });
+    return call(this.http, "GET", `/${t.type}/{id}/comments`, { params: { id: t.id }, query: q, signal });
   }
   /** A top-level comment's replies, oldest first. */
   replies(id: string, q: PageQuery = {}, signal?: AbortSignal): Promise<Comment[]> {
@@ -41,9 +40,7 @@ export class CommentsClient {
   /** Comments on the target in a language's thread, or replies to a top-level comment (reply_to_id); anonymous callers give anon_name. */
   async create(t: CommentTarget, input: CommentInput): Promise<Comment> {
     const emit = this.http.captureChanges();
-    const o = { params: { id: t.id }, body: input };
-    const comment: Comment =
-      await call(this.http, "POST", `/${t.type}/{id}/comments`, { ...o, ...(t.type === "contents" ? { query: { version: t.version } } : {}) });
+    const comment: Comment = await call(this.http, "POST", `/${t.type}/{id}/comments`, { params: { id: t.id }, body: input });
     emit({ type: "comment.created", target: t, comment });
     return comment;
   }
@@ -71,8 +68,7 @@ export class CommentsClient {
   }
   /** Commenting permissions and the authoritative visible top-level count in query.language (all languages by default); hidden/locked threads withhold the count. */
   standing(t: CommentTarget, signal?: AbortSignal, query: { language?: string } = {}): Promise<CommentStanding> {
-    const o = { params: { id: t.id }, signal, query };
-    return call(this.http, "GET", `/${t.type}/{id}/can-comment`, { ...o, query: { ...query, ...(t.type === "contents" ? { version: t.version } : {}) } });
+    return call(this.http, "GET", `/${t.type}/{id}/can-comment`, { params: { id: t.id }, query, signal });
   }
   /**
    * The newest published comments across the site, with their items. A page holds only those the caller may see of the

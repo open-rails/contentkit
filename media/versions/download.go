@@ -16,9 +16,9 @@ import (
 type DownloadPolicy interface {
 	// Decide rules on a download after the access check, before the quota.
 	Decide(ctx context.Context, r DownloadRequest) (DownloadDecision, error)
-	// Mark returns page's (from 1) marked bytes for actor and their
-	// extension (".png"): a page Decide named.
-	Mark(ctx context.Context, actor access.Actor, v Target, page int, b []byte) ([]byte, string, error)
+	// Mark returns page's (from 1) of version marked bytes for actor and
+	// their extension (".png"): a page Decide named.
+	Mark(ctx context.Context, actor access.Actor, version string, page int, b []byte) ([]byte, string, error)
 }
 
 // DownloadRequest is a download Decide rules on.
@@ -26,10 +26,12 @@ type DownloadRequest struct {
 	Actor  access.Actor
 	Tiers  []string // the tiers Actor holds
 	Editor bool     // Actor edits the version
-	Target
-	Kind string
+	// Version is the version downloaded, by its id; Content is its parent,
+	// for the host's information.
+	Version, Content string
+	Kind             string
 	// Language is the version's language; Title is its title, in Language
-	// when it has one there (its content's id when it has none).
+	// when it has one there (its id when it has none).
 	Language, Title string
 	// Entities are the version's entities, its own and its content's.
 	Entities []DownloadEntity
@@ -129,7 +131,7 @@ type FileDownload struct {
 // never creates a session or reusable permission checker. Claims retain only
 // configured token-tier entitlements for this verified transfer.
 type ArchiveRequest struct {
-	Target
+	Version                      string // the version, by its id
 	Viewer, Account              string
 	AccountSet                   bool
 	Kind                         auth.SubjectKind

@@ -290,11 +290,12 @@ func (h *harness) addFaults(w http.ResponseWriter, r *http.Request) {
 }
 
 // object: ?kind&id&path (an item's file by path or upload stem, or its
-// staged upload until placed) or &public (a public name) → {size, sha256}
-// of the stored bytes; 404 when absent.
+// staged upload until placed; a content kind's item is a version, by its
+// id) or &public (a public name) → {size, sha256} of the stored bytes; 404
+// when absent.
 func (h *harness) object(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	ref, err := h.reg.VersionRef(q.Get("kind"), q.Get("id"), q.Get("version"))
+	ref, err := h.reg.Ref(q.Get("kind"), q.Get("id"))
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
@@ -329,11 +330,11 @@ func (h *harness) object(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"size": n, "sha256": hex.EncodeToString(sum.Sum(nil))})
 }
 
-// publication: ?kind&id&version → the version's publication jobs, its
-// publications and its item's files, for a test that waits on them.
+// publication: ?kind&id (a version's id) → the version's publication jobs
+// and its item's files, for a test that waits on them.
 func (h *harness) publication(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	ref, err := h.reg.VersionRef(q.Get("kind"), q.Get("id"), q.Get("version"))
+	ref, err := h.reg.Ref(q.Get("kind"), q.Get("id"))
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
@@ -353,7 +354,7 @@ func (h *harness) publication(w http.ResponseWriter, r *http.Request) {
 		out[name] = got
 	}
 	collect("jobs", `SELECT kind, queue, state, attempt, errors, scheduled_at FROM `+riverSchema+`.river_job
- WHERE args->>'version' = $1 OR args->>'Version' = $1 ORDER BY id`, q.Get("version"))
+ WHERE args->>'version' = $1 OR args->>'Version' = $1 ORDER BY id`, q.Get("id"))
 	if m, _, err := h.manifests.Get(r.Context(), ref); err != nil {
 		out["files"] = err.Error()
 	} else {

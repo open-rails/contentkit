@@ -78,8 +78,9 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 	_, err = admin.PutContentEntitiesShared(t.Context(), one.ID, entities.ContentEntities{Memberships: []entities.Membership{{EntityID: tags[0].ID}}}, ck.PutContentEntitiesSharedQuery{})
 	must(t, err)
 	keyOf := func(key access.Key, err error) string { must(t, err); return key.String() }
-	contentKey := keyOf(access.ContentKey(a.cfg.Scope.AppID.String(), one.ID))
-	versionKey := keyOf(access.VersionKey(a.cfg.Scope.AppID.String(), one.ID, one.Versions[0].ID))
+	// The parent's id in the version keyspace names no version: it opens nothing.
+	contentKey := access.ContentPrefix(a.cfg.Scope.AppID.String()) + one.ID
+	versionKey := keyOf(access.VersionKey(a.cfg.Scope.AppID.String(), one.Versions[0].ID))
 	entityKey := keyOf(access.ChannelKey(a.cfg.Scope.AppID.String(), channel.ID))
 	metadataKey := keyOf(access.ChannelKey(a.cfg.Scope.AppID.String(), string(tags[0].ID)))
 	product := func(key string) billing.Product {
@@ -139,7 +140,7 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 			}
 		}
 		// A version key the rule does not sell still opens that version.
-		grant(t, id, product(keyOf(access.VersionKey(a.cfg.Scope.AppID.String(), tier.ID, tier.Versions[0].ID))), nil)
+		grant(t, id, product(keyOf(access.VersionKey(a.cfg.Scope.AppID.String(), tier.Versions[0].ID))), nil)
 		assertVersion(t, reader, tier, 0, true)
 		assertVersion(t, reader, tier, 1, false)
 	})
@@ -243,8 +244,8 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 		_, err = b.merchant.UpdateCustomer(t.Context(), customer, billing.UpdateCustomerParams{})
 		must(t, err)
 		foreign := publishedArticle(t, w.apps[1], "Purchased sibling app item")
-		foreignKey := keyOf(access.VersionKey(w.apps[1].cfg.Scope.AppID.String(), foreign.ID, foreign.Versions[0].ID))
-		otherKey := keyOf(access.VersionKey(a.cfg.Scope.AppID.String(), other.ID, other.Versions[0].ID))
+		foreignKey := keyOf(access.VersionKey(w.apps[1].cfg.Scope.AppID.String(), foreign.Versions[0].ID))
+		otherKey := keyOf(access.VersionKey(a.cfg.Scope.AppID.String(), other.Versions[0].ID))
 		for _, p := range []billing.Product{products["version"], product(otherKey), product(foreignKey)} {
 			grant(t, customer, p, nil)
 		}
@@ -304,7 +305,7 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 	})
 	t.Run("CK-J06-S04_deleted_channel_closes_exact_edition_purchase_but_keeps_it", func(t *testing.T) {
 		reader, customer := newReader(t)
-		exact := keyOf(access.VersionKey(a.cfg.Scope.AppID.String(), entityItem.ID, entityItem.Versions[0].ID))
+		exact := keyOf(access.VersionKey(a.cfg.Scope.AppID.String(), entityItem.Versions[0].ID))
 		grant(t, customer, product(exact), nil)
 		assertVersion(t, reader, entityItem, 0, true)
 		must(t, admin.DeleteChannel(t.Context(), channel.ID))
@@ -356,7 +357,7 @@ func awaitEditionPublication(t *testing.T, app *application, client *ck.Client, 
 	var err error
 	for time.Now().Before(deadline) {
 		wakeDuePublicationJobs(t, app)
-		last, err = client.GetContentVersion(t.Context(), content, version, ck.GetContentVersionQuery{})
+		last, err = getVersion(t.Context(), client, version)
 		if err == nil && last.Live {
 			return
 		}

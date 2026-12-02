@@ -107,9 +107,9 @@ export class EntitiesClient {
     return this.write(call(this.http, "PUT", "/contents/{id}/entities/shared", { params: { id: contentId }, query: { language }, body: set }));
   }
 
-  /** Replaces this version's links only; shared and sibling links are preserved. */
-  setOfVersion(contentId: string, versionId: string, set: ContentEntities, language?: string): Promise<ContentMemberships> {
-    return this.write(call(this.http, "PUT", "/contents/{id}/versions/{vid}/entities", { params: { id: contentId, vid: versionId }, query: { language }, body: set }));
+  /** Replaces a version's links only, by the version's id; shared and sibling links are preserved. Answers its content's memberships. */
+  setOfVersion(versionId: string, set: ContentEntities, language?: string): Promise<ContentMemberships> {
+    return this.write(call(this.http, "PUT", "/versions/{id}/entities", { params: { id: versionId }, query: { language }, body: set }));
   }
 
   private async write<T>(p: Promise<T>): Promise<T> {

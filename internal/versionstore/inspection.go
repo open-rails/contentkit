@@ -54,7 +54,7 @@ func (s *Service) inspectionPlan(ctx context.Context, actor access.Actor, k *med
 	}
 	count := len(pages)
 	plan := &versions.ReaderPlan{Content: target.Content, Version: target.Version, Pages: &count, Segments: []versions.PlanSegment{}, Previews: []versions.PlanPreview{}, Directories: planDirectories(grant.Manifest, pages), Expires: grant.Expires.Unix()}
-	item := &media.RefBody{Kind: ref.ContentKind, ID: ref.ContentID, Version: ref.Version()}
+	item := &media.RefBody{Kind: ref.ContentKind, ID: ref.ContentID}
 	readable := map[string]bool{}
 	for _, span := range spans(chapters, len(pages)) {
 		part := versions.PlanSegment{Position: span.Segment, Start: span.Start, End: span.End, Inspection: true, Item: item}

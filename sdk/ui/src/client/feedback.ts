@@ -10,7 +10,10 @@ export type FeedbackReaction = FeedbackRequest["reaction"];
 /** An answer to a prompt. */
 export type FeedbackReason = NonNullable<FeedbackInput["reason"]>;
 
-/** The item a reaction was on: a content item, or one of its versions. */
+/**
+ * The content item a prompt is about: feedback is about the whole item. A
+ * reaction to its version (by the version's id) prompts as one to the item.
+ */
 export interface FeedbackTarget {
   id: string;
   version?: string;
@@ -43,7 +46,7 @@ export class FeedbackClient {
   async ask(item: FeedbackTarget, reaction: FeedbackReaction, signal?: AbortSignal): Promise<ReactionFeedback | null> {
     const out: FeedbackOffer = await call(this.http, "POST", "/contents/{id}/feedback", {
       params: { id: item.id },
-      query: { version: item.version, language: this.http.language() },
+      query: { language: this.http.language() },
       body: { reaction },
       signal,
     });
