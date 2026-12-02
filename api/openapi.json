@@ -2857,7 +2857,7 @@
         "tags": [
           "bans"
         ],
-        "summary": "The bans the caller placed on commenters of its own content, newest first, expired ones included.",
+        "summary": "The bans the caller placed on commenters of its own content, newest first (an unknown start last), expired ones included.",
         "parameters": [
           {
             "name": "limit",
@@ -3007,7 +3007,7 @@
         "tags": [
           "bans"
         ],
-        "summary": "The tenant-wide comment bans, newest first, expired ones included.",
+        "summary": "The tenant-wide comment bans, newest first (an unknown start last), expired ones included.",
         "parameters": [
           {
             "name": "limit",
@@ -3115,7 +3115,7 @@
         "tags": [
           "bans"
         ],
-        "summary": "Bans a user from commenting anywhere in the tenant, or replaces the ban.",
+        "summary": "Bans a user from commenting anywhere in the tenant, or replaces the ban. A root:import:write holder recording an imported ban keeps its start (at) or states it unknown (start_unknown).",
         "parameters": [
           {
             "name": "user",
@@ -3279,7 +3279,7 @@
         "tags": [
           "bans"
         ],
-        "summary": "The bans on commenting on a user-owned group and the content it owns, newest first, expired ones included: for root:comments:ban holders and the group's comment moderators.",
+        "summary": "The bans on commenting on a user-owned group and the content it owns, newest first (an unknown start last), expired ones included: for root:comments:ban holders and the group's comment moderators.",
         "parameters": [
           {
             "name": "id",
@@ -13580,6 +13580,13 @@
                 "type": "null"
               }
             ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "start_unknown": {
+            "type": "boolean"
           }
         }
       },
@@ -14402,7 +14409,6 @@
           "user_id",
           "scope",
           "banned_by",
-          "banned_at",
           "expired"
         ]
       },

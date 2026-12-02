@@ -163,6 +163,8 @@ export interface BackgroundCue {
 export interface BanInput {
   reason?: string;
   until?: string;
+  at?: string;
+  start_unknown?: boolean;
 }
 
 export interface BanNotice {
@@ -389,7 +391,7 @@ export interface CommentBan {
   reason?: string;
   until?: string;
   banned_by: string;
-  banned_at: string;
+  banned_at?: string;
   expired: boolean;
 }
 

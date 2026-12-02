@@ -691,6 +691,7 @@ reactions, favorites or votes. Scopes:
 
 `until` is optional (absent: until lifted) and must be in the future; an
 expired ban stays listed with `expired: true` until lifted or replaced.
+A ban begins when it is set. A host recording a ban another system imposed, such as a legacy import, keeps its start: `at` as the source recorded it (not in the future), or `start_unknown: true` when it recorded none, which leaves `banned_at` absent and lists the ban after dated ones. Only a holder of `root:import:write` (`Engine.Client()` holds it) states a start; anyone else is `403 forbidden`.
 `CommentBan` carries `user_id`, `user` (Authors), `scope`,
 `reason`, `until`, `banned_by` (the person or application that set it, `contentkit` for `Engine.Client()`), `banned_at` and `expired`. A banned write is
 `403 comment_banned` with `ban: {scope, reason, until}` (never who banned);

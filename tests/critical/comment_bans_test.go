@@ -95,7 +95,7 @@ func TestCommentBansByPermission(t *testing.T) {
 		}
 		got, err := staffClient.GetGlobalCommentBan(t.Context(), writer.ID)
 		must(t, err)
-		if got.Reason != ban.Reason || got.BannedBy != staff.ID || !got.BannedAt.Equal(ban.BannedAt) {
+		if got.Reason != ban.Reason || got.BannedBy != staff.ID || got.BannedAt == nil || !got.BannedAt.Equal(*ban.BannedAt) {
 			t.Fatalf("a refused actor changed the ban: %+v, was %+v", got, ban)
 		}
 		must(t, staffClient.DeleteGlobalCommentBan(t.Context(), writer.ID))
@@ -145,7 +145,7 @@ func TestCommentBansByPermission(t *testing.T) {
 		}
 		bans, err := staffClient.GetChannelCommentBans(t.Context(), id, ck.GetChannelCommentBansQuery{})
 		must(t, err)
-		if len(bans) != 1 || bans[0].Reason != ban.Reason || bans[0].BannedBy != staff.ID || !bans[0].BannedAt.Equal(ban.BannedAt) {
+		if len(bans) != 1 || bans[0].Reason != ban.Reason || bans[0].BannedBy != staff.ID || bans[0].BannedAt == nil || !bans[0].BannedAt.Equal(*ban.BannedAt) {
 			t.Fatalf("a refused actor changed the channel ban: %+v, was %+v", bans, ban)
 		}
 	})

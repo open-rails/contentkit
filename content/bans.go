@@ -42,14 +42,21 @@ type CommentBan struct {
 	Reason   string      `json:"reason,omitempty"`
 	Until    *time.Time  `json:"until,omitempty"`
 	BannedBy string      `json:"banned_by"`
-	BannedAt time.Time   `json:"banned_at"`
-	Expired  bool        `json:"expired"`
+	// BannedAt is when the ban began; absent when unknown (an imported ban
+	// whose source did not record it).
+	BannedAt *time.Time `json:"banned_at,omitempty"`
+	Expired  bool       `json:"expired"`
 }
 
-// BanInput is the ban body; both fields are optional.
+// BanInput is the ban body; every field is optional. A ban begins now. One
+// another system imposed, such as an import's, keeps its start as that system
+// recorded it: At, not in the future, or StartUnknown when it recorded none.
+// Only a holder of root:import:write states a start.
 type BanInput struct {
-	Reason string     `json:"reason,omitempty"`
-	Until  *time.Time `json:"until"`
+	Reason       string     `json:"reason,omitempty"`
+	Until        *time.Time `json:"until"`
+	At           *time.Time `json:"at,omitempty"`
+	StartUnknown bool       `json:"start_unknown,omitempty"`
 }
 
 // BanScope names a ban route family a caller may use on a target's commenters.

@@ -3354,6 +3354,23 @@
       ]
     },
     {
+      "id": "CK-J27-S21",
+      "journey": "CK-J27",
+      "behavior": "A comment ban an import records keeps its start as its source recorded it (at), or states it unknown (start_unknown, stored and shown as unknown, never filled); an unknown start lists after dated bans, either is enforced like any ban, and a native re-ban begins when made. Only a root:import:write holder states a start, never a future one nor both",
+      "status": "verified",
+      "evidence": [
+        "fix/minor-audit-bugs: real PostgreSQL, AuthKit roles and HTTP. The in-process host client and a person holding root:comments:ban and root:import:write set a global ban with a past start that reads back as given and blocks commenting; an unknown start reads back absent, lists last and blocks; a moderator without root:import:write is refused 403 either, and a future start or both 400, writing nothing.",
+        "Written to fail on the base, which has no at or start_unknown and stamps every ban with the time it is written."
+      ],
+      "cases": [
+        "TestImportedCommentBanStart/CK-J27-S21_an_imported_ban_keeps_its_known_start",
+        "TestImportedCommentBanStart/CK-J27-S21_an_imported_ban_keeps_its_known_start/host",
+        "TestImportedCommentBanStart/CK-J27-S21_an_imported_ban_keeps_its_known_start/importer",
+        "TestImportedCommentBanStart/CK-J27-S21_an_imported_ban_of_unknown_start_stays_unknown",
+        "TestImportedCommentBanStart/CK-J27-S21_only_an_importer_states_a_start_and_never_a_future_one"
+      ]
+    },
+    {
       "id": "CK-J16-S13",
       "journey": "CK-J16",
       "behavior": "A channel's authorization group is its own id: the import wire cannot name one and storage refuses another",

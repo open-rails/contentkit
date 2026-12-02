@@ -178,7 +178,7 @@ var entityModerationRoutes = []httpapi.Route[*Runtime]{
 		Responses: []httpapi.Reply{httpapi.OK(content.HeldPage{})}, Errors: []string{content.CodeForbidden, content.CodeNotFound}},
 		Serve: httpapi.H((*Runtime).handleEntityHeld)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/channels/{id}/comment-bans", Resource: "bans", Auth: httpapi.Editor, Perm: string(access.CommentsBan),
-		Doc:   "The bans on commenting on a user-owned group and the content it owns, newest first, expired ones included: for root:comments:ban holders and the group's comment moderators.",
+		Doc:   "The bans on commenting on a user-owned group and the content it owns, newest first (an unknown start last), expired ones included: for root:comments:ban holders and the group's comment moderators.",
 		Query: httpapi.Page, Responses: []httpapi.Reply{httpapi.OK([]content.CommentBan{})}, Errors: []string{content.CodeForbidden, content.CodeNotFound}},
 		Serve: httpapi.H((*Runtime).handleEntityBans)},
 	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/channels/{id}/comment-bans/{user}", Resource: "bans", Auth: httpapi.Editor, Perm: string(access.CommentsBan),
