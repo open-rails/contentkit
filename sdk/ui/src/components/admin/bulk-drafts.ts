@@ -10,8 +10,12 @@ export interface BulkDraftDefaults {
   format?: string;
   language?: string;
   access?: Rule;
+  /** Entities of the kind's artist kind (artistKindOf). */
   artists?: readonly string[];
 }
+
+/** The first entity kind of a content kind declared as naming who made it (`artist`). */
+export const artistKindOf = (model: ContentModel, kind: string) => model.kinds[kind]?.entities?.find((k) => model.entity_kinds[k]?.artist);
 
 /** A file name as a title: no extension or [bracketed] / 【bracketed】 circle, artist and tag groups, separators as spaces. */
 export const fileTitle = (name: string) => {
@@ -47,9 +51,10 @@ export async function applyDraftDefaults(client: ContentKitClient, draft: { cont
       ...(defaults.access && versionAccess ? { access: defaults.access } : {}),
     });
   }
-  if (defaults.artists?.length) {
-    const set = { kinds: ["artist"], memberships: defaults.artists.map((group_id) => ({ group_id })) };
-    if (allowsEntityScope(model.entity_kinds.artist, "content")) await client.entities.setSharedOfContent(content.id, set, defaults.language);
+  const artistKind = artistKindOf(model, content.kind);
+  if (artistKind && defaults.artists?.length) {
+    const set = { kinds: [artistKind], memberships: defaults.artists.map((group_id) => ({ group_id })) };
+    if (allowsEntityScope(model.entity_kinds[artistKind], "content")) await client.entities.setSharedOfContent(content.id, set, defaults.language);
     else await client.entities.setOfVersion(draft.ref.id, set, defaults.language);
   }
   return content;

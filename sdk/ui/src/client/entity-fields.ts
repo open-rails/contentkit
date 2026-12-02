@@ -92,8 +92,9 @@ export function humanize(id: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-/** Tags start with a capital letter; retain the remaining spelling and other entity names. */
-export function entityDisplayName(entity: { kind: string; name?: string; slug?: string }): string {
-  const name = entity.name || entity.slug || "";
-  return entity.kind === "tag" ? name.replace(/^(\s*)(\S)/u, (_, space: string, first: string) => space + first.toUpperCase()) : name;
+/** An entity's name as shown: its name, else its slug, through the host's `entityName` (useEntityName). */
+export interface EntityNameSource {
+  kind: string;
+  name?: string;
+  slug?: string;
 }

@@ -1,4 +1,4 @@
-import { entityDisplayName } from "../../client/entity-fields.js";
+import { useEntityName } from "../../react/context.js";
 import { Add01Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "cn";
@@ -77,6 +77,7 @@ export function resolveToken(token: string, found: readonly EntityCard[], kind: 
  * marked and is not saved. A looser suggestion is taken only when chosen.
  */
 export function EntityChips(p: EntityChipsProps) {
+  const entityDisplayName = useEntityName();
   const { t } = useMessages();
   const id = useId();
   const client = useContentKitClient(p.client);

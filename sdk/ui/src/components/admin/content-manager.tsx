@@ -72,6 +72,8 @@ export interface ContentManagerProps extends AdminFlowProps, AdminRouteProps {
   selectable?: boolean;
   /** The kind's name, localized by the host and as it reads mid-sentence (e.g. gallery, galleries): the list heading, New button and empty state. */
   noun?: { one: string; other: string };
+  /** The version trait that marks continuous vertical reading; with it a reader's tools offer paged or continuous layout. */
+  layoutTrait?: string;
 }
 
 /** Whether the caller manages content: root:content:write holders, creators and channel editors. */
@@ -734,6 +736,8 @@ export interface ContentEditorProps {
   onError?: ContentKitErrorHandler;
   /** The kind's name, localized by the host (e.g. video, videos). */
   noun?: { one: string; other: string };
+  /** The version trait that marks continuous vertical reading; with it a reader's tools offer paged or continuous layout. */
+  layoutTrait?: string;
 }
 
 /**

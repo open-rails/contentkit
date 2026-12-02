@@ -8,6 +8,7 @@ export {
   useContentKit,
   useContentKitClient,
   useContentURLs,
+  useEntityName,
   useErrorReporter,
   useGuarded,
   GuardContext,
@@ -17,6 +18,7 @@ export {
   type ContentKitErrorInfo,
   type ContentKitGuard,
   type ContentKitOperation,
+  type EntityName,
   type Navigate,
   type SocialOperation,
 } from "./context.js";

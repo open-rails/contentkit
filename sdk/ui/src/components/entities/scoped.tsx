@@ -1,4 +1,4 @@
-import { entityDisplayName } from "../../client/entity-fields.js";
+import { useEntityName } from "../../react/context.js";
 import { cn } from "cn";
 import { useId, useState } from "react";
 import type { ContentKitClient } from "../../client/client.js";
@@ -42,6 +42,7 @@ export function ScopedEntities(p: ScopedEntitiesProps) {
 }
 
 function ScopedSection(p: ScopedEntitiesProps & { kind: string; title: string }) {
+  const entityDisplayName = useEntityName();
   const { t } = useMessages();
   const id = useId();
   const limit = p.limit ?? 12;

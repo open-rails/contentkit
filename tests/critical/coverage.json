@@ -2921,6 +2921,18 @@
       ]
     },
     {
+      "id": "CK-J29-S10",
+      "journey": "CK-J29",
+      "behavior": "The shipped cards never read a host's kind or tier names: badges, lock, layout and entity names follow the host's props",
+      "status": "verified",
+      "cases": [
+        "TestHostNeutralCardBrowser"
+      ],
+      "evidence": [
+        "A real browser renders the shipped grid over a configured \"video\" kind with a \"premium\" tier and host badges: the premium card keeps its lock and a list labelled \"home\" keeps the default layout and stored names; the host's compactVideo, showLockBadge predicate and provider entityName then apply. Written to fail before the host conditions were removed; CI executes it."
+      ]
+    },
+    {
       "id": "CK-J29-S11",
       "journey": "CK-J29",
       "behavior": "The shipped entity editor saves with the revision its edits were made against and shows a conflict instead of overwriting another editor's change",

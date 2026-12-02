@@ -712,7 +712,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
                 <ReaderManifestEditor key={`${version.id}:${draftGeneration}`} kind={item.kind} version={version.id} client={client} onError={p.onError} heading={false} />
               </Panel>
             )}
-            {item && version && spec.versions.traits?.includes("manhwa_style") && (
+            {item && version && !!p.layoutTrait && spec.versions.traits?.includes(p.layoutTrait) && (
               <details className="rounded-xl border border-border bg-muted/30 p-4" onToggle={(e) => setToolsExpanded(e.currentTarget.open)}>
                 <summary className="cursor-pointer font-medium">{t("readerEditor.readerTools")}</summary>
                 <div hidden={!toolsExpanded} className="mt-4 grid gap-4">
@@ -729,7 +729,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
             </Panel>
             {item && version && (
               <Panel title={t("readerEditor.versionDetails")}>
-                <VersionEditor key={`${version.id}:${draftGeneration}`} content={item} version={version} client={client} labels={p.labels} onError={p.onError} media={false} chapters={false} showTraits={false} actionsTarget={versionActionsTarget} readerToolsTarget={versionReaderTarget} restoreTarget={versionRestoreTarget} onRestored={() => { history.clear(); ed.reload(); }}
+                <VersionEditor key={`${version.id}:${draftGeneration}`} content={item} version={version} client={client} labels={p.labels} onError={p.onError} media={false} chapters={false} showTraits={false} actionsTarget={versionActionsTarget} readerToolsTarget={versionReaderTarget} layoutTrait={p.layoutTrait} restoreTarget={versionRestoreTarget} onRestored={() => { history.clear(); ed.reload(); }}
                   scheduleTarget={versionScheduleTarget} onScheduleChange={setVersionSchedule} onLanguagesChange={onVersionLanguagesChange} scheduleDisabled={saving}
                   beforeDelete={async () => {
                     if (!current()) return false;
