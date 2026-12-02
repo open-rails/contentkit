@@ -26,9 +26,9 @@ const ZERO: ReactionCounts = { mine: 0 };
  */
 export function useReaction(target: Target, o: { initial?: ReactionCounts; client?: ContentKitClient } = {}): UseReaction {
   const { client, store, scope } = useContentScope(o.client);
-  const { type, id, version } = target;
-  const key = keyOf("reaction", scope, type, id, version);
-  const r = useResource<ReactionCounts>(store, key, { type: "reaction", target: { type, id, version } }, (s) => client.reactions.get({ type, id, version }, s), {
+  const { type, id } = target;
+  const key = keyOf("reaction", scope, type, id);
+  const r = useResource<ReactionCounts>(store, key, { type: "reaction", target: { type, id } }, (s) => client.reactions.get({ type, id }, s), {
     initial: o.initial,
   });
   const counts = r.data ?? ZERO;
@@ -38,13 +38,13 @@ export function useReaction(target: Target, o: { initial?: ReactionCounts; clien
       const token = store.mark(key);
       store.set(key, withReaction(prev, value));
       try {
-        await client.reactions.set({ type, id, version }, value);
+        await client.reactions.set({ type, id }, value);
       } catch (e) {
         store.rollback(key, token, prev);
         throw toContentKitError(e);
       }
     },
-    [client, store, key, type, id, version, counts],
+    [client, store, key, type, id, counts],
   );
   const toggle = useCallback((value: 1 | -1) => set(counts.mine === value ? 0 : value), [set, counts.mine]);
   return { counts, loading: r.loading || (!r.loaded && o.initial === undefined), error: r.error, set, toggle };
@@ -69,9 +69,9 @@ export interface UseFavorite {
  */
 export function useFavorite(target: CommentTarget, o: { initial?: FavoriteState; client?: ContentKitClient } = {}): UseFavorite {
   const { client, store, scope } = useContentScope(o.client);
-  const { type, id, version } = target;
-  const key = keyOf("favorite", scope, type, id, version);
-  const r = useResource<FavoriteState>(store, key, { type: "favorite", target: { type, id, version } }, (s) => client.favorites.get({ type, id, version }, s), {
+  const { type, id } = target;
+  const key = keyOf("favorite", scope, type, id);
+  const r = useResource<FavoriteState>(store, key, { type: "favorite", target: { type, id } }, (s) => client.favorites.get({ type, id }, s), {
     initial: o.initial,
   });
   const favorited = !!r.data?.favorited;
@@ -84,7 +84,7 @@ export function useFavorite(target: CommentTarget, o: { initial?: FavoriteState;
         store.set<FavoriteState>(key, { favorited: next, count: prev.count === undefined ? undefined : Math.max(0, prev.count + (next ? 1 : -1)) });
       setPending(true);
       try {
-        await client.favorites.set({ type, id, version }, next);
+        await client.favorites.set({ type, id }, next);
       } catch (e) {
         if (prev) store.rollback(key, token, prev);
         throw toContentKitError(e);
@@ -92,7 +92,7 @@ export function useFavorite(target: CommentTarget, o: { initial?: FavoriteState;
         setPending(false);
       }
     },
-    [client, store, key, type, id, version],
+    [client, store, key, type, id],
   );
   const toggle = useCallback(() => set(!favorited), [set, favorited]);
   return { favorited, count: r.data?.count, loading: r.loading || (!r.loaded && o.initial === undefined), pending, error: r.error, set, toggle };

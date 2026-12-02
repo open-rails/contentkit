@@ -9,7 +9,7 @@ import { auth, client, dark, q, viewer } from "./session";
 
 // A host's admin area. /admin/comments/* CommentModeration, /admin/users/{id}
 // UserCommentStanding, /admin/polls/* PollManager, /admin/locations LocationRuleManager, /admin/posts/* ContentManager of blog posts
-// (with the package's rich-text editor), /admin/entities/* EntityManager, /admin/media/{kind}/{id}[/{version}] MediaItemPanel, /admin/uploads UploadQueue (each
+// (with the package's rich-text editor), /admin/entities/* EntityManager, /admin/media/{kind}/{id} MediaItemPanel (a content kind's id: its version's), /admin/uploads UploadQueue (each
 // file a new ?kind= item at ?path=; [data-demo=created] counts the items made,
 // across reloads; localStorage demo.last is the last one). ?router=1 mounts each flow in React Router through
 // `navigation` (with the client); otherwise alone over the history API (with
@@ -34,10 +34,10 @@ const contentHref = (c: { path: string }) => `#${c.path}`;
 const subtitleLanguages = [{ value: "en", label: "English" }, { value: "ja", label: "Japanese" }];
 const createItem = async (): Promise<RefBody> => {
   const res = await fetch("/__test/items", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: q.get("kind") ?? "file", owner: viewer }) });
-  const it = (await res.json()) as RefBody;
-  // Every file of a content lives in its version.
-  localStorage.setItem("demo.last", it.id);
-  localStorage.setItem("demo.version", it.version ?? "");
+  const it = (await res.json()) as RefBody & { version?: string };
+  // Every file of a content lives in its version's item, named by the version's id.
+  const ref = { kind: it.kind, id: it.version ?? it.id };
+  localStorage.setItem("demo.last", ref.id);
   // ?hold=1: the item's third browser PUT waits until the test clears it.
   if (q.get("hold")) {
     await fetch("/__test/faults", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify([{ item: it.id, fault: "hold", from: "browser", skip: 2 }]) });
@@ -45,7 +45,7 @@ const createItem = async (): Promise<RefBody> => {
   const n = Number(localStorage.getItem("demo.created") ?? 0) + 1;
   localStorage.setItem("demo.created", String(n));
   document.querySelector("[data-demo=created]")!.textContent = String(n);
-  return { kind: it.kind, id: it.id, version: it.version };
+  return ref;
 };
 function Created() {
   return <p data-demo="created">{localStorage.getItem("demo.created") ?? "0"}</p>;
@@ -75,7 +75,7 @@ function Alone() {
       ) : at.startsWith("/admin/locations") ? (
         <LocationRuleManager {...common} />
       ) : at.startsWith("/admin/media/") ? (
-        <MediaItemPanel {...common} item={{ kind: at.split("/")[3]!, id: at.split("/")[4]!, version: at.split("/")[5] || undefined }} languages={subtitleLanguages} />
+        <MediaItemPanel {...common} item={{ kind: at.split("/")[3]!, id: at.split("/")[4]! }} languages={subtitleLanguages} />
       ) : at.startsWith("/admin/content-upload") ? (
         <ContentUpload {...common} kind={q.get("kind") ?? "comic"} defaults={{ format: q.get("format") ?? undefined, language: q.get("contentLanguage") ?? undefined }} onOpen={(content) => { const url = new URL(location.href); url.pathname = `/admin/comics/${content.code}`; location.assign(url); }} />
       ) : at.startsWith("/admin/comics") ? (
@@ -118,7 +118,7 @@ function Hosted() {
           element={<CommentModeration client={client} basePath="/admin/comments" navigation={navigation} contentKinds={kinds} itemHref={itemHref} pageSize={size} language={lang} />}
         />
         <Route path="/admin/users/:id" element={<UserPage />} />
-        <Route path="/admin/media/:kind/:id/:version?" element={<MediaPage />} />
+        <Route path="/admin/media/:kind/:id" element={<MediaPage />} />
         <Route
           path="/admin/uploads"
           element={
@@ -146,8 +146,8 @@ function Hosted() {
 }
 
 function MediaPage() {
-  const { kind, id, version } = useParams();
-  return <MediaItemPanel client={client} item={{ kind: kind!, id: id!, version }} languages={subtitleLanguages} language={lang} />;
+  const { kind, id } = useParams();
+  return <MediaItemPanel client={client} item={{ kind: kind!, id: id! }} languages={subtitleLanguages} language={lang} />;
 }
 
 function UserPage() {

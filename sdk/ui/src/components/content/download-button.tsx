@@ -12,7 +12,7 @@ import { ContentKitUiRoot } from "../../scope.js";
 import { Button } from "#ckui/ui/button";
 
 export interface VersionDownloadButtonProps {
-  content: string;
+  /** The version, by its id. */
   version: string;
   /** Hears each granted download. */
   onDownload?: (d: FileDownload) => void;
@@ -33,9 +33,9 @@ export interface VersionDownloadButtonProps {
  * quota refused and for how long, when the version is locked, and when the
  * site's download policy holds it back ("available to download in N days").
  */
-export function VersionDownloadButton({ content, version, onDownload, onLocked, size = "default", variant = "secondary", client, onError, className, appearance }: VersionDownloadButtonProps) {
+export function VersionDownloadButton({ version, onDownload, onLocked, size = "default", variant = "secondary", client, onError, className, appearance }: VersionDownloadButtonProps) {
   const { t } = useMessages();
-  const d = useVersionDownload(content, version, { client });
+  const d = useVersionDownload(version, { client });
   const report = useErrorReporter(onError);
   // The clock the quota's countdown reads: moved when its minute changes, until the quota frees.
   const [now, setNow] = useState(() => Date.now());

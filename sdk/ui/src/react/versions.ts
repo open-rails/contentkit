@@ -316,13 +316,12 @@ export function downloadMessage(m: Translator, err: ContentKitError | undefined,
  * publication; render_timeout after ten minutes.
  */
 export function useVersionDownload(
-  content: string,
   version: string,
   o: { poll?: number; client?: ContentKitClient; start?: (d: FileDownload) => void } = {},
 ): UseVersionDownload {
   const { client, scope } = useContentScope(o.client);
   const m = useMessages();
-  const owner = useMemo(() => ({ client, scope, content, version, active: undefined as AbortController | undefined }), [client, scope, content, version]);
+  const owner = useMemo(() => ({ client, scope, version, active: undefined as AbortController | undefined }), [client, scope, version]);
   const [state, setState] = useState<{ owner: typeof owner; preparing: boolean; error?: ContentKitError; retryAt?: number }>();
   useEffect(() => () => owner.active?.abort(), [owner]);
   const current = state?.owner === owner ? state : undefined;
@@ -335,7 +334,7 @@ export function useVersionDownload(
     const until = Date.now() + 600_000;
     try {
       for (;;) {
-        const out = await client.versions.download(content, version, signal);
+        const out = await client.versions.download(version, signal);
         // Also reject a late result from a transport that ignored cancellation.
         throwIfAborted(signal);
         if (!isPending(out)) {
@@ -354,6 +353,6 @@ export function useVersionDownload(
     } finally {
       if (!signal.aborted && owner.active === controller) setState((state) => state?.owner === owner ? { ...state, preparing: false } : state);
     }
-  }, [client, content, version, o.poll, start, owner]);
+  }, [client, version, o.poll, start, owner]);
   return { download, preparing: current?.preparing ?? false, error: current?.error, retryAt: current?.retryAt, message: downloadMessage(m, current?.error) };
 }

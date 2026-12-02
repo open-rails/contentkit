@@ -9,16 +9,14 @@ export const isContentId = (id: string) => contentId.test(id);
 /** Account ids (an avatar's item) are any canonical lowercase UUID but the nil one, such as an imported account's UUIDv5. */
 export const isAccountId = (id: string) => accountId.test(id);
 
-/** An item's identity: kind, id and, for a content's version, the version. */
-export const itemKey = (ref: { kind: string; id: string; version?: string }) => (ref.version ? `${ref.kind}/${ref.id}/${ref.version}` : `${ref.kind}/${ref.id}`);
+/** An item's identity: kind and id (a content kind's item is a version, by its id). */
+export const itemKey = (ref: { kind: string; id: string }) => `${ref.kind}/${ref.id}`;
 
-/** An item's ref and nothing else: kind, id and its version when it names one. */
-export const itemRef = (ref: { kind: string; id: string; version?: string }) =>
-  ref.version ? { kind: ref.kind, id: ref.id, version: ref.version } : { kind: ref.kind, id: ref.id };
+/** An item's ref and nothing else: kind and id. */
+export const itemRef = (ref: { kind: string; id: string }) => ({ kind: ref.kind, id: ref.id });
 
-/** Both refs name the same item (a version is its own item). */
-export const sameItem = (a: { kind: string; id: string; version?: string }, b: { kind: string; id: string; version?: string }) =>
-  a.kind === b.kind && a.id === b.id && (a.version ?? "") === (b.version ?? "");
+/** Both refs name the same item. */
+export const sameItem = (a: { kind: string; id: string }, b: { kind: string; id: string }) => a.kind === b.kind && a.id === b.id;
 
 /**
  * Refuses a ref whose id ContentKit would reject, before any request.

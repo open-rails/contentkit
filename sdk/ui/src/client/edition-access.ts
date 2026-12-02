@@ -18,6 +18,6 @@ export async function saveContentAccess(contents: Pick<ContentsClient, "update" 
   if (content.channel_id) return contents.update(content.id, { access, revision: content.revision });
   const version = selectedEdition(content, versionID);
   if (!version) throw new Error("contentkit-ui: select an existing edition before changing access");
-  const updated = await contents.updateVersion(content.id, version.id, { access });
+  const updated = await contents.updateVersion(version.id, { access });
   return { ...content, versions: content.versions.map((entry) => entry.id === updated.id ? updated : entry) };
 }

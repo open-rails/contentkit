@@ -13915,9 +13915,6 @@
                 "type": "null"
               }
             ]
-          },
-          "version": {
-            "type": "string"
           }
         }
       },

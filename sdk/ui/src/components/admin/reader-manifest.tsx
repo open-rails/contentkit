@@ -26,7 +26,7 @@ const WORDS = { ...readerManifest };
 export interface ReaderManifestEditorProps {
   /** The content's kind, which addresses the version's media item. */
   kind: string;
-  content: string;
+  /** The version, by its id. */
   version: string;
   client?: ContentKitClient;
   onError?: ContentKitErrorHandler;
@@ -67,11 +67,11 @@ const shown = (n: number | undefined) => (n === undefined || Number.isNaN(n) ? "
  * from file names in one step), background tracks over a range, and the
  * auto-advance default. Page order is the version's media order.
  */
-export function ReaderManifestEditor({ kind, content, version, client: own, onError, className, appearance, heading = true }: ReaderManifestEditorProps) {
+export function ReaderManifestEditor({ kind, version, client: own, onError, className, appearance, heading = true }: ReaderManifestEditorProps) {
   const { t } = useMessages(WORDS);
   const coordinated = useContext(EditorSaveContext) !== null;
   const client = useContentKitClient(own);
-  const read = useMediaRead({ kind, id: content, version }, { editor: true, window: ALL_EDITOR_FILES, client });
+  const read = useMediaRead({ kind, id: version }, { editor: true, window: ALL_EDITOR_FILES, client });
   const media = useMemo(() => editorMedia(read.read), [read.read]);
   const names = useMemo<ReaderNames>(() => ({ pages: media.pages, files: media.files }), [media]);
   const seed = useMemo(() => {
@@ -94,7 +94,7 @@ export function ReaderManifestEditor({ kind, content, version, client: own, onEr
   const submit=async()=>{
     if(!meta||problems.length)return false;
     setSaved(false);const snapshot=meta, settle=draft.checkpoint();
-    const ok=await save.run(async()=>{await client.versions.setReader(content,version,clean(snapshot));return true;});
+    const ok=await save.run(async()=>{await client.versions.setReader(version,clean(snapshot));return true;});
     if(!ok)return false;
     read.reload();
     if(latest.current!==snapshot)return false;

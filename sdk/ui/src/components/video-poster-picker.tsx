@@ -104,7 +104,7 @@ function PosterBody(p: VideoPosterPickerProps & { onSaving: (b: boolean) => void
   const video = source.video;
   // The poster's frame when it is one of the video shown.
   const from = current?.frame?.from;
-  const ofShown = other ? from?.id === other.item.id && (from.version ?? "") === (other.item.version ?? "") : !from;
+  const ofShown = other ? from?.id === other.item.id : !from;
   const selection = ofShown ? current?.frame : undefined;
   const [mode, setMode] = useState<"frame" | "upload">(!other && current && !selection ? "upload" : "frame");
   const [time, setTime] = useState<number>();

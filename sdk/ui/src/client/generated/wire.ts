@@ -205,7 +205,6 @@ export interface Batch {
 
 export interface BodyImageInput {
   image?: string;
-  version: string;
 }
 
 export interface Card {

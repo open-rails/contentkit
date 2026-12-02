@@ -413,16 +413,15 @@ export class MediaClient {
   }
 
   /**
-   * An image for a content item's rich-text body, uploaded to a version's
-   * body upload (the kind's `body` upload rule), a private file only viewers
-   * who open the version read, and copied into the other versions; resolves
-   * with its reference to store in the body (`ref`) and a URL that shows it
-   * to the editor now (`url`, null while none exists).
+   * An image for a version's rich-text body (item: the version's media item,
+   * named by the version's id), uploaded to its body upload (the kind's `body`
+   * upload rule), a private file only viewers who open the version read;
+   * resolves with its reference to store in the body (`ref`) and a URL that
+   * shows it to the editor now (`url`, null while none exists).
    */
   async uploadInline(item: RefBody, file: Uploadable, o: NamedOptions = {}): Promise<NamedUpload & InlineImage> {
-    if (!item.version) throw new ContentKitError("invalid_request", "body images live in a version");
     const up = await this.uploadNamed(item, file, { ...o, path: o.path ?? (await this.bodyPath(item, file)) });
-    const r: InlineImage = await call(this.http, "POST", "/contents/{id}/images", { params: { id: item.id }, body: { image: up.name, version: item.version }, signal: o.signal });
+    const r: InlineImage = await call(this.http, "POST", "/versions/{id}/images", { params: { id: item.id }, body: { image: up.name }, signal: o.signal });
     return { ...up, ...r };
   }
 

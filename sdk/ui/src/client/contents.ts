@@ -9,6 +9,7 @@ import type {
   Version,
   VersionInput,
 } from "./generated/wire.js";
+import { ContentKitError } from "./errors.js";
 import type { Http } from "./http.js";
 import { call, type RouteQuery } from "./route.js";
 import { publicationPendingNow } from "./publication.js";
@@ -48,12 +49,15 @@ export class ContentsClient {
   get(id: string, o: { language?: string; version?: string | null } = {}, signal?: AbortSignal): Promise<Content> {
     return call(this.http, "GET", "/contents/{id}", { params: { id }, query: { language: o.language, v: o.version ?? undefined }, signal });
   }
-  /** The parent detail with one explicitly selected version; never falls back to a sibling. */
-  getByVersion(vid: string, language?: string, signal?: AbortSignal): Promise<Content> {
-    return call(this.http, "GET", "/versions/{vid}", { params: { vid }, query: { language }, signal });
+  /** A version by its id: its parent's detail with only this version (versions[0]); never falls back to a sibling. */
+  getByVersion(version: string, language?: string, signal?: AbortSignal): Promise<Content> {
+    return call(this.http, "GET", "/versions/{id}", { params: { id: version }, query: { language }, signal });
   }
-  version(id: string, vid: string, language?: string, signal?: AbortSignal): Promise<Version> {
-    return call(this.http, "GET", "/contents/{id}/versions/{vid}", { params: { id, vid }, query: { language }, signal });
+  /** A version by its id, as getByVersion shows it. */
+  async version(version: string, language?: string, signal?: AbortSignal): Promise<Version> {
+    const v = (await this.getByVersion(version, language, signal)).versions[0];
+    if (!v) throw new ContentKitError("not_found", `no version ${version}`);
+    return v;
   }
   /** Items the caller manages, newest first: all for root:content:write holders, else theirs or an owner group's. */
   manage(q: ManageQuery = {}, signal?: AbortSignal): Promise<Content[]> {
@@ -102,34 +106,39 @@ export class ContentsClient {
     return this.write(call(this.http, "POST", "/contents/{id}/restore", { params: { id } }));
   }
   /** Selects a version's cover by the name ("i-{uuid}") of one of its cover uploads; null returns to its first. */
-  setCover(id: string, vid: string, image: string | null): Promise<Version> {
-    return this.updateVersion(id, vid, { cover: image ?? "" });
+  setCover(version: string, image: string | null): Promise<Version> {
+    return this.updateVersion(version, { cover: image ?? "" });
   }
   /**
-   * A body image uploaded to version vid (its private files):
-   * the reference to store in that version's body and a URL that shows
-   * it to the editor now (null while none exists).
+   * A body image uploaded to a version (its private files): the reference to
+   * store in that version's body and a URL that shows it to the editor now
+   * (null while none exists).
    */
-  inlineImage(id: string, vid: string, image: string, signal?: AbortSignal): Promise<InlineImage> {
-    return call(this.http, "POST", "/contents/{id}/images", { params: { id }, body: { image, version: vid }, signal });
+  inlineImage(version: string, image: string, signal?: AbortSignal): Promise<InlineImage> {
+    return call(this.http, "POST", "/versions/{id}/images", { params: { id: version }, body: { image }, signal });
   }
-  addVersion(id: string, input: VersionInput): Promise<Version> {
-    return this.writeVersion(id, call(this.http, "POST", "/contents/{id}/versions", { params: { id }, body: input }));
+  /** Adds a version after the others, a draft unless input.state says otherwise. */
+  async addVersion(id: string, input: VersionInput): Promise<Version> {
+    const emit = this.http.captureChanges();
+    const out: Version = await call(this.http, "POST", "/contents/{id}/versions", { params: { id }, body: input });
+    emit({ type: "content.changed", id });
+    return out;
   }
-  updateVersion(id: string, vid: string, input: VersionInput): Promise<Version> {
-    return this.writeVersion(id, call(this.http, "PATCH", "/contents/{id}/versions/{vid}", { params: { id, vid }, body: input }));
+  /** Edits a version by its id. */
+  updateVersion(version: string, input: VersionInput): Promise<Version> {
+    return this.writeVersion(version, call(this.http, "PATCH", "/versions/{id}", { params: { id: version }, body: input }));
   }
-  /** Soft-deletes an edition; deleting the final edition also deletes its parent. */
-  async removeVersion(id: string, vid: string): Promise<void> {
-    await this.writeVersion(id, call(this.http, "DELETE", "/contents/{id}/versions/{vid}", { params: { id, vid } }));
+  /** Soft-deletes a version; deleting the final version also deletes its parent. */
+  async removeVersion(version: string): Promise<void> {
+    await this.writeVersion(version, call(this.http, "DELETE", "/versions/{id}", { params: { id: version } }));
   }
   /** Orders the versions: ids lists each version that is not deleted, first first. */
   orderVersions(id: string, ids: string[]): Promise<Content> {
     return this.write(call(this.http, "PUT", "/contents/{id}/versions/order", { params: { id }, body: { ids } }));
   }
-  /** Replaces chapter start markers in virtual manifest order and their schedules. */
-  setSegments(id: string, vid: string, segments: SegmentInput[]): Promise<Version> {
-    return this.writeVersion(id, call(this.http, "PUT", "/contents/{id}/versions/{vid}/segments", { params: { id, vid }, body: { segments } }));
+  /** Replaces a version's chapter start markers in virtual manifest order and their schedules. */
+  setSegments(version: string, segments: SegmentInput[]): Promise<Version> {
+    return this.writeVersion(version, call(this.http, "PUT", "/versions/{id}/segments", { params: { id: version }, body: { segments } }));
   }
 
   private async write(p: Promise<Content>): Promise<Content> {
@@ -139,10 +148,10 @@ export class ContentsClient {
     return content;
   }
 
-  private async writeVersion<T>(id: string, p: Promise<T>): Promise<T> {
+  private async writeVersion<T>(version: string, p: Promise<T>): Promise<T> {
     const emit = this.http.captureChanges();
     const out = await p;
-    emit({ type: "content.changed", id });
+    emit({ type: "version.changed", id: version });
     return out;
   }
 }
