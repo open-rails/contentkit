@@ -371,7 +371,6 @@ func (m *Manifests) try(ctx context.Context, item Item, o EditOptions, fn func(*
 			next.Ops = next.Ops[n-maxReceipts:]
 		}
 	}
-	next.Item = item.identity()
 	body, err := encodeManifest(next)
 	if err != nil {
 		return nil, "", false, err
@@ -590,22 +589,6 @@ func (m *Manifests) get(ctx context.Context, key string) (*Manifest, string, err
 	}
 	m.cache.put(key, obj.ETag, man)
 	return man, obj.ETag, nil
-}
-
-// identity names item in its manifest.
-func (i Item) identity() *ItemIdentity {
-	return &ItemIdentity{Kind: i.ref.ContentKind, Content: i.ref.ContentID, Version: i.ref.Version()}
-}
-
-// Ref rebuilds the reference a manifest names, in the registry's namespace.
-func (r *Registry) RefOf(id *ItemIdentity) (contentref.ContentRef, error) {
-	if id == nil {
-		return contentref.ContentRef{}, errors.New("media: manifest names no item")
-	}
-	if id.Version != "" {
-		return r.VersionRef(id.Kind, id.Content, id.Version)
-	}
-	return r.Ref(id.Kind, id.Content)
 }
 
 // keyOf is a blob's object key in item.

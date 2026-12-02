@@ -84,9 +84,9 @@ type feedbackItem struct {
 	culprits []discovery.FeedbackEntity
 }
 
-func (s *Service) feedbackItem(ctx context.Context, actor access.Actor, id, version, language string) (feedbackItem, error) {
+func (s *Service) feedbackItem(ctx context.Context, actor access.Actor, id, language string) (feedbackItem, error) {
 	var out feedbackItem
-	if !isUUID(id) || version != "" && !isUUID(version) {
+	if !isUUID(id) {
 		return out, ErrNotFound
 	}
 	found, err := s.kindsOf(ctx, []string{id})
@@ -98,9 +98,6 @@ func (s *Service) feedbackItem(ctx context.Context, actor access.Actor, id, vers
 		return out, ErrNotFound
 	}
 	out.ref = contentref.New(s.o.Tenant, kind, id)
-	if version != "" {
-		out.ref = out.ref.WithVersion(version)
-	}
 	res, err := resolve.One(ctx, s.o.Resolver, out.ref, actor)
 	if err != nil {
 		return out, err
@@ -219,7 +216,7 @@ type feedbackRow struct {
 // before or had their prompts for the day. Sampling is drawn from the person,
 // item and reaction, so repeating a reaction never draws again. A dislike
 // that can suggest hiding a tag samples at its own rate.
-func (s *Service) OfferFeedback(ctx context.Context, actor access.Actor, anonymousID, id, version, language string, in discovery.FeedbackRequest) (discovery.FeedbackOffer, error) {
+func (s *Service) OfferFeedback(ctx context.Context, actor access.Actor, anonymousID, id, language string, in discovery.FeedbackRequest) (discovery.FeedbackOffer, error) {
 	var none discovery.FeedbackOffer
 	switch in.Reaction {
 	case discovery.FeedbackLike, discovery.FeedbackFavorite, discovery.FeedbackDislike:
@@ -230,7 +227,7 @@ func (s *Service) OfferFeedback(ctx context.Context, actor access.Actor, anonymo
 	if err != nil || !ok {
 		return none, err
 	}
-	item, err := s.feedbackItem(ctx, actor, id, version, language)
+	item, err := s.feedbackItem(ctx, actor, id, language)
 	if err != nil || item.cfg == nil {
 		return none, err
 	}
@@ -297,7 +294,7 @@ func (s *Service) AnswerFeedback(r *http.Request, actor access.Actor, id, langua
 	if !ok {
 		return out, ErrNotFound
 	}
-	item, err := s.feedbackItem(ctx, actor, id, "", language)
+	item, err := s.feedbackItem(ctx, actor, id, language)
 	if err != nil {
 		return out, err
 	}

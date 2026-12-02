@@ -44,8 +44,8 @@ const (
 	// UploadRoutes: media uploads and commits (/v1/media/upload).
 	UploadRoutes
 	// MediaRoutes: media reads and HLS playlists (/v1/media), and versions'
-	// reader plans, reader metadata, forks and downloads
-	// (/v1/contents/{id}/versions/{vid}/...).
+	// reader plans, reader metadata, page notices and downloads
+	// (/v1/versions/{id}/..., /v1/contents/{id}/reader).
 	MediaRoutes
 	// CodeRoutes: content-code lookup (/v1/codes).
 	CodeRoutes

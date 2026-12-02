@@ -195,8 +195,8 @@ var routes = []httpapi.Route[handler]{
 		Query: []httpapi.Param{httpapi.Text("language", "the language of labels and group names")}, Request: discovery.ContentFiltersMerge{},
 		Responses: []httpapi.Reply{httpapi.OK(discovery.ContentFilters{})}, Errors: []string{httpapi.CodeForbidden}}, Serve: httpapi.H(handler.mergeContentFilters)},
 	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/contents/{id}/feedback", Resource: "discovery", Auth: httpapi.Public,
-		Doc:   "Offers a feedback prompt after the reader's own like, favorite or dislike of the content: a share of each reaction is asked about, one person is offered about one prompt a day and never two for one item. The prompt is recorded as offered; prompt is null when there is none.",
-		Query: []httpapi.Param{httpapi.Text("version", "the version the reaction is on"), httpapi.Text("language", "the language of entity names")}, Request: discovery.FeedbackRequest{},
+		Doc:   "Offers a feedback prompt after the reader's own like, favorite or dislike of the content or one of its versions: feedback is about the whole item. A share of each reaction is asked about, one person is offered about one prompt a day and never two for one item. The prompt is recorded as offered; prompt is null when there is none.",
+		Query: []httpapi.Param{httpapi.Text("language", "the language of entity names")}, Request: discovery.FeedbackRequest{},
 		Responses: []httpapi.Reply{httpapi.OK(discovery.FeedbackOffer{})}, Errors: []string{httpapi.CodeNotFound}}, Serve: httpapi.H(handler.offerFeedback)},
 	{Spec: httpapi.Spec{Method: httpapi.PATCH, Path: "/contents/{id}/feedback", Resource: "discovery", Auth: httpapi.Public,
 		Doc:   "Answers the reader's feedback prompt on the content, or takes or declines its hide suggestion. A taken suggestion hides the tag in an account's content filters; a signed-out browser keeps the choice itself. not_found when no prompt was offered.",
@@ -444,7 +444,7 @@ func (h handler) offerFeedback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	out, err := h.s.OfferFeedback(r.Context(), gate.Actor(r.Context()), r.Header.Get(subject.Header), r.PathValue("id"), q.Get("version"), q.Get("language"), in)
+	out, err := h.s.OfferFeedback(r.Context(), gate.Actor(r.Context()), r.Header.Get(subject.Header), r.PathValue("id"), q.Get("language"), in)
 	h.reply(w, r, out, err)
 }
 

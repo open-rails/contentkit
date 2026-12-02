@@ -8,12 +8,13 @@ const (
 	EventProcessingCompleted = "media.processing_completed"
 )
 
-// ProcessingEvent is a durable observation of media, without delivery URLs or
-// credentials. Completion includes settled failures; State distinguishes them.
+// ProcessingEvent is a durable observation of an item's media, without
+// delivery URLs or credentials: the item is named by its own id (a content
+// kind's is a version's). Completion includes settled failures; State
+// distinguishes them.
 type ProcessingEvent struct {
 	Kind         string          `json:"kind"`
-	ContentID    string          `json:"content_id"`
-	VersionID    string          `json:"version_id,omitempty"`
+	ID           string          `json:"id"`
 	State        string          `json:"state"`
 	Uploads      ProcessingCount `json:"uploads"`
 	Archives     ArchiveStatus   `json:"archives"`

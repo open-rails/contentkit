@@ -5,12 +5,11 @@ import (
 	"time"
 )
 
-// RefBody names an item of the handler's registry: of a content kind, one
-// version's; of any other kind, Version "".
+// RefBody names an item of the handler's registry by its own id: a content
+// kind's item is a version, named by the version's id.
 type RefBody struct {
-	Kind    string `json:"kind"`
-	ID      string `json:"id"`
-	Version string `json:"version,omitempty"`
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
 }
 
 // PresignBody declares one upload: its path, type, size and whole-file

@@ -167,7 +167,7 @@ func (s *Store) contents(ctx context.Context, v *Viewer, ids []string, vid strin
 			if len(names) == 0 || s.media == nil || s.media.Reader == nil {
 				continue
 			}
-			ref, err := s.mediaRef(c.Kind, id, edition.ID)
+			ref, err := s.mediaRef(c.Kind, edition.ID)
 			if err != nil {
 				return nil, err
 			}

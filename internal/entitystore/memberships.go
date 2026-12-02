@@ -90,6 +90,10 @@ func (s *Store) facts(ctx context.Context, q Querier, entityIDs, contentIDs, ver
 // entities, contents and versions, and resolves omitted positions: an existing
 // membership keeps its own, a new one in an ordered entity is appended.
 func (s *Store) prepare(ctx context.Context, q Querier, ms []entities.Membership) ([]memberRow, facts, error) {
+	ms, err := s.versionMembers(ctx, q, ms, false)
+	if err != nil {
+		return nil, facts{}, err
+	}
 	var entityIDs, contentIDs, versionIDs []string
 	for _, m := range ms {
 		if err := validateID(m.EntityID); err != nil {
@@ -265,26 +269,30 @@ func (s *Store) RemoveMemberships(ctx context.Context, ms []entities.Membership)
 	if len(ms) == 0 {
 		return nil
 	}
-	rows := make([]memberRow, 0, len(ms))
-	for _, m := range ms {
-		if err := validateID(m.EntityID); err != nil {
+	return s.run(ctx, func(q Querier) error {
+		ms, err := s.versionMembers(ctx, q, ms, true)
+		if err != nil {
 			return err
 		}
-		if err := contentref.ValidateID(m.ContentID); err != nil {
-			return fmt.Errorf("%w: content id: %w", entities.ErrInvalid, err)
+		rows := make([]memberRow, 0, len(ms))
+		for _, m := range ms {
+			if err := validateID(m.EntityID); err != nil {
+				return err
+			}
+			if err := contentref.ValidateID(m.ContentID); err != nil {
+				return fmt.Errorf("%w: content id: %w", entities.ErrInvalid, err)
+			}
+			r := memberRow{EntityID: string(m.EntityID), ContentID: m.ContentID, Role: strings.TrimSpace(m.Role)}
+			if m.VersionID != "" {
+				v := m.VersionID
+				r.VersionID = &v
+			}
+			rows = append(rows, r)
 		}
-		r := memberRow{EntityID: string(m.EntityID), ContentID: m.ContentID, Role: strings.TrimSpace(m.Role)}
-		if m.VersionID != "" {
-			v := m.VersionID
-			r.VersionID = &v
+		data, err := json.Marshal(rows)
+		if err != nil {
+			return err
 		}
-		rows = append(rows, r)
-	}
-	data, err := json.Marshal(rows)
-	if err != nil {
-		return err
-	}
-	return s.run(ctx, func(q Querier) error {
 		if _, err := q.Exec(ctx, fmt.Sprintf(`DELETE FROM %s m USING jsonb_to_recordset($2::jsonb) AS r(entity_id text, content_id text, version_id text, role text)
  WHERE m.tenant_id = $1 AND m.entity_id = r.entity_id AND m.content_id = r.content_id AND m.version_id IS NOT DISTINCT FROM r.version_id AND m.role = r.role`,
 			s.table("content_memberships")), s.tenant, data); err != nil {
@@ -598,6 +606,53 @@ func (s *Store) Members(ctx context.Context, id entities.EntityID, opts entities
 // positions 1..n in list order (every role of a member moves together), the
 // others follow in their current order. A listed member the entity lacks is
 // ErrNotFound.
+// memberOf is a member's identity: a version by its id alone, else its content.
+func memberOf(content, version string) entities.MemberRef {
+	if version != "" {
+		return entities.MemberRef{VersionID: version}
+	}
+	return entities.MemberRef{ContentID: content}
+}
+
+// versionMembers fills each version membership's ContentID from its version:
+// a version is named by its id alone. An explicit ContentID must be its
+// parent. An unknown version is ErrNotFound, or dropped with skipUnknown.
+func (s *Store) versionMembers(ctx context.Context, q Querier, ms []entities.Membership, skipUnknown bool) ([]entities.Membership, error) {
+	var vids []string
+	for _, m := range ms {
+		if m.VersionID != "" {
+			vids = append(vids, m.VersionID)
+		}
+	}
+	if len(vids) == 0 {
+		return ms, nil
+	}
+	parents := map[string]string{}
+	rows, err := q.Query(ctx, fmt.Sprintf(`SELECT id, content_id FROM %s WHERE tenant_id = $1 AND id = ANY($2::text[])`, s.table("content_versions")), s.tenant, vids)
+	if err != nil {
+		return nil, err
+	}
+	var id, content string
+	if _, err := pgx.ForEachRow(rows, []any{&id, &content}, func() error { parents[id] = content; return nil }); err != nil {
+		return nil, err
+	}
+	out := make([]entities.Membership, 0, len(ms))
+	for _, m := range ms {
+		if m.VersionID != "" {
+			parent, ok := parents[m.VersionID]
+			if !ok && skipUnknown {
+				continue
+			}
+			if !ok || m.ContentID != "" && m.ContentID != parent {
+				return nil, fmt.Errorf("%w: version %s", ErrNotFound, m.VersionID)
+			}
+			m.ContentID = parent
+		}
+		out = append(out, m)
+	}
+	return out, nil
+}
+
 func (s *Store) Reorder(ctx context.Context, orders []entities.Order) error {
 	if len(orders) == 0 {
 		return nil
@@ -636,22 +691,22 @@ func (s *Store) Reorder(ctx context.Context, orders []entities.Order) error {
 			}
 			rank := map[entities.MemberRef]int{}
 			for i, ref := range o.Members {
-				if _, dup := rank[ref]; !dup {
-					rank[ref] = i
+				if _, dup := rank[memberOf(ref.ContentID, ref.VersionID)]; !dup {
+					rank[memberOf(ref.ContentID, ref.VersionID)] = i
 				}
 			}
 			seen := map[entities.MemberRef]bool{}
 			for _, m := range current {
-				seen[entities.MemberRef{ContentID: m.ContentID, VersionID: m.VersionID}] = true
+				seen[memberOf(m.ContentID, m.VersionID)] = true
 			}
 			for ref := range rank {
 				if !seen[ref] {
-					return fmt.Errorf("%w: %s is not a member of %s", ErrNotFound, ref.ContentID, o.EntityID)
+					return fmt.Errorf("%w: %s is not a member of %s", ErrNotFound, ref.ContentID+ref.VersionID, o.EntityID)
 				}
 			}
 			sort.SliceStable(current, func(i, j int) bool {
-				ri, iok := rank[entities.MemberRef{ContentID: current[i].ContentID, VersionID: current[i].VersionID}]
-				rj, jok := rank[entities.MemberRef{ContentID: current[j].ContentID, VersionID: current[j].VersionID}]
+				ri, iok := rank[memberOf(current[i].ContentID, current[i].VersionID)]
+				rj, jok := rank[memberOf(current[j].ContentID, current[j].VersionID)]
 				switch {
 				case iok && jok:
 					return ri < rj
@@ -662,7 +717,7 @@ func (s *Store) Reorder(ctx context.Context, orders []entities.Order) error {
 			})
 			pos := map[entities.MemberRef]int{}
 			for _, m := range current {
-				ref := entities.MemberRef{ContentID: m.ContentID, VersionID: m.VersionID}
+				ref := memberOf(m.ContentID, m.VersionID)
 				p, ok := pos[ref]
 				if !ok {
 					p = len(pos) + 1

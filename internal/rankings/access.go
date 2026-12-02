@@ -55,11 +55,11 @@ func (e *Engine) gatedDays(ctx context.Context, language string, from, until tim
  SELECT DISTINCT h.content_id, h.version_id FROM `+history+` h JOIN gated USING (content_id) WHERE h.tenant_id = $1
 ), prior AS (
  SELECT DISTINCT ON (h.version_id) h.id, h.content_id, h.version_id, h.occurred_at, h.snapshot
- FROM `+history+` h JOIN versions USING (content_id, version_id)
+ FROM `+history+` h JOIN versions USING (version_id)
  WHERE h.tenant_id = $1 AND h.occurred_at <= $2 ORDER BY h.version_id, h.occurred_at DESC, h.id DESC
 ), recent AS (
  SELECT h.id, h.content_id, h.version_id, h.occurred_at, h.snapshot
- FROM `+history+` h JOIN versions USING (content_id, version_id)
+ FROM `+history+` h JOIN versions USING (version_id)
  WHERE h.tenant_id = $1 AND h.occurred_at > $2 AND h.occurred_at < $3
 ) SELECT content_id, version_id, occurred_at, snapshot FROM (SELECT * FROM prior UNION ALL SELECT * FROM recent) s
  ORDER BY content_id, version_id, occurred_at, id`, e.o.Tenant, from, until)

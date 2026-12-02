@@ -755,15 +755,33 @@ func (s *Store) followOwned(ctx context.Context, query string, entities []string
 	}
 }
 
-// PutVersions creates (VersionID "") or edits versions and returns their ids
-// in order.
+// PutVersions creates versions of their ContentID or edits the versions their
+// VersionID names, and returns their ids in order.
 func (s *Store) PutVersions(ctx context.Context, actor access.Actor, in []catalog.VersionPut) ([]string, error) {
+	var edited []string
 	for i := range in {
 		v, err := s.prepareVersionText(ctx, in[i].VersionInput)
 		if err != nil {
 			return nil, err
 		}
 		in[i].VersionInput = v
+		switch {
+		case in[i].VersionID != "" && in[i].ContentID != "":
+			return nil, invalid("a version is named by its id alone; ContentID only creates one")
+		case in[i].VersionID != "":
+			edited = append(edited, in[i].VersionID)
+		case in[i].ContentID == "":
+			return nil, invalid("a new version needs its ContentID")
+		}
+	}
+	parents, err := s.versionParents(ctx, edited)
+	if err != nil {
+		return nil, err
+	}
+	for i := range in {
+		if in[i].VersionID != "" {
+			in[i].ContentID = parents[in[i].VersionID]
+		}
 	}
 
 	var segmentVersions []string
@@ -1011,7 +1029,7 @@ func (s *Store) updateVersion(ctx context.Context, tx pgx.Tx, contentID, kind st
 	}
 	var cur versionRow
 	err := tx.QueryRow(ctx, `SELECT languages, traits, label, state, publish_at, access, attributes, ordinal, cover,coalesce(original_title,''),coalesce(original_language,'') FROM `+s.t.versions+`
- WHERE tenant_id = $1 AND content_id = $2 AND id = $3 FOR UPDATE`, s.tenant, contentID, id).
+ WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, s.tenant, id).
 		Scan(&cur.languages, &cur.traits, &cur.label, &cur.state, &cur.publishAt, &cur.access, &cur.attributes, &cur.ordinal, &cur.cover, &cur.originalTitle, &cur.originalLanguage)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && cur.state == catalog.StateDeleted && v.State == "") {
 		return ErrNotFound
@@ -1049,11 +1067,11 @@ func (s *Store) updateVersion(ctx context.Context, tx pgx.Tx, contentID, kind st
 	// Scheduling moves no files: a prior release stays in place until the
 	// publisher commits its replacement or withdrawal, though readers see the
 	// version only from its publish_at (RefreshFacets).
-	if _, err := tx.Exec(ctx, `UPDATE `+s.t.versions+` SET languages = $4, traits = $5, label = $6, state = $7, publish_at = $8,
- deleted_at = CASE WHEN $7 = 'deleted' THEN deleted_at END, access = $9, attributes = $10, ordinal = $11, cover = $12, updated_at = clock_timestamp(),
- revision = revision + 1, original_title=nullif($13,''),original_language=nullif($14,'')
- WHERE tenant_id = $1 AND content_id = $2 AND id = $3`,
-		s.tenant, contentID, id, r.languages, r.traits, r.label, r.state, r.publishAt, r.access, r.attributes, r.ordinal, r.cover, r.originalTitle, r.originalLanguage); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE `+s.t.versions+` SET languages = $3, traits = $4, label = $5, state = $6, publish_at = $7,
+ deleted_at = CASE WHEN $6 = 'deleted' THEN deleted_at END, access = $8, attributes = $9, ordinal = $10, cover = $11, updated_at = clock_timestamp(),
+ revision = revision + 1, original_title=nullif($12,''),original_language=nullif($13,'')
+ WHERE tenant_id = $1 AND id = $2`,
+		s.tenant, id, r.languages, r.traits, r.label, r.state, r.publishAt, r.access, r.attributes, r.ordinal, r.cover, r.originalTitle, r.originalLanguage); err != nil {
 		return err
 	}
 	return s.writeVersionExtras(ctx, tx, id, v)
@@ -1089,29 +1107,33 @@ func (s *Store) writeVersionExtras(ctx context.Context, tx pgx.Tx, id string, v 
 	return nil
 }
 
-// DeleteVersions soft-deletes editions. Removing the final undeleted edition
-// also soft-deletes its parent in the same transaction.
-func (s *Store) DeleteVersions(ctx context.Context, actor access.Actor, keys []catalog.VersionKey) error {
+// DeleteVersions soft-deletes the versions vids name. Removing the final
+// undeleted version also soft-deletes its parent in the same transaction.
+func (s *Store) DeleteVersions(ctx context.Context, actor access.Actor, vids []string) error {
+	parents, err := s.versionParents(ctx, vids)
+	if err != nil {
+		return err
+	}
 	var ids []string
-	for _, k := range keys {
-		if !slices.Contains(ids, k.ContentID) {
-			ids = append(ids, k.ContentID)
+	for _, vid := range vids {
+		if !slices.Contains(ids, parents[vid]) {
+			ids = append(ids, parents[vid])
 		}
 	}
 	return s.mutate(ctx, actor, ids, func(ctx context.Context, tx pgx.Tx, got map[string]owned) (effects, error) {
 		fx := effects{}
-		for _, k := range keys {
-			o := got[k.ContentID]
+		for _, vid := range vids {
+			content := parents[vid]
 			tag, err := tx.Exec(ctx, `UPDATE `+s.t.versions+` SET state = 'deleted', deleted_at = clock_timestamp(), updated_at = clock_timestamp(), revision = revision + 1
- WHERE tenant_id = $1 AND content_id = $2 AND id = $3 AND state <> 'deleted'`, s.tenant, k.ContentID, k.VersionID)
+ WHERE tenant_id = $1 AND id = $2 AND state <> 'deleted'`, s.tenant, vid)
 			if err != nil {
 				return fx, err
 			}
 			if tag.RowsAffected() == 0 {
 				return fx, ErrNotFound
 			}
-			fx.events = append(fx.events, catalog.Event{Type: catalog.EventVersionDeleted, Kind: o.kind, ContentID: k.ContentID, VersionID: k.VersionID})
-			fx.publish = append(fx.publish, versions.Target{Content: k.ContentID, Version: k.VersionID})
+			fx.events = append(fx.events, catalog.Event{Type: catalog.EventVersionDeleted, Kind: got[content].kind, ContentID: content, VersionID: vid})
+			fx.publish = append(fx.publish, versions.Target{Content: content, Version: vid})
 		}
 		deleted, err := s.deleteEmptyParents(ctx, tx, ids)
 		if err != nil {
@@ -1155,6 +1177,29 @@ func (s *Store) OrderVersions(ctx context.Context, actor access.Actor, contentID
 		fx.events = append(fx.events, catalog.Event{Type: catalog.EventContentUpdated, Kind: got[contentID].kind, ContentID: contentID})
 		return fx, nil
 	})
+}
+
+// versionParents reads each version's parent: a version is named by its id
+// alone. An unknown version is ErrNotFound.
+func (s *Store) versionParents(ctx context.Context, vids []string) (map[string]string, error) {
+	out := make(map[string]string, len(vids))
+	if len(vids) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT id, content_id FROM `+s.t.versions+` WHERE tenant_id = $1 AND id = ANY($2::text[])`, s.tenant, vids)
+	if err != nil {
+		return nil, err
+	}
+	var id, content string
+	if _, err := pgx.ForEachRow(rows, []any{&id, &content}, func() error { out[id] = content; return nil }); err != nil {
+		return nil, err
+	}
+	for _, vid := range vids {
+		if _, ok := out[vid]; !ok {
+			return nil, ErrNotFound
+		}
+	}
+	return out, nil
 }
 
 func (s *Store) checkVersionChannel(ctx context.Context, q Querier, contentID string, rule *access.Rule) error {

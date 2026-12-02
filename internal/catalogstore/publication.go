@@ -62,7 +62,7 @@ func (s *Store) CompletePublicationTx(ctx context.Context, tx pgx.Tx, target ver
 		return missing(err)
 	}
 	if err := tx.QueryRow(ctx, `SELECT state,publish_at,published,released FROM `+s.t.versions+`
- WHERE tenant_id=$1 AND content_id=$2 AND id=$3 FOR UPDATE`, s.tenant, target.Content, target.Version).
+ WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, s.tenant, target.Version).
 		Scan(&state, &versionAt, &versionPublished, &released); err != nil {
 		return missing(err)
 	}
@@ -107,8 +107,8 @@ func (s *Store) WithdrawPublicationTx(ctx context.Context, tx pgx.Tx, target ver
 	if err := tx.QueryRow(ctx, `SELECT id FROM `+s.t.items+` WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, s.tenant, target.Content).Scan(&parent); err != nil {
 		return missing(err)
 	}
-	tag, err := tx.Exec(ctx, `UPDATE `+s.t.versions+` SET released=$4,revision=revision+1,updated_at=clock_timestamp()
- WHERE tenant_id=$1 AND content_id=$2 AND id=$3`, s.tenant, target.Content, target.Version, hasReleased)
+	tag, err := tx.Exec(ctx, `UPDATE `+s.t.versions+` SET released=$3,revision=revision+1,updated_at=clock_timestamp()
+ WHERE tenant_id=$1 AND id=$2`, s.tenant, target.Version, hasReleased)
 	if err != nil {
 		return err
 	}

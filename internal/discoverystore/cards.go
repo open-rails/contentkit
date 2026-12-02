@@ -232,7 +232,7 @@ func (s *Service) cards(ctx context.Context, q *sel, picks []pick, o cardOptions
 func (s *Service) settle(ctx context.Context, q *sel, rows []cardRow) error {
 	items := make([]access.Item, len(rows))
 	for i, c := range rows {
-		items[i] = access.Item{Content: c.ID, Version: c.Version.ID, Rule: entitlement.Effective(c.contentRule, c.override).Previewed(s.o.Kinds.Kinds[c.Kind])}
+		items[i] = access.Item{Version: c.Version.ID, Rule: entitlement.Effective(c.contentRule, c.override).Previewed(s.o.Kinds.Kinds[c.Kind])}
 	}
 	ds, err := s.o.Gate.Decide(ctx, q.reader.Actor, items)
 	if err != nil && (ds == nil || !errors.Is(err, entitlement.ErrUnavailable)) {

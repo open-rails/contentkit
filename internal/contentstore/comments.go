@@ -903,7 +903,7 @@ func commentRoutes() []httpapi.Route[*comments] {
 	for _, typ := range commentFavoriteTargets {
 		noun := targetNoun(typ)
 		withheld := ""
-		if typ == content.TargetContent {
+		if isContent(typ) {
 			withheld = " Withheld (empty) where the caller can't open the content; the standing says so."
 		}
 		out = append(out,

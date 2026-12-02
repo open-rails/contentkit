@@ -38,49 +38,51 @@ func commentsOpen(res resolve.Resolution) error {
 }
 
 // TargetTypes are the route families interactions are served under.
-var TargetTypes = []content.TargetType{content.TargetContent, content.TargetEntity, content.TargetChannel}
+var TargetTypes = []content.TargetType{content.TargetContent, content.TargetVersion, content.TargetEntity, content.TargetChannel}
 
 // commentFavoriteTargets take comments and favorites; entities take reactions only.
-var commentFavoriteTargets = []content.TargetType{content.TargetContent, content.TargetChannel}
+var commentFavoriteTargets = []content.TargetType{content.TargetContent, content.TargetVersion, content.TargetChannel}
 
-// versionParam names one version of a content target.
-var versionParam = httpapi.Text("version", "one version of the content item; the item itself by default")
-
-// targetQuery is a target route's query parameters besides its own.
-func targetQuery(typ content.TargetType, params ...httpapi.Param) []httpapi.Param {
-	if typ == content.TargetContent {
-		return append([]httpapi.Param{versionParam}, params...)
-	}
-	return params
+// isContent reports a content item's or a version's target type.
+func isContent(typ content.TargetType) bool {
+	return typ == content.TargetContent || typ == content.TargetVersion
 }
 
-// target reads a route's target: the content item or entity its id names,
-// under its kind, and for a content item the version ?version names. An
-// unknown id is ErrNotFound.
+// targetQuery is a target route's query parameters besides its own.
+func targetQuery(_ content.TargetType, params ...httpapi.Param) []httpapi.Param { return params }
+
+// target reads a route's target: the content item, version, entity or channel
+// its id names, under its kind; a version with its content, read from the
+// catalog. An unknown id is ErrNotFound.
 func (rt *Runtime) target(req *http.Request, typ content.TargetType) (contentref.ContentRef, error) {
-	id, version := req.PathValue("id"), req.URL.Query().Get("version")
+	id := req.PathValue("id")
 	if contentref.ValidateID(id) != nil {
 		return contentref.ContentRef{}, ErrNotFound
 	}
-	if typ != content.TargetContent && version != "" {
-		return contentref.ContentRef{}, badRequest("only content has versions")
+	query := `SELECT kind, '' FROM ` + rt.store.t.items + ` WHERE tenant_id = $1 AND id = $2`
+	switch typ {
+	case content.TargetVersion:
+		query = `SELECT c.kind, c.id FROM ` + rt.store.t.versions + ` v JOIN ` + rt.store.t.items + ` c ON c.tenant_id = v.tenant_id AND c.id = v.content_id
+ WHERE v.tenant_id = $1 AND v.id = $2`
+	case content.TargetEntity, content.TargetChannel:
+		query = `SELECT kind, '' FROM ` + rt.store.t.entities + ` WHERE tenant_id = $1 AND id = $2`
 	}
-	table := rt.store.t.items
-	if typ != content.TargetContent {
-		table = rt.store.t.entities
-	}
-	var kind string
-	err := rt.store.pool.QueryRow(req.Context(), `SELECT kind FROM `+table+` WHERE tenant_id = $1 AND id = $2`, rt.tenant, id).Scan(&kind)
+	var kind, parent string
+	err := rt.store.pool.QueryRow(req.Context(), query, rt.tenant, id).Scan(&kind, &parent)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return contentref.ContentRef{}, ErrNotFound
 	}
 	if err != nil {
 		return contentref.ContentRef{}, err
 	}
-	if t, ok := rt.targetType(kind); !ok || t != typ {
+	t, ok := rt.targetType(kind)
+	if !ok || t != typ && !(t == content.TargetContent && typ == content.TargetVersion) {
 		return contentref.ContentRef{}, ErrNotFound
 	}
-	return contentref.NewVersion(rt.tenant, kind, id, version), nil
+	if typ == content.TargetVersion {
+		return contentref.NewVersion(rt.tenant, kind, parent, id), nil
+	}
+	return contentref.New(rt.tenant, kind, id), nil
 }
 
 // targetType is the type of targets of kind.

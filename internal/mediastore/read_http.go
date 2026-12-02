@@ -169,7 +169,7 @@ func (r *Reader) serveRead(req *http.Request, o HandlerOptions) (*media.ReadResu
 
 func (r *Reader) requestRef(req *http.Request, o HandlerOptions) (contentref.ContentRef, access.Actor, error) {
 	actor := gate.Actor(req.Context())
-	ref, err := r.reg.VersionRef(req.PathValue("kind"), req.PathValue("id"), req.PathValue("version"))
+	ref, err := r.reg.Ref(req.PathValue("kind"), req.PathValue("id"))
 	if err != nil {
 		return ref, actor, ErrNotVisible
 	}

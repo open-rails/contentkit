@@ -247,7 +247,7 @@ func serveProgress(w http.ResponseWriter, req *http.Request, ref contentref.Cont
 		changed := name == "resync"
 		for _, event := range page.Events {
 			var fact media.ProcessingEvent
-			if json.Unmarshal(event.Data, &fact) == nil && fact.Kind == ref.ContentKind && fact.ContentID == ref.ContentID && fact.VersionID == ref.Version() {
+			if json.Unmarshal(event.Data, &fact) == nil && fact.Kind == ref.ContentKind && fact.ID == ref.ContentID {
 				changed = true
 			}
 		}

@@ -27,7 +27,6 @@ type Manifest struct {
 	V         int            `json:"v"`
 	Rev       int64          `json:"rev"`
 	Op        string         `json:"op,omitempty"`
-	Item      *ItemIdentity  `json:"item,omitempty"`
 	WrittenAt time.Time      `json:"written_at,omitzero"`
 	Deleted   *Deletion      `json:"deleted,omitempty"`
 	Meta      map[string]any `json:"meta,omitempty"` // the app's template values, e.g. title
@@ -55,14 +54,6 @@ type OpReceipt struct {
 
 // maxReceipts bounds Manifest.Ops.
 const maxReceipts = 32
-
-// ItemIdentity names the item a manifest belongs to, so a manifest alone
-// rebuilds its catalog cache.
-type ItemIdentity struct {
-	Kind    string `json:"kind"`
-	Content string `json:"content"`
-	Version string `json:"version,omitempty"`
-}
 
 // Deletion marks a soft-deleted item (its files kept, the fence written) or
 // an erased one (no files left; a tombstone that refuses late writers).
@@ -274,10 +265,6 @@ func (m *Manifest) validate() error {
 // so an edit never mutates it.
 func (m *Manifest) Clone() *Manifest {
 	out := *m
-	if m.Item != nil {
-		item := *m.Item
-		out.Item = &item
-	}
 	if m.Deleted != nil {
 		d := *m.Deleted
 		out.Deleted = &d

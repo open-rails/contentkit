@@ -181,11 +181,11 @@ func (s *Service) Download(ctx context.Context, actor access.Actor, t versions.T
 		if err != nil {
 			return nil, err
 		}
-		name := fileName(".zip", g.name, title, v.Content)
+		name := fileName(".zip", g.name, title, v.Version)
 		if err := s.charge(ctx, actor); err != nil {
 			return nil, err
 		}
-		u, exp := s.transferURL(actor, versions.ArchiveRequest{Target: t, Editor: d.res.Editor, Mark: joinPages(g.mark), Name: name, Revision: archiveRevision(entries), Pages: len(entries)}, ttl)
+		u, exp := s.transferURL(actor, versions.ArchiveRequest{Version: t.Version, Editor: d.res.Editor, Mark: joinPages(g.mark), Name: name, Revision: archiveRevision(entries), Pages: len(entries)}, ttl)
 		return &versions.FileDownload{URL: u, Name: name, Type: "application/zip", ExpiresAt: exp}, nil
 	}
 	e, err := s.fileEntry(k, t, view, m)
@@ -196,11 +196,11 @@ func (s *Service) Download(ctx context.Context, actor access.Actor, t versions.T
 	if err != nil {
 		return nil, err
 	}
-	name := fileName(path.Ext(e.Name), g.name, title, v.Content)
+	name := fileName(path.Ext(e.Name), g.name, title, v.Version)
 	if err := s.charge(ctx, actor); err != nil {
 		return nil, err
 	}
-	u, exp := s.transferURL(actor, versions.ArchiveRequest{Target: t, Editor: d.res.Editor, File: true, Name: name, Revision: archiveRevision([]zipEntry{e})}, ttl)
+	u, exp := s.transferURL(actor, versions.ArchiveRequest{Version: t.Version, Editor: d.res.Editor, File: true, Name: name, Revision: archiveRevision([]zipEntry{e})}, ttl)
 	return &versions.FileDownload{URL: u, Name: name, Type: e.Type, Size: e.Size, ExpiresAt: exp}, nil
 }
 
@@ -272,7 +272,7 @@ func downloadablePages(d decision, total int) int {
 // checked again, visibility first as in Download: a version deleted or
 // hidden from the viewer is ErrNotFound, never ErrNotReady.
 func (s *Service) Archive(ctx context.Context, request versions.ArchiveRequest) (*Archive, error) {
-	t, viewer, mark, name, revision := request.Target, request.Viewer, request.Mark, request.Name, request.Revision
+	viewer, mark, name, revision := request.Viewer, request.Mark, request.Name, request.Revision
 	marked, ok := splitPages(mark)
 	if mark == "" {
 		ok = true
@@ -282,6 +282,10 @@ func (s *Service) Archive(ctx context.Context, request versions.ArchiveRequest) 
 	}
 	if s.m.Reader.VerifyTicket(request.Ticket, archiveScope(s.o.Tenant, request)) != nil {
 		return nil, ErrNotFound
+	}
+	t, err := s.targetOf(ctx, s.o.Pool, request.Version)
+	if err != nil {
+		return nil, err
 	}
 	v, k, err := s.downloadKind(ctx, t)
 	if err != nil {
@@ -559,7 +563,7 @@ func (s *Service) streamZip(ctx context.Context, w io.Writer, a *Archive) error 
 				rc.Close()
 				return err
 			}
-			marked, ext, err := s.o.Policy.Mark(ctx, a.who, a.v, i+1, raw)
+			marked, ext, err := s.o.Policy.Mark(ctx, a.who, a.v.Version, i+1, raw)
 			if err != nil {
 				rc.Close()
 				return fmt.Errorf("versions: mark page %d: %w", i, err)
@@ -610,7 +614,7 @@ func (s *Service) ask(ctx context.Context, actor access.Actor, v version, title 
 	if s.o.Policy == nil {
 		return grant{}, nil
 	}
-	r := versions.DownloadRequest{Actor: actor, Editor: editor, Target: v.Target, Kind: v.Kind, Language: v.Language, Title: title, Pages: pages}
+	r := versions.DownloadRequest{Actor: actor, Editor: editor, Version: v.Version, Content: v.Content, Kind: v.Kind, Language: v.Language, Title: title, Pages: pages}
 	if !actor.Anonymous && actor.ID != "" && s.o.Gate != nil {
 		f, err := s.o.Gate.Filter(ctx, actor)
 		if err != nil {
@@ -624,7 +628,7 @@ func (s *Service) ask(ctx context.Context, actor access.Actor, v version, title 
 	if err := s.o.Pool.QueryRow(ctx, `SELECT c.access, coalesce(v.released_access,v.access),
 GREATEST(coalesce(c.published_at,c.publish_at), coalesce(v.published_at,v.publish_at))
 FROM `+s.t.versions+` v JOIN `+s.t.items+` c ON c.tenant_id = v.tenant_id AND c.id = v.content_id
-WHERE v.tenant_id = $1 AND v.content_id = $2 AND v.id = $3`, s.o.Tenant, v.Content, v.Version).Scan(&content, &override, &released); err != nil {
+WHERE v.tenant_id = $1 AND v.id = $2`, s.o.Tenant, v.Version).Scan(&content, &override, &released); err != nil {
 		return grant{}, err
 	}
 	r.Rule = entitlement.Effective(content, override)
@@ -678,7 +682,7 @@ func archiveScope(tenant string, r versions.ArchiveRequest) string {
 	if len(claims) == 0 {
 		claims = nil
 	}
-	b, _ := json.Marshal([]any{tenant, r.Content, r.Version, r.Viewer, r.Account, r.AccountSet, r.Kind, r.Editor, r.Mark, r.Name, r.Revision, r.Pages, claims})
+	b, _ := json.Marshal([]any{tenant, r.Version, r.Viewer, r.Account, r.AccountSet, r.Kind, r.Editor, r.Mark, r.Name, r.Revision, r.Pages, claims})
 	if r.File {
 		return "file-download:" + string(b)
 	}
@@ -721,14 +725,14 @@ func (s *Service) downloadKind(ctx context.Context, t versions.Target) (version,
 }
 
 // title is this version's localized title, then its original title, then
-// its content ID. A download never takes a sibling edition's title.
+// its id. A download never takes a sibling edition's title.
 func (s *Service) title(ctx context.Context, v version) (title, code string) {
 	_ = s.o.Pool.QueryRow(ctx, `SELECT COALESCE(NULLIF(vt.title, ''), cv.original_title, ''), cv.code FROM `+s.t.versions+` cv
 LEFT JOIN `+pgxIdent(s.o.Schema, "content_version_text")+` vt ON vt.tenant_id = cv.tenant_id AND vt.version_id = cv.id
-WHERE cv.tenant_id = $1 AND cv.content_id = $2 AND cv.id = $3
-ORDER BY vt.language = $4 DESC NULLS LAST, vt.language LIMIT 1`, s.o.Tenant, v.Content, v.Version, v.Language).Scan(&title, &code)
+WHERE cv.tenant_id = $1 AND cv.id = $2
+ORDER BY vt.language = $3 DESC NULLS LAST, vt.language LIMIT 1`, s.o.Tenant, v.Version, v.Language).Scan(&title, &code)
 	if strings.TrimSpace(title) == "" {
-		title = v.Content
+		title = v.Version
 	}
 	return title, code
 }

@@ -52,7 +52,7 @@ func (s *Service) syncFences(ctx context.Context, content string, vers []string)
 		return nil
 	}
 	rows, err := s.o.Pool.Query(ctx, `SELECT id,state='deleted' FROM `+s.t.versions+`
- WHERE tenant_id=$1 AND content_id=$2 AND ($3::text[] IS NULL OR id=ANY($3)) ORDER BY id`, s.o.Tenant, content, vers)
+ WHERE tenant_id=$1 AND ($3::text[] IS NULL AND content_id=$2 OR id=ANY($3)) ORDER BY id`, s.o.Tenant, content, vers)
 	if err != nil {
 		return err
 	}
@@ -68,7 +68,7 @@ func (s *Service) syncFences(ctx context.Context, content string, vers []string)
 	g.SetLimit(8)
 	for _, v := range found {
 		g.Go(func() error {
-			ref, err := s.reg.VersionRef(kind, content, v.ID)
+			ref, err := s.reg.Ref(kind, v.ID)
 			if err != nil {
 				return err
 			}
