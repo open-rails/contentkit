@@ -21,9 +21,9 @@ func TestImportedCommentBanStart(t *testing.T) {
 	item := publishedArticle(t, a, "Imported ban starts")
 	staff, staffToken := w.person(t, 0)
 	authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(staff.ID), w.commentManager)
+	// A subject holds one role in a group: the loader's grants both.
 	loader, loaderToken := w.person(t, 0)
-	authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(loader.ID), w.commentManager)
-	authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(loader.ID), w.importer)
+	authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(loader.ID), w.banImporter)
 	start := time.Now().Add(-72 * time.Hour).UTC().Truncate(time.Microsecond)
 	until := time.Now().Add(24 * time.Hour)
 	blocked := func(t *testing.T, token string) {

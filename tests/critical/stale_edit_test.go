@@ -8,12 +8,13 @@ import (
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/entities"
+	"github.com/open-rails/contentkit/kinds"
 )
 
 // An edit naming the revision it was made against is refused (409) once
 // another editor changed the record, and changes nothing.
 func TestStaleEditsAreRefused(t *testing.T) {
-	w := newWorld(t)
+	w := newWorld(t, func(cfg *ck.Config) { cfg.Content.EntityKinds["tag"] = kinds.EntityKind{Route: "tags"} })
 	a := w.apps[0]
 	admin := a.engine.Client()
 	t.Run("CK-J03-S75_stale_entity_and_version_edits_are_refused", func(t *testing.T) {
@@ -69,10 +70,12 @@ func TestStaleEditsAreRefused(t *testing.T) {
 		must(t, err)
 		itemRevision, versionRevision := published.Revision, published.Versions[0].Revision
 		awaitEditionPublication(t, a, admin, item.ID, vid)
-		_, err = admin.PatchVersion(t.Context(), vid, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Edited after release", Body: "Body"}}, Revision: &versionRevision})
-		must(t, err)
+		// The content edit goes first: a version edit advances its content's
+		// revision too.
 		comments := "closed"
 		_, err = admin.PatchContent(t.Context(), item.ID, catalog.ContentPatch{Comments: &comments, Revision: &itemRevision})
+		must(t, err)
+		_, err = admin.PatchVersion(t.Context(), vid, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Edited after release", Body: "Body"}}, Revision: &versionRevision})
 		must(t, err)
 		// Withdrawing the release is bookkeeping too.
 		unpublished, err := admin.PostContentUnpublish(t.Context(), item.ID)
