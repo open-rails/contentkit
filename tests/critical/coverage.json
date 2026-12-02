@@ -2823,7 +2823,7 @@
       "behavior": "Release bookkeeping is not an edit: a version's first release and its withdrawal leave the item's and version's revisions as editors read them",
       "status": "verified",
       "evidence": [
-        "An editor reads an article's revisions from its publish answer; after the release completes, a version edit and a content edit sent with those revisions both land; after an unpublish's withdrawal completes, a version edit at the unpublish answer's revision lands."
+        "An editor reads an article's revisions from its publish answer; after the release completes, a content edit and then a version edit sent with those revisions both land (a version edit advances its content's revision, so it goes second); after an unpublish's withdrawal completes, a version edit at the unpublish answer's revision lands."
       ],
       "cases": [
         "TestStaleEditsAreRefused/CK-J03-S76_release_bookkeeping_is_not_an_edit"
