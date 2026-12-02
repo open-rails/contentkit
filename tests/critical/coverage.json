@@ -4718,6 +4718,18 @@
       ]
     },
     {
+      "id": "CK-J07-S69",
+      "journey": "CK-J07",
+      "behavior": "A typo search's bounded candidate window keeps the newest matches the reader may see, and a filled window makes the summary a lower bound",
+      "status": "verified",
+      "evidence": [
+        "With 1,000 older locked works and two newer open ones all one edit from the query, a signed-out hide-mode reader sorting newest gets both open works and an exact total of two; staff, who see all 1,002, get the two newest first and a summary marked truncated."
+      ],
+      "cases": [
+        "TestTypoSearchWindowKeepsNewestVisible/CK-J07-S69_typo_window_keeps_the_newest_visible_matches"
+      ]
+    },
+    {
       "id": "CK-J09-S69",
       "journey": "CK-J09",
       "behavior": "The reader plan is keyed by content (its id or code): it opens the version the detail selects with the same v and language and embeds the signed read of its first page window (every rendition of the first open pages, at most 64 files), whose URLs load; an unknown v or an unpublished one gives a reader the default, an editor's draft is 202 pending, an unknown code or id is 404, and the version-keyed route is gone",
