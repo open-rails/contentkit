@@ -51,7 +51,7 @@ func TestMediaJobThatKillsItsWorkerFails(t *testing.T) {
 				job := jobs.Jobs[0]
 				// What River's rescuer leaves after each hard kill.
 				_, err = m.pool.Exec(t.Context(), "UPDATE "+pgx.Identifier{m.config.Schema, "river_job"}.Sanitize()+`
-SET attempt = $2, state = 'available', scheduled_at = now(), errors = ARRAY(
+SET attempt = $2::int, state = 'available', scheduled_at = now(), errors = ARRAY(
  SELECT jsonb_build_object('at', now(), 'attempt', n, 'error', 'Stuck job rescued by JobRescuer')
  FROM generate_series(1, $2::int) AS n
 ) WHERE id = $1`, job.ID, crashes)
