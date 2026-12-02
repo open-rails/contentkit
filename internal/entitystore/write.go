@@ -321,21 +321,23 @@ func (s *Store) CreateEntities(ctx context.Context, inputs []entities.EntityInpu
 	out := make([]entities.Entity, len(inputs))
 	parented := slices.ContainsFunc(rows, func(r entityRow) bool { return r.ParentID != nil })
 	err = s.run(ctx, func(q Querier) error {
-		// Only a parent can race a delete of that parent; name-linked creates,
-		// which run under content locks, take no parent and skip the lock.
-		if parented {
-			if err := s.lockHierarchy(ctx, q); err != nil {
-				return err
-			}
-		}
 		owners := make([]string, 0, len(rows))
 		for _, r := range rows {
 			if r.OwnerUserID != nil {
 				owners = append(owners, *r.OwnerUserID)
 			}
 		}
+		// The owners' erasure fence comes before the hierarchy lock, as in
+		// every entity writer.
 		if err := s.fenceOwners(ctx, q, owners...); err != nil {
 			return err
+		}
+		// Only a parent can race a delete of that parent; name-linked creates,
+		// which run under content locks, take no parent and skip the lock.
+		if parented {
+			if err := s.lockHierarchy(ctx, q); err != nil {
+				return err
+			}
 		}
 		if err := s.lockOwners(ctx, q, rows); err != nil {
 			return err
