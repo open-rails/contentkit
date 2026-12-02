@@ -40,7 +40,7 @@ func TestAccountNotificationsOptional(t *testing.T) {
 		t.Helper()
 		for _, schema := range []string{cfg.Database.Schema, cfg.Accounts.Schema} {
 			var count int
-			must(t, w.pool.QueryRow(t.Context(), `SELECT count(*) FROM pg_tables WHERE schemaname=$1 AND tablename LIKE 'notify_%'`, schema).Scan(&count))
+			must(t, w.pool.QueryRow(t.Context(), `SELECT count(*) FROM pg_tables WHERE schemaname=$1 AND tablename LIKE 'notification%'`, schema).Scan(&count))
 			if count != 0 {
 				t.Fatalf("ContentKit created %d inbox tables with no publisher", count)
 			}

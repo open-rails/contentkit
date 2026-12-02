@@ -662,7 +662,6 @@ func TestReactionFeedbackDefaultRates(t *testing.T) {
 			t.Fatal("no two accounts drew either side of 1/5")
 		}
 		for _, u := range []*authtest.User{asked, passed} {
-			w.people.Store(u.ID, *u)
 			reader := a.client(authtest.SignIn(t, w.tenant[0], *u).AccessToken)
 			_, err := reader.PostContentFavorite(t.Context(), favorited.ID, ck.PostContentFavoriteQuery{})
 			must(t, err)

@@ -553,4 +553,4 @@ Previously observed backend capabilities (not replacement-suite qualification):
 | Ceph 19.2 / 20.2 standalone `dbstore` RGW | no | no | wrong Range bytes; not representative of RADOS-backed RGW |
 | production Ceph RGW (RADOS, 2026-09-24) | no (`If-Match` yes, `If-None-Match: *` ignored) | no | Range, `response-content-disposition`, versioning, lifecycle (incl. `AbortIncompleteMultipartUpload`) and multipart work; hosts wire `PGLocker` |
 
-AuthKit owns user inboxes and their UI. ContentKit publishes or withdraws native comment notices through its injected two-method publisher. See [notifications](docs/notifications.md) for source identities and publisher configuration.
+User Intelligence owns user inboxes and their UI. ContentKit publishes or withdraws native comment notices through its injected two-method publisher (`notify.Publisher`). See [notifications](docs/notifications.md) for source identities and publisher configuration.

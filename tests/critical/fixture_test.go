@@ -2,6 +2,7 @@ package critical_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,16 +16,18 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/open-rails/authkit"
+	"github.com/open-rails/authkit/auth"
 	"github.com/open-rails/authkit/authtest"
 	"github.com/open-rails/authkit/iam"
 	"github.com/open-rails/authkit/keys"
-	"github.com/open-rails/authkit/notify"
-	notifypg "github.com/open-rails/authkit/notify/postgres"
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/access"
 	ckauth "github.com/open-rails/contentkit/adapters/authkit"
 	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/kinds"
+	"github.com/open-rails/user-intelligence/inbox"
+	"github.com/open-rails/user-intelligence/notify"
+	notifypg "github.com/open-rails/user-intelligence/notify/postgres"
 )
 
 type clock struct {
@@ -61,12 +64,12 @@ type world struct {
 	apps               []*application
 	clock              *clock
 	schema             string
-	// authSchema holds AuthKit's tables, the account inbox among them.
+	// authSchema holds AuthKit's tables.
 	authSchema string
-	signer     keys.Signer
-	configure  []func(*ck.Config)
-	// people are the accounts person signed in, by ID.
-	people sync.Map
+	// crmSchema holds the hosts' inbox (User Intelligence).
+	crmSchema string
+	signer    keys.Signer
+	configure []func(*ck.Config)
 	// avatarBuckets are each tenant's avatar primary's bucket, by tenant ID.
 	avatarBuckets sync.Map
 	authStart     sync.Once
@@ -81,12 +84,12 @@ type application struct {
 	group  iam.GroupRef
 	server *httptest.Server
 	tenant *authkit.Client
-	// inbox is the app's inbox owner: its own deployment (issuer) on the
-	// world's account store, so its app-visible notices are its alone.
-	inbox         *authkit.Client
-	inboxServer   *httptest.Server
-	inboxStore    *notifypg.Store
-	inboxSessions sync.Map
+	// inbox is the host's inbox as this app's deployment mounts it: its
+	// app-visible notices are its alone, its tenant's are every app's.
+	inbox       *inbox.Inbox
+	inboxScope  string
+	inboxServer *httptest.Server
+	inboxStore  *notifypg.Store
 }
 
 func newWorld(t *testing.T, configure ...func(*ck.Config)) *world {
@@ -108,17 +111,19 @@ func newWorldAuth(t *testing.T, configureAuth func(*authkit.Config), configure .
 	must(t, err)
 	w := &world{pool: pool, clock: &clock{at: time.Now().UTC().Truncate(time.Second)}, schema: "ckc_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:20], configure: configure}
 	w.authSchema = w.schema + "_auth"
+	w.crmSchema = w.schema + "_crm"
 	// Registered before AuthKit's own cleanup, so it runs after AuthKit closes.
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		// The standalone server keeps AuthKit's River in <schema>_river.
-		for _, schema := range []string{w.authSchema, w.authSchema + "_river"} {
+		for _, schema := range []string{w.authSchema, w.authSchema + "_river", w.crmSchema} {
 			if _, err := pool.Exec(ctx, "DROP SCHEMA IF EXISTS "+pgx.Identifier{schema}.Sanitize()+" CASCADE"); err != nil {
-				t.Errorf("drop AuthKit fixture schema: %v", err)
+				t.Errorf("drop fixture schema: %v", err)
 			}
 		}
 	})
+	must(t, notifypg.Migrate(ctx, pool, w.crmSchema))
 	w.roles = authkit.NewRoles(authkit.APIKeys)
 	appPersona := w.roles.Persona("app", authkit.APIKeys)
 	permissions := map[access.Permission]iam.Perm{}
@@ -153,7 +158,7 @@ func newWorldAuth(t *testing.T, configureAuth func(*authkit.Config), configure .
 			c.Roles = w.roles
 			c.Tenancy = authkit.TenancyMulti // tenants and their apps share one directory
 			c.Database.Schema = w.authSchema
-			authtest.LiftLimits(c) // accounts sign in at several apps' inbox owners
+			authtest.LiftLimits(c)
 			if configureAuth != nil {
 				configureAuth(c)
 			}
@@ -210,27 +215,28 @@ func (w *world) newApplication(t *testing.T, tenant *authkit.Client, tid iam.Ten
 	for _, configure := range w.configure {
 		configure(&cfg)
 	}
-	// Each app's inbox owner is a sibling deployment on the world's account
-	// store under its own issuer: AuthKit shows a deployment its own
-	// app-visible notices and every tenant-wide one.
-	issuer := "https://" + aid.String() + ".apps.example.com"
-	inboxOwner := authtest.Replica(t, w.auth, authtest.WithConfig(func(c *authkit.Config) { c.Issuer = issuer }))
-	inbox, err := inboxOwner.ForTenant(ctx, tid)
+	// The host's inbox (User Intelligence) in this app's deployment: the
+	// tenant is its scope, the app its view. ContentKit publishes in process.
+	a := &application{test: t, world: w, cfg: cfg, group: group, tenant: tenant, inboxScope: tid.String()}
+	a.inbox, err = inbox.New(inbox.Config{Pool: w.pool, Schema: w.crmSchema, AppID: aid.String(), Producers: []inbox.Producer{
+		{Name: "contentkit", Origin: notify.OriginScope{System: "contentkit", Scope: aid.String()}, Visibility: notify.VisibilityApp},
+		{Name: "application", Origin: notify.OriginScope{System: "critical", Scope: aid.String()}, Visibility: notify.VisibilityApp},
+		{Name: "critical-shared", Origin: notify.OriginScope{System: "critical-shared", Scope: tid.String()}, Visibility: notify.VisibilityTenant},
+	}})
 	must(t, err)
-	deps.Notifications, err = inbox.Notifications(authkit.NotificationProducer{Name: "contentkit", Origin: notify.OriginScope{System: "contentkit", Scope: aid.String()}})
+	deps.Notifications, err = a.inbox.Publisher(a.inboxScope, "contentkit")
 	must(t, err)
-	inboxScope, err := inbox.NotificationScope()
+	a.inboxStore, err = a.inbox.Store(a.inboxScope)
 	must(t, err)
-	inboxStore, err := notifypg.New(w.pool, notifypg.Config{Schema: w.authSchema, Scope: inboxScope, AppView: &notify.AppView{AppID: issuer}})
-	must(t, err)
-	inboxServer := httptest.NewServer(inboxOwner.Handler())
-	t.Cleanup(inboxServer.Close)
+	// Mounted at the root: a DPoP proof names the path the authenticator sees.
+	a.inboxServer = httptest.NewServer(a.inbox.Handler(w.identify(a.inboxScope)))
+	t.Cleanup(a.inboxServer.Close)
 	deps.Scopes, err = ckauth.AppScopes(w.auth, scope)
 	must(t, err)
-	engine, err := ck.New(ctx, cfg, deps)
+	a.deps = deps
+	a.engine, err = ck.New(ctx, cfg, deps)
 	must(t, err)
-	a := &application{test: t, world: w, engine: engine, cfg: cfg, deps: deps, group: group, tenant: tenant, inbox: inbox, inboxServer: inboxServer, inboxStore: inboxStore}
-	routes, err := engine.Routes(ck.Routes{Prefix: "/content", Groups: engine.RouteGroups()})
+	routes, err := a.engine.Routes(ck.Routes{Prefix: "/content", Groups: a.engine.RouteGroups()})
 	must(t, err)
 	mux := http.NewServeMux()
 	for _, route := range routes {
@@ -306,8 +312,35 @@ func (a *application) client(token string) *ck.Client {
 func (w *world) person(t *testing.T, tenant int) (authtest.User, string) {
 	t.Helper()
 	user := authtest.NewUser(t, w.tenant[tenant])
-	w.people.Store(user.ID, user)
 	return user, authtest.SignIn(t, w.tenant[tenant], user).AccessToken
+}
+
+// identify is the inbox's Identify over the world's AuthKit: a user's own
+// session reads that user's inbox in scope; any other credential reads none.
+func (w *world) identify(scope string) inbox.Identify {
+	return func(r *http.Request) (inbox.Viewer, error) {
+		verified, err := w.auth.Authenticator().Authenticate(r)
+		if err != nil {
+			return inbox.Viewer{}, fmt.Errorf("%w: %w", inbox.ErrUnauthenticated, err)
+		}
+		id := verified.Identity()
+		viewer := inbox.Viewer{Scope: scope}
+		if id.SubjectKind == auth.SubjectUser && id.Credential.Kind == auth.CredentialSession && id.SelfInvoked() {
+			viewer.UserID = id.Subject
+		}
+		return viewer, nil
+	}
+}
+
+// eraseInbox erases id's inbox in every tenant's scope and fences delayed
+// publications, as a host's account erasure does.
+func (w *world) eraseInbox(ctx context.Context, id string) error {
+	for _, a := range w.apps {
+		if err := a.inboxStore.EraseRecipient(ctx, notify.User(id)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // startAuth runs AuthKit's own River once, for its account purges.

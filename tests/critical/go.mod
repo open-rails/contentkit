@@ -13,6 +13,7 @@ require (
 	github.com/open-rails/authkit v1.57.0
 	github.com/open-rails/contentkit v0.145.0
 	github.com/open-rails/contentkit/adapters/authkit v0.14.0
+	github.com/open-rails/user-intelligence v0.2.0
 	golang.org/x/image v0.46.0
 )
 

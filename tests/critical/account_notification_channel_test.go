@@ -2,11 +2,7 @@ package critical_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"strings"
 	"sync"
@@ -18,27 +14,24 @@ import (
 	"github.com/open-rails/authkit"
 	"github.com/open-rails/authkit/authtest"
 	"github.com/open-rails/authkit/iam"
-	"github.com/open-rails/authkit/notify"
-	notifypg "github.com/open-rails/authkit/notify/postgres"
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/content"
 	"github.com/open-rails/contentkit/importer"
+	"github.com/open-rails/user-intelligence/notify"
+	notifypg "github.com/open-rails/user-intelligence/notify/postgres"
 )
 
-// AuthKit's built-in inbox, beside its real directory, takes ContentKit's
-// fixed producer; app-visible notices belong to the deployment's issuer. The
-// replica shares real accounts, sessions and PostgreSQL; no identity,
-// notification sink or HTTP response is mocked.
+// The app's inbox (User Intelligence) takes ContentKit's fixed producer;
+// app-visible notices belong to the app. The account owner's replica purges
+// accounts as a host does. Accounts, sessions and PostgreSQL are real; no
+// identity, notification sink or HTTP response is mocked.
 type accountNoticeWorld struct {
 	w            *world
 	a            *application
 	accounts     *authkit.Client
 	accountOwner *authkit.Client
-	server       *httptest.Server
 	sink         notify.Publisher
 	store        *notifypg.Store
-	schema       string
-	scope        string
 	manager      *ck.Client
 }
 
@@ -50,27 +43,22 @@ func newAccountNoticeWorld(t *testing.T) *accountNoticeWorld {
 		c.Interactions.Anonymous.Reactions = true
 	})
 	a := w.apps[0]
-	// The replica is the account owner's own deployment (the world's issuer),
-	// whose purge worker runs the required ContentKit cleanup.
-	inbox := authtest.Replica(t, w.auth, authtest.WithDeps(func(d *authkit.Deps) {
+	// The replica is the account owner's own deployment (the world's issuer):
+	// its purge worker runs the required ContentKit cleanup, then the host
+	// erases the account's inbox.
+	owner := authtest.Replica(t, w.auth, authtest.WithDeps(func(d *authkit.Deps) {
 		d.OnPurge = func(ctx context.Context, deletion iam.UserDeletion) error {
-			return a.engine.AnonymizeAccount(ctx, deletion.UserID)
+			if err := a.engine.AnonymizeAccount(ctx, deletion.UserID); err != nil {
+				return err
+			}
+			return w.eraseInbox(ctx, deletion.UserID)
 		}
 	}))
 	tid, err := iam.ParseTenantID(a.cfg.Scope.TenantID.String())
 	must(t, err)
-	accounts, err := inbox.ForTenant(t.Context(), tid)
+	accounts, err := owner.ForTenant(t.Context(), tid)
 	must(t, err)
-	sink, err := accounts.Notifications(authkit.NotificationProducer{Name: "contentkit_0", Origin: notify.OriginScope{System: "contentkit", Scope: a.cfg.Scope.AppID.String()}})
-	must(t, err)
-	scope, err := accounts.NotificationScope()
-	must(t, err)
-	store, err := notifypg.New(w.pool, notifypg.Config{Schema: w.authSchema, Scope: scope})
-	must(t, err)
-	n := &accountNoticeWorld{w: w, a: a, accounts: accounts, accountOwner: inbox, sink: sink, store: store, schema: w.authSchema, scope: scope, server: httptest.NewServer(inbox.Handler())}
-	t.Cleanup(n.server.Close)
-	a.deps.Notifications = sink
-	n.reopen(t)
+	n := &accountNoticeWorld{w: w, a: a, accounts: accounts, accountOwner: owner, sink: a.deps.Notifications, store: a.inboxStore}
 	manager, token := w.person(t, 0)
 	authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(manager.ID), w.commentManager)
 	n.manager = a.client(token)
@@ -88,9 +76,14 @@ func (n *accountNoticeWorld) reopen(t *testing.T) {
 }
 func (n *accountNoticeWorld) items(t *testing.T, recipient string) []notify.Item {
 	t.Helper()
-	page, err := n.accounts.ListNotifications(t.Context(), recipient, notify.ListOptions{Limit: 100})
+	page, err := n.store.List(t.Context(), notify.User(recipient), notify.ListOptions{Limit: 100})
 	must(t, err)
 	return page.Items
+}
+func (n *accountNoticeWorld) markRead(t *testing.T, recipient, id string) {
+	t.Helper()
+	_, err := n.store.SetRead(t.Context(), notify.User(recipient), id, true)
+	must(t, err)
 }
 func (n *accountNoticeWorld) reply(t *testing.T, token, target, parent, body string) content.Comment {
 	t.Helper()
@@ -100,21 +93,10 @@ func (n *accountNoticeWorld) reply(t *testing.T, token, target, parent, body str
 }
 func (n *accountNoticeWorld) requireHTTPInbox(t *testing.T, token string, want int) {
 	t.Helper()
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, n.server.URL+n.accounts.APIBase()+"/me/notifications", nil)
+	page, err := n.a.accountInbox(token).List(t.Context(), inboxQuery{})
 	must(t, err)
-	authtest.Authorize(t, n.w.tenant[0], request, token)
-	response, err := n.server.Client().Do(request)
-	must(t, err)
-	defer response.Body.Close()
-	body, err := io.ReadAll(response.Body)
-	must(t, err)
-	if response.StatusCode != http.StatusOK {
-		t.Fatalf("AuthKit inbox HTTP%d: %s", response.StatusCode, body)
-	}
-	var page notify.Page
-	must(t, json.Unmarshal(body, &page))
 	if len(page.Items) != want {
-		t.Fatalf("AuthKit HTTP inbox count=%d want%d: %s", len(page.Items), want, body)
+		t.Fatalf("HTTP inbox count=%d want %d: %+v", len(page.Items), want, page.Items)
 	}
 }
 
@@ -131,13 +113,12 @@ func TestAccountNotificationChannel(t *testing.T) {
 		}
 		reply := n.reply(t, writerToken, item.ID, parent.ID, "Private comment body must not be copied")
 		before := n.items(t, owner.ID)
-		if len(before) != 1 || before[0].Origin.ID != "comment.reply:"+reply.ID || before[0].Visibility != notify.VisibilityApp || before[0].AppID != authtest.Issuer || strings.Contains(string(before[0].Data), "Private comment body") {
+		if len(before) != 1 || before[0].Origin.ID != "comment.reply:"+reply.ID || before[0].Visibility != notify.VisibilityApp || before[0].AppID != n.a.cfg.Scope.AppID.String() || strings.Contains(string(before[0].Data), "Private comment body") {
 			t.Fatalf("wrong injected reply receipt: %+v", before)
 		}
 		n.requireHTTPInbox(t, ownerToken, 1)
-		_, err := n.accounts.SetNotificationRead(t.Context(), owner.ID, before[0].ID, true)
-		must(t, err)
-		_, err = n.a.client(writerToken).PatchComment(t.Context(), reply.ID, content.CommentEdit{Body: "Edited public reply"})
+		n.markRead(t, owner.ID, before[0].ID)
+		_, err := n.a.client(writerToken).PatchComment(t.Context(), reply.ID, content.CommentEdit{Body: "Edited public reply"})
 		must(t, err)
 		after := n.items(t, owner.ID)
 		if len(after) != 1 || after[0].ID != before[0].ID || after[0].ReadAt == nil {
@@ -220,7 +201,7 @@ func TestAccountNotificationChannel(t *testing.T) {
 		must(t, err)
 		_, err = n.a.client(otherToken).PostCommentLike(t.Context(), liked.ID)
 		must(t, err)
-		must(t, n.store.EraseRecipient(t.Context(), notify.Recipient{Audience: notify.AudienceUser, ID: gone.ID}))
+		must(t, n.store.EraseRecipient(t.Context(), notify.User(gone.ID)))
 
 		must(t, n.a.engine.AnonymizeAccount(t.Context(), liker.ID))
 
@@ -295,7 +276,7 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 		_, writerToken := n.w.person(t, 0)
 		item := publishedArticle(t, n.a, "Transactional notice")
 		parent := postComment(t, n.a.client(ownerToken), item.ID, "Parent")
-		table := pgx.Identifier{n.schema, "notify_items"}.Sanitize()
+		table := pgx.Identifier{n.w.crmSchema, "notifications"}.Sanitize()
 		// A database constraint faults the real persistence boundary. No fake sink
 		// can turn a failed source transaction into a passing test.
 		_, err := n.w.pool.Exec(t.Context(), `ALTER TABLE `+table+` ADD CONSTRAINT reject_new_reply CHECK (kind <> 'comment.reply') NOT VALID`)
@@ -328,9 +309,9 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 		}
 		_, err = n.w.pool.Exec(t.Context(), `ALTER TABLE `+table+` DROP CONSTRAINT reject_withdraw`)
 		must(t, err)
-		// AuthKit owns the separate inbox. Its real purge worker invokes the
-		// required ContentKit cleanup before deleting the account, then keeps
-		// its own durable inbox erasure fence for delayed producer delivery.
+		// AuthKit's real purge worker runs the host's cleanup before deleting
+		// the account: ContentKit's, then the inbox erasure, whose durable fence
+		// drops delayed producer delivery.
 		must(t, n.accountOwner.Start(t.Context()))
 		results, err := n.accounts.PurgeUsers(t.Context(), []string{owner.ID})
 		must(t, err)
@@ -351,8 +332,16 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 		if len(page.Items) != 0 {
 			t.Fatal("delayed publication crossed account erasure fence")
 		}
-		if _, err := n.store.Publish(t.Context(), before[0].Input); !errors.Is(err, notify.ErrRecipientErased) {
-			t.Fatalf("direct replay crossed AuthKit's account fence: %v", err)
+		must(t, n.store.Apply(t.Context(), []notify.Mutation{{Input: before[0].Input, Revision: before[0].ProducerRevision + 1}}))
+		if _, err := n.store.Transition(t.Context(), before[0].Recipient, before[0].ID, before[0].Revision, notify.StatusResolved); !errors.Is(err, notify.ErrRecipientErased) {
+			t.Fatalf("erased recipient's inbox still admits changes: %v", err)
+		}
+		var receipts, fences int
+		must(t, n.w.pool.QueryRow(t.Context(), `SELECT
+ (SELECT count(*) FROM `+table+` WHERE scope=$1 AND recipient=$2),
+ (SELECT count(*) FROM `+pgx.Identifier{n.w.crmSchema, "notification_recipients"}.Sanitize()+` WHERE scope=$1 AND audience='user' AND recipient=$2 AND erased_at IS NOT NULL)`, n.a.inboxScope, owner.ID).Scan(&receipts, &fences))
+		if receipts != 0 || fences != 1 {
+			t.Fatalf("direct replay crossed the account erasure fence: receipts=%d fences=%d", receipts, fences)
 		}
 	})
 	t.Run("CK-J25-S13_reply_waits_for_concurrent_parent_deletion", func(t *testing.T) {
