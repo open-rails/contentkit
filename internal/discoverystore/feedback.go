@@ -236,7 +236,7 @@ func (s *Service) OfferFeedback(ctx context.Context, actor access.Actor, anonymo
 	if reacted, err := s.reacted(ctx, who, item.ref, in.Reaction); err != nil || !reacted {
 		return none, err
 	}
-	if !sampled(s.o.Tenant+"\x00"+who.id()+"\x00"+id+"\x00"+string(in.Reaction), s.o.Feedback.Rate(in.Reaction)) {
+	if FeedbackDraw(s.o.Tenant, who.id(), id, in.Reaction) >= s.o.Feedback.Rate(in.Reaction) {
 		return none, nil
 	}
 	row := feedbackRow{reaction: in.Reaction, offeredAt: s.now()}
@@ -605,16 +605,11 @@ func (s *Service) dislikedEntities(ctx context.Context, who feedbackSubject, cur
 	return out, err
 }
 
-// sampled draws key's share of rate, the same way every time.
-func sampled(key string, rate float64) bool {
-	if rate <= 0 {
-		return false
-	}
-	if rate >= 1 {
-		return true
-	}
-	sum := sha256.Sum256([]byte(key))
-	return float64(binary.BigEndian.Uint64(sum[:8]))/(1<<64) < rate
+// FeedbackDraw is a person's fixed draw in [0, 1) for their reaction to
+// content: the reaction is asked about when the draw is under its rate.
+func FeedbackDraw(tenant, person, content string, reaction discovery.FeedbackReaction) float64 {
+	sum := sha256.Sum256([]byte(tenant + "\x00" + person + "\x00" + content + "\x00" + string(reaction)))
+	return float64(binary.BigEndian.Uint64(sum[:8])>>11) / (1 << 53)
 }
 
 func nullable(s string) any {

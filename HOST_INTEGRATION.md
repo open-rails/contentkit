@@ -770,7 +770,7 @@ interactions:
   feedback:
     kinds:
       gallery: {tags: [tag], artists: [artist], series: [series, character]}
-    favorite: 0.5   # share of each reaction asked about; these are the defaults
+    favorite: 0.2   # share of each reaction asked about; these are the defaults
     like: 0.2
     dislike: 0.3
     per_day: 1      # prompts per person in 24 hours

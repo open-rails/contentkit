@@ -50,7 +50,7 @@ type FeedbackConfig struct {
 	// Kinds are the content kinds that ask, by name.
 	Kinds map[string]FeedbackKind `yaml:"kinds" json:"kinds"`
 	// Favorite, Like and Dislike are the share of each reaction that is
-	// asked about, from 0 to 1; nil is 0.5, 0.2 and 0.3.
+	// asked about, from 0 to 1; nil is 0.2, 0.2 and 0.3.
 	Favorite *float64 `yaml:"favorite,omitempty" json:"favorite,omitempty"`
 	Like     *float64 `yaml:"like,omitempty" json:"like,omitempty"`
 	Dislike  *float64 `yaml:"dislike,omitempty" json:"dislike,omitempty"`
@@ -79,7 +79,7 @@ func (c FeedbackConfig) Rate(reaction FeedbackReaction) float64 {
 	}
 	switch reaction {
 	case FeedbackFavorite:
-		return pick(c.Favorite, 0.5)
+		return pick(c.Favorite, 0.2)
 	case FeedbackLike:
 		return pick(c.Like, 0.2)
 	case FeedbackDislike:

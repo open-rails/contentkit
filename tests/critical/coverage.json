@@ -4145,6 +4145,19 @@
       ]
     },
     {
+      "id": "CK-J40-S11",
+      "journey": "CK-J40",
+      "behavior": "By default a fifth of favorites are asked about, by each person's fixed draw",
+      "status": "verified",
+      "cases": [
+        "TestReactionFeedbackDefaultRates/CK-J40-S11_a_fifth_of_favorites_are_asked_about"
+      ],
+      "evidence": [
+        "On the default rates an account whose draw for its favorite is under 1/5 is asked; one drawing between 1/5 and 1/2, asked at the former default, is not.",
+        "Owner 2026-12-01: favorites at 0.2. Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
       "id": "CK-J41-S01",
       "journey": "CK-J41",
       "behavior": "A signed-out reaction is its browser's, keyed by the anonymous id and never by address; the browser's next reaction replaces it, from any address; without the anonymous id it is refused",
@@ -10043,6 +10056,7 @@
         "TestReactionFeedback/CK-J40-S02_never_twice_for_one_item",
         "TestReactionFeedback/CK-J40-S03_one_prompt_a_day_across_likes_and_dislikes",
         "TestReactionFeedbackSampling/CK-J40-S10_sampling_follows_the_rates_and_never_redraws",
+        "TestReactionFeedbackDefaultRates/CK-J40-S11_a_fifth_of_favorites_are_asked_about",
         "TestHTTPAuthenticationMatrix/CK-API-221_POST_/v1/contents/{id}/feedback/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-221_POST_/v1/contents/{id}/feedback/revoked_session",
         "TestHTTPAuthenticationMatrix/CK-API-221_POST_/v1/contents/{id}/feedback/expired_credential",

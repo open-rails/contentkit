@@ -10,18 +10,20 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/open-rails/authkit/authtest"
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/discovery"
 	"github.com/open-rails/contentkit/entities"
+	"github.com/open-rails/contentkit/internal/discoverystore"
 	"github.com/open-rails/contentkit/internal/subject"
 	"github.com/open-rails/contentkit/kinds"
 )
 
 // feedbackWorld is an app whose articles carry tags, an artist and a series,
 // whose domain lets readers hide the furry and gore tags, and which asks
-// about every reaction unless a case lowers a rate.
-func feedbackWorld(t *testing.T) *world {
+// about every reaction unless rates change that.
+func feedbackWorld(t *testing.T, rates ...func(*discovery.FeedbackConfig)) *world {
 	t.Helper()
 	return newWorld(t, func(c *ck.Config) {
 		c.Interactions.Limits.Disabled = true
@@ -42,6 +44,9 @@ func feedbackWorld(t *testing.T) *world {
 		always := 1.0
 		c.Interactions.Feedback = discovery.FeedbackConfig{Kinds: map[string]discovery.FeedbackKind{"article": {Tags: []string{"tag"}, Artists: []string{"artist"}, Series: []string{"series"}}},
 			Favorite: &always, Like: &always, Dislike: &always}
+		for _, r := range rates {
+			r(&c.Interactions.Feedback)
+		}
 	})
 }
 
@@ -559,16 +564,9 @@ func TestReactionFeedback(t *testing.T) {
 // TestReactionFeedbackSampling runs an app asking half of likes and no
 // dislikes. Each signed-out browser is a person with its own reaction.
 func TestReactionFeedbackSampling(t *testing.T) {
-	w := feedbackWorld(t)
-	a := w.apps[0]
 	half, never := 0.5, 0.0
-	a.server.Close()
-	must(t, a.engine.Close(t.Context()))
-	a.cfg.Interactions.Feedback.Like, a.cfg.Interactions.Feedback.Dislike = &half, &never
-	var err error
-	a.engine, err = ck.New(t.Context(), a.cfg, a.deps)
-	must(t, err)
-	a.server = mountEngine(t, a.engine)
+	w := feedbackWorld(t, func(c *discovery.FeedbackConfig) { c.Like, c.Dislike = &half, &never })
+	a := w.apps[0]
 	f := newFeedbackFixture(t, w, a)
 	liked, disliked := f.item("Sampled like", f.plain), f.item("Sampled dislike", f.plain)
 	react := func(b *ck.Client) {
@@ -610,6 +608,47 @@ func TestReactionFeedbackSampling(t *testing.T) {
 		}
 		if n := f.rows("reaction = 'dislike'"); n != 0 {
 			t.Fatal("a dislike prompt was stored at rate 0")
+		}
+	})
+}
+
+// TestReactionFeedbackDefaultRates runs an app on the default rates. Each
+// case picks people whose fixed draws fall where a rate decides.
+func TestReactionFeedbackDefaultRates(t *testing.T) {
+	w := feedbackWorld(t, func(c *discovery.FeedbackConfig) { c.Favorite, c.Like, c.Dislike = nil, nil, nil })
+	a := w.apps[0]
+	f := newFeedbackFixture(t, w, a)
+	favorited := f.item("Default favorite", f.plain)
+	draw := func(person uuid.UUID, id string, reaction discovery.FeedbackReaction) float64 {
+		return discoverystore.FeedbackDraw(a.cfg.Scope.AppID.String(), person.String(), id, reaction)
+	}
+
+	t.Run("CK-J40-S11_a_fifth_of_favorites_are_asked_about", func(t *testing.T) {
+		// One account drawing under 1/5, and one between 1/5 and the former 1/2.
+		var asked, passed *authtest.User
+		for range 100 {
+			u := authtest.NewUser(t, w.tenant[0])
+			switch d := draw(accountSubject(t, u.ID), favorited.ID, discovery.FeedbackFavorite); {
+			case d < 0.2 && asked == nil:
+				asked = &u
+			case d >= 0.2 && d < 0.5 && passed == nil:
+				passed = &u
+			}
+			if asked != nil && passed != nil {
+				break
+			}
+		}
+		if asked == nil || passed == nil {
+			t.Fatal("no two accounts drew either side of 1/5")
+		}
+		for _, u := range []*authtest.User{asked, passed} {
+			w.people.Store(u.ID, *u)
+			reader := a.client(authtest.SignIn(t, w.tenant[0], *u).AccessToken)
+			_, err := reader.PostContentFavorite(t.Context(), favorited.ID, ck.PostContentFavoriteQuery{})
+			must(t, err)
+			if p := f.ask(reader, favorited.ID, discovery.FeedbackFavorite); (p != nil) != (u == asked) {
+				t.Fatalf("a favorite drawing %.3f got prompt %+v", draw(accountSubject(t, u.ID), favorited.ID, discovery.FeedbackFavorite), p)
+			}
 		}
 	})
 }
