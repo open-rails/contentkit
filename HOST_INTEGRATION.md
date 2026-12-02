@@ -87,7 +87,7 @@ Hosts import the root package (`New`, `Config`/`Deps`, `Start`/`StartJobs`/
 `Close`/`Ready`/`Probes`/`Reconcile`, `Routes`, `Client`/`NewClient`,
 `EventReader`, account lifecycle, `MigratePostgres`/`MigrateClickHouse`),
 `kinds`, `contentref`, `access` (permissions, keys, rules, `Actor`, the
-`Billing` port), the wire and data types in `catalog`, `entities`, `channels`,
+`Billing` and `Products` ports), the wire and data types in `catalog`, `entities`, `channels`,
 `content`, `contenturl`, `discovery`, `importer`, `signal`, `media` and
 `media/versions`, and the stock `media/s3`, `media/avatar` and
 `media/gateway` (with `media/token` and `media/layout`). Every store,
@@ -143,6 +143,7 @@ ContentKit names its staff permissions, always the full
 | `access.ModerationReview` | `root:moderation:review` | list and resolve held comments and content |
 | `access.EntitiesWrite` | `root:entities:write` | create, edit, merge and delete entities, and set memberships |
 | `access.AccountsLifecycle` | `root:accounts:lifecycle` | deliver AuthKit's account lifecycle over HTTP (a host service) |
+| `access.ProductsWrite` | `root:products:write` | see which billing products sell a version, add it to one or take it out, and read keys as labels |
 
 Channels have their own AuthKit group in the `channel` persona. Declare
 `access.ChannelPermissions()` and compose host-defined contributor, editor and
@@ -438,6 +439,12 @@ media:
   `download_unavailable`, `404` no download for the kind, `409 no_download`
   when the version has nothing to serve, `429 rate_limited` with
   `retry_after`.
+
+## Selling content (`Deps.Products`)
+
+A product sells a version by listing its key, `access.VersionKey(app, version)`; a bundle lists several. Keys are read live, so adding a version to a product grants it to every holder at once and removing it takes it away. Pass `Deps.Products: ckopenrails.Products(merchant)` (the same `*openrails.Client` as `Billing`, which needs catalog write) and the version editor shows a "Sold in" panel to holders of `access.ProductsWrite`: the products selling the version with their prices and other keys, adding it to a product and taking it out. It edits only the product's keys, conditionally on its revision; products and prices stay OpenRails'. Without `Deps.Products`, `GET /v1/kinds` answers `products: false`, the panel renders nothing and its routes answer 501 `not_configured`.
+
+A host's own product screens can reuse the pieces: `GET /v1/entitlements?key=…` (`useKeyLabels`, `EntitlementKey`) names keys as "Premium (tier)", "{title} (content)" or "{name} (membership)", leaving another app's keys and unknown strings raw, and `ContentKeyPicker` finds a version by title search and answers its key.
 
 ## Interactions (`content`)
 

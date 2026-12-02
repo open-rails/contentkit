@@ -1205,6 +1205,8 @@ OpenRails owns products, prices, purchases and entitlement grants. The access
 and version editors change content rules; they do not edit a second billing
 catalog. Use OpenRails or billing-ui directly for product and price management.
 
+Where the host passes `Deps.Products` (`kinds().products`), the version editor adds `SoldInPanel`: the products whose keys include the version's, with prices and other keys, and adding the version to a product or taking it out (`client.products`, `useVersionProducts`; root:products:write). For a host's own product screens, `useKeyLabels(keys)` with `EntitlementKey` shows keys as "Premium (tier)", "{title} (content)" or "{name} (membership)", and `ContentKeyPicker` adds a version by title search instead of a pasted key.
+
 `Paywall` and `ChannelMembershipBox` call the host's `onCheckout({ key })` with an
 entitlement key. The host resolves it through OpenRails and opens its billing
 flow. These components never create free grants or infer a price. The purchased

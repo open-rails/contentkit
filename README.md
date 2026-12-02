@@ -70,12 +70,12 @@ bodies' wire and data types and its ports; its implementation is the
 | root | `Engine`: `New` (validates or migrates storage according to `Database.SkipMigrations`), `Start` (serve; requests enqueue jobs), `StartJobs` (work its jobs on its own River), `Routes` (route groups under `/v1`), `Client`/`NewClient` (the typed client of every route), `EventReader`, account lifecycle, `Reconcile`, `Ready`, `Probes`, `Close`; `Config`, `Deps`, `MigratePostgres`, `MigrateClickHouse`, error codes |
 | `kinds` | the content model: content and entity kinds, languages, tiers, channels |
 | `contentref` | `ContentRef`, `ContentKey`, `EntityID` |
-| `access` | `Actor`, the staff permissions (`Permission`, `Permissions()`), the key grammar, rules and the `Billing` port ([Access](#access-access)) |
+| `access` | `Actor`, the staff permissions (`Permission`, `Permissions()`), the key grammar, rules and the `Billing` and `Products` ports ([Access](#access-access)) |
 | `catalog`, `entities`, `channels`, `content`, `contenturl`, `discovery`, `importer`, `signal`, `media`, `media/versions` | the routes' request and response types, events, the media registry's config types and the bucket port (`media.Store`), and the host ports (`content.ContentModerator`, `entities.Scopes`, …) |
 | `media/s3` | `media.Store` over aws-sdk-go-v2 (Ceph RGW in production, MinIO in tests), bucket policy and point-in-time `Restore` |
 | `media/avatar` | the standard account avatar kind |
 | `media/gateway`, `media/token`, `media/layout` | the media gateway's handler (`cmd/media-gateway`), its access tokens and object keys |
-| `adapters/authkit`, `adapters/openrails` | their own modules: AuthKit auth and scopes, `access.Billing` over OpenRails |
+| `adapters/authkit`, `adapters/openrails` | their own modules: AuthKit auth and scopes, `access.Billing` and `access.Products` over OpenRails |
 | `server` | its own module: the standalone `contentkit` binary (`server/cmd/contentkit`) |
 | `internal/catalogstore` | content items, versions, `content_facets`, the one visibility rule, the `content_events` log ([cursor reads](docs/events.md)), search documents, totals, retention jobs |
 | `internal/entitystore`, `internal/channelstore` | entities by kind and channels: names, text, covers, scopes, merges, memberships |
@@ -273,6 +273,8 @@ grant several keys; its product key and its granted entitlements are separate
 concepts. OpenRails's `required_entitlements` can require a channel membership
 before a customer buys an individually gated item. Product/price edits report
 OpenRails errors directly. They do not first save local terms for later sync.
+
+The version editor can add a version to existing products and take it out with `Deps.Products` ([Selling content](HOST_INTEGRATION.md#selling-content-depsproducts)).
 
 For example, after creating a ContentKit item, its authoring flow can create a
 native OpenRails product and price with the OpenRails Go client:
