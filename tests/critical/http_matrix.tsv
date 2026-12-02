@@ -3,7 +3,7 @@ CK-API-001	GET	/v1/kinds	open		included-critical functionality and security
 CK-API-002	GET	/v1/config	open		included-critical functionality and security
 CK-API-003	GET	/v1/contents/{id}/comments	public		partial-security-only; positive/full functionality deferred P1
 CK-API-004	POST	/v1/contents/{id}/comments	public		partial-security-only; positive/full functionality deferred P1
-CK-API-007	GET	/v1/comments/latest	public		partial-security-only; positive/full functionality deferred P1
+CK-API-007	GET	/v1/comments/latest	public		included-critical functionality and security
 CK-API-008	GET	/v1/comments/admin	staff	root:comments:moderate	partial-security-only; positive/full functionality deferred P1
 CK-API-009	POST	/v1/comments/{cid}/restore	staff	root:comments:moderate	partial-security-only; positive/full functionality deferred P1
 CK-API-010	GET	/v1/comments/{cid}/replies	public		partial-security-only; positive/full functionality deferred P1

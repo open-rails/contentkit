@@ -109,7 +109,8 @@ function BanCard({ user, name, client, onError }: Inner) {
             </div>
             {ban.reason && <p className="break-words">{t("bans.reason", { reason: ban.reason })}</p>}
             <p className="text-muted-foreground">
-              {ban.until ? t("bans.until", { date: formatDate(m, ban.until) }) : t("bans.untilLifted")} · {t("bans.bannedAt", { date: formatDate(m, ban.banned_at, false) })}
+              {ban.until ? t("bans.until", { date: formatDate(m, ban.until) }) : t("bans.untilLifted")}
+              {ban.banned_at && ` · ${t("bans.bannedAt", { date: formatDate(m, ban.banned_at, false) })}`}
             </p>
           </div>
           <div className="flex gap-2">

@@ -102,11 +102,20 @@ func TestImportUnknownInteractionTimes(t *testing.T) {
 			})
 		}
 		want := append([]string{replyDated, newer, older}, unknownLast(ua, ub, replyUnknown)...)
-		feed, err := a.client("").GetCommentsLatest(ctx, ck.GetCommentsLatestQuery{Limit: 50})
-		must(t, err)
+		// The feed pages by cursor across dated and unknown times.
 		var got []string
-		for _, c := range feed {
-			got = append(got, c.ID)
+		for cursor, pages := "", 0; ; pages++ {
+			if pages > 20 {
+				t.Fatal("latest feed never ended")
+			}
+			feed, err := a.client("").GetCommentsLatest(ctx, ck.GetCommentsLatestQuery{Limit: 2, Cursor: cursor})
+			must(t, err)
+			for _, c := range feed.Items {
+				got = append(got, c.ID)
+			}
+			if cursor = feed.Next; cursor == "" {
+				break
+			}
 		}
 		if got = mine(got); !reflect.DeepEqual(got, want) {
 			t.Fatalf("latest feed %v, want %v", got, want)

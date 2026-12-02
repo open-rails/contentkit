@@ -664,9 +664,11 @@ the insert transaction after parent validation, under the account's existing
 transaction advisory lock, so concurrent creates cannot both pass and failed
 saves leave no duplicate record.
 
-Thread lists, replies, latest comments and the admin list reject offsets above
+Thread lists, replies and the admin list reject offsets above
 10,000 with `400 invalid_request` and `offset is at most 10000`. Other lists
 keep their existing pagination behavior.
+
+The latest comments feed (`GET /comments/latest`) pages by `cursor`, the previous page's `next`: dated comments newest first, then those of unknown time. Each page reads `limit` comments from the cursor and holds those the caller may see, so it may be short or empty while `next` continues; `next` is absent at the end. A cursor the feed did not hand out is `400 invalid_request`. `useLatestComments` reads past up to four empty pages a load; a load that still found none leaves `hasMore` true.
 
 ## Comment bans
 
@@ -684,13 +686,14 @@ reactions, favorites or votes. Scopes:
 | Route | Scope | Result |
 |---|---|---|
 | `GET /comment-bans?limit=&offset=` | the caller's owner scope | `[CommentBan]`, newest first |
-| `PUT /comment-bans/{user}` `{"reason","until"}` | the caller's owner scope | the ban (created or replaced) |
+| `PUT /comment-bans/{user}` `{"reason","until","at","start_unknown"}` | the caller's owner scope | the ban (created or replaced) |
 | `DELETE /comment-bans/{user}` | the caller's owner scope | `204`, idempotent |
 | `GET`, `PUT`, `DELETE /global-comment-bans[/{user}]` | `global` | the same; `GET /global-comment-bans/{user}` is that user's ban, `404` when none |
 | `GET /{kind}/{id}/can-comment` | the caller on that target | `{"can_comment", "ban", "anonymous", …}` |
 
 `until` is optional (absent: until lifted) and must be in the future; an
 expired ban stays listed with `expired: true` until lifted or replaced.
+A ban begins when it is set. On every ban route (owner, channel and global), a host recording a ban another system imposed, such as a legacy import, keeps its start: `at` as the source recorded it (not in the future), or `start_unknown: true` when it recorded none, which leaves `banned_at` absent and lists the ban after dated ones. Only a holder of `root:import:write` (`Engine.Client()` holds it) states a start; anyone else is `403 forbidden`.
 `CommentBan` carries `user_id`, `user` (Authors), `scope`,
 `reason`, `until`, `banned_by` (the person or application that set it, `contentkit` for `Engine.Client()`), `banned_at` and `expired`. A banned write is
 `403 comment_banned` with `ban: {scope, reason, until}` (never who banned);

@@ -52,6 +52,14 @@ type FeedItem struct {
 	contentref.ContentRef
 }
 
+// FeedPage is one page of the latest feed. It holds only the comments the
+// reader may see of those it read, so it may be short or empty while Next
+// continues after them; Next is empty at the end.
+type FeedPage struct {
+	Items []FeedItem `json:"items"`
+	Next  string     `json:"next,omitempty"`
+}
+
 // AdminComment is the moderation view: raw body (no tombstoning), deletion
 // and moderation state and the content reference.
 type AdminComment struct {

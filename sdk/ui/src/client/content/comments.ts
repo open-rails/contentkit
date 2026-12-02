@@ -1,4 +1,4 @@
-import type { AdminComment, Comment, CommentInput, CommentStanding, FeedItem, ReactionCounts } from "../generated/wire.js";
+import type { AdminComment, Comment, CommentInput, CommentStanding, FeedPage, ReactionCounts } from "../generated/wire.js";
 import type { Http } from "../http.js";
 import { call, type PageQuery } from "../route.js";
 import { reactionVerb, type Reaction, type Sort, type CommentTarget } from "./types.js";
@@ -6,6 +6,15 @@ import { reactionVerb, type Reaction, type Sort, type CommentTarget } from "./ty
 export interface CommentQuery extends PageQuery {
   sort?: Sort;
   /** Only this language's thread. */
+  language?: string;
+}
+
+export interface LatestQuery {
+  /** The previous page's next. */
+  cursor?: string;
+  /** Comments read: 20 by default, at most 100. */
+  limit?: number;
+  /** Only this language's comments. */
   language?: string;
 }
 
@@ -65,9 +74,12 @@ export class CommentsClient {
     const o = { params: { id: t.id }, signal, query };
     return call(this.http, "GET", `/${t.type}/{id}/can-comment`, { ...o, query: { ...query, ...(t.type === "contents" ? { version: t.version } : {}) } });
   }
-  /** The newest published comments across the site, with their items; a page may under-fill. */
-  latest(q: PageQuery & { language?: string } = {}, signal?: AbortSignal): Promise<FeedItem[]> {
-    return call(this.http, "GET", "/comments/latest", { query: q, signal });
+  /**
+   * The newest published comments across the site, with their items. A page holds only those the caller may see of the
+   * `limit` it read, so it may be short or empty while `next` continues; `next` is absent at the end.
+   */
+  latest(q: LatestQuery = {}, signal?: AbortSignal): Promise<FeedPage> {
+    return call(this.http, "GET", "/comments/latest", { query: { ...q }, signal });
   }
   /** Every comment, newest first, deleted, held and rejected ones with their bodies (root:comments:moderate). */
   adminList(q: AdminCommentQuery = {}, signal?: AbortSignal): Promise<AdminComment[]> {

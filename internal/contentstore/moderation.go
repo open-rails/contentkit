@@ -110,7 +110,7 @@ func (rt *Runtime) ListHeld(ctx context.Context, kind, cursor string, limit int)
 	} else if limit > 100 {
 		limit = 100
 	}
-	after, afterID, err := parseHeldCursor(cursor)
+	after, afterID, err := parseTimeCursor(cursor)
 	if err != nil {
 		return content.HeldPage{}, err
 	}
@@ -172,17 +172,23 @@ func (rt *Runtime) enrichHeld(ctx context.Context, items []content.HeldItem) {
 	}
 }
 
-// heldCursor encodes the position after it: "<unix micros>:<id>", or ":<id>"
-// when its creation time is unknown.
-func heldCursor(it content.HeldItem) string {
-	if it.CreatedAt == nil {
-		return ":" + it.ID
+// timeCursor encodes the position after a row created at, with id:
+// "<unix micros>:<id>", or ":<id>" when its creation time is unknown.
+func timeCursor(at *time.Time, id string) string {
+	if at == nil {
+		return ":" + id
 	}
-	return strconv.FormatInt(it.CreatedAt.UnixMicro(), 10) + ":" + it.ID
+	return strconv.FormatInt(at.UnixMicro(), 10) + ":" + id
 }
 
-// parseHeldCursor decodes heldCursor; "" starts from the beginning.
-func parseHeldCursor(cursor string) (*time.Time, string, error) {
+// A cursor's time lies within what PostgreSQL stores; any other was made up.
+var (
+	minCursorMicros = time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC).UnixMicro()
+	maxCursorMicros = time.Date(9999, 12, 31, 23, 59, 59, 999999000, time.UTC).UnixMicro()
+)
+
+// parseTimeCursor decodes timeCursor; "" starts from the beginning.
+func parseTimeCursor(cursor string) (*time.Time, string, error) {
 	if cursor == "" {
 		return nil, "", nil
 	}
@@ -194,7 +200,7 @@ func parseHeldCursor(cursor string) (*time.Time, string, error) {
 		return nil, id, nil
 	}
 	n, err := strconv.ParseInt(micros, 10, 64)
-	if err != nil {
+	if err != nil || n < minCursorMicros || n > maxCursorMicros {
 		return nil, "", badRequest("invalid cursor")
 	}
 	at := time.UnixMicro(n).UTC()

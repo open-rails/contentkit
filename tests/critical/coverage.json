@@ -2436,6 +2436,20 @@
       ]
     },
     {
+      "id": "CK-J08-S14",
+      "journey": "CK-J08",
+      "behavior": "A restore brings an item back in the state it was deleted from: one unpublished before its deletion comes back a draft, though it was once published, and stays unreadable; a published one comes back published and live",
+      "status": "verified",
+      "evidence": [
+        "fix/minor-audit-bugs: real PostgreSQL, publication jobs and AuthKit channel scopes. An article published, unpublished and withdrawn, then deleted with its last version, comes back a draft when the version is restored; of a channel's two posts, the unpublished one comes back a draft and the published one published and live when the deleted channel is restored.",
+        "Written to fail on the base, whose restore made every once-published item published again (published OR publish_at)."
+      ],
+      "cases": [
+        "TestRestoreKeepsPublicationState/CK-J08-S14_restoring_its_version_keeps_an_unpublished_item_a_draft",
+        "TestRestoreKeepsPublicationState/CK-J08-S14_restoring_its_channel_brings_each_item_back_as_it_was_deleted"
+      ]
+    },
+    {
       "id": "CK-J16-S06",
       "journey": "CK-J16",
       "behavior": "Entity counts and covers reflect writes without workers or stale periodic projections, including letter-filtered directory pages; a content-kind directory lists only entities with live content in its language",
@@ -3340,6 +3354,23 @@
       ]
     },
     {
+      "id": "CK-J27-S21",
+      "journey": "CK-J27",
+      "behavior": "A comment ban an import records keeps its start as its source recorded it (at), or states it unknown (start_unknown, stored and shown as unknown, never filled); an unknown start lists after dated bans, either is enforced like any ban, and a native re-ban begins when made. Only a root:import:write holder states a start, never a future one nor both",
+      "status": "verified",
+      "evidence": [
+        "fix/minor-audit-bugs: real PostgreSQL, AuthKit roles and HTTP. The in-process host client and a person holding root:comments:ban and root:import:write set a global ban with a past start that reads back as given and blocks commenting; an unknown start reads back absent, lists last and blocks; a moderator without root:import:write is refused 403 either, and a future start or both 400, writing nothing.",
+        "Written to fail on the base, which has no at or start_unknown and stamps every ban with the time it is written."
+      ],
+      "cases": [
+        "TestImportedCommentBanStart/CK-J27-S21_an_imported_ban_keeps_its_known_start",
+        "TestImportedCommentBanStart/CK-J27-S21_an_imported_ban_keeps_its_known_start/host",
+        "TestImportedCommentBanStart/CK-J27-S21_an_imported_ban_keeps_its_known_start/importer",
+        "TestImportedCommentBanStart/CK-J27-S21_an_imported_ban_of_unknown_start_stays_unknown",
+        "TestImportedCommentBanStart/CK-J27-S21_only_an_importer_states_a_start_and_never_a_future_one"
+      ]
+    },
+    {
       "id": "CK-J16-S13",
       "journey": "CK-J16",
       "behavior": "A channel's authorization group is its own id: the import wire cannot name one and storage refuses another",
@@ -3503,6 +3534,20 @@
       "evidence": [
         "Engine.Client() and an API key holding app comments:ban each ban a writer in a user-owned channel (scope group:<channel>, banned_by the host or application subject), the writer's comment on the channel's article is refused comment_banned, the ban is listed, lifted and commenting resumes. A plain member, an app-level comment moderator and an API key holding only comments:moderate get 403 forbidden on the list, PUT and DELETE, and a staff person's channel ban is unchanged.",
         "Fails on the base, where the channel ban routes admitted only a person (Person tier) that is a member. contentkit#320: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J20-S13",
+      "journey": "CK-J20",
+      "behavior": "The latest comments feed reads a bounded page by index from its cursor (dated comments newest first, then those of unknown time) and keeps the comments the reader may see; a page whose comments are all hidden still carries next, so later visible comments load, and next is absent only once no comment is left; a malformed, out-of-range or non-canonical cursor is 400. The shipped useLatestComments hook reads past a few such pages a load and leaves the rest, with more to load, to the next",
+      "status": "verified",
+      "evidence": [
+        "fix/minor-audit-bugs: real PostgreSQL, publication jobs and HTTP. Four comments on a thread unpublished after they were posted lie between two visible ones; two-comment pages read the first visible one, then only hidden ones with a next, then the last; a page reading every comment left has no next; made-up cursors are refused 400. The shipped hook, one comment a page in Chromium against the same server, shows the first visible comment, then reads four hidden pages and stops with more to load, then shows the last and ends.",
+        "Written to fail on the base, whose feed paged by offset and returned no continuation, and whose hook ended at the first empty page."
+      ],
+      "cases": [
+        "TestLatestCommentsContinuation/CK-J20-S13_a_hidden_page_continues_to_later_visible_comments",
+        "TestLatestCommentsContinuation/CK-J20-S13_the_shipped_hook_loads_past_hidden_pages_a_few_a_load"
       ]
     },
     {
@@ -4771,7 +4816,7 @@
       "id": "CK-API-007",
       "method": "GET",
       "path": "/v1/comments/latest",
-      "selection": "partial-security-only; positive/full functionality deferred P1",
+      "selection": "included-critical functionality and security",
       "status": "verified",
       "cases": [
         "TestHTTPAuthenticationMatrix/CK-API-007_GET_/v1/comments/latest/malformed_credential",
@@ -4779,7 +4824,8 @@
         "TestHTTPAuthenticationMatrix/CK-API-007_GET_/v1/comments/latest/expired_credential",
         "TestHTTPAuthenticationMatrix/CK-API-007_GET_/v1/comments/latest/wrong_issuer",
         "TestHTTPAuthenticationMatrix/CK-API-007_GET_/v1/comments/latest/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-007_GET_/v1/comments/latest/inherited_HEAD_credential_gate"
+        "TestHTTPAuthenticationMatrix/CK-API-007_GET_/v1/comments/latest/inherited_HEAD_credential_gate",
+        "TestLatestCommentsContinuation/CK-J20-S13_a_hidden_page_continues_to_later_visible_comments"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-007_GET_/v1/comments/latest/malformed_credential",
@@ -5906,7 +5952,8 @@
         "TestHTTPAuthenticationMatrix/CK-API-049_GET_/v1/global-comment-bans/{user}/revoked_session",
         "TestHTTPAuthenticationMatrix/CK-API-049_GET_/v1/global-comment-bans/{user}/wrong_issuer",
         "TestCommentBansByPermission/CK-J20-S11_host_and_application_manage_global_bans",
-        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission"
+        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission",
+        "TestImportedCommentBanStart/CK-J27-S21_an_imported_ban_of_unknown_start_stays_unknown"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-049_GET_/v1/global-comment-bans/{user}/malformed_credential",
@@ -5941,7 +5988,9 @@
         "TestHTTPAuthenticationMatrix/CK-API-050_PUT_/v1/global-comment-bans/{user}/revoked_session",
         "TestHTTPAuthenticationMatrix/CK-API-050_PUT_/v1/global-comment-bans/{user}/wrong_issuer",
         "TestCommentBansByPermission/CK-J20-S11_host_and_application_manage_global_bans",
-        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission"
+        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission",
+        "TestImportedCommentBanStart/CK-J27-S21_an_imported_ban_keeps_its_known_start",
+        "TestImportedCommentBanStart/CK-J27-S21_only_an_importer_states_a_start_and_never_a_future_one"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-050_PUT_/v1/global-comment-bans/{user}/malformed_credential",

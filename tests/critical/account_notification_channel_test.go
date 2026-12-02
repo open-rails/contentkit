@@ -492,7 +492,7 @@ func hiddenCommentAuthors(t *testing.T, n *accountNoticeWorld) {
 	}
 	latest, err := public.GetCommentsLatest(t.Context(), ck.GetCommentsLatestQuery{Limit: 100})
 	must(t, err)
-	for _, cm := range latest {
+	for _, cm := range latest.Items {
 		if cm.UserID == writer.ID {
 			t.Fatalf("hidden author in latest: %+v", cm)
 		}
@@ -550,7 +550,7 @@ func hiddenCommentAuthors(t *testing.T, n *accountNoticeWorld) {
 	latest, err = public.GetCommentsLatest(t.Context(), ck.GetCommentsLatestQuery{Limit: 100})
 	must(t, err)
 	seen := map[string]bool{}
-	for _, cm := range latest {
+	for _, cm := range latest.Items {
 		seen[cm.ID] = true
 	}
 	for _, cm := range []content.Comment{top, reply, child, approvedLater, created} {

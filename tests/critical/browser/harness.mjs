@@ -5,6 +5,7 @@ import { createContentKitClient, resolveInlineImageReferences } from "../../../s
 import { ContentKitProvider } from "../../../sdk/ui/dist/react/provider.js";
 import { useContentDetail } from "../../../sdk/ui/dist/react/detail.js";
 import { useFavorite } from "../../../sdk/ui/dist/react/engagement.js";
+import { useLatestComments } from "../../../sdk/ui/dist/react/comments.js";
 import "../../../sdk/ui/dist/styles.css";
 import { ChannelFeed, Comments, RepostButton, ContentEditor, PollEditor } from "../../../sdk/ui/dist/index.js";
 
@@ -20,6 +21,11 @@ function VersionReader({ version }) {
   const detail = useContentDetail(fixture.item, { version, language: "en" });
   return React.createElement("output", { id: "version-reader", "data-loading": String(detail.loading), "data-version": detail.version?.id }, detail.content?.body ?? "");
 }
+function LatestFeed({ pageSize }) {
+  const feed = useLatestComments({ pageSize });
+  window.latestFeed = feed;
+  return React.createElement("output", { id: "latest-feed" }, feed.items.map((item) => item.id).join(","));
+}
 function render() {
   root ??= createRoot(document.querySelector("#root"));
   root.render(React.createElement(ContentKitProvider, { client, viewer: currentViewer }, React.createElement(FavoriteView)));
@@ -31,6 +37,32 @@ window.critical = {
   mountComments() {
     root ??= createRoot(document.querySelector("#root"));
     root.render(React.createElement(ContentKitProvider, { client, viewer: currentViewer, language: "en" }, React.createElement(Comments, { item: target(), language: "en" })));
+  },
+  mountLatestComments(pageSize) {
+    root ??= createRoot(document.querySelector("#root"));
+    root.render(React.createElement(ContentKitProvider, { client, viewer: currentViewer, language: "en" }, React.createElement(LatestFeed, { pageSize })));
+  },
+  // Loads the feed until it ends: after each load, its items and whether it says more follow.
+  async walkLatestComments() {
+    const settled = async (ok) => {
+      const deadline = Date.now() + 20000;
+      while (!(window.latestFeed && ok(window.latestFeed))) {
+        if (Date.now() > deadline) throw Error("latest feed did not settle");
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    };
+    const shown = () => ({ ids: window.latestFeed.items.map((item) => item.id), hasMore: window.latestFeed.hasMore });
+    await settled((feed) => !feed.loading);
+    const loads = [shown()];
+    while (window.latestFeed.hasMore) {
+      if (loads.length > 10) throw Error("latest feed never ended");
+      const before = window.latestFeed;
+      await before.loadMore();
+      await settled((feed) => feed !== before && !feed.loadingMore);
+      loads.push(shown());
+    }
+    if (window.latestFeed.error) throw Error(`latest feed failed: ${window.latestFeed.error.code}`);
+    return loads;
   },
   mountPollEditor() {
     root ??= createRoot(document.querySelector("#root"));

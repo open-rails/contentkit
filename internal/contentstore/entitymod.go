@@ -178,11 +178,11 @@ var entityModerationRoutes = []httpapi.Route[*Runtime]{
 		Responses: []httpapi.Reply{httpapi.OK(content.HeldPage{})}, Errors: []string{content.CodeForbidden, content.CodeNotFound}},
 		Serve: httpapi.H((*Runtime).handleEntityHeld)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/channels/{id}/comment-bans", Resource: "bans", Auth: httpapi.Editor, Perm: string(access.CommentsBan),
-		Doc:   "The bans on commenting on a user-owned group and the content it owns, newest first, expired ones included: for root:comments:ban holders and the group's comment moderators.",
+		Doc:   "The bans on commenting on a user-owned group and the content it owns, newest first (an unknown start last), expired ones included: for root:comments:ban holders and the group's comment moderators.",
 		Query: httpapi.Page, Responses: []httpapi.Reply{httpapi.OK([]content.CommentBan{})}, Errors: []string{content.CodeForbidden, content.CodeNotFound}},
 		Serve: httpapi.H((*Runtime).handleEntityBans)},
 	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/channels/{id}/comment-bans/{user}", Resource: "bans", Auth: httpapi.Editor, Perm: string(access.CommentsBan),
-		Doc:     "Bans a user from commenting on a user-owned group and the content it owns, or replaces the ban: for root:comments:ban holders and the group's comment moderators.",
+		Doc:     "Bans a user from commenting on a user-owned group and the content it owns, or replaces the ban: for root:comments:ban holders and the group's comment moderators. A root:import:write holder recording an imported ban keeps its start (at) or states it unknown (start_unknown).",
 		Request: content.BanInput{}, Responses: []httpapi.Reply{httpapi.OK(content.CommentBan{})}, Errors: []string{content.CodeForbidden, content.CodeNotFound}},
 		Serve: httpapi.H((*Runtime).handleEntityBan)},
 	{Spec: httpapi.Spec{Method: httpapi.DELETE, Path: "/channels/{id}/comment-bans/{user}", Resource: "bans", Auth: httpapi.Editor, Perm: string(access.CommentsBan),
@@ -227,7 +227,7 @@ func (rt *Runtime) handleEntityHeld(w http.ResponseWriter, req *http.Request) {
 	}
 	limit, _ := parsePage(req)
 	limit = min(max(limit, 1), 100)
-	after, afterID, err := parseHeldCursor(req.URL.Query().Get("cursor"))
+	after, afterID, err := parseTimeCursor(req.URL.Query().Get("cursor"))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -297,6 +297,6 @@ func trimHeld(p *content.HeldPage, limit int) {
 	if len(p.Items) > limit {
 		p.Items = p.Items[:limit]
 		last := p.Items[limit-1]
-		p.Next = heldCursor(last)
+		p.Next = timeCursor(last.CreatedAt, last.ID)
 	}
 }

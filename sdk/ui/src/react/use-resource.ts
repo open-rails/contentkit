@@ -87,17 +87,12 @@ export function useList<T extends { id: string }, M = unknown>(store: ResourceSt
   };
 }
 
-/**
- * A limit/offset list as pages. A full page means more may follow; with
- * underfill (the latest feed drops items the caller may not see) only an
- * empty page ends it.
- */
-export function offsetPages<T>(limit: number, list: (q: { limit: number; offset: number }, signal: AbortSignal) => Promise<T[]>, underfill = false): PageFetcher<T> {
+/** A limit/offset list as pages: a full page means more may follow. */
+export function offsetPages<T>(limit: number, list: (q: { limit: number; offset: number }, signal: AbortSignal) => Promise<T[]>): PageFetcher<T> {
   return async (cursor, signal) => {
     const offset = typeof cursor === "number" ? cursor : 0;
     const items = await list({ limit, offset }, signal);
-    const end = underfill ? items.length === 0 : items.length < limit;
-    return { items, next: end ? null : offset + limit };
+    return { items, next: items.length < limit ? null : offset + limit };
   };
 }
 

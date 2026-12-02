@@ -211,3 +211,5 @@ clear that reading; a later record with progress restores it.
 Comment, reaction, favorite, poll, vote, entity and channel times follow the same rule as content: one a record omits is unknown and stays empty, never the import's instant. Lists put an unknown time after every dated record, newest or oldest first (replies, the review queue), on every cursor page. A poll without `live_at` is live since an unknown time: listed and votable, never scheduled and in no date archive. An entity imported `deleted` keeps an unknown deletion time, and its retention counts from when ContentKit recorded the deletion; a `deletes` record is a deletion ContentKit performs and dates.
 
 A `legacy_reading` record without `last_read_at` is refused (`invalid`): reading state has no read of unknown time.
+
+Comment bans are not import records: a sync sets them through the ban routes (`PUT /v1/global-comment-bans/{user}`), giving the source's start as `at`, or `start_unknown: true` when it has none, so the ban never begins at the import.

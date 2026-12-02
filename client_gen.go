@@ -143,10 +143,10 @@ func (c *Client) PostChannelComments(ctx context.Context, id string, body conten
 type GetCommentsLatestQuery struct {
 	// only this language's comments; every language by default
 	Language string
-	// page size: 20 by default, at most 100
+	// the previous page's next
+	Cursor string
+	// comments read: 20 by default, at most 100
 	Limit int
-	// items to skip
-	Offset int
 }
 
 func (q GetCommentsLatestQuery) values() url.Values {
@@ -154,18 +154,18 @@ func (q GetCommentsLatestQuery) values() url.Values {
 	if q.Language != "" {
 		v.Set("language", q.Language)
 	}
+	if q.Cursor != "" {
+		v.Set("cursor", q.Cursor)
+	}
 	if q.Limit != 0 {
 		v.Set("limit", fmt.Sprint(q.Limit))
-	}
-	if q.Offset != 0 {
-		v.Set("offset", fmt.Sprint(q.Offset))
 	}
 	return v
 }
 
-// GetCommentsLatest is GET /v1/comments/latest (public). The newest published comments across the tenant, with their targets; a page may under-fill.
-func (c *Client) GetCommentsLatest(ctx context.Context, q GetCommentsLatestQuery) ([]content.FeedItem, error) {
-	var out []content.FeedItem
+// GetCommentsLatest is GET /v1/comments/latest (public). The newest published comments across the tenant, with their targets: dated ones newest first, then those of unknown time. A page holds only the comments the caller may see of the limit it read, so it may be short or empty while next continues; next is absent at the end.
+func (c *Client) GetCommentsLatest(ctx context.Context, q GetCommentsLatestQuery) (content.FeedPage, error) {
+	var out content.FeedPage
 	err := c.call(ctx, http.MethodGet, "/v1/comments/latest", q.values(), nil, &out)
 	return out, err
 }
@@ -683,14 +683,14 @@ func (q GetCommentBansQuery) values() url.Values {
 	return v
 }
 
-// GetCommentBans is GET /v1/comment-bans (user). The bans the caller placed on commenters of its own content, newest first, expired ones included.
+// GetCommentBans is GET /v1/comment-bans (user). The bans the caller placed on commenters of its own content, newest first (an unknown start last), expired ones included.
 func (c *Client) GetCommentBans(ctx context.Context, q GetCommentBansQuery) ([]content.CommentBan, error) {
 	var out []content.CommentBan
 	err := c.call(ctx, http.MethodGet, "/v1/comment-bans", q.values(), nil, &out)
 	return out, err
 }
 
-// PutCommentBan is PUT /v1/comment-bans/{user} (user). Bans a user from commenting on the caller's content, or replaces the ban; no body bans without reason or end.
+// PutCommentBan is PUT /v1/comment-bans/{user} (user). Bans a user from commenting on the caller's content, or replaces the ban; no body bans without reason or end. A root:import:write holder recording an imported ban keeps its start (at) or states it unknown (start_unknown).
 func (c *Client) PutCommentBan(ctx context.Context, user string, body content.BanInput) (content.CommentBan, error) {
 	var out content.CommentBan
 	err := c.call(ctx, http.MethodPut, expand("/v1/comment-bans/{user}", "{user}", url.PathEscape(user)), nil, body, &out)
@@ -721,7 +721,7 @@ func (q GetGlobalCommentBansQuery) values() url.Values {
 	return v
 }
 
-// GetGlobalCommentBans is GET /v1/global-comment-bans (staff). The tenant-wide comment bans, newest first, expired ones included.
+// GetGlobalCommentBans is GET /v1/global-comment-bans (staff). The tenant-wide comment bans, newest first (an unknown start last), expired ones included.
 func (c *Client) GetGlobalCommentBans(ctx context.Context, q GetGlobalCommentBansQuery) ([]content.CommentBan, error) {
 	var out []content.CommentBan
 	err := c.call(ctx, http.MethodGet, "/v1/global-comment-bans", q.values(), nil, &out)
@@ -735,7 +735,7 @@ func (c *Client) GetGlobalCommentBan(ctx context.Context, user string) (content.
 	return out, err
 }
 
-// PutGlobalCommentBan is PUT /v1/global-comment-bans/{user} (staff). Bans a user from commenting anywhere in the tenant, or replaces the ban.
+// PutGlobalCommentBan is PUT /v1/global-comment-bans/{user} (staff). Bans a user from commenting anywhere in the tenant, or replaces the ban. A root:import:write holder recording an imported ban keeps its start (at) or states it unknown (start_unknown).
 func (c *Client) PutGlobalCommentBan(ctx context.Context, user string, body content.BanInput) (content.CommentBan, error) {
 	var out content.CommentBan
 	err := c.call(ctx, http.MethodPut, expand("/v1/global-comment-bans/{user}", "{user}", url.PathEscape(user)), nil, body, &out)
@@ -792,14 +792,14 @@ func (q GetChannelCommentBansQuery) values() url.Values {
 	return v
 }
 
-// GetChannelCommentBans is GET /v1/channels/{id}/comment-bans (editor). The bans on commenting on a user-owned group and the content it owns, newest first, expired ones included: for root:comments:ban holders and the group's comment moderators.
+// GetChannelCommentBans is GET /v1/channels/{id}/comment-bans (editor). The bans on commenting on a user-owned group and the content it owns, newest first (an unknown start last), expired ones included: for root:comments:ban holders and the group's comment moderators.
 func (c *Client) GetChannelCommentBans(ctx context.Context, id string, q GetChannelCommentBansQuery) ([]content.CommentBan, error) {
 	var out []content.CommentBan
 	err := c.call(ctx, http.MethodGet, expand("/v1/channels/{id}/comment-bans", "{id}", url.PathEscape(id)), q.values(), nil, &out)
 	return out, err
 }
 
-// PutChannelCommentBan is PUT /v1/channels/{id}/comment-bans/{user} (editor). Bans a user from commenting on a user-owned group and the content it owns, or replaces the ban: for root:comments:ban holders and the group's comment moderators.
+// PutChannelCommentBan is PUT /v1/channels/{id}/comment-bans/{user} (editor). Bans a user from commenting on a user-owned group and the content it owns, or replaces the ban: for root:comments:ban holders and the group's comment moderators. A root:import:write holder recording an imported ban keeps its start (at) or states it unknown (start_unknown).
 func (c *Client) PutChannelCommentBan(ctx context.Context, id string, user string, body content.BanInput) (content.CommentBan, error) {
 	var out content.CommentBan
 	err := c.call(ctx, http.MethodPut, expand("/v1/channels/{id}/comment-bans/{user}", "{id}", url.PathEscape(id), "{user}", url.PathEscape(user)), nil, body, &out)

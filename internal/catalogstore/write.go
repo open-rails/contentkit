@@ -613,8 +613,8 @@ func (s *Store) Unpublish(ctx context.Context, actor access.Actor, ids []string)
 	})
 }
 
-// Restore brings deleted content items back as they were: published (or
-// scheduled) when they had been, else drafts.
+// Restore brings deleted content items back in the state they were deleted
+// from: published (or scheduled), or draft.
 func (s *Store) Restore(ctx context.Context, actor access.Actor, ids []string) error {
 	return s.mutate(ctx, actor, ids, func(ctx context.Context, tx pgx.Tx, got map[string]owned) (effects, error) {
 		fx := effects{}
@@ -639,8 +639,7 @@ func (s *Store) Restore(ctx context.Context, actor access.Actor, ids []string) e
 	})
 }
 
-// restoreRows brings deleted items back as they were: published (or
-// scheduled) when they had been, else drafts.
+// restoreRows brings deleted items back in the state they were deleted from.
 func (s *Store) restoreRows(ctx context.Context, tx pgx.Tx, ids []string) error {
 	// Restoring a parent exposes its non-deleted versions; deleted siblings
 	// stay deleted and must not prevent a different version's restoration.
@@ -673,7 +672,7 @@ func (s *Store) restoreRows(ctx context.Context, tx pgx.Tx, ids []string) error 
 		return err
 	}
 	_, err = tx.Exec(ctx, `UPDATE `+s.t.items+` SET deleted_at = NULL, deleted_with_entity = NULL,deleted_without_versions=false,
- state = CASE WHEN published OR publish_at IS NOT NULL THEN 'published' ELSE 'draft' END WHERE tenant_id = $1 AND id = ANY($2)`, s.tenant, ids)
+ state = state_before_deletion, state_before_deletion = NULL WHERE tenant_id = $1 AND id = ANY($2)`, s.tenant, ids)
 	return err
 }
 
@@ -689,7 +688,7 @@ func (s *Store) DeleteOwned(ctx context.Context, entities []string) error {
  WHERE c.tenant_id = $1 AND g.state = 'deleted' AND g.kind = ANY($2) AND ($3::text[] IS NULL OR g.id = ANY($3)) AND c.state <> 'deleted'
  ORDER BY c.id LIMIT `+strconv.Itoa(ownedBatch)+` FOR UPDATE OF c FOR SHARE OF g`, entities, catalog.EventContentDeleted,
 		func(ctx context.Context, tx pgx.Tx, ids, causes []string) error {
-			_, err := tx.Exec(ctx, `UPDATE `+s.t.items+` c SET state = 'deleted', deleted_at = clock_timestamp(), deleted_with_entity = r.cause,deleted_without_versions=false
+			_, err := tx.Exec(ctx, `UPDATE `+s.t.items+` c SET state = 'deleted', state_before_deletion = c.state, deleted_at = clock_timestamp(), deleted_with_entity = r.cause,deleted_without_versions=false
  FROM unnest($2::text[], $3::text[]) AS r(id, cause) WHERE c.tenant_id = $1 AND c.id = r.id`, s.tenant, ids, causes)
 			return err
 		})

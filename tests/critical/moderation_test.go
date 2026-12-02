@@ -913,7 +913,7 @@ func TestCommentInputLimits(t *testing.T) {
 		a := w.apps[0]
 		item := publishedArticle(t, a, "Anonymous names")
 		public, admin := a.client(""), a.engine.Client()
-		_, err := public.GetCommentsLatest(t.Context(), ck.GetCommentsLatestQuery{Offset: 10001})
+		_, err := public.GetCommentsLatest(t.Context(), ck.GetCommentsLatestQuery{Cursor: "not-a-position"})
 		requireError(t, err, 400, "invalid_request")
 		_, err = public.GetContentComments(t.Context(), item.ID, ck.GetContentCommentsQuery{Offset: 10001})
 		requireError(t, err, 400, "invalid_request")

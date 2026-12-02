@@ -217,7 +217,8 @@ export function CommentBans({ scope = "global", pageSize = 25, page: shown, onPa
                   </div>
                   {b.reason && <p className="break-words">{t("bans.reason", { reason: b.reason })}</p>}
                   <p className="text-muted-foreground">
-                    {b.until ? t("bans.until", { date: formatDate(m, b.until) }) : t("bans.untilLifted")} · {t("bans.bannedAt", { date: formatDate(m, b.banned_at, false) })}
+                    {b.until ? t("bans.until", { date: formatDate(m, b.until) }) : t("bans.untilLifted")}
+                    {b.banned_at && ` · ${t("bans.bannedAt", { date: formatDate(m, b.banned_at, false) })}`}
                   </p>
                 </div>
                 <div className="flex gap-2">
