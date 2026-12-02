@@ -65,7 +65,10 @@ encoded again. A chunk's renditions wait in the item's `tmp/` until their rung
 is recorded or the run is superseded, and are then deleted; the bucket's
 lifecycle expires what a killed run leaves. After five failed attempts, the
 shared worker records remaining image, video, subtitle, and frame work as failed
-before cancelling the job.
+before cancelling the job. An attempt that killed its worker (River rescues it
+as stuck) spends none of those five, since the crash may be another job's in
+the same process; after ten such rescues the work fails the same way, so a
+crash loop ends.
 Completed outputs and checkpoints survive. Regeneration clears these failures,
 including frames that failed before producing their first blob. Shutdowns,
 checkpoint yields, and bounded storage-outage snoozes retain their existing

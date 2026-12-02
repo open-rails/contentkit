@@ -4731,6 +4731,21 @@
       ]
     },
     {
+      "id": "CK-J09-S70",
+      "journey": "CK-J09",
+      "behavior": "Media work that keeps killing its worker ends: rescues spend none of the five failure attempts but have their own cap, past which the upload is marked failed",
+      "status": "verified",
+      "evidence": [
+        "Ingest and derivative jobs left as River's rescuer leaves a hard kill: one rescue fewer than the cap (ten, twice the failure budget) still completes the work; at the cap the job is cancelled and its page is marked failed, so the item stops processing."
+      ],
+      "cases": [
+        "TestMediaJobThatKillsItsWorkerFails/CK-J09-S70_rescues_end_at_their_own_cap/contentkit_media_ingest/within_budget",
+        "TestMediaJobThatKillsItsWorkerFails/CK-J09-S70_rescues_end_at_their_own_cap/contentkit_media_ingest/exhausted",
+        "TestMediaJobThatKillsItsWorkerFails/CK-J09-S70_rescues_end_at_their_own_cap/contentkit_media_derivatives/within_budget",
+        "TestMediaJobThatKillsItsWorkerFails/CK-J09-S70_rescues_end_at_their_own_cap/contentkit_media_derivatives/exhausted"
+      ]
+    },
+    {
       "id": "CK-J43-S01",
       "journey": "CK-J43",
       "behavior": "A version's entitlement key is <tenant>:content:<version id>: it opens that version and lists it in the library under its parent, the paywall sells it, and neither the parent's id in that keyspace nor the retired two-part key opens anything",

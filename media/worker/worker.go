@@ -513,7 +513,7 @@ func (w *ingestWorker) Work(ctx context.Context, job *river.Job[workqueue.Ingest
 		return w.queue.Enqueue(ctx, mediastore.ProcessJob{Ref: job.Args.Ref, Preset: job.Args.Preset})
 	}
 	defer func() { err = w.c.finishAttempt(ctx, job.JobRow, err, fail) }()
-	if err := w.c.restoreRescuedAttempt(ctx, job.JobRow); err != nil {
+	if err := w.c.restoreRescuedAttempt(ctx, job.JobRow, fail); err != nil {
 		return err
 	}
 	if err := w.c.checkAttemptBudget(ctx, job.JobRow, fail); err != nil {
@@ -575,7 +575,7 @@ func (w *derivativeWorker) Work(ctx context.Context, job *river.Job[workqueue.De
 		))
 	}
 	defer func() { err = w.c.finishAttempt(ctx, job.JobRow, err, fail) }()
-	if err := w.c.restoreRescuedAttempt(ctx, job.JobRow); err != nil {
+	if err := w.c.restoreRescuedAttempt(ctx, job.JobRow, fail); err != nil {
 		return err
 	}
 	if err := w.c.checkAttemptBudget(ctx, job.JobRow, fail); err != nil {
