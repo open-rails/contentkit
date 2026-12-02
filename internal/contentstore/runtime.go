@@ -235,7 +235,7 @@ func (rt *Runtime) checkSchema(ctx context.Context) error {
 		SELECT anonymous_subject FROM `+rt.store.t.reactions+` LIMIT 0; SELECT value FROM `+rt.store.t.favorites+` LIMIT 0;
 		SELECT moderation,author_hidden FROM `+rt.store.t.comments+` LIMIT 0;
 		SELECT tenant_id,actor_id FROM `+rt.hiddenAuthorsTable()+` LIMIT 0;
-		SELECT revision,withdrawn FROM `+pgx.Identifier{rt.schema, "content_comment_notifications"}.Sanitize()+` LIMIT 0;
+		SELECT withdrawn FROM `+pgx.Identifier{rt.schema, "content_comment_notifications"}.Sanitize()+` LIMIT 0;
 		SELECT closes_at FROM `+rt.store.t.pollQuestions+` LIMIT 0;
 		SELECT scope, until FROM `+rt.store.t.commentBans+` LIMIT 0; SELECT language FROM `+rt.store.t.comments+` LIMIT 0;
 		SELECT action FROM `+rt.store.t.bannedWords+` LIMIT 0; SELECT network FROM `+rt.store.t.ipBans+` LIMIT 0`); err != nil {
