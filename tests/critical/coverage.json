@@ -3665,10 +3665,11 @@
       "behavior": "No moderator releases their own held comment: a channel's owner moderates others' comments, not their own",
       "status": "verified",
       "evidence": [
-        "A site moderator holds the channel owner's comment on the channel's post; the owner's release is 403 forbidden and the comment stays out of the thread, while the owner still releases a reader's held comment and the site moderator releases the owner's."
+        "A site moderator holds the channel owner's comment on the channel's post; the owner's release is 403 forbidden and the comment stays out of the thread, while the owner still releases a reader's held comment and the site moderator releases the owner's. In the review queue a reviewer's approval of their own held comment is 403 too, while rejecting it succeeds."
       ],
       "cases": [
-        "TestModeratorsDoNotReleaseTheirOwnComments/CK-J20-S14_owner_cannot_release_their_held_comment"
+        "TestModeratorsDoNotReleaseTheirOwnComments/CK-J20-S14_owner_cannot_release_their_held_comment",
+        "TestModeratorErasureLockOrder"
       ]
     },
     {
