@@ -139,7 +139,7 @@ func ChapterPathHooks(pool *pgxpool.Pool, schema string, registry *mediastore.Re
 		}
 		partition := ref.TenantID
 		if scope, scoped := layout.ScopeFromPartition(partition); scoped {
-			if err := q.QueryRow(ctx, `SELECT catalog_key FROM `+pgxIdent(schema, "content_app_bindings")+` WHERE tenant_id=$1::uuid AND app_id=$2::uuid`, scope.TenantID, scope.AppID).Scan(&partition); err != nil {
+			if err := q.QueryRow(ctx, `SELECT app_id::text FROM `+pgxIdent(schema, "content_app_bindings")+` WHERE tenant_id=$1::uuid AND app_id=$2::uuid`, scope.TenantID, scope.AppID).Scan(&partition); err != nil {
 				return "", err
 			}
 		}

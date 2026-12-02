@@ -36,7 +36,7 @@ func Recorded(pool *pgxpool.Pool, locks *pglock.Locks, riverSchema, contentSchem
 		}
 		var catalog string
 		scope := registry.Scope()
-		if err := tx.QueryRow(ctx, `SELECT catalog_key FROM `+pgxIdent(contentSchema, "content_app_bindings")+`
+		if err := tx.QueryRow(ctx, `SELECT app_id::text FROM `+pgxIdent(contentSchema, "content_app_bindings")+`
  WHERE tenant_id=$1::uuid AND app_id=$2::uuid`, scope.TenantID, scope.AppID).Scan(&catalog); err != nil {
 			return nil, versions.Target{}, false, err
 		}
@@ -104,7 +104,7 @@ func PrepareDerivatives(pool *pgxpool.Pool, locks *pglock.Locks, schema string, 
 		}
 		var tenant string
 		scope := reg.Scope()
-		if err := pool.QueryRow(ctx, `SELECT catalog_key FROM `+pgxIdent(schema, "content_app_bindings")+` WHERE tenant_id=$1::uuid AND app_id=$2::uuid`, scope.TenantID, scope.AppID).Scan(&tenant); err != nil {
+		if err := pool.QueryRow(ctx, `SELECT app_id::text FROM `+pgxIdent(schema, "content_app_bindings")+` WHERE tenant_id=$1::uuid AND app_id=$2::uuid`, scope.TenantID, scope.AppID).Scan(&tenant); err != nil {
 			return err
 		}
 		s := publicationService(pool, locks, schema, tenant, reg)
