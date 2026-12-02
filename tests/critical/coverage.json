@@ -3115,6 +3115,18 @@
       ]
     },
     {
+      "id": "CK-J01-S20",
+      "journey": "CK-J01",
+      "behavior": "Obsolete classifier and projection-repair jobs do not block startup and exhaust their stored River attempt limits",
+      "status": "verified",
+      "evidence": [
+        "Actual Engine startup and migration accept old empty-argument rows. Real River execution discards both obsolete kinds after their three attempts while ordinary search work completes; foreign queues and terminal history remain unchanged."
+      ],
+      "cases": [
+        "TestObsoletePeriodicJobsDoNotBlockStartup/CK-J01-S20_unknown_jobs_fail_finitely_while_supported_work_continues"
+      ]
+    },
+    {
       "id": "CK-J31-S05",
       "journey": "CK-J31",
       "behavior": "A remote host delivers account deletion, restore and purge over HTTP",
