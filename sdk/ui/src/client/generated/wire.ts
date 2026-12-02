@@ -1273,6 +1273,7 @@ export interface LocationRuleTarget {
   kind: string;
   title: string;
   name: string;
+  deleted: boolean;
 }
 
 export interface LocationRuleUpdate {

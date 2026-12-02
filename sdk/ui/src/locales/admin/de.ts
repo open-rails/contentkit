@@ -426,6 +426,7 @@ export const admin: AdminMessages = {
     newestShown: "Die neuesten {shown} von {total} Regeln.",
     wholeSite: "Ganze Website",
     andMore: "und {count} weitere",
+    targetDeleted: "{name} (gelöscht)",
     hidesContents: "Blendet aus: {names}",
     hidesTags: "Blendet alles mit diesen Tags aus: {names}",
     checkTitle: "Adresse prüfen",

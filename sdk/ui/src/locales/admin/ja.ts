@@ -426,6 +426,7 @@ export const admin: AdminMessages = {
     newestShown: "{total}件中、最新の{shown}件を表示しています。",
     wholeSite: "サイト全体",
     andMore: "ほか{count}件",
+    targetDeleted: "{name}（削除済み）",
     hidesContents: "非表示：{names}",
     hidesTags: "次のタグが付いたものをすべて非表示：{names}",
     checkTitle: "アドレスを確認",

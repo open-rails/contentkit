@@ -17606,13 +17606,17 @@
           },
           "name": {
             "type": "string"
+          },
+          "deleted": {
+            "type": "boolean"
           }
         },
         "required": [
           "id",
           "kind",
           "title",
-          "name"
+          "name",
+          "deleted"
         ]
       },
       "LocationRuleUpdate": {

@@ -426,6 +426,7 @@ export const admin: AdminMessages = {
     newestShown: "显示 {total} 条规则中最新的 {shown} 条。",
     wholeSite: "整个网站",
     andMore: "等另外 {count} 项",
+    targetDeleted: "{name}（已删除）",
     hidesContents: "隐藏：{names}",
     hidesTags: "隐藏带有以下标签的所有内容：{names}",
     checkTitle: "检查地址",

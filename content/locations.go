@@ -51,6 +51,8 @@ type LocationRuleTarget struct {
 	Kind  string `json:"kind"`
 	Title string `json:"title"`
 	Name  string `json:"name"`
+	// Deleted targets stay in the rule: restoring one keeps it covered.
+	Deleted bool `json:"deleted"`
 }
 
 type LocationRulePage struct {
