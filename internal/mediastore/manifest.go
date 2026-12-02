@@ -50,6 +50,29 @@ type Manifest struct {
 type OpReceipt struct {
 	ID  string `json:"id"`
 	Sum string `json:"sum"`
+	// Paths is what the commit renamed and removed, so a retry after its
+	// write landed applies the change again.
+	Paths *PathChanges `json:"paths,omitempty"`
+}
+
+// PathChanges are a commit's virtual-name changes (Hooks.PathsChanged).
+type PathChanges struct {
+	Renames map[string]string `json:"renames,omitempty"`
+	Removed []string          `json:"removed,omitempty"`
+	// CancelsPending: the commit removed uploads still processing.
+	CancelsPending bool `json:"cancels_pending,omitempty"`
+}
+
+func (p *PathChanges) changed() bool { return len(p.Renames) > 0 || len(p.Removed) > 0 }
+
+// receipt is the receipt of op, if the manifest still holds it.
+func (m *Manifest) receipt(op string) *OpReceipt {
+	for i := range m.Ops {
+		if m.Ops[i].ID == op {
+			return &m.Ops[i]
+		}
+	}
+	return nil
 }
 
 // maxReceipts bounds Manifest.Ops.

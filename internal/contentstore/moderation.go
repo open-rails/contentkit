@@ -249,6 +249,10 @@ func (c *comments) resolve(ctx context.Context, cid, state string, d content.Rev
 		}
 		return err
 	}
+	// No moderator publishes their own held comment, a channel's owner included.
+	if state == content.ModerationApproved && subject != "" && subject == d.Reviewer {
+		return httpError{status: http.StatusForbidden, msg: "a moderator cannot release their own comment"}
+	}
 	subjects := []string{subject, d.Reviewer}
 	sort.Strings(subjects)
 	for _, id := range subjects {
@@ -321,9 +325,9 @@ var moderationRoutes = []httpapi.Route[*Runtime]{
 		Responses: []httpapi.Reply{httpapi.OK(content.HeldPage{})}},
 		Serve: httpapi.H((*Runtime).handleListHeld)},
 	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/moderation/{kind}/{id}/resolve", Resource: "moderation", Auth: httpapi.Staff, Perm: string(access.ModerationReview),
-		Doc:       "Approves (publishes) or rejects a held comment, at the revision the queue listed.",
+		Doc:       "Approves (publishes) or rejects a held comment, at the revision the queue listed. No reviewer approves their own comment.",
 		Request:   content.ResolveInput{},
-		Responses: []httpapi.Reply{httpapi.OK(content.ReviewOutcome{})}, Errors: []string{content.CodeConflict, content.CodeNotFound}},
+		Responses: []httpapi.Reply{httpapi.OK(content.ReviewOutcome{})}, Errors: []string{content.CodeConflict, content.CodeForbidden, content.CodeNotFound}},
 		Serve: httpapi.H((*Runtime).handleResolve)},
 }
 

@@ -258,7 +258,7 @@ func processingEventScope(ctx context.Context, tx pgx.Tx, schema, namespace stri
 		return namespace, nil
 	}
 	var catalog string
-	err := tx.QueryRow(ctx, `SELECT catalog_key FROM `+pgx.Identifier{schema, "content_app_bindings"}.Sanitize()+` WHERE tenant_id=$1::uuid AND app_id=$2::uuid`, scope.TenantID, scope.AppID).Scan(&catalog)
+	err := tx.QueryRow(ctx, `SELECT app_id::text FROM `+pgx.Identifier{schema, "content_app_bindings"}.Sanitize()+` WHERE tenant_id=$1::uuid AND app_id=$2::uuid`, scope.TenantID, scope.AppID).Scan(&catalog)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", fmt.Errorf("media: processing event has no catalog binding for %s", namespace)
 	}

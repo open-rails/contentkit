@@ -1,4 +1,4 @@
-import { entityDisplayName } from "../../client/entity-fields.js";
+import { useEntityName } from "../../react/context.js";
 import { cn } from "cn";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ContentKitUiAppearance } from "../../appearance.js";
@@ -173,6 +173,7 @@ const GRID = "grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3";
 const CHIPS = "grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-2";
 
 function Entities({ items, loading, error, reload, ...p }: Shown & { items: EntityCard[]; loading: boolean; error?: Parameters<typeof contentError>[1]; reload: () => void }) {
+  const entityDisplayName = useEntityName();
   const m = useMessages();
   const { t } = m;
   const grid = p.layout === "grid";

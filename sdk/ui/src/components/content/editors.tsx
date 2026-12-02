@@ -12,6 +12,7 @@ import { fromLocalInput, parseAttributes, toLocalInput } from "../../client/enti
 import type { Content, ContentModel, Rule, SegmentInput, Version, VersionState } from "../../client/generated/wire.js";
 import { useLanguageName, useMessages } from "../../i18n/context.js";
 import { useContentKitClient, type ContentKitErrorHandler } from "../../react/context.js";
+import { useRevisionBase } from "../../react/revision-base.js";
 import { useKinds } from "../../react/entities.js";
 import { useChannel } from "../../react/channels.js";
 import { ChannelPicker } from "../channels/directory.js";
@@ -667,6 +668,8 @@ export interface VersionEditorProps extends Common {
   actionsTarget?: HTMLElement | null;
   /** Reader tools slot for the staged continuous-page layout, when declared. */
   readerToolsTarget?: HTMLElement | null;
+  /** The version trait that marks continuous vertical reading; with it the reader tools offer paged or continuous layout. */
+  layoutTrait?: string;
 }
 
 /** One edition's settings, reusable independently of the all-editions manager. */
@@ -677,7 +680,7 @@ export function VersionEditor({ content, version, media = true, chapters = true,
   return <VersionForm key={key} content={content} version={version} model={model} media={media} chapters={chapters} {...p} client={client} />;
 }
 
-function VersionForm({ content, version: v, model, media, chapters = true, beforeDelete, onDeleted, onRestored, restoreTarget, scheduleTarget, onScheduleChange, onLanguagesChange, scheduleDisabled, showTraits = true, actionsTarget, readerToolsTarget, ...p }: Common & { content: Content; version: Version; model: ContentModel | null; media: boolean; chapters?: boolean; beforeDelete?: () => boolean | Promise<boolean>; onDeleted?: (version: Version) => void; onRestored?: (version: Version) => void; restoreTarget?: HTMLElement | null; scheduleTarget?: HTMLElement | null; onScheduleChange?: (at: string) => void; onLanguagesChange?: (languages: readonly string[]) => void; scheduleDisabled?: boolean; showTraits?: boolean; actionsTarget?: HTMLElement | null; readerToolsTarget?: HTMLElement | null }) {
+function VersionForm({ content, version: v, model, media, chapters = true, beforeDelete, onDeleted, onRestored, restoreTarget, scheduleTarget, onScheduleChange, onLanguagesChange, scheduleDisabled, showTraits = true, actionsTarget, readerToolsTarget, layoutTrait, ...p }: Common & { content: Content; version: Version; model: ContentModel | null; media: boolean; chapters?: boolean; beforeDelete?: () => boolean | Promise<boolean>; onDeleted?: (version: Version) => void; onRestored?: (version: Version) => void; restoreTarget?: HTMLElement | null; scheduleTarget?: HTMLElement | null; onScheduleChange?: (at: string) => void; onLanguagesChange?: (languages: readonly string[]) => void; scheduleDisabled?: boolean; showTraits?: boolean; actionsTarget?: HTMLElement | null; readerToolsTarget?: HTMLElement | null; layoutTrait?: string }) {
   const { t } = useMessages(WORDS);
   const id = useId();
   const client = useContentKitClient(p.client);
@@ -693,12 +696,14 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
   const save = useAction("content.save", p.onError);
   const remove = useAction("content.save", p.onError);
   const valid=langs.length>0&&complete(rule);
+  // A save sends the revision its edits were made against (409 once another editor changed the version).
+  const base=useRevisionBase(client,{kind:"version",id:v.id},v.revision,fields.dirty.length>0);
   const submit=async(state?: VersionState)=>{
     if(!valid)return false;
     setSaved(false);
     const settle=fields.checkpoint();
     const accessChanged = !content.channel_id && fields.dirty.includes("rule");
-    const out=await save.run(()=>client.contents.updateVersion(v.id,{languages:langs,traits,publish_at:fromLocalInput(at),...(state?{state}:{}),...(accessChanged?{access:cleanRule(rule)}:{})}));
+    const out=await save.run(()=>client.contents.updateVersion(v.id,{languages:langs,traits,publish_at:fromLocalInput(at),...(state?{state}:{}),...(accessChanged?{access:cleanRule(rule)}:{}),revision:base.current}));
     if(!out)return false;
     const clean=settle(seed(out));setSaved(clean);return clean;
   };
@@ -707,9 +712,9 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
     <Label htmlFor={`${id}-at`}>{t("contentEditor.versionPublishAt")}</Label>
     <Input id={`${id}-at`} className="h-8" type="datetime-local" value={at} onChange={(e)=>edit({at:e.target.value})} disabled={save.pending || scheduleDisabled} />
   </div>;
-  const readingLayout = spec?.versions.traits?.includes("manhwa_style") && <div className="grid gap-1.5 sm:max-w-xs">
+  const readingLayout = !!layoutTrait && spec?.versions.traits?.includes(layoutTrait) && <div className="grid gap-1.5 sm:max-w-xs">
     <Label htmlFor={`${id}-layout`}>{t("contentEditor.readingLayout")}</Label>
-    <Select value={traits.includes("manhwa_style") ? "continuous" : "paged"} onValueChange={(value) => edit({ traits: value === "continuous" ? [...new Set([...traits, "manhwa_style"])] : traits.filter((trait) => trait !== "manhwa_style") })}>
+    <Select value={traits.includes(layoutTrait) ? "continuous" : "paged"} onValueChange={(value) => edit({ traits: value === "continuous" ? [...new Set([...traits, layoutTrait])] : traits.filter((trait) => trait !== layoutTrait) })}>
       <SelectTrigger id={`${id}-layout`} size="sm"><SelectValue>{(value: string) => t(value === "continuous" ? "contentEditor.continuousVertical" : "contentEditor.pagedLayout")}</SelectValue></SelectTrigger>
       <SelectContent>
         <SelectItem value="paged">{t("contentEditor.pagedLayout")}</SelectItem>

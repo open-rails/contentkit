@@ -98,11 +98,11 @@ func (s *Store) Viewer(ctx context.Context, o catalog.ViewerOptions) (*Viewer, e
 	if err != nil {
 		return nil, err
 	}
-	if !v.management {
-		v.locations, err = locationpolicy.Resolve(ctx, s.pool, s.schema, s.tenant, locationpolicy.DomainName(v.domain.Name), o.Actor.IP)
-		if err != nil {
-			return nil, err
-		}
+	// Management lifts location rules only for the item's editors, so every
+	// viewer's rules are read.
+	v.locations, err = locationpolicy.Resolve(ctx, s.pool, s.schema, s.tenant, locationpolicy.DomainName(v.domain.Name), o.Actor.IP)
+	if err != nil {
+		return nil, err
 	}
 	if v.hidden, err = s.hiddenFilters(ctx, o.Actor, v.policies, o.Requested); err != nil {
 		return nil, err
@@ -295,12 +295,9 @@ func (v *Viewer) listed(alias string, language bool) (string, pgx.NamedArgs) {
 	}
 	live := edition.Open(alias, "@cv_now::timestamptz")
 	scope, scopeArgs := v.policies.SQL(alias, "cv_domain")
-	if !v.management {
-		location, locationArgs := v.locations.SQL(alias, "cv_location")
-		scope = "(" + scope + " AND " + location + ")"
-		for k, a := range locationArgs {
-			args[k] = a
-		}
+	location, locationArgs := v.locations.SQL(alias, "cv_location")
+	for k, a := range locationArgs {
+		args[k] = a
 	}
 	for k, a := range scopeArgs {
 		args[k] = a
@@ -320,9 +317,9 @@ func (v *Viewer) listed(alias string, language bool) (string, pgx.NamedArgs) {
 		if v.management {
 			return scope, args
 		}
-		return "(" + scope + " AND " + soft + " AND " + v.channelReady(alias) + kept + ")", args
+		return "(" + scope + " AND " + location + " AND " + soft + " AND " + v.channelReady(alias) + kept + ")", args
 	}
-	public := "(NOT " + f("deleted") + " AND " + live + " AND " + scope + " AND " + soft
+	public := "(NOT " + f("deleted") + " AND " + live + " AND " + scope + " AND " + location + " AND " + soft
 	if v.mode == access.Hide {
 		public += " AND " + opens
 	}
@@ -330,7 +327,12 @@ func (v *Viewer) listed(alias string, language bool) (string, pgx.NamedArgs) {
 	if language {
 		public = "(" + public + " AND (@cv_language = '' OR @cv_language = ANY(" + f("languages") + ")))"
 	}
-	return "(" + scope + " AND " + v.channelReady(alias) + kept + " AND (" + public + " OR " + v.privileged(alias) + "))", args
+	// In management an editor's own rows skip location rules; public rows never do.
+	privileged := v.privileged(alias)
+	if !v.management {
+		privileged = "(" + location + " AND " + privileged + ")"
+	}
+	return "(" + scope + " AND " + v.channelReady(alias) + kept + " AND (" + public + " OR " + privileged + "))", args
 }
 
 // channelReady keeps incomplete or withdrawn authoring homes out of public
@@ -383,8 +385,10 @@ func (v *Viewer) live(r facetRow) bool {
 	return r.released && (r.liveFrom == nil || !r.liveFrom.After(v.now))
 }
 
+// inScope: the site's domain policy and location rules admit r. Only an
+// editor's management read looks past it.
 func (v *Viewer) inScope(r facetRow) bool {
-	return (v.management || v.locations.Allows(r.contentID, r.entityIDs, r.ownerEntity)) && v.policies.Allows(r.kind, r.entityIDs)
+	return v.locations.Allows(r.contentID, r.entityIDs, r.ownerEntity) && v.policies.Allows(r.kind, r.entityIDs)
 }
 
 // itemView is the rule's verdict on one content item for the viewer.

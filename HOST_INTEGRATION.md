@@ -1362,6 +1362,23 @@ Every item's current public images are cached in Postgres (`content_media_items`
 - Configure the S3 adapter's lifecycle policy and allow `x-amz-tagging` in upload CORS. Worker credentials also need `s3:PutObjectTagging` and `s3:DeleteObjectTagging`. `Store.Configure` preserves unrelated lifecycle rules, expires what is left in `tmp/` (staged uploads, a killed encode's video chunks) and aborts multipart uploads after seven days. Use equivalent server settings where multipart lifecycle is unsupported.
 - Soft deletion records the deletion in the manifest and writes the item's gateway fence; restoring removes it. Erasure (`Jobs.Erase`) writes the permanent fence and an empty manifest whose files are all retired and due, then deletes everything else in the item's folder; restoring is refused from the tombstone on.
 
+## Upgrading to 0.147
+
+Deploy ContentKit 0.147, User Intelligence `v0.4.1-0.20261202195647-81e11f4e16c6` (rc/0.5.0) and OpenRails 0.288 together. Every notice now carries a required producer sequence (`notify.Publication.Sequence`), which OpenRails sends from 0.288, and `notify/river` is gone: ContentKit's comment notices go to an inbox in ContentKit's database (`inbox.Inbox.Publisher` as `Deps.Notifications`).
+
+Run the migrations before the pods roll. 0010 moves location rule targets that earlier merges left on merged entities; 0011 adds `content_comment_notifications.sequence`. The previous release's pods keep working meanwhile: `content_comment_notifications.revision`, `sequence`'s default and `content_app_bindings.catalog_key` stay until a later release removes them.
+
+The UI SDK no longer reads a host's kind, tier or trait names. Hosts pass what they relied on:
+
+- `entityDisplayName` is removed. Pass `entityName(name, entity)` to `ContentKitProvider`, such as one that capitalizes tag names; components and `useEntityName()` use it.
+- Lists no longer switch to the compact video card on `surface="home"`. Pass `compactVideo` to the lists that want it.
+- The cover lock no longer hides for a `video` with tier `premium`. Pass `showLockBadge`: `false`, or a per-card predicate such as `(card) => !card.access.tiers?.includes("premium")` where a host badge marks that tier.
+- The reading-layout control needs `layoutTrait`, such as `layoutTrait="manhwa_style"`, on `ContentManager`, `ContentEditor` or `VersionEditor`.
+- A compact video card without a cover shows the server's `fallback_cover`, else a placeholder. The client no longer looks up a series or season cover, and a cover that fails to load shows the placeholder.
+- The entity editor's sort-key messages `railSortKey`, `railSortKeyIn`, `railSortKeyHint` and `railSortKeyPlaceholder` are `orderedSortKey`, `orderedSortKeyIn` and `orderedSortKeyHint`, shown for every ordered kind; the placeholder is gone. Rename overrides of them.
+- Bulk upload offers artists for the kind spec's `artist` flag, not an entity kind named `artist`.
+- Editors save with a revision (`EntityUpdate.revision`, `VersionInput.revision`, `useContent().saveText(text, revision)`). A 409 `conflict` means another editor saved since; the shipped editors show it.
+
 ## Upgrading from v0.69
 
 Post bodies store image references (`contentkit:i-{uuid}`), never URLs;
@@ -1740,9 +1757,10 @@ Declare `access.LocationsWrite` (`root:locations:write`) for staff who manage
 history, partial updates (including `enabled`), and `/check?ip=...`, which resolves
 an address and lists matching enabled rules per configured domain. Rule changes
 and their history snapshots commit together. Rules apply to staff content reads
-too; only the location-rule administration routes are exempt.
+too. Management reads (`/manage`, writes, a media read's `?editor`) lift them only
+for the item's editors, and the location-rule administration routes are exempt.
 
-A rule targeting entities also covers the content they own: a channel target hides the channel's posts from covered visitors everywhere (detail, lists, feeds, search and counts), as a tag target hides tagged content.
+A rule targeting entities also covers the content they own: a channel target hides the channel's posts from covered visitors everywhere (detail, lists, feeds, search and counts), as a tag target hides tagged content. Merging an entity moves its rule targets to the survivor, recorded in each rule's history as an update by the merge's actor, and a rule saved naming a merged entity targets its survivor.
 
 Host middleware can call `block, blocked, err := ck.SiteBlock(ctx, ip, host)` to
 check whole-site rules before rendering host pages. Handle `err` as a failed

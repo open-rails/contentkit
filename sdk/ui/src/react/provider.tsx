@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type
 import type { ContentKitClient } from "../client/client.js";
 import type { ContentKitChange } from "../client/http.js";
 import type { ContentURLs } from "../urls/index.js";
-import { ContentKitContext, type ContentKitErrorHandler, type Navigate } from "./context.js";
+import { ContentKitContext, type ContentKitErrorHandler, type EntityName, type Navigate } from "./context.js";
 import { storeFor } from "./store.js";
 import type { LanguagePreference } from "../client/reader-preferences.js";
 
@@ -26,11 +26,13 @@ export interface ContentKitProviderProps {
   onChange?: (change: ContentKitChange, scope: string | null) => void;
   /** Receives every failure the components show (a component's own `onError` wins). */
   onError?: ContentKitErrorHandler;
+  /** How every component shows an entity's name; keep it stable. Default its name, else its slug. */
+  entityName?: EntityName;
   children?: ReactNode;
 }
 
 /** Client, URL config, callbacks and the shared read store for every hook below. Renders no DOM. */
-export function ContentKitProvider({ client, viewer, language, languagePreference, accessRevision, onSignIn, urls, navigate, onChange, onError, children }: ContentKitProviderProps) {
+export function ContentKitProvider({ client, viewer, language, languagePreference, accessRevision, onSignIn, urls, navigate, onChange, onError, entityName, children }: ContentKitProviderProps) {
   const browser = client.preferences.browser;
   const preferences = useSyncExternalStore(browser.subscribe, browser.snapshot, browser.snapshot);
   const readScope = JSON.stringify({ viewer, language, accessRevision, guestFilters: viewer === null ? preferences.filters : undefined });
@@ -42,8 +44,8 @@ export function ContentKitProvider({ client, viewer, language, languagePreferenc
   });
   useEffect(() => client.subscribe((c, scope) => changed.current?.(c, scope)), [client]);
   const value = useMemo(
-    () => ({ client, viewer, language, accessRevision, readScope, onSignIn, urls, navigate, onError, store: storeFor(client) }),
-    [client, viewer, language, accessRevision, readScope, onSignIn, urls, navigate, onError],
+    () => ({ client, viewer, language, accessRevision, readScope, onSignIn, urls, navigate, onError, entityName, store: storeFor(client) }),
+    [client, viewer, language, accessRevision, readScope, onSignIn, urls, navigate, onError, entityName],
   );
   return <ContentKitContext.Provider value={value}>{children}</ContentKitContext.Provider>;
 }

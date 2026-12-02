@@ -1,4 +1,4 @@
-import { entityDisplayName } from "../../client/entity-fields.js";
+import { useEntityName } from "../../react/context.js";
 import { cn } from "cn";
 import { type ReactNode } from "react";
 import type { ContentKitUiAppearance } from "../../appearance.js";
@@ -35,6 +35,7 @@ export interface EntityBannerProps {
 
 /** A entity's page head: its cover across, its avatar, scope, name, description, content count, then the entities it scopes. */
 export function EntityBanner(p: EntityBannerProps) {
+  const entityDisplayName = useEntityName();
   const m = useMessages();
   const read = useEntity(p.entity ? null : p.id, { language: p.language, client: p.client });
   const g = p.entity ?? read.entity;

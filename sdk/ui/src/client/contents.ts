@@ -126,7 +126,7 @@ export class ContentsClient {
   }
   /** Edits a version by its id. */
   updateVersion(version: string, input: VersionInput): Promise<Version> {
-    return this.writeVersion(version, call(this.http, "PATCH", "/versions/{id}", { params: { id: version }, body: input }));
+    return this.writeVersion(version, call(this.http, "PATCH", "/versions/{id}", { params: { id: version }, body: input }), true);
   }
   /** Soft-deletes a version; deleting the final version also deletes its parent. */
   async removeVersion(version: string): Promise<void> {
@@ -138,7 +138,7 @@ export class ContentsClient {
   }
   /** Replaces a version's chapter start markers in virtual manifest order and their schedules. */
   setSegments(version: string, segments: SegmentInput[]): Promise<Version> {
-    return this.writeVersion(version, call(this.http, "PUT", "/versions/{id}/segments", { params: { id: version }, body: { segments } }));
+    return this.writeVersion(version, call(this.http, "PUT", "/versions/{id}/segments", { params: { id: version }, body: { segments } }), true);
   }
 
   private async write(p: Promise<Content>): Promise<Content> {
@@ -148,10 +148,11 @@ export class ContentsClient {
     return content;
   }
 
-  private async writeVersion<T>(version: string, p: Promise<T>): Promise<T> {
+  /** carries: out is the written Version, reported with the change. */
+  private async writeVersion<T>(version: string, p: Promise<T>, carries = false): Promise<T> {
     const emit = this.http.captureChanges();
     const out = await p;
-    emit({ type: "version.changed", id: version });
+    emit(carries ? { type: "version.changed", id: version, version: out as Version } : { type: "version.changed", id: version });
     return out;
   }
 }

@@ -62,6 +62,12 @@ func (c *comments) notifyLike(ctx context.Context, tx pgx.Tx, actor access.Actor
 	return c.publishNotice(ctx, tx, recipient, "comment.liked", "comment.liked:"+cid+":"+actor.AccountID(), commentNotice{ContentRef: ref, ActorID: actor.AccountID(), CommentID: cid})
 }
 
+// clockMicros is the database clock in microseconds. A notice's sequence
+// orders its changes for the inbox: each publication and withdrawal stamps
+// greatest(sequence + 1, clockMicros) under the notice's row lock, so it
+// rises in commit order and past a restored database's older values.
+const clockMicros = `floor(extract(epoch FROM clock_timestamp())*1000000)::bigint`
+
 func (c *comments) publishNotice(ctx context.Context, tx pgx.Tx, recipient, kind, eventID string, payload commentNotice) error {
 	if c.rt.notifier == nil {
 		return nil
@@ -73,14 +79,15 @@ func (c *comments) publishNotice(ctx context.Context, tx pgx.Tx, recipient, kind
 	// The first created_at is kept, so publishing the same notice again is
 	// the same state and leaves its read state alone.
 	var createdAt time.Time
+	var sequence int64
 	err = tx.QueryRow(ctx, `INSERT INTO `+c.noticeTable()+` AS n
-	(tenant_id,comment_id,recipient,source_id,kind,created_at) VALUES ($1,$2,$3,$4,$5,clock_timestamp())
-	ON CONFLICT (tenant_id,recipient,source_id) DO UPDATE SET withdrawn=false
-	RETURNING created_at`, c.s.tenant, payload.CommentID, recipient, eventID, kind).Scan(&createdAt)
+	(tenant_id,comment_id,recipient,source_id,kind,sequence,created_at) VALUES ($1,$2,$3,$4,$5,`+clockMicros+`,clock_timestamp())
+	ON CONFLICT (tenant_id,recipient,source_id) DO UPDATE SET withdrawn=false,sequence=greatest(n.sequence+1,`+clockMicros+`)
+	RETURNING sequence,created_at`, c.s.tenant, payload.CommentID, recipient, eventID, kind).Scan(&sequence, &createdAt)
 	if err != nil {
 		return fmt.Errorf("content: record notification identity: %w", err)
 	}
-	err = c.rt.notifier.Publish(ctx, []notify.Publication{{RecipientID: recipient, ID: eventID, Kind: kind, Data: data, CreatedAt: createdAt}}, tx)
+	err = c.rt.notifier.Publish(ctx, []notify.Publication{{RecipientID: recipient, ID: eventID, Sequence: sequence, Kind: kind, Data: data, CreatedAt: createdAt}}, tx)
 	// Erased recipients cannot receive new notices; their old published comments
 	// can remain under host policy without blocking someone else's interaction.
 	if errors.Is(err, notify.ErrRecipientErased) {
@@ -110,15 +117,15 @@ func (c *comments) withdrawNotices(ctx context.Context, tx pgx.Tx, cid string) e
 	 (kind='comment.reply' AND comment_id IN (SELECT id FROM `+c.s.t.comments+` WHERE tenant_id=$1 AND reply_to_id=$2)))
 	ORDER BY recipient,source_id LIMIT $3 FOR UPDATE
 )
-	UPDATE `+c.noticeTable()+` n SET withdrawn=true FROM selected s
+	UPDATE `+c.noticeTable()+` n SET withdrawn=true,sequence=greatest(n.sequence+1,`+clockMicros+`) FROM selected s
 	WHERE n.tenant_id=s.tenant_id AND n.recipient=s.recipient AND n.source_id=s.source_id
-	RETURNING n.recipient,n.source_id`, c.s.tenant, cid, notify.MaxMutations)
+	RETURNING n.recipient,n.source_id,n.sequence`, c.s.tenant, cid, notify.MaxMutations)
 		if err != nil {
 			return err
 		}
 		withdrawals, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (notify.Withdrawal, error) {
 			var m notify.Withdrawal
-			err := row.Scan(&m.RecipientID, &m.ID)
+			err := row.Scan(&m.RecipientID, &m.ID, &m.Sequence)
 			return m, err
 		})
 		if err != nil || len(withdrawals) == 0 {
@@ -194,8 +201,8 @@ func (c *comments) recordHiddenLike(ctx context.Context, tx pgx.Tx, actor access
 	if c.rt.notifier == nil || !actor.Member() {
 		return nil
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO `+c.noticeTable()+` (tenant_id,comment_id,recipient,source_id,kind,withdrawn,created_at)
-SELECT c.tenant_id,c.id,c.user_id,'comment.liked:'||c.id::text||':'||$3,'comment.liked',true,clock_timestamp()
+	_, err := tx.Exec(ctx, `INSERT INTO `+c.noticeTable()+` (tenant_id,comment_id,recipient,source_id,kind,withdrawn,sequence,created_at)
+SELECT c.tenant_id,c.id,c.user_id,'comment.liked:'||c.id::text||':'||$3,'comment.liked',true,`+clockMicros+`,clock_timestamp()
 FROM `+c.s.t.comments+` c JOIN `+c.rt.hiddenAuthorsTable()+` h ON h.tenant_id=c.tenant_id AND h.actor_id=$3
 WHERE c.tenant_id=$1 AND c.id=$2 AND c.user_id IS NOT NULL AND c.user_id<>$3
 ON CONFLICT (tenant_id,recipient,source_id) DO NOTHING`, c.s.tenant, cid, actor.AccountID())
@@ -207,9 +214,9 @@ func (c *comments) withdrawLikeNotice(ctx context.Context, tx pgx.Tx, actorID, c
 		return nil
 	}
 	var m notify.Withdrawal
-	err := tx.QueryRow(ctx, `UPDATE `+c.noticeTable()+` SET withdrawn=true
-WHERE tenant_id=$1 AND comment_id=$2 AND source_id=$3 AND NOT withdrawn RETURNING recipient,source_id`,
-		c.s.tenant, cid, "comment.liked:"+cid+":"+actorID).Scan(&m.RecipientID, &m.ID)
+	err := tx.QueryRow(ctx, `UPDATE `+c.noticeTable()+` SET withdrawn=true,sequence=greatest(sequence+1,`+clockMicros+`)
+WHERE tenant_id=$1 AND comment_id=$2 AND source_id=$3 AND NOT withdrawn RETURNING recipient,source_id,sequence`,
+		c.s.tenant, cid, "comment.liked:"+cid+":"+actorID).Scan(&m.RecipientID, &m.ID, &m.Sequence)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -225,7 +232,7 @@ WHERE tenant_id=$1 AND comment_id=$2 AND source_id=$3 AND NOT withdrawn RETURNIN
 func (c *comments) eraseLikeNotices(ctx context.Context, tx pgx.Tx, actorID string) error {
 	rows, err := tx.Query(ctx, `DELETE FROM `+c.noticeTable()+`
 WHERE tenant_id=$1 AND source_id='comment.liked:'||comment_id::text||':'||$2
-RETURNING recipient,source_id,withdrawn`, c.s.tenant, actorID)
+RETURNING recipient,source_id,greatest(sequence+1,`+clockMicros+`),withdrawn`, c.s.tenant, actorID)
 	if err != nil {
 		return err
 	}
@@ -235,7 +242,7 @@ RETURNING recipient,source_id,withdrawn`, c.s.tenant, actorID)
 	}
 	notices, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (notice, error) {
 		var n notice
-		err := row.Scan(&n.RecipientID, &n.ID, &n.withdrawn)
+		err := row.Scan(&n.RecipientID, &n.ID, &n.Sequence, &n.withdrawn)
 		return n, err
 	})
 	if err != nil || c.rt.notifier == nil {

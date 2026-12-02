@@ -386,16 +386,14 @@ func (u *Uploads) Commit(ctx context.Context, actor access.Actor, ref contentref
 		return nil, err
 	}
 	takedown := slices.ContainsFunc(ops, func(op media.Op) bool { return op.Takedown })
-	var renames map[string]string
-	var removed []string
-	var cancel bool
 	sum, err := opsDigest(ops)
 	if err != nil {
 		return nil, err
 	}
 	// A commit is refused when the item, processed and released, would not
 	// fit: later writes could not record its outputs or move its files.
-	edit := EditOptions{Op: id.String(), Sum: sum, Reserve: item.Kind().Unwritten}
+	paths := &PathChanges{}
+	edit := EditOptions{Op: id.String(), Sum: sum, Reserve: item.Kind().Unwritten, Paths: paths}
 	if takedown {
 		edit.Grace = -1
 	}
@@ -493,19 +491,18 @@ func (u *Uploads) Commit(ctx context.Context, actor access.Actor, ref contentref
 				return err
 			}
 		}
-		renames = map[string]string{}
+		*paths = PathChanges{Renames: map[string]string{}, Removed: o.removed}
 		for before, after := range o.renames {
 			if before != after {
-				renames[before] = after
+				paths.Renames[before] = after
 			}
 		}
-		removed = o.removed
 		if n := m.uploads(); n > media.MaxUploads && n > uploads {
 			return tooManyFiles(media.MaxUploads, "an item holds at most %d uploads", media.MaxUploads)
 		}
-		cancel = removesPending(prior, ops)
-		if hook := u.reg.hooks.ValidatePathsChanged; hook != nil && (len(renames) > 0 || len(removed) > 0) {
-			return hook(ctx, ref, renames, removed)
+		paths.CancelsPending = removesPending(prior, ops)
+		if hook := u.reg.hooks.ValidatePathsChanged; hook != nil && paths.changed() {
+			return hook(ctx, ref, paths.Renames, paths.Removed)
 		}
 		return nil
 	})
@@ -517,15 +514,21 @@ func (u *Uploads) Commit(ctx context.Context, actor access.Actor, ref contentref
 	if err != nil {
 		return nil, err
 	}
-	if hook := u.reg.hooks.PathsChanged; hook != nil && (len(renames) > 0 || len(removed) > 0) {
-		if err := hook(ctx, ref, renames, removed); err != nil {
+	// The receipt holds the changes whether this attempt wrote them or an
+	// earlier one did, so a retried commit applies them again.
+	done := &PathChanges{}
+	if r := man.receipt(edit.Op); r != nil && r.Paths != nil {
+		done = r.Paths
+	}
+	if hook := u.reg.hooks.PathsChanged; hook != nil && done.changed() {
+		if err := hook(ctx, ref, done.Renames, done.Removed); err != nil {
 			return nil, err
 		}
 	}
 	if u.o.Processes != nil {
 		if canceler, ok := u.o.Processes.(interface {
 			Cancel(context.Context, contentref.ContentRef) (int, error)
-		}); ok && cancel {
+		}); ok && done.CancelsPending {
 			if _, err := canceler.Cancel(ctx, ref); err != nil {
 				return nil, err
 			}

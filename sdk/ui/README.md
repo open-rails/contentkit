@@ -58,6 +58,7 @@ const urls = createContentURLs({ routes: { video: "watch", gallery: "g" }, langu
   navigate={(to, o) => navigate(to, o)}
   onChange={(change) => queryClient.invalidateQueries({ queryKey: ["media", change.ref.id] })}
   onError={(error, { operation }) => report(operation, error)}
+  entityName={(name, { kind }) => (kind === "tag" ? name.charAt(0).toUpperCase() + name.slice(1) : name)} // optional; keep it stable
 >
   <ContentKitUiProvider appearance={{ theme: "inherit" }} language={lang} density={[1, 3]}>
     <App />
@@ -329,6 +330,8 @@ the page count and the Colored trait, and `showCounts={false}` hides reaction
 totals. `entityKinds={["series"]}` selects series chips;
 `filterEntity={(entity, kind) => ...}` filters them before the chip limit.
 Defaults continue to show all normal metadata, entity chips and totals.
+
+The library never reads a host's kind or tier names; the host says what it wants. `showLockBadge` takes `false` or a per-card predicate, e.g. `(card) => !card.access.tiers?.includes("premium")` when a host badge marks that tier. `compactVideo` on a list gives its cards one metadata line and text entities that fit, and a missing cover falls back to the card's `fallback_cover`. The provider's `entityName(name, entity)` formats every entity name the components show (`useEntityName()` in the host's own components).
 
 `status={false}` suppresses the built-in status marks in every card list.
 To compose them with host branding, render `CardStatusBadges` in `decorate`;
@@ -868,7 +871,9 @@ The host still owns navigation outside the flow, including browser Back handling
   name, localized by the host as it reads mid-sentence, e.g.
   `{ one: "gallery", other: "galleries" }`: the list heading, with its first
   letter capitalized, the New button and the empty state; generic wording
-  without it). `useContentManagerAccess()`.
+  without it), `layoutTrait` (the version trait that marks continuous
+  vertical reading; with it a reader's tools offer paged or continuous
+  layout). `useContentManagerAccess()`.
 
   Access badges and editors use the selected edition's rule, including a kind's
   hidden single edition. Existing access changes target that edition; list rows
@@ -941,8 +946,9 @@ The host still owns navigation outside the flow, including browser Back handling
   links to edition management for visible-version kinds; parent deletion and
   restoration remain for hidden-version kinds. Trait toggles are omitted in the reader workspace; version
   tags use the ordinary entity picker. Reading layout lives under Reader tools
-  when the kind declares `manhwa_style`; Paged / Continuous vertical stages that
-  existing reader behavior until the same Save. Kinds with an audio upload show
+  when the host passes `layoutTrait` (its continuous-reading trait, such as
+  `manhwa_style`) and the kind declares that trait; Paged / Continuous vertical
+  stages it until the same Save. Kinds with an audio upload show
   an Audio section beside Chapters for cues, anchors and background tracks. The display-title field follows
   the edition's staged language, and preserves titles in other languages.
 

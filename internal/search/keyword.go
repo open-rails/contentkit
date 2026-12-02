@@ -271,12 +271,15 @@ const typoWindow = 1000
 type Match struct {
 	SQL  string
 	Args pgx.NamedArgs
+	// Truncated: a language's typo candidates filled typoWindow, so older
+	// one-edit matches are left out and a count is a lower bound.
+	Truncated bool
 }
 
 // KeywordMatch matches query in opts.ContentKinds among documents of any of
-// languages: every literal match, plus the one-edit matches among up to
-// typoWindow typo candidates of each language. opts.Language, Limit and Eligibility
-// are ignored; the listing applies its own visibility.
+// languages: every literal match, plus the one-edit matches among the
+// typoWindow newest eligible typo candidates of each language (content ids
+// are time-ordered). opts.Language and Limit are ignored.
 func KeywordMatch(ctx context.Context, pool *pgxpool.Pool, query string, opts Options, languages []string) (Match, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
@@ -293,23 +296,27 @@ func KeywordMatch(ctx context.Context, pool *pgxpool.Pool, query string, opts Op
 		return Match{SQL: `SELECT NULL::text,NULL::text WHERE false`}, tx.Commit(ctx)
 	}
 	typos, typoVersions := []string{}, []string{}
+	truncated := false
 	if k.fuzzy() {
 		if _, err = tx.Exec(ctx, `SET LOCAL statement_timeout=2000`); err != nil {
 			return Match{}, err
 		}
 		operand := k.typoOperand()
 		for _, language := range languages {
-			o := Options{Schema: opts.Schema, Tenant: opts.Tenant, Language: language, ContentKinds: opts.ContentKinds}
+			o := Options{Schema: opts.Schema, Tenant: opts.Tenant, Language: language, ContentKinds: opts.ContentKinds, Eligibility: opts.Eligibility}
 			args := pgx.NamedArgs{"typos": operand, "limit": typoWindow}
 			from, where, _, err := hostClauses(o, args)
 			if err != nil {
 				return Match{}, err
 			}
-			hits, _, err := scoreRows(ctx, tx, `SELECT sd.content_kind,sd.content_id,sd.content_version_id,sd.language,0,sd.terms,cardinality(sd.aliases) AS aliases
- FROM `+from+` WHERE `+where+` AND `+k.typoRoute("@typos")+` ORDER BY sd.content_kind,sd.content_id,sd.content_version_id LIMIT @limit`, args, opts.Tenant, k)
+			// Eligibility drops deleted and hidden documents before the
+			// window, which keeps the newest.
+			hits, seen, err := scoreRows(ctx, tx, `SELECT sd.content_kind,sd.content_id,sd.content_version_id,sd.language,0,sd.terms,cardinality(sd.aliases) AS aliases
+ FROM `+from+` WHERE `+where+` AND `+k.typoRoute("@typos")+` ORDER BY sd.content_id DESC,sd.content_version_id DESC,sd.content_kind LIMIT @limit`, args, opts.Tenant, k)
 			if err != nil {
 				return Match{}, err
 			}
+			truncated = truncated || seen >= typoWindow
 			for _, h := range hits {
 				typos = append(typos, h.ContentID)
 				typoVersions = append(typoVersions, h.Version())
@@ -326,6 +333,7 @@ func KeywordMatch(ctx context.Context, pool *pgxpool.Pool, query string, opts Op
 		SQL: strings.Join(append(routes, `SELECT * FROM unnest(@k_typos::text[],@k_typo_versions::text[])`), " UNION ALL "),
 		Args: pgx.NamedArgs{"k_tenant": opts.Tenant, "k_languages": languages, "k_kinds": opts.ContentKinds,
 			"k_q": k.q, "k_prefix": k.prefix, "k_contains": k.contains, "k_typos": typos, "k_typo_versions": typoVersions},
+		Truncated: truncated,
 	}, tx.Commit(ctx)
 }
 

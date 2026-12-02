@@ -426,6 +426,7 @@ export const admin: AdminMessages = {
     newestShown: "전체 {total}개 중 최신 {shown}개를 표시합니다.",
     wholeSite: "사이트 전체",
     andMore: "외 {count}개",
+    targetDeleted: "{name} (삭제됨)",
     hidesContents: "숨김: {names}",
     hidesTags: "다음 태그가 붙은 항목 모두 숨김: {names}",
     checkTitle: "주소 확인",

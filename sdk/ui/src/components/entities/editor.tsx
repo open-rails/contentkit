@@ -8,8 +8,9 @@ import { toContentKitError, type ContentKitError } from "../../client/errors.js"
 import { fold, parseAttributes, slugify } from "../../client/entity-fields.js";
 import type { Entity, EntityCard, EntityDetail, EntityKind, EntityUpdate, EntitiesText as Text, MergeReport, Name } from "../../client/generated/wire.js";
 import { useLanguageName, useMessages } from "../../i18n/context.js";
-import { ContentKitContext, type ContentKitErrorHandler } from "../../react/context.js";
+import { ContentKitContext, useContentKitClient, type ContentKitErrorHandler } from "../../react/context.js";
 import { useEntity, useKinds, type UseEntity } from "../../react/entities.js";
+import { useRevisionBase } from "../../react/revision-base.js";
 import { useDraft } from "../../react/use-draft.js";
 import { ContentKitUiRoot } from "../../scope.js";
 import { Switch } from "#ckui/ui/switch";
@@ -143,6 +144,9 @@ function EditForm({ entity, spec, languages, g, onLeaveGuard, ...p }: EntityEdit
   const save = useAction("entity.save", p.onError);
   const dirty = draft.dirty.some((key) => key !== "newName") || !!newName.trim();
   const unsaved = dirty || save.pending;
+  // A save sends the revision the edits were made against (409 once another
+  // editor changed the entity); an image this page saves now moves it.
+  const base = useRevisionBase(useContentKitClient(p.client), { kind: "entity", id: entity.id }, entity.revision, dirty);
   const pendingNames = () => addNames(names, (nameKind === "alias" ? newName.split(/[,\n]/) : [newName]).map((name) => name.trim()).filter(Boolean).map((name) => ({ language, kind: nameKind, name })));
   const { confirm, dialog } = useConfirm();
   useEffect(() => {
@@ -163,7 +167,7 @@ function EditForm({ entity, spec, languages, g, onLeaveGuard, ...p }: EntityEdit
     setInvalid(null);
     setSaved(false);
     setFailedParts("");
-    const patch: EntityUpdate = {};
+    const patch: EntityUpdate = { revision: base.current };
     const parts: string[] = [];
     if (draft.dirty.includes("details")) {
       parts.push(t("entityEditor.details"));
@@ -192,6 +196,7 @@ function EditForm({ entity, spec, languages, g, onLeaveGuard, ...p }: EntityEdit
       setFailedParts(parts.join(", "));
       return;
     }
+    base.current = done.revision;
     setSaved(settle({
       details: { ...details, slug: done.slug, internal: done.internal, attrs: formOf(spec.attributes ?? {}, done.attributes) },
       names: patch.names ?? names,
@@ -217,7 +222,7 @@ function EditForm({ entity, spec, languages, g, onLeaveGuard, ...p }: EntityEdit
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="grid min-w-0 gap-6">
           <Names names={names} languages={languages} language={language} onLanguage={setLanguage} kind={nameKind} onKind={setNameKind} text={newName} onText={(newName) => draft.edit((f) => ({ ...f, newName }))} onChange={(names) => draft.edit((f) => ({ ...f, names }))} onAdd={() => draft.edit((f) => ({ ...f, names: pendingNames(), newName: "" }))} />
-          <Texts kind={entity.kind} form={text} languages={offered} onChange={(l, patch) => draft.edit((f) => ({ ...f, text: { ...f.text, [l]: { ...f.text[l]!, ...patch } } }))} />
+          <Texts ordered={!!spec.ordered} form={text} languages={offered} onChange={(l, patch) => draft.edit((f) => ({ ...f, text: { ...f.text, [l]: { ...f.text[l]!, ...patch } } }))} />
           {p.children?.(entity)}
         </div>
         <aside className="grid min-w-0 gap-6">
@@ -829,24 +834,23 @@ function Names({ names, languages, language, onLanguage, kind, onKind, text, onT
   );
 }
 
-function Texts({ kind, form, languages, onChange: set }: { kind: string; form: Record<string, Text>; languages: readonly string[]; onChange: (language: string, patch: Partial<Text>) => void }) {
+function Texts({ ordered, form, languages, onChange: set }: { ordered: boolean; form: Record<string, Text>; languages: readonly string[]; onChange: (language: string, patch: Partial<Text>) => void }) {
   const { t } = useMessages(WORDS);
   const id = useId();
   const languageName = useLanguageName();
-  const isRail = kind === "rail";
   const sortHelpId = `${id}-sort-help`;
   return (
     <Section
       title={t("entityEditor.text")}
       ckui="entity-text"
-      note={isRail ? <span id={sortHelpId}>{t("entityEditor.railSortKeyHint", { members: t("memberships.members") })}</span> : undefined}
+      note={ordered ? <span id={sortHelpId}>{t("entityEditor.orderedSortKeyHint", { members: t("memberships.members") })}</span> : undefined}
     >
       {/* One row per language: its description beside the key it sorts by. */}
       <div className="grid gap-3">
         <div aria-hidden className="hidden gap-3 text-xs font-medium text-muted-foreground md:grid md:grid-cols-[6rem_minmax(0,1fr)_11rem]">
           <span />
           <span>{t("entityEditor.description")}</span>
-          <span>{t(isRail ? "entityEditor.railSortKey" : "entityEditor.sortKey")}</span>
+          <span>{t(ordered ? "entityEditor.orderedSortKey" : "entityEditor.sortKey")}</span>
         </div>
         {languages.map((l) => (
           <div key={l} role="group" aria-labelledby={`${id}-${l}-l`} className="grid gap-2 md:grid-cols-[6rem_minmax(0,1fr)_11rem] md:items-start md:gap-3" data-language={l}>
@@ -863,18 +867,18 @@ function Texts({ kind, form, languages, onChange: set }: { kind: string; form: R
               onChange={(e) => set(l, { description: e.target.value })}
             />
             <div className="grid min-w-0 gap-1.5">
-              {isRail && (
+              {ordered && (
                 <Label htmlFor={`${id}-${l}-s`} className="md:sr-only">
-                  {t("entityEditor.railSortKeyIn", { language: languageName(l) })}
+                  {t("entityEditor.orderedSortKeyIn", { language: languageName(l) })}
                 </Label>
               )}
               <Input
                 id={`${id}-${l}-s`}
                 className="h-8"
                 lang={l}
-                placeholder={t(isRail ? "entityEditor.railSortKeyPlaceholder" : "entityEditor.sortKey")}
-                aria-label={isRail ? undefined : t("entityEditor.sortKeyIn", { language: languageName(l) })}
-                aria-describedby={isRail ? sortHelpId : undefined}
+                placeholder={t("entityEditor.sortKey")}
+                aria-label={ordered ? undefined : t("entityEditor.sortKeyIn", { language: languageName(l) })}
+                aria-describedby={ordered ? sortHelpId : undefined}
                 value={form[l]?.sort_key ?? ""}
                 onChange={(e) => set(l, { sort_key: e.target.value })}
               />

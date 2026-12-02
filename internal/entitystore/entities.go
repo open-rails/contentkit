@@ -71,6 +71,10 @@ type Options struct {
 	// EntitiesChanged records entity events in the writing transaction: the
 	// catalog event log. Optional.
 	EntitiesChanged func(ctx context.Context, q Querier, changes []entities.Change) error
+	// Merged re-points, in the merge's transaction and under its hierarchy
+	// lock, what other stores keep for entity from to its survivor into:
+	// location rule targets. Optional.
+	Merged func(ctx context.Context, q Querier, from, into string) error
 	// Covers fills covers' and avatars' renditions on reads. Optional.
 	Covers entities.CoverResolver
 	// Gate reads the viewer's entitlement-backed entity membership.
@@ -112,6 +116,7 @@ type Store struct {
 	renamed   func(ctx context.Context, q Querier, entityIDs []string) error
 	documents func(ctx context.Context, q Querier) error
 	recorded  func(ctx context.Context, q Querier, changes []entities.Change) error
+	merged    func(ctx context.Context, q Querier, from, into string) error
 	covers    entities.CoverResolver
 	gate      *entitlement.Gate
 	scopes    entities.Scopes
@@ -152,7 +157,7 @@ func New(opts Options) (*Store, error) {
 	if keep <= 0 {
 		keep = entities.DefaultDeletedRetention
 	}
-	return &Store{pool: opts.Pool, qs: qs, schema: strings.TrimSpace(opts.Schema), tenant: tenant, cfg: opts.Kinds, changed: opts.ContentChanged, renamed: opts.NamesChanged, documents: opts.DocumentsChanged, recorded: opts.EntitiesChanged,
+	return &Store{pool: opts.Pool, qs: qs, schema: strings.TrimSpace(opts.Schema), tenant: tenant, cfg: opts.Kinds, changed: opts.ContentChanged, renamed: opts.NamesChanged, documents: opts.DocumentsChanged, recorded: opts.EntitiesChanged, merged: opts.Merged,
 		covers: opts.Covers, gate: opts.Gate, scopes: opts.Scopes, folders: opts.Folders, keep: keep, owned: opts.Owned,
 		rankings: opts.Rankings, hidden: opts.Hidden, log: log}, nil
 }

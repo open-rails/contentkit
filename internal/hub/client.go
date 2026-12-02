@@ -203,8 +203,8 @@ func (c *Client) searchGroups(ctx context.Context, userText string, opts SearchO
 }
 
 // KeywordMatch selects matching (content_id, content_version_id) pairs in
-// the languages opts selects; see search.KeywordMatch. opts.Limit, Offset,
-// CandidateLimit and Eligibility are ignored.
+// the languages opts selects, among the documents opts.Eligibility keeps; see
+// search.KeywordMatch. opts.Limit, Offset and CandidateLimit are ignored.
 func (c *Client) KeywordMatch(ctx context.Context, userText string, opts SearchOptions) (search.Match, error) {
 	language := strings.TrimSpace(opts.Language)
 	if language == "" {
@@ -218,7 +218,7 @@ func (c *Client) KeywordMatch(ctx context.Context, userText string, opts SearchO
 	if len(kinds) == 0 {
 		return search.Match{}, fmt.Errorf("ContentKinds is required")
 	}
-	return search.KeywordMatch(ctx, c.pool, userText, search.Options{Schema: c.schema, Tenant: c.tenant, ContentKinds: kinds}, languages)
+	return search.KeywordMatch(ctx, c.pool, userText, search.Options{Schema: c.schema, Tenant: c.tenant, ContentKinds: kinds, Eligibility: opts.Eligibility}, languages)
 }
 
 func hitFromGroup(g group) SearchHit {

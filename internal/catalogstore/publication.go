@@ -70,9 +70,9 @@ func (s *Store) CompletePublicationTx(ctx context.Context, tx pgx.Tx, target ver
 		!released && (parentAt != nil && parentAt.After(at) || versionAt != nil && versionAt.After(at)) {
 		return ErrConflict
 	}
-	// Completion is a publication fact, not an edit: updated_at stays the
-	// record's own.
-	const first = `published=true,published_at=CASE WHEN published THEN published_at ELSE $3::timestamptz END,revision=revision+1`
+	// Completion is a publication fact, not an edit: updated_at and the
+	// revision editors save against stay the record's own.
+	const first = `published=true,published_at=CASE WHEN published THEN published_at ELSE $3::timestamptz END`
 	if _, err := tx.Exec(ctx, `UPDATE `+s.t.versions+` SET released=true,`+first+` WHERE tenant_id=$1 AND id=$2`,
 		s.tenant, target.Version, at); err != nil {
 		return err
@@ -107,7 +107,8 @@ func (s *Store) WithdrawPublicationTx(ctx context.Context, tx pgx.Tx, target ver
 	if err := tx.QueryRow(ctx, `SELECT id FROM `+s.t.items+` WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, s.tenant, target.Content).Scan(&parent); err != nil {
 		return missing(err)
 	}
-	tag, err := tx.Exec(ctx, `UPDATE `+s.t.versions+` SET released=$3,revision=revision+1,updated_at=clock_timestamp()
+	// Withdrawal is release bookkeeping, not an edit: the revision stays.
+	tag, err := tx.Exec(ctx, `UPDATE `+s.t.versions+` SET released=$3,updated_at=clock_timestamp()
  WHERE tenant_id=$1 AND id=$2`, s.tenant, target.Version, hasReleased)
 	if err != nil {
 		return err

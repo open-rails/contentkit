@@ -53,18 +53,22 @@ func TestShippedVersionContentBrowser(t *testing.T) {
 	defer server.Close()
 	fixture, err := json.Marshal(map[string]string{"url": server.URL, "item": item.ID, "alice": editor.ID, "aliceToken": token, "enVersion": item.Versions[0].ID, "zhVersion": item.Versions[1].ID})
 	must(t, err)
-	command := exec.CommandContext(t.Context(), "node", "browser/driver.mjs", "CK-J29-S09")
-	command.Env = append(os.Environ(), "CONTENTKIT_BROWSER_FIXTURE="+string(fixture))
-	output, err := command.CombinedOutput()
-	if err != nil {
-		t.Fatalf("real version editor browser: %v\n%s", err, output)
+	run := func(t *testing.T, scenario string) {
+		command := exec.CommandContext(t.Context(), "node", "browser/driver.mjs", scenario)
+		command.Env = append(os.Environ(), "CONTENTKIT_BROWSER_FIXTURE="+string(fixture))
+		output, err := command.CombinedOutput()
+		if err != nil {
+			t.Fatalf("real version editor browser: %v\n%s", err, output)
+		}
+		var receipt struct {
+			Scenario string `json:"scenario"`
+			Status   string `json:"status"`
+		}
+		must(t, json.Unmarshal([]byte(strings.TrimSpace(string(output))), &receipt))
+		if receipt.Scenario != scenario || receipt.Status != "passed" {
+			t.Fatalf("version editor scenario did not execute: %s", output)
+		}
 	}
-	var receipt struct {
-		Scenario string `json:"scenario"`
-		Status   string `json:"status"`
-	}
-	must(t, json.Unmarshal([]byte(strings.TrimSpace(string(output))), &receipt))
-	if receipt.Scenario != "CK-J29-S09" || receipt.Status != "passed" {
-		t.Fatalf("version editor scenario did not execute: %s", output)
-	}
+	run(t, "CK-J29-S09")
+	t.Run("CK-J29-S12", func(t *testing.T) { run(t, "CK-J29-S12") })
 }

@@ -41,8 +41,12 @@ const (
 	IngestQueue     = "media_ingest"      // staged placement and ZIP expansion before renditions
 	DerivativeQueue = "media_derivatives" // image and video outputs for one media item
 	MaxAttempts     = 5
+	// MaxRescues bounds the attempts River rescued after a hard kill. A
+	// crash may be another job's in the same process, so rescues spend none
+	// of MaxAttempts, but work that keeps killing its worker still fails.
+	MaxRescues = 10
 	// River counts a rescued hard kill before Work can restore the attempt.
-	// Workers enforce MaxAttempts on actual failures inside Work instead.
+	// Workers enforce MaxAttempts and MaxRescues inside Work instead.
 	riverMaxAttempts      = 32767
 	DerivativeMaxAttempts = riverMaxAttempts
 )

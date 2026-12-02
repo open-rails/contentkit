@@ -12,7 +12,7 @@ import { Switch } from "#ckui/ui/switch";
 import { RuleFields, cleanRule, defaultAccessRule } from "../content/editors.js";
 import { AttributeFields } from "../entities/fields.js";
 import { EntityPicker, type Labels } from "../entities/parts.js";
-import { applyDraftDefaults, createDraft, uploadTarget, type BulkDraftDefaults } from "./bulk-drafts.js";
+import { applyDraftDefaults, artistKindOf, createDraft, uploadTarget, type BulkDraftDefaults } from "./bulk-drafts.js";
 import { UploadQueueBody } from "./upload-queue.js";
 import { AdminRoot, LoadFailed, Rows, type AdminFlowProps } from "./shell.js";
 import { readerEditor, contentManager } from "../../locales/admin/en.js";
@@ -66,6 +66,7 @@ export function ContentUploadBody({ client, kind, model, languages: offered, lab
   const languageName = useLanguageName();
   const languages = choices(offered ?? model.languages, languageName);
   const spec = model.kinds[kind]!;
+  const artistKind = artistKindOf(model, kind);
   const [defaults, setDefaults] = useState<BulkDraftDefaults>(initialDefaults ?? {});
   const [artists, setArtists] = useState<readonly EntityCard[]>([]);
   const drafts = useRef(new Map<string, Content>()).current;
@@ -116,13 +117,13 @@ export function ContentUploadBody({ client, kind, model, languages: offered, lab
         {t("contentManager.bulkAccess")}
       </label>
       {defaults.access && <RuleFields value={defaults.access} onChange={(access) => setDefaults((d) => ({ ...d, access }))} model={model} kind={kind} labels={labels} client={client} />}
-      {spec.entities?.includes("artist") && <div className="grid gap-1.5">
+      {artistKind && <div className="grid gap-1.5">
         <Label>{t("contentManager.bulkArtists")}</Label>
         {artists.map((g) => <div key={g.id} className="flex items-center gap-2 text-sm">
           <span>{g.name || g.slug}</span>
           <Button size="xs" variant="ghost" aria-label={t("memberships.remove", { name: g.name || g.slug })} onClick={() => setArtists((all) => all.filter((a) => a.id !== g.id))}>{t("common.remove")}</Button>
         </div>)}
-        <EntityPicker management kind="artist" language={defaults.language} exclude={artists.map((g) => g.id)} label={t("contentManager.bulkArtists")} onPick={(g) => setArtists((all) => [...all, g])} client={client} />
+        <EntityPicker management kind={artistKind} language={defaults.language} exclude={artists.map((g) => g.id)} label={t("contentManager.bulkArtists")} onPick={(g) => setArtists((all) => [...all, g])} client={client} />
       </div>}
     </fieldset>
     <UploadQueueBody client={client} createItem={createItem}

@@ -244,11 +244,11 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 		}
 		var last int64
 		for _, old := range before {
-			// A delayed delivery carries the version its channel numbered
-			// before the withdrawal; the withdrawal's tombstone outranks it.
-			must(t, n.store.Apply(t.Context(), []notify.Mutation{{Input: old.Input, Revision: old.ProducerRevision}}))
+			// A delayed delivery carries ContentKit's sequence from before the
+			// withdrawal; the withdrawal's tombstone outranks it.
+			must(t, n.store.Apply(t.Context(), []notify.Mutation{{Input: old.Input, Sequence: old.ProducerSequence}}))
 			if old.Origin.ID == "comment.reply:"+c.ID {
-				last = old.ProducerRevision
+				last = old.ProducerSequence
 			}
 		}
 		if len(n.items(t, owner.ID)) != 0 {
@@ -257,25 +257,25 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 		_, err := n.a.engine.Client().PostCommentRestore(t.Context(), parent.ID)
 		must(t, err)
 		left = n.items(t, owner.ID)
-		if len(left) != 1 || left[0].Origin.ID != "comment.reply:"+c.ID || left[0].ProducerRevision <= last || left[0].ReadAt != nil {
+		if len(left) != 1 || left[0].Origin.ID != "comment.reply:"+c.ID || left[0].ProducerSequence <= last || left[0].ReadAt != nil {
 			t.Fatalf("parent restore reopened wrong notice: %+v", left)
 		}
-		identity, last := left[0].ID, left[0].ProducerRevision
+		identity, last := left[0].ID, left[0].ProducerSequence
 		must(t, n.manager.PostCommentHold(t.Context(), c.ID))
 		if len(n.items(t, owner.ID)) != 0 {
 			t.Fatal("held reply remained visible")
 		}
 		must(t, n.manager.PostCommentRelease(t.Context(), c.ID))
 		left = n.items(t, owner.ID)
-		if len(left) != 1 || left[0].ID != identity || left[0].ProducerRevision <= last || left[0].ReadAt != nil {
+		if len(left) != 1 || left[0].ID != identity || left[0].ProducerSequence <= last || left[0].ReadAt != nil {
 			t.Fatalf("release did not explicitly reopen: %+v", left)
 		}
-		last = left[0].ProducerRevision
+		last = left[0].ProducerSequence
 		must(t, n.a.client(writerToken).DeleteComment(t.Context(), strings.ToUpper(c.ID)))
 		_, err = n.a.engine.Client().PostCommentRestore(t.Context(), strings.ToUpper(c.ID))
 		must(t, err)
 		left = n.items(t, owner.ID)
-		if len(left) != 1 || left[0].ID != identity || left[0].Origin.ID != "comment.reply:"+c.ID || left[0].ProducerRevision <= last {
+		if len(left) != 1 || left[0].ID != identity || left[0].Origin.ID != "comment.reply:"+c.ID || left[0].ProducerSequence <= last {
 			t.Fatalf("UUID spelling changed exact identity: %+v", left)
 		}
 	})
@@ -334,13 +334,13 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 			must(t, err)
 			return false
 		})
-		must(t, n.sink.Publish(t.Context(), []notify.Publication{publicationFrom(before[0].Input)}))
+		must(t, n.sink.Publish(t.Context(), []notify.Publication{publicationFrom(before[0].Input, before[0].ProducerSequence+1)}))
 		page, err := n.store.List(t.Context(), before[0].Recipient, notify.ListOptions{})
 		must(t, err)
 		if len(page.Items) != 0 {
 			t.Fatal("delayed publication crossed account erasure fence")
 		}
-		must(t, n.store.Apply(t.Context(), []notify.Mutation{{Input: before[0].Input, Revision: before[0].ProducerRevision + 1}}))
+		must(t, n.store.Apply(t.Context(), []notify.Mutation{{Input: before[0].Input, Sequence: before[0].ProducerSequence + 1}}))
 		if _, err := n.store.Transition(t.Context(), before[0].Recipient, before[0].ID, before[0].Revision, notify.StatusResolved); !errors.Is(err, notify.ErrRecipientErased) {
 			t.Fatalf("erased recipient's inbox still admits changes: %v", err)
 		}
@@ -409,33 +409,32 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 		}
 		notice := shown[0]
 		n.markRead(t, owner.ID, notice.ID)
-		// ContentKit's channel numbers every publication; the same state again
-		// is no change and stays read.
-		must(t, n.sink.Publish(t.Context(), []notify.Publication{publicationFrom(notice.Input)}))
+		// The same state again, at a newer sequence, is no change and stays read.
+		must(t, n.sink.Publish(t.Context(), []notify.Publication{publicationFrom(notice.Input, notice.ProducerSequence+1)}))
 		again := n.items(t, owner.ID)
 		if len(again) != 1 || again[0].ID != notice.ID || again[0].ReadAt == nil {
 			t.Fatalf("the same notice again changed it: %+v", again)
 		}
 		// An update replaces the notice in place and marks it unread again.
-		update := publicationFrom(notice.Input)
+		update := publicationFrom(notice.Input, notice.ProducerSequence+2)
 		update.Data = json.RawMessage(`{"comment_id":"` + reply.ID + `","updated":true}`)
 		must(t, n.sink.Publish(t.Context(), []notify.Publication{update}))
 		updated := n.items(t, owner.ID)
-		if len(updated) != 1 || updated[0].ID != notice.ID || updated[0].ReadAt != nil || !strings.Contains(string(updated[0].Data), `"updated"`) || updated[0].ProducerRevision <= again[0].ProducerRevision {
+		if len(updated) != 1 || updated[0].ID != notice.ID || updated[0].ReadAt != nil || !strings.Contains(string(updated[0].Data), `"updated"`) || updated[0].ProducerSequence <= again[0].ProducerSequence {
 			t.Fatalf("update did not reopen the notice in place: %+v", updated)
 		}
 		// Deleting the reply withdraws its notice as a tombstone: the update
-		// delivered late, at the version its channel numbered, stays hidden.
+		// delivered late, at its own sequence, stays hidden.
 		must(t, n.a.client(writerToken).DeleteComment(t.Context(), reply.ID))
-		must(t, n.store.Apply(t.Context(), []notify.Mutation{{Input: updated[0].Input, Revision: updated[0].ProducerRevision}}))
+		must(t, n.store.Apply(t.Context(), []notify.Mutation{{Input: updated[0].Input, Sequence: updated[0].ProducerSequence}}))
 		if got := n.items(t, owner.ID); len(got) != 0 {
 			t.Fatalf("a delayed version revived the withdrawn notice: %+v", got)
 		}
-		// Restoring the reply is a newer version: the same notice shows again, unread.
+		// Restoring the reply is a newer sequence: the same notice shows again, unread.
 		_, err := n.a.engine.Client().PostCommentRestore(t.Context(), reply.ID)
 		must(t, err)
 		restored := n.items(t, owner.ID)
-		if len(restored) != 1 || restored[0].ID != notice.ID || restored[0].ReadAt != nil || strings.Contains(string(restored[0].Data), `"updated"`) || restored[0].ProducerRevision <= updated[0].ProducerRevision {
+		if len(restored) != 1 || restored[0].ID != notice.ID || restored[0].ReadAt != nil || strings.Contains(string(restored[0].Data), `"updated"`) || restored[0].ProducerSequence <= updated[0].ProducerSequence {
 			t.Fatalf("restore did not show the notice again: %+v", restored)
 		}
 	})

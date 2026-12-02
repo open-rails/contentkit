@@ -1,4 +1,4 @@
-import { entityDisplayName } from "../../client/entity-fields.js";
+import { useEntityName } from "../../react/context.js";
 import { cn } from "cn";
 import { useId } from "react";
 import type { ContentKitUiAppearance } from "../../appearance.js";
@@ -39,6 +39,7 @@ export interface ContentFilterSettingsProps {
 
 /** Show or hide configured content for this browser or signed-in account. */
 export function ContentFilterSettings(p: ContentFilterSettingsProps) {
+  const entityDisplayName = useEntityName();
   const m = useMessages();
   const id = useId();
   const f = useContentFilters({ language: p.language, client: p.client });
