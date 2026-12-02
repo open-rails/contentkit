@@ -175,17 +175,19 @@ export function ContentKeyPicker({ onPick, exclude, client: own, onError, classN
   const { client } = useContentScope(own);
   const [text, setText] = useState("");
   const [active, setActive] = useState(0);
+  const [picked, setPicked] = useState<Card | null>(null);
   const [choices, setChoices] = useState<KeyLabel[] | null>(null);
   const act = useAction("products.save", onError);
   const request = useCallback(
     (q: TypeaheadQuery, signal: AbortSignal) => client.discovery.adminSuggestions({ q: q.q, display_language: q.display_language, include_contents: true, include_entities: false, limit: 8 }, signal),
     [client],
   );
-  const found = useTypeahead(choices ? "" : text, { request, client, limit: 8 });
+  const found = useTypeahead(picked ? "" : text, { request, client, limit: 8 });
   const results = found.contents;
-  const open = !choices && text.trim() !== "" && results.length > 0;
+  const open = !picked && text.trim() !== "" && results.length > 0;
   const reset = () => {
     setText("");
+    setPicked(null);
     setChoices(null);
     setActive(0);
   };
@@ -194,7 +196,7 @@ export function ContentKeyPicker({ onPick, exclude, client: own, onError, classN
     onPick(l);
   };
   const pick = (card: Card) => {
-    setText(card.title || card.code);
+    setPicked(card);
     void act.run(async () => {
       const content = await client.contents.get(card.id);
       const keyed = await client.products.labels({ versions: content.versions.map((v) => v.id) });
@@ -215,10 +217,11 @@ export function ContentKeyPicker({ onPick, exclude, client: own, onError, classN
         autoComplete="off"
         className="h-8"
         placeholder={t("soldIn.search")}
-        value={text}
+        value={picked ? picked.title || picked.code : text}
         disabled={act.pending}
         onChange={(e) => {
           setText(e.target.value);
+          setPicked(null);
           setChoices(null);
           setActive(0);
         }}
