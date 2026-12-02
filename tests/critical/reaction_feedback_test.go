@@ -562,7 +562,8 @@ func TestReactionFeedback(t *testing.T) {
 }
 
 // TestReactionFeedbackSampling runs an app asking half of likes and no
-// dislikes. Each signed-out browser is a person with its own reaction.
+// dislikes with nothing to hide. Each signed-out browser is a person with its
+// own reaction.
 func TestReactionFeedbackSampling(t *testing.T) {
 	half, never := 0.5, 0.0
 	w := feedbackWorld(t, func(c *discovery.FeedbackConfig) { c.Like, c.Dislike = &half, &never })
@@ -619,8 +620,27 @@ func TestReactionFeedbackDefaultRates(t *testing.T) {
 	a := w.apps[0]
 	f := newFeedbackFixture(t, w, a)
 	favorited := f.item("Default favorite", f.plain)
+	furry, gore := f.item("Hideable dislike", f.plain, f.furry), f.item("Hideable dislike the same day", f.gore)
+	furryAgain, plain := f.item("Hiding offered before", f.furry), f.item("Nothing to hide", f.plain)
 	draw := func(person uuid.UUID, id string, reaction discovery.FeedbackReaction) float64 {
 		return discoverystore.FeedbackDraw(a.cfg.Scope.AppID.String(), person.String(), id, reaction)
+	}
+	// browser is a new browser's anonymous id whose dislike draws on items
+	// all fall in [lo, hi).
+	browser := func(t *testing.T, lo, hi float64, items ...string) string {
+		t.Helper()
+		for range 1000 {
+			id := uuid.NewString()
+			person, _ := subject.Anonymous(uuid.UUID(a.cfg.Scope.AppID), id)
+			if !slices.ContainsFunc(items, func(item string) bool {
+				d := draw(person, item, discovery.FeedbackDislike)
+				return d < lo || d >= hi
+			}) {
+				return id
+			}
+		}
+		t.Fatalf("no browser drew in [%v, %v)", lo, hi)
+		return ""
 	}
 
 	t.Run("CK-J40-S11_a_fifth_of_favorites_are_asked_about", func(t *testing.T) {
@@ -649,6 +669,51 @@ func TestReactionFeedbackDefaultRates(t *testing.T) {
 			if p := f.ask(reader, favorited.ID, discovery.FeedbackFavorite); (p != nil) != (u == asked) {
 				t.Fatalf("a favorite drawing %.3f got prompt %+v", draw(accountSubject(t, u.ID), favorited.ID, discovery.FeedbackFavorite), p)
 			}
+		}
+	})
+
+	t.Run("CK-J40-S12_a_dislike_is_asked_about_when_it_can_suggest_hiding_a_tag", func(t *testing.T) {
+		// Draws of at least the former flat 0.3 on the hideable dislikes.
+		x := f.browser(browser(t, 0.3, 1, furry.ID, furryAgain.ID))
+		dislike := func(c *ck.Client, item catalog.Content) *discovery.ReactionFeedback {
+			t.Helper()
+			_, err := c.PostContentDislike(t.Context(), item.ID, ck.PostContentDislikeQuery{})
+			must(t, err)
+			return f.ask(c, item.ID, discovery.FeedbackDislike)
+		}
+		p := dislike(x, furry)
+		if p == nil || !slices.Contains(p.Reasons, discovery.ReasonNotInto) || len(p.Tags) != 1 || p.Tags[0].ID != string(f.furry.ID) || !p.Tags[0].Hideable || p.Hide != nil {
+			t.Fatalf("a dislike that can suggest hiding furry: %+v", p)
+		}
+		if p := dislike(x, gore); p != nil {
+			t.Fatalf("a second prompt the same day: %+v", p)
+		}
+		got, err := f.answer(x, furry.ID, discovery.FeedbackInput{Reason: reasonPtr(discovery.ReasonNotInto), EntityID: strPtr(string(f.furry.ID))})
+		must(t, err)
+		if got.Hide == nil || got.Hide.ID != string(f.furry.ID) {
+			t.Fatalf("not_into furry suggests hiding it: %+v", got)
+		}
+		_, err = f.answer(x, furry.ID, discovery.FeedbackInput{Hide: boolPtr(false)})
+		must(t, err)
+
+		// The next day: furry was offered hiding once, so its dislike draws at
+		// a tenth; gore never was, so it is asked about.
+		w.clock.set(w.clock.now().Add(25 * time.Hour))
+		if p := dislike(x, furryAgain); p != nil {
+			t.Fatalf("a dislike whose tag was offered hiding before: %+v", p)
+		}
+		p = f.ask(x, gore.ID, discovery.FeedbackDislike)
+		if p == nil || len(p.Tags) != 1 || p.Tags[0].ID != string(f.gore.ID) || !p.Tags[0].Hideable {
+			t.Fatalf("the next day's dislike that can suggest hiding gore: %+v", p)
+		}
+
+		// Nothing to hide: a tenth of dislikes, drawn as ever.
+		if p := dislike(f.browser(browser(t, 0.1, 0.3, plain.ID)), plain); p != nil {
+			t.Fatalf("a dislike with nothing to hide drawing over 1/10: %+v", p)
+		}
+		p = dislike(f.browser(browser(t, 0, 0.1, plain.ID)), plain)
+		if p == nil || !slices.Equal(p.Reasons, []discovery.FeedbackReason{discovery.ReasonBadArt, discovery.ReasonBadStory, discovery.ReasonMisleading, discovery.ReasonOther}) {
+			t.Fatalf("a dislike with nothing to hide drawing under 1/10: %+v", p)
 		}
 	})
 }

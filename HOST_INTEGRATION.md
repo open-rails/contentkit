@@ -772,11 +772,12 @@ interactions:
       gallery: {tags: [tag], artists: [artist], series: [series, character]}
     favorite: 0.2   # share of each reaction asked about; these are the defaults
     like: 0.2
-    dislike: 0.3
+    dislike: 0.1
+    dislike_hideable: 1   # a dislike that can suggest hiding a tag
     per_day: 1      # prompts per person in 24 hours
 ```
 
-After a reaction the client calls `POST /contents/{id}/feedback` with the reaction (`like`, `favorite` or `dislike`). It answers a prompt, recorded as offered, only when the reader holds that reaction now, the reaction is sampled (the same draw every time for one person, item and reaction), the reader has had fewer than `per_day` prompts in 24 hours and has never been asked about the item. `PATCH /contents/{id}/feedback` stores the answer:
+After a reaction the client calls `POST /contents/{id}/feedback` with the reaction (`like`, `favorite` or `dislike`). It answers a prompt, recorded as offered, only when the reader holds that reaction now, the reaction is sampled (the same draw every time for one person, item and reaction), the reader has had fewer than `per_day` prompts in 24 hours and has never been asked about the item. A dislike samples at `dislike_hideable` when one of its culprit tags is `hideable` and no earlier prompt of the reader's suggested hiding it, so readers learn they can hide what they dislike; any other dislike samples at `dislike`. `PATCH /contents/{id}/feedback` stores the answer:
 
 - like or favorite: `artwork`, `artist`, `story`, `series`, `tag` (naming one of the item's tags) or `other`; the answer's `follow_up` is following the artist or series, or browsing the tag.
 - dislike: `bad_art`, `bad_story`, `not_into` (naming one of up to three culprit tags: those the domain's content filters offer, or that the reader already dislikes), `misleading` (cover, title or tags) or `other`.

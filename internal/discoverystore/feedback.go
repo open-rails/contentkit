@@ -217,7 +217,8 @@ type feedbackRow struct {
 // content id, or none: the reader holds no such reaction now, the kind asks
 // nothing, sampling passed it over, the reader was asked about the item
 // before or had their prompts for the day. Sampling is drawn from the person,
-// item and reaction, so repeating a reaction never draws again.
+// item and reaction, so repeating a reaction never draws again. A dislike
+// that can suggest hiding a tag samples at its own rate.
 func (s *Service) OfferFeedback(ctx context.Context, actor access.Actor, anonymousID, id, version, language string, in discovery.FeedbackRequest) (discovery.FeedbackOffer, error) {
 	var none discovery.FeedbackOffer
 	switch in.Reaction {
@@ -236,15 +237,19 @@ func (s *Service) OfferFeedback(ctx context.Context, actor access.Actor, anonymo
 	if reacted, err := s.reacted(ctx, who, item.ref, in.Reaction); err != nil || !reacted {
 		return none, err
 	}
-	if FeedbackDraw(s.o.Tenant, who.id(), id, in.Reaction) >= s.o.Feedback.Rate(in.Reaction) {
-		return none, nil
-	}
-	row := feedbackRow{reaction: in.Reaction, offeredAt: s.now()}
+	hideable := false
 	if in.Reaction == discovery.FeedbackDislike {
 		if err := s.culprits(ctx, actor, who, &item); err != nil {
 			return none, err
 		}
+		if hideable, err = s.suggestsHiding(ctx, who, item.culprits); err != nil {
+			return none, err
+		}
 	}
+	if FeedbackDraw(s.o.Tenant, who.id(), id, in.Reaction) >= s.o.Feedback.Rate(in.Reaction, hideable) {
+		return none, nil
+	}
+	row := feedbackRow{reaction: in.Reaction, offeredAt: s.now()}
 	offered := false
 	err = s.feedbackTx(ctx, who, func(tx pgx.Tx) error {
 		var asked bool
@@ -582,6 +587,24 @@ func (s *Service) culprits(ctx context.Context, actor access.Actor, who feedback
 	})
 	item.culprits = out[:min(len(out), 3)]
 	return nil
+}
+
+// suggestsHiding reports whether a dislike's culprits hold a hideable tag
+// the subject was never offered hiding: no prompt of theirs suggested it.
+func (s *Service) suggestsHiding(ctx context.Context, who feedbackSubject, culprits []discovery.FeedbackEntity) (bool, error) {
+	var ids []string
+	for _, c := range culprits {
+		if c.Hideable {
+			ids = append(ids, c.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return false, nil
+	}
+	var offered int
+	err := s.o.Pool.QueryRow(ctx, `SELECT count(DISTINCT hide_entity_id) FROM `+s.t.feedback+` WHERE app_id = $1::text::uuid AND `+who.pred(2)+`
+ AND hide_entity_id = ANY($3)`, s.o.Tenant, who.id(), ids).Scan(&offered)
+	return offered < len(ids), err
 }
 
 // dislikedEntities are those of ids the subject already dislikes on other

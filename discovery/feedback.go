@@ -50,10 +50,14 @@ type FeedbackConfig struct {
 	// Kinds are the content kinds that ask, by name.
 	Kinds map[string]FeedbackKind `yaml:"kinds" json:"kinds"`
 	// Favorite, Like and Dislike are the share of each reaction that is
-	// asked about, from 0 to 1; nil is 0.2, 0.2 and 0.3.
-	Favorite *float64 `yaml:"favorite,omitempty" json:"favorite,omitempty"`
-	Like     *float64 `yaml:"like,omitempty" json:"like,omitempty"`
-	Dislike  *float64 `yaml:"dislike,omitempty" json:"dislike,omitempty"`
+	// asked about, from 0 to 1; nil is 0.2, 0.2 and 0.1. DislikeHideable
+	// replaces Dislike for a dislike that can suggest hiding a tag: one of
+	// its culprits the reader still shows and was never offered hiding; nil
+	// is 1.
+	Favorite        *float64 `yaml:"favorite,omitempty" json:"favorite,omitempty"`
+	Like            *float64 `yaml:"like,omitempty" json:"like,omitempty"`
+	Dislike         *float64 `yaml:"dislike,omitempty" json:"dislike,omitempty"`
+	DislikeHideable *float64 `yaml:"dislike_hideable,omitempty" json:"dislike_hideable,omitempty"`
 	// PerDay is how many prompts one person is offered in 24 hours, across
 	// every kind; 0 is 1.
 	PerDay int `yaml:"per_day,omitempty" json:"per_day,omitempty"`
@@ -69,8 +73,9 @@ type FeedbackKind struct {
 	Series []string `yaml:"series" json:"series"`
 }
 
-// Rate is the share of reaction asked about.
-func (c FeedbackConfig) Rate(reaction FeedbackReaction) float64 {
+// Rate is the share of reaction asked about; hideable is whether a dislike
+// can suggest hiding a tag.
+func (c FeedbackConfig) Rate(reaction FeedbackReaction, hideable bool) float64 {
 	pick := func(v *float64, def float64) float64 {
 		if v == nil {
 			return def
@@ -83,7 +88,10 @@ func (c FeedbackConfig) Rate(reaction FeedbackReaction) float64 {
 	case FeedbackLike:
 		return pick(c.Like, 0.2)
 	case FeedbackDislike:
-		return pick(c.Dislike, 0.3)
+		if hideable {
+			return pick(c.DislikeHideable, 1)
+		}
+		return pick(c.Dislike, 0.1)
 	}
 	return 0
 }
@@ -98,7 +106,7 @@ func (c FeedbackConfig) Budget() int {
 
 // Validate checks the rates and that each kind's entity kinds are its own.
 func (c FeedbackConfig) Validate(kindEntities map[string][]string) error {
-	for _, r := range []*float64{c.Favorite, c.Like, c.Dislike} {
+	for _, r := range []*float64{c.Favorite, c.Like, c.Dislike, c.DislikeHideable} {
 		if r != nil && (*r < 0 || *r > 1) {
 			return fmt.Errorf("feedback: a rate is between 0 and 1, got %v", *r)
 		}
