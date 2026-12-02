@@ -10,18 +10,20 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/open-rails/authkit/authtest"
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/discovery"
 	"github.com/open-rails/contentkit/entities"
+	"github.com/open-rails/contentkit/internal/discoverystore"
 	"github.com/open-rails/contentkit/internal/subject"
 	"github.com/open-rails/contentkit/kinds"
 )
 
 // feedbackWorld is an app whose articles carry tags, an artist and a series,
 // whose domain lets readers hide the furry and gore tags, and which asks
-// about every reaction unless a case lowers a rate.
-func feedbackWorld(t *testing.T) *world {
+// about every reaction unless rates change that.
+func feedbackWorld(t *testing.T, rates ...func(*discovery.FeedbackConfig)) *world {
 	t.Helper()
 	return newWorld(t, func(c *ck.Config) {
 		c.Interactions.Limits.Disabled = true
@@ -42,6 +44,9 @@ func feedbackWorld(t *testing.T) *world {
 		always := 1.0
 		c.Interactions.Feedback = discovery.FeedbackConfig{Kinds: map[string]discovery.FeedbackKind{"article": {Tags: []string{"tag"}, Artists: []string{"artist"}, Series: []string{"series"}}},
 			Favorite: &always, Like: &always, Dislike: &always}
+		for _, r := range rates {
+			r(&c.Interactions.Feedback)
+		}
 	})
 }
 
@@ -557,18 +562,12 @@ func TestReactionFeedback(t *testing.T) {
 }
 
 // TestReactionFeedbackSampling runs an app asking half of likes and no
-// dislikes. Each signed-out browser is a person with its own reaction.
+// dislikes with nothing to hide. Each signed-out browser is a person with its
+// own reaction.
 func TestReactionFeedbackSampling(t *testing.T) {
-	w := feedbackWorld(t)
-	a := w.apps[0]
 	half, never := 0.5, 0.0
-	a.server.Close()
-	must(t, a.engine.Close(t.Context()))
-	a.cfg.Interactions.Feedback.Like, a.cfg.Interactions.Feedback.Dislike = &half, &never
-	var err error
-	a.engine, err = ck.New(t.Context(), a.cfg, a.deps)
-	must(t, err)
-	a.server = mountEngine(t, a.engine)
+	w := feedbackWorld(t, func(c *discovery.FeedbackConfig) { c.Like, c.Dislike = &half, &never })
+	a := w.apps[0]
 	f := newFeedbackFixture(t, w, a)
 	liked, disliked := f.item("Sampled like", f.plain), f.item("Sampled dislike", f.plain)
 	react := func(b *ck.Client) {
@@ -610,6 +609,110 @@ func TestReactionFeedbackSampling(t *testing.T) {
 		}
 		if n := f.rows("reaction = 'dislike'"); n != 0 {
 			t.Fatal("a dislike prompt was stored at rate 0")
+		}
+	})
+}
+
+// TestReactionFeedbackDefaultRates runs an app on the default rates. Each
+// case picks people whose fixed draws fall where a rate decides.
+func TestReactionFeedbackDefaultRates(t *testing.T) {
+	w := feedbackWorld(t, func(c *discovery.FeedbackConfig) { c.Favorite, c.Like, c.Dislike = nil, nil, nil })
+	a := w.apps[0]
+	f := newFeedbackFixture(t, w, a)
+	favorited := f.item("Default favorite", f.plain)
+	furry, gore := f.item("Hideable dislike", f.plain, f.furry), f.item("Hideable dislike the same day", f.gore)
+	furryAgain, plain := f.item("Hiding offered before", f.furry), f.item("Nothing to hide", f.plain)
+	draw := func(person uuid.UUID, id string, reaction discovery.FeedbackReaction) float64 {
+		return discoverystore.FeedbackDraw(a.cfg.Scope.AppID.String(), person.String(), id, reaction)
+	}
+	// browser is a new browser's anonymous id whose dislike draws on items
+	// all fall in [lo, hi).
+	browser := func(t *testing.T, lo, hi float64, items ...string) string {
+		t.Helper()
+		for range 1000 {
+			id := uuid.NewString()
+			person, _ := subject.Anonymous(uuid.UUID(a.cfg.Scope.AppID), id)
+			if !slices.ContainsFunc(items, func(item string) bool {
+				d := draw(person, item, discovery.FeedbackDislike)
+				return d < lo || d >= hi
+			}) {
+				return id
+			}
+		}
+		t.Fatalf("no browser drew in [%v, %v)", lo, hi)
+		return ""
+	}
+
+	t.Run("CK-J40-S11_a_fifth_of_favorites_are_asked_about", func(t *testing.T) {
+		// One account drawing under 1/5, and one between 1/5 and the former 1/2.
+		var asked, passed *authtest.User
+		for range 100 {
+			u := authtest.NewUser(t, w.tenant[0])
+			switch d := draw(accountSubject(t, u.ID), favorited.ID, discovery.FeedbackFavorite); {
+			case d < 0.2 && asked == nil:
+				asked = &u
+			case d >= 0.2 && d < 0.5 && passed == nil:
+				passed = &u
+			}
+			if asked != nil && passed != nil {
+				break
+			}
+		}
+		if asked == nil || passed == nil {
+			t.Fatal("no two accounts drew either side of 1/5")
+		}
+		for _, u := range []*authtest.User{asked, passed} {
+			reader := a.client(authtest.SignIn(t, w.tenant[0], *u).AccessToken)
+			_, err := reader.PostContentFavorite(t.Context(), favorited.ID, ck.PostContentFavoriteQuery{})
+			must(t, err)
+			if p := f.ask(reader, favorited.ID, discovery.FeedbackFavorite); (p != nil) != (u == asked) {
+				t.Fatalf("a favorite drawing %.3f got prompt %+v", draw(accountSubject(t, u.ID), favorited.ID, discovery.FeedbackFavorite), p)
+			}
+		}
+	})
+
+	t.Run("CK-J40-S12_a_dislike_is_asked_about_when_it_can_suggest_hiding_a_tag", func(t *testing.T) {
+		// Draws of at least the former flat 0.3 on the hideable dislikes.
+		x := f.browser(browser(t, 0.3, 1, furry.ID, furryAgain.ID))
+		dislike := func(c *ck.Client, item catalog.Content) *discovery.ReactionFeedback {
+			t.Helper()
+			_, err := c.PostContentDislike(t.Context(), item.ID, ck.PostContentDislikeQuery{})
+			must(t, err)
+			return f.ask(c, item.ID, discovery.FeedbackDislike)
+		}
+		p := dislike(x, furry)
+		if p == nil || !slices.Contains(p.Reasons, discovery.ReasonNotInto) || len(p.Tags) != 1 || p.Tags[0].ID != string(f.furry.ID) || !p.Tags[0].Hideable || p.Hide != nil {
+			t.Fatalf("a dislike that can suggest hiding furry: %+v", p)
+		}
+		if p := dislike(x, gore); p != nil {
+			t.Fatalf("a second prompt the same day: %+v", p)
+		}
+		got, err := f.answer(x, furry.ID, discovery.FeedbackInput{Reason: reasonPtr(discovery.ReasonNotInto), EntityID: strPtr(string(f.furry.ID))})
+		must(t, err)
+		if got.Hide == nil || got.Hide.ID != string(f.furry.ID) {
+			t.Fatalf("not_into furry suggests hiding it: %+v", got)
+		}
+		_, err = f.answer(x, furry.ID, discovery.FeedbackInput{Hide: boolPtr(false)})
+		must(t, err)
+
+		// The next day: furry was offered hiding once, so its dislike draws at
+		// a tenth; gore never was, so it is asked about.
+		w.clock.set(w.clock.now().Add(25 * time.Hour))
+		if p := dislike(x, furryAgain); p != nil {
+			t.Fatalf("a dislike whose tag was offered hiding before: %+v", p)
+		}
+		p = f.ask(x, gore.ID, discovery.FeedbackDislike)
+		if p == nil || len(p.Tags) != 1 || p.Tags[0].ID != string(f.gore.ID) || !p.Tags[0].Hideable {
+			t.Fatalf("the next day's dislike that can suggest hiding gore: %+v", p)
+		}
+
+		// Nothing to hide: a tenth of dislikes, drawn as ever.
+		if p := dislike(f.browser(browser(t, 0.1, 0.3, plain.ID)), plain); p != nil {
+			t.Fatalf("a dislike with nothing to hide drawing over 1/10: %+v", p)
+		}
+		p = dislike(f.browser(browser(t, 0, 0.1, plain.ID)), plain)
+		if p == nil || !slices.Equal(p.Reasons, []discovery.FeedbackReason{discovery.ReasonBadArt, discovery.ReasonBadStory, discovery.ReasonMisleading, discovery.ReasonOther}) {
+			t.Fatalf("a dislike with nothing to hide drawing under 1/10: %+v", p)
 		}
 	})
 }

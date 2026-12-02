@@ -1944,7 +1944,7 @@
       "behavior": "Replay of an app's account deletion preserves the shared inbox and sibling app data",
       "status": "verified",
       "evidence": [
-        "Each app's inbox owner is its own AuthKit deployment (issuer) on the shared account store: before and after one app's deletion and recovery, each app shows exactly its own app notice and the tenant-wide one, and the sibling keeps its favorite and signal partition while the deleted account's contributions stay anonymous. The inbox is AuthKit's to erase at purge; the account's signal attribution and its avatar on the primary disappear.",
+        "Each app's deployment views the tenant's inbox (User Intelligence) on the shared database: before and after one app's deletion and recovery, each app shows exactly its own app notice and the tenant-wide one, and the sibling keeps its favorite and signal partition while the deleted account's contributions stay anonymous. The inbox is the host's to erase with the account; the account's signal attribution and its avatar on the primary disappear.",
         "Reviewed against current public behavior; exact cases passed in integrated/focused race receipts retained with this task. Full qualification still requires every selected contract and one integrated execution."
       ],
       "cases": [
@@ -2056,7 +2056,7 @@
       "behavior": "Erased recipient cannot regain receipt storage through delayed or replayed publication",
       "status": "verified",
       "evidence": [
-        "A real receipt exists before AuthKit's real purge (PurgeUsers worked by its River) and the app's anonymization. The native publisher acknowledges terminal non-delivery for both replayed and new origins; the app's inbox view stays empty, AuthKit stores no receipt and its recipient erasure fence remains.",
+        "A real receipt exists before AuthKit's real purge (PurgeUsers worked by its River), the host's inbox erasure and the app's anonymization. The native publisher acknowledges terminal non-delivery for both replayed and new origins; the app's inbox view stays empty, the inbox stores no receipt and its recipient erasure fence remains.",
         "Updated for the AuthKit-owned Publisher contract; exact focused execution and final integrated CI are required."
       ],
       "cases": [
@@ -2268,10 +2268,10 @@
     {
       "id": "CK-J25-S10",
       "journey": "CK-J25",
-      "behavior": "Injected AuthKit inbox owns native reply/like publication and exact concurrent deduplication",
+      "behavior": "Injected inbox (User Intelligence) owns native reply/like publication and exact concurrent deduplication",
       "status": "verified",
       "evidence": [
-        "Real shared account database with physically distinct AuthKit and legacy fallback inbox schemas: injected writes appear only in AuthKit; legacy store remains empty and authenticated old CK inbox route returns404. Concurrent HTTP likes deduplicate; new transitions retain distinct IDs; self/anonymous cases suppress; active edit preserves read state.",
+        "Real shared database with the host's inbox (User Intelligence) in its own schema: injected writes appear in the app's view and the account's HTTP inbox. Concurrent HTTP likes deduplicate; new transitions retain distinct IDs; self/anonymous cases suppress; active edit preserves read state.",
         "Executable mapping prepared for independent review; qualification requires this exact case to execute and pass in the strict runner on the final integrated candidate."
       ],
       "cases": [
@@ -2298,7 +2298,7 @@
       "behavior": "Comment source changes and inbox effects roll back together and account erasure wins",
       "status": "verified",
       "evidence": [
-        "Actual inbox constraints force publication/withdrawal failures and assert source rollback plus unchanged whole receipt. Real AuthKit public purge invokes required ContentKit cleanup, deletes the account and fences both delayed revisioned and legacy publications in the separately owned inbox.",
+        "Actual inbox constraints force publication/withdrawal failures and assert source rollback plus unchanged whole receipt. Real AuthKit public purge runs the host's cleanup (ContentKit's, then the inbox erasure) and deletes the account; the inbox's erasure fence drops delayed revisioned publications and direct replays.",
         "Executable mapping prepared for independent review; qualification requires this exact case to execute and pass in the strict runner on the final integrated candidate."
       ],
       "cases": [
@@ -4142,6 +4142,32 @@
       "evidence": [
         "At like 1/2 and dislike 0, 60 signed-out browsers each reacting are asked between 12 and 48 times and never about the dislike; each passed-over browser reacting and asking three more times is never asked; rows match.",
         "contentkit#300: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J40-S11",
+      "journey": "CK-J40",
+      "behavior": "By default a fifth of favorites are asked about, by each person's fixed draw",
+      "status": "verified",
+      "cases": [
+        "TestReactionFeedbackDefaultRates/CK-J40-S11_a_fifth_of_favorites_are_asked_about"
+      ],
+      "evidence": [
+        "On the default rates an account whose draw for its favorite is under 1/5 is asked; one drawing between 1/5 and 1/2, asked at the former default, is not.",
+        "Owner 2026-12-01: favorites at 0.2. Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J40-S12",
+      "journey": "CK-J40",
+      "behavior": "A dislike that can suggest hiding a tag (a culprit the filters cover, the reader still shows and was never offered hiding) is asked about at dislike_hideable, by default always; any other dislike at dislike, by default a tenth; the daily budget holds",
+      "status": "verified",
+      "cases": [
+        "TestReactionFeedbackDefaultRates/CK-J40-S12_a_dislike_is_asked_about_when_it_can_suggest_hiding_a_tag"
+      ],
+      "evidence": [
+        "On the default rates a browser drawing at least the former flat 0.3 is asked about its dislike of a gallery tagged furry, with furry hideable and no hide preselected; its second such dislike that day is not, for the budget. After a not_into furry answer suggests hiding it and is declined, its next-day dislike of another furry gallery is not asked about, while its earlier gore dislike, asked again that day, is. A dislike with no culprit drawing between 1/10 and 3/10 is not asked about; one drawing under 1/10 is, without not_into.",
+        "Owner 2026-12-01: dislike prompts mostly when a hide can be suggested. Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
       ]
     },
     {
@@ -10043,6 +10069,8 @@
         "TestReactionFeedback/CK-J40-S02_never_twice_for_one_item",
         "TestReactionFeedback/CK-J40-S03_one_prompt_a_day_across_likes_and_dislikes",
         "TestReactionFeedbackSampling/CK-J40-S10_sampling_follows_the_rates_and_never_redraws",
+        "TestReactionFeedbackDefaultRates/CK-J40-S11_a_fifth_of_favorites_are_asked_about",
+        "TestReactionFeedbackDefaultRates/CK-J40-S12_a_dislike_is_asked_about_when_it_can_suggest_hiding_a_tag",
         "TestHTTPAuthenticationMatrix/CK-API-221_POST_/v1/contents/{id}/feedback/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-221_POST_/v1/contents/{id}/feedback/revoked_session",
         "TestHTTPAuthenticationMatrix/CK-API-221_POST_/v1/contents/{id}/feedback/expired_credential",
@@ -11072,7 +11100,7 @@
         "TestAccountAnonymizationRecoveryAcrossStores/pending_identity_purge_lets_sibling_start_and_replay_finishes_it"
       ],
       "evidence": [
-        "A pending AuthKit purge does not block sibling startup; replay finishes it, repeats idempotently, erases the shared inbox and keeps contributions anonymously.",
+        "A pending AuthKit purge does not block sibling startup; replay finishes it, repeats idempotently and keeps contributions anonymously; the host's erasure leaves the shared inbox empty.",
         "Independently reviewed executable contract mapping; prior matching real-service race receipts are retained with the test rebuild. The strict gate must execute every exact case again on the combined media source before release qualification."
       ]
     },

@@ -8,7 +8,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/open-rails/authkit v1.57.0
-	github.com/open-rails/contentkit v0.145.0
+	github.com/open-rails/contentkit v0.146.0
 )
 
 require (
@@ -39,6 +39,7 @@ require (
 	github.com/nyaruka/phonenumbers v1.8.1 // indirect
 	github.com/open-rails/helpers v1.23.1 // indirect
 	github.com/open-rails/migratekit v1.13.0 // indirect
+	github.com/open-rails/user-intelligence v0.2.0 // indirect
 	github.com/oschwald/geoip2-golang v1.13.0 // indirect
 	github.com/oschwald/maxminddb-golang v1.13.0 // indirect
 	github.com/paulmach/orb v0.12.0 // indirect

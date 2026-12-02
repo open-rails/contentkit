@@ -17,8 +17,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/open-rails/authkit/auth"
-	"github.com/open-rails/authkit/notify"
 	"github.com/open-rails/authkit/userinfo"
+	"github.com/open-rails/user-intelligence/notify"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/open-rails/contentkit/access"
@@ -344,13 +344,13 @@ type Deps struct {
 	// Users is the directory (authkit/userinfo; AuthKit's ak.UserInfo()):
 	// authors' names. It must be restricted to Scope.TenantID
 	// (AuthKit's ForTenant client); it also verifies privileged avatar targets.
-	// Nil shows authors by id and refuses avatar edits. The notification
-	// publisher independently validates recipient ownership in its transaction.
+	// Nil shows authors by id and refuses avatar edits. The inbox checks
+	// notification recipients against the host's own directory.
 	Users userinfo.Lookup
-	// Notifications publishes native notices through the account inbox owner.
-	// The publisher joins each content transaction, including remote delivery
-	// obligations. Nil disables notification publication; ContentKit creates no
-	// fallback inbox, receipt tables or inbox HTTP routes.
+	// Notifications publishes native notices to the host's inbox: User
+	// Intelligence's producer for ContentKit (inbox.Inbox.Publisher, or a
+	// notify/river delivery). It joins each content transaction. Nil
+	// publishes none; ContentKit keeps no inbox, receipts or inbox routes.
 	Notifications notify.Publisher
 	// Billing is the site's OpenRails merchant (adapters/openrails.Billing
 	// over an embedded engine or the remote client): held entitlement keys

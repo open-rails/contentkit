@@ -25,20 +25,19 @@ import (
 	"github.com/open-rails/authkit"
 	"github.com/open-rails/authkit/authtest"
 	"github.com/open-rails/authkit/iam"
-	"github.com/open-rails/authkit/notify"
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/layout"
 	medias3 "github.com/open-rails/contentkit/media/s3"
 	"github.com/open-rails/contentkit/signal"
+	"github.com/open-rails/user-intelligence/notify"
 )
 
 // eraseAuthKitAccount purges id's account as a host does. AuthKit keeps every
 // live group owned (409 last_owner), so the host first hands each group the
 // account owns, such as its channels' scopes, to a steward. PurgeUsers then
-// ends the recovery window and AuthKit's own River deletes the account, its
-// inbox erased in the same transaction. ContentKit's consumer
-// (AnonymizeAccount) has not run.
+// ends the recovery window and AuthKit's own River deletes the account; the
+// host erases its inbox. ContentKit's consumer (AnonymizeAccount) has not run.
 func eraseAuthKitAccount(t *testing.T, w *world, a *application, id string) {
 	t.Helper()
 	w.startAuth(t)
@@ -72,6 +71,7 @@ func eraseAuthKitAccount(t *testing.T, w *world, a *application, id string) {
 		must(t, err)
 		return false
 	})
+	must(t, w.eraseInbox(t.Context(), id))
 }
 
 func checkAnonymizationProbe(t *testing.T, engine *ck.Engine, pending bool) {
@@ -160,8 +160,8 @@ func TestAccountAnonymizationRecoveryAcrossStores(t *testing.T) {
 	sibling.engine, err = ck.New(t.Context(), sibling.cfg, sibling.deps)
 	must(t, err)
 	sibling.server = mountEngine(t, sibling.engine)
-	// Each app's inbox owner is its own deployment: an app-visible notice shows
-	// in its app alone, a tenant-wide one in both.
+	// Each app's deployment views the tenant's inbox: an app-visible notice
+	// shows in its app alone, a tenant-wide one in both.
 	appNotice := map[*application]string{}
 	for _, target := range []struct {
 		app *application
@@ -176,7 +176,7 @@ func TestAccountAnonymizationRecoveryAcrossStores(t *testing.T) {
 	}
 	// Both apps hold appReset's activity before any erasure.
 	waitForWithin(t, 30*time.Second, func() bool { return activity(a, appReset.ID) > 0 && activity(sibling, appReset.ID) > 0 })
-	shared, err := w.tenant[0].Notifications(authkit.NotificationProducer{Name: "critical-shared", Origin: notify.OriginScope{System: "critical-shared", Scope: a.cfg.Scope.TenantID.String()}, Visibility: notify.VisibilityTenant})
+	shared, err := a.inbox.Publisher(a.inboxScope, "critical-shared")
 	must(t, err)
 	sharedNotice := uuid.NewString()
 	must(t, shared.Publish(t.Context(), []notify.Publication{{RecipientID: appReset.ID, ID: sharedNotice, Revision: 1, Kind: "tenant.shared", CreatedAt: time.Now(), Data: json.RawMessage(`{"message":"Shared account receipt"}`)}}))
@@ -249,8 +249,8 @@ func TestAccountAnonymizationRecoveryAcrossStores(t *testing.T) {
 		if !report.Complete() {
 			t.Fatal("app replay did not finish")
 		}
-		// The inbox is AuthKit's, erased by its purge: one app's erasure leaves
-		// the account's inbox, the tenant's notice and the sibling's as they were.
+		// The inbox is the host's, erased with the account: one app's erasure
+		// leaves the account's inbox, the tenant's notice and the sibling's.
 		if got := inboxOf(t, a); !slices.Equal(got, isolated(a)) {
 			t.Fatalf("app replay erased or duplicated an account receipt: %v, want %v", got, isolated(a))
 		}
@@ -347,10 +347,10 @@ CREATE CONSTRAINT TRIGGER critical_reject_anonymization AFTER INSERT OR UPDATE O
 			t.Fatal("anonymization lost a retained contribution")
 		}
 		if len(a.inboxItems(t, user.ID)) != 0 {
-			t.Fatal("AuthKit purge retained the app's private inbox")
+			t.Fatal("account erasure retained the app's private inbox")
 		}
 		if len(sibling.inboxItems(t, user.ID)) != 0 {
-			t.Fatal("AuthKit purge retained the sibling's private inbox")
+			t.Fatal("account erasure retained the sibling's private inbox")
 		}
 		for _, replay := range []func(context.Context) (signal.ErasureReport, error){a.engine.ReplayErasureFences, a.engine.ReplayAccountErasures} {
 			report, err := replay(t.Context())
@@ -503,7 +503,7 @@ CREATE CONSTRAINT TRIGGER critical_reject_anonymization AFTER INSERT OR UPDATE O
 		must(t, err)
 		sibling.server = mountEngine(lifetime, sibling.engine)
 		if len(sibling.inboxItems(t, appReset.ID)) != 0 {
-			t.Fatal("AuthKit purge retained the erased shared inbox")
+			t.Fatal("account erasure retained the erased shared inbox")
 		}
 		// The sibling holds no evidence of a purge its consumer never began:
 		// its event reader finishes it, as user.purged arrives.
