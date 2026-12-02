@@ -349,7 +349,8 @@ type Deps struct {
 	Users userinfo.Lookup
 	// Notifications publishes native notices to the host's inbox: User
 	// Intelligence's producer for ContentKit (inbox.Inbox.Publisher, or a
-	// notify/river delivery). It joins each content transaction. Nil
+	// notify/river delivery on ContentKit's database, where the host installs
+	// its notification_versions). It joins each content transaction. Nil
 	// publishes none; ContentKit keeps no inbox, receipts or inbox routes.
 	Notifications notify.Publisher
 	// Billing is the site's OpenRails merchant (adapters/openrails.Billing

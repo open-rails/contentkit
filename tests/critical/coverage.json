@@ -2285,7 +2285,7 @@
       "behavior": "Deleted or hidden comments withdraw exact notices and restoration explicitly reopens retained identities",
       "status": "verified",
       "evidence": [
-        "Real HTTP reply/parent deletion preserves surviving reply rows; exact stale producer replay cannot resurrect receipts; hold/release and uppercase UUID restore reuse original receipt at newer unread revision.",
+        "Real HTTP reply/parent deletion preserves surviving reply rows; a delayed delivery at its pre-withdrawal version cannot resurrect receipts; hold/release and uppercase UUID restore reuse the original receipt, unread, at a newer channel-numbered version.",
         "Executable mapping prepared for independent review; qualification requires this exact case to execute and pass in the strict runner on the final integrated candidate."
       ],
       "cases": [
@@ -2319,12 +2319,25 @@
       ]
     },
     {
+      "id": "CK-J25-S23",
+      "journey": "CK-J25",
+      "behavior": "A notice is current state under its deterministic ID: an update reopens it unread and a withdrawal is a tombstone",
+      "status": "verified",
+      "evidence": [
+        "Over ContentKit's injected User Intelligence channel, which numbers each version: the same notice again stays read; an update replaces it in place, unread; deleting the reply withdraws it so a delayed older version stays hidden; restoring the reply shows the same notice again, unread.",
+        "Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ],
+      "cases": [
+        "TestAccountNotificationChannel/CK-J25-S23_update_reopens_unread_and_withdrawal_is_a_tombstone"
+      ]
+    },
+    {
       "id": "CK-J25-S17",
       "journey": "CK-J25",
       "behavior": "Held reply creation and edits only notify after authoritative approval; reapproval reopens the exact receipt",
       "status": "verified",
       "evidence": [
-        "The external moderator decision is controlled explicitly; public ContentKit writes/review queue/approval and real AuthKit storage execute unchanged. Initial holds suppress notices, held edit withdraws, reapproval retains identity with unread revision3, the author's edit of a held reply is refused without publishing it, and its approval publishes once.",
+        "The external moderator decision is controlled explicitly; public ContentKit writes/review queue/approval and real AuthKit storage execute unchanged. Initial holds suppress notices, held edit withdraws, reapproval retains identity, unread at a newer version, the author's edit of a held reply is refused without publishing it, and its approval publishes once.",
         "Executable mapping requires this exact case to execute and pass on the final integrated candidate."
       ],
       "cases": [

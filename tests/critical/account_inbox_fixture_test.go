@@ -29,7 +29,7 @@ func (a *application) publishInbox(ctx context.Context, input inboxPublication) 
 	}
 	batch := make([]notify.Publication, len(input.Notifications))
 	for i, value := range input.Notifications {
-		batch[i] = notify.Publication{RecipientID: value.Recipient.ID, ID: value.Origin.ID, Revision: 1,
+		batch[i] = notify.Publication{RecipientID: value.Recipient.ID, ID: value.Origin.ID,
 			Kind: value.Kind, Data: value.Data, CreatedAt: value.CreatedAt, ActionRequested: value.ActionRequested, Severity: value.Severity}
 	}
 	if err := publisher.Publish(ctx, batch); err != nil {
@@ -151,6 +151,6 @@ func (c *accountInboxClient) mutate(ctx context.Context, id, action string, enab
 	return out, err
 }
 
-func publicationFrom(input notify.Input, revision int64) notify.Publication {
-	return notify.Publication{RecipientID: input.Recipient.ID, ID: input.Origin.ID, Revision: revision, Kind: input.Kind, Data: input.Data, CreatedAt: input.CreatedAt, ActionRequested: input.ActionRequested, Severity: input.Severity}
+func publicationFrom(input notify.Input) notify.Publication {
+	return notify.Publication{RecipientID: input.Recipient.ID, ID: input.Origin.ID, Kind: input.Kind, Data: input.Data, CreatedAt: input.CreatedAt, ActionRequested: input.ActionRequested, Severity: input.Severity}
 }

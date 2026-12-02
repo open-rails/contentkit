@@ -64,7 +64,7 @@ func TestAccountNotificationScreening(t *testing.T) {
 		_, err = admin.PostModerationResolve(t.Context(), content.KindComment, held.ID, content.ResolveInput{Decision: content.DecisionApprove, Revision: queue.Items[0].Revision})
 		must(t, err)
 		notices = n.items(t, owner.ID)
-		if len(notices) != 1 || notices[0].ID != original.ID || notices[0].ReadAt != nil || notices[0].ProducerRevision != 3 {
+		if len(notices) != 1 || notices[0].ID != original.ID || notices[0].ReadAt != nil || notices[0].ProducerRevision <= original.ProducerRevision {
 			t.Fatalf("reapproval did not reopen original unread receipt: %+v", notices)
 		}
 		second := n.reply(t, writerToken, item.ID, parent.ID, "review: second reply")
