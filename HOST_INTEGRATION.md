@@ -1743,7 +1743,7 @@ and their history snapshots commit together. Rules apply to staff content reads
 too. Management reads (`/manage`, writes, a media read's `?editor`) lift them only
 for the item's editors, and the location-rule administration routes are exempt.
 
-A rule targeting entities also covers the content they own: a channel target hides the channel's posts from covered visitors everywhere (detail, lists, feeds, search and counts), as a tag target hides tagged content.
+A rule targeting entities also covers the content they own: a channel target hides the channel's posts from covered visitors everywhere (detail, lists, feeds, search and counts), as a tag target hides tagged content. Merging an entity moves its rule targets to the survivor, recorded in each rule's history as an update by the merge's actor, and a rule saved naming a merged entity targets its survivor.
 
 Host middleware can call `block, blocked, err := ck.SiteBlock(ctx, ip, host)` to
 check whole-site rules before rendering host pages. Handle `err` as a failed

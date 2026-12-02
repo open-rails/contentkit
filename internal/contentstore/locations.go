@@ -16,6 +16,8 @@ import (
 	"github.com/open-rails/contentkit/access"
 	"github.com/open-rails/contentkit/content"
 	"github.com/open-rails/contentkit/contentref"
+	"github.com/open-rails/contentkit/internal/entitystore"
+	"github.com/open-rails/contentkit/internal/gate"
 	"github.com/open-rails/contentkit/internal/httpapi"
 	"github.com/open-rails/contentkit/internal/locationpolicy"
 	"github.com/open-rails/contentkit/kinds"
@@ -104,6 +106,16 @@ func (rt *Runtime) validateLocationRule(ctx context.Context, tx pgx.Tx, in *cont
 		}
 		if !exists {
 			return badRequest("target ids must exist in this tenant")
+		}
+	}
+	// A merged entity's content is its survivor's: target that.
+	if len(in.EntityIDs) > 0 {
+		rows, err := tx.Query(ctx, `SELECT coalesce(merged_into,id) FROM `+pgx.Identifier{rt.schema, "content_entities"}.Sanitize()+` WHERE tenant_id=$1 AND id=ANY($2::text[])`, rt.tenant, in.EntityIDs)
+		if err != nil {
+			return err
+		}
+		if in.EntityIDs, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+			return err
 		}
 	}
 	in.Note = strings.TrimSpace(in.Note)
@@ -282,6 +294,10 @@ func (rt *Runtime) saveLocationRule(ctx context.Context, by, id string, in *cont
 	if err = rt.lockErasureSubject(ctx, tx, by); err != nil {
 		return r, err
 	}
+	// Entity merges move rule targets; a save waits for one in progress.
+	if err = entitystore.LockHierarchyShared(ctx, tx, rt.schema, rt.tenant); err != nil {
+		return r, err
+	}
 	if by, err = rt.provenance(ctx, tx, by); err != nil {
 		return r, err
 	}
@@ -370,15 +386,7 @@ func (rt *Runtime) saveLocationRule(ctx context.Context, by, id string, in *cont
 	if err != nil {
 		return r, err
 	}
-	snapshot, err := json.Marshal(struct {
-		content.LocationRule
-		Targets       []content.LocationRuleTarget `json:"targets,omitempty"`
-		UpdatedByName string                       `json:"updated_by_name,omitempty"`
-	}{LocationRule: r})
-	if err != nil {
-		return r, err
-	}
-	if _, err = tx.Exec(ctx, `INSERT INTO `+rt.locationTable("rule_history")+` (tenant_id,rule_id,action,actor,snapshot) VALUES ($1,$2,$3,$4,$5::jsonb)`, rt.tenant, r.ID, action, by, snapshot); err != nil {
+	if err = rt.recordLocationHistory(ctx, tx, r, action, by); err != nil {
 		return r, err
 	}
 	if !remove {
@@ -396,6 +404,57 @@ func (rt *Runtime) saveLocationRule(ctx context.Context, by, id string, in *cont
 	}
 	return r, nil
 }
+// recordLocationHistory keeps r as action by by, in the change's transaction.
+func (rt *Runtime) recordLocationHistory(ctx context.Context, q querier, r content.LocationRule, action, by string) error {
+	snapshot, err := json.Marshal(struct {
+		content.LocationRule
+		Targets       []content.LocationRuleTarget `json:"targets,omitempty"`
+		UpdatedByName string                       `json:"updated_by_name,omitempty"`
+	}{LocationRule: r})
+	if err != nil {
+		return err
+	}
+	_, err = q.Exec(ctx, `INSERT INTO `+rt.locationTable("rule_history")+` (tenant_id,rule_id,action,actor,snapshot) VALUES ($1,$2,$3,$4,$5::jsonb)`, rt.tenant, r.ID, action, by, snapshot)
+	return err
+}
+
+// MergeLocationTargets moves the rules targeting entity from to into, which
+// now carries from's content, and records each changed rule as an update by
+// the merge's actor. It runs in the merge's transaction, whose hierarchy lock
+// rule saves wait on.
+func (rt *Runtime) MergeLocationTargets(ctx context.Context, q querier, from, into string) error {
+	targets := rt.locationTable("rule_entities")
+	rows, err := q.Query(ctx, `WITH moved AS (DELETE FROM `+targets+` WHERE tenant_id=$1 AND entity_id=$2 RETURNING rule_id),
+added AS (INSERT INTO `+targets+` (tenant_id,rule_id,entity_id) SELECT $1,rule_id,$3 FROM moved ON CONFLICT DO NOTHING)
+SELECT rule_id FROM moved ORDER BY rule_id`, rt.tenant, from, into)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	by := gate.Actor(ctx).ID
+	if err := rt.checkSubjectNotErased(ctx, q, by); errors.Is(err, ErrSubjectErased) {
+		by = ""
+	} else if err != nil {
+		return err
+	}
+	if _, err := q.Exec(ctx, `UPDATE `+rt.locationTable("rules")+` SET updated_by=$3,updated_at=now() WHERE tenant_id=$1 AND id=ANY($2)`, rt.tenant, ids, by); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		r, err := scanLocationRule(q.QueryRow(ctx, rt.locationSelect()+` WHERE r.tenant_id=$1 AND r.id=$2`, rt.tenant, id))
+		if err != nil {
+			return err
+		}
+		if err := rt.recordLocationHistory(ctx, q, r, "update", by); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (rt *Runtime) locationHistory(ctx context.Context, id string, limit, offset int) (content.LocationRuleHistoryPage, error) {
 	page := content.LocationRuleHistoryPage{Items: []content.LocationRuleHistory{}}
 	where := ` WHERE tenant_id=$1 AND ($2='' OR rule_id=$2)`

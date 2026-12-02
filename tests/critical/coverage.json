@@ -4682,6 +4682,18 @@
       ]
     },
     {
+      "id": "CK-J07-S67",
+      "journey": "CK-J07",
+      "behavior": "A tag's location rule follows the tag into a merge and covers the survivor",
+      "status": "verified",
+      "evidence": [
+        "Real memberships and a real merge: after merging a ruled tag into another, a covered visitor still gets 404 for the merged tag's article and now for the survivor's; the rule lists the survivor as its one target, its history gains an update naming it, and a save naming the merged tag stores the survivor."
+      ],
+      "cases": [
+        "TestLocationRulesFollowEntityMerges/CK-J07-S67_tag_rule_follows_merge"
+      ]
+    },
+    {
       "id": "CK-J09-S69",
       "journey": "CK-J09",
       "behavior": "The reader plan is keyed by content (its id or code): it opens the version the detail selects with the same v and language and embeds the signed read of its first page window (every rendition of the first open pages, at most 64 files), whose URLs load; an unknown v or an unpublished one gives a reader the default, an editor's draft is 202 pending, an unknown code or id is 404, and the version-keyed route is gone",

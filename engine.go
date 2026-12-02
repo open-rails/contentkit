@@ -413,6 +413,9 @@ func (e *Engine) newCatalog(ctx context.Context, deps Deps, now func() time.Time
 		EntitiesChanged: func(ctx context.Context, q entitystore.Querier, changes []entities.Change) error {
 			return e.catalog.EntitiesChanged(ctx, q, changes)
 		},
+		Merged: func(ctx context.Context, q entitystore.Querier, from, into string) error {
+			return e.content.MergeLocationTargets(ctx, q, from, into)
+		},
 		Owned: ownedContent{e},
 		Hidden: func(ctx context.Context) ([]string, error) {
 			return e.catalog.HiddenEntities(ctx, gate.Actor(ctx), gate.Domain(ctx))

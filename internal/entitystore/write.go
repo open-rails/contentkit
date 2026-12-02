@@ -218,12 +218,20 @@ func (s *Store) lockHierarchy(ctx context.Context, q Querier) error {
 // it before any content or entity lock, so a hierarchy change either sees its
 // membership or is seen by its facets.
 func (s *Store) LockHierarchyShared(ctx context.Context, q Querier) error {
-	_, err := q.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, s.hierarchyKey())
+	return LockHierarchyShared(ctx, q, s.schema, s.tenant)
+}
+
+// LockHierarchyShared is Store.LockHierarchyShared for a writer outside this
+// package that references entities of tenant in schema.
+func LockHierarchyShared(ctx context.Context, q Querier, schema, tenant string) error {
+	_, err := q.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, hierarchyKey(schema, tenant))
 	return err
 }
 
-func (s *Store) hierarchyKey() string {
-	return "contentkit:group-hierarchy:" + s.schema + ":" + s.tenant
+func (s *Store) hierarchyKey() string { return hierarchyKey(s.schema, s.tenant) }
+
+func hierarchyKey(schema, tenant string) string {
+	return "contentkit:group-hierarchy:" + schema + ":" + tenant
 }
 
 // CreateEntities creates entities with their names and text in one transaction.
