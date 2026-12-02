@@ -157,6 +157,7 @@
         "x-contentkit-module": "content",
         "x-contentkit-auth": "public",
         "x-contentkit-errors": [
+          "invalid_request",
           "not_found"
         ],
         "x-contentkit-error-sets": [
@@ -228,9 +229,10 @@
           "comment_too_long",
           "comments_closed",
           "comments_locked",
-          "forbidden",
-          "moderation_rejected",
           "duplicate_comment",
+          "forbidden",
+          "invalid_request",
+          "moderation_rejected",
           "not_found",
           "rate_limited",
           "unauthorized"
@@ -1429,6 +1431,7 @@
         "x-contentkit-module": "content",
         "x-contentkit-auth": "public",
         "x-contentkit-errors": [
+          "invalid_request",
           "not_found"
         ],
         "x-contentkit-error-sets": [
@@ -2126,6 +2129,7 @@
         "x-contentkit-auth": "user",
         "x-contentkit-errors": [
           "forbidden",
+          "invalid_request",
           "not_found",
           "rate_limited"
         ],
@@ -3989,6 +3993,7 @@
         "x-contentkit-module": "content",
         "x-contentkit-auth": "public",
         "x-contentkit-errors": [
+          "invalid_request",
           "not_found"
         ],
         "x-contentkit-error-sets": [

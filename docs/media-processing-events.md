@@ -22,7 +22,7 @@ instruction. There is no source-managed event consumer.
 
 Application facts use `Client.EventReader()` and the existing events HTTP route.
 Types are `media.processing_progressed` and `media.processing_completed`.
-Records include the item's kind and id (a content kind's item is a version, named by its id alone), current state, upload/archive/preset
+Records include the item's kind, `content_id` and, for a content kind's item (a version), `version_id`: the version's own id, with its content's read from the catalog. They also carry the current state, upload/archive/preset
 counts, failure count and playability. Completion may be ready or a settled
 failure. No frame-by-frame encoding updates or delivery credentials
 are appended. The normal media status endpoint still exposes current encoding

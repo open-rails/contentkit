@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -15,6 +16,8 @@ import (
 	"github.com/open-rails/contentkit/access"
 	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/content"
+	"github.com/open-rails/contentkit/contentref"
+	"github.com/open-rails/contentkit/importer"
 	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/versions"
 	"github.com/open-rails/openrails/billing"
@@ -215,6 +218,48 @@ func TestVersionAddressedByItsOwnID(t *testing.T) {
 		if !favorite.Favorited {
 			t.Fatal("the version's favorite was not kept")
 		}
+		standing, err := person.GetVersionCanComment(t.Context(), de.ID, ck.GetVersionCanCommentQuery{})
+		must(t, err)
+		if !standing.CanComment || standing.Count == nil || *standing.Count != 1 {
+			t.Fatalf("the version's comment standing %+v, want open with its one comment", standing)
+		}
+		disliked, err := person.PostVersionDislike(t.Context(), de.ID)
+		must(t, err)
+		if disliked.Mine != -1 {
+			t.Fatalf("dislike by version id: %+v", disliked)
+		}
+		cleared, err := person.DeleteVersionReaction(t.Context(), de.ID)
+		must(t, err)
+		if cleared.Mine != 0 {
+			t.Fatalf("clearing the version's reaction: %+v", cleared)
+		}
+		unfavorited, err := person.DeleteVersionFavorite(t.Context(), de.ID)
+		must(t, err)
+		if unfavorited.Favorited {
+			t.Fatal("the version's favorite survived its removal")
+		}
+		// A client from before versions had routes of their own is refused,
+		// never filed on the work.
+		for _, probe := range []struct{ method, path string }{
+			{http.MethodPost, "/contents/" + item.ID + "/like?version=" + de.ID},
+			{http.MethodPost, "/contents/" + item.ID + "/favorite?version=" + de.ID},
+			{http.MethodGet, "/contents/" + item.ID + "/comments?version=" + de.ID},
+		} {
+			request, err := http.NewRequestWithContext(t.Context(), probe.method, a.server.URL+"/content/v1"+probe.path, nil)
+			must(t, err)
+			presentToken(t, w.auth, request, credential)
+			response, err := http.DefaultClient.Do(request)
+			must(t, err)
+			response.Body.Close()
+			if response.StatusCode != http.StatusBadRequest {
+				t.Fatalf("%s %s answers %d, want 400", probe.method, probe.path, response.StatusCode)
+			}
+		}
+		work, err = person.GetContentReaction(t.Context(), item.ID)
+		must(t, err)
+		if work.Mine != 0 {
+			t.Fatalf("a refused version query reached the work: %+v", work)
+		}
 		// A version id is no content id: the work's routes do not find it.
 		_, err = anonymous.GetContentComments(t.Context(), de.ID, ck.GetContentCommentsQuery{})
 		requireError(t, err, 404, "not_found")
@@ -236,5 +281,35 @@ func TestVersionAddressedByItsOwnID(t *testing.T) {
 		}
 		_, err = anonymous.GetVersionReader(t.Context(), item.ID)
 		requireError(t, err, 404, "not_found")
+	})
+
+	t.Run("CK-J43-S07_a_version_never_shares_a_contents_id", func(t *testing.T) {
+		refused := func(name string, batch importer.Batch) {
+			t.Helper()
+			res, err := admin.PostImport(t.Context(), batch)
+			reason := ""
+			if err != nil {
+				reason = err.Error()
+			} else if len(res.Failed) == 1 {
+				reason = res.Failed[0].Error
+			}
+			if !strings.Contains(reason, "id") || !strings.Contains(reason, "content") {
+				t.Fatalf("%s: %+v, %v; want it refused for sharing an id", name, res, err)
+			}
+		}
+		record := func(external, id, vid string) importer.ContentRecord {
+			return importer.ContentRecord{ExternalID: external, ID: id, Kind: "gallery", State: catalog.StateDraft,
+				Versions: []importer.VersionRecord{{ExternalID: external + "/version", ID: vid, Languages: []string{"en"}, State: catalog.StateDraft,
+					Text: map[string]catalog.VersionText{"en": {Title: "Shared id"}}}}}
+		}
+		res, err := admin.PostImport(t.Context(), importer.Batch{Source: "shared-ids", Contents: []importer.ContentRecord{record("distinct", contentref.NewID(), contentref.NewID())}})
+		must(t, err)
+		if len(res.Failed) != 0 {
+			t.Fatalf("a content and version of distinct ids failed to import: %+v", res.Failed)
+		}
+		own := contentref.NewID()
+		refused("a version with its own content's id", importer.Batch{Source: "shared-ids", Contents: []importer.ContentRecord{record("own", own, own)}})
+		refused("a version with another content's id", importer.Batch{Source: "shared-ids", Contents: []importer.ContentRecord{record("other", contentref.NewID(), item.ID)}})
+		refused("a content with a version's id", importer.Batch{Source: "shared-ids", Contents: []importer.ContentRecord{record("taken", en.ID, contentref.NewID())}})
 	})
 }

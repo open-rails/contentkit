@@ -19,8 +19,8 @@ import (
 // Media connects content items to ContentKit media, built over the
 // catalog's Resolver and RefreshTx (media/versions): bind it with BindMedia
 // before serving. A content's media lives in its versions: each version's
-// item (kind, content, version) holds its cover and, in private/, its copy of
-// the body's images, which only the version's openers read.
+// item ({kind, version id}) holds its cover and, in private/, its copy of the
+// body's images, which only the version's openers read.
 type Media struct {
 	// Registry constructs media references in each kind's effective namespace.
 	// Nil retains the legacy standalone binding to the catalog key.

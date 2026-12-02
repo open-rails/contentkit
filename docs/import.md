@@ -48,6 +48,7 @@ ContentKit's tables. The body is an `importer.Batch`; its wire types are in
   the source's imports hold with their ids and `deleted`, in external id
   order, up to 10,000 a page. Send a delete for each one not deleted that the
   source no longer has.
+- A version's id never equals a content's id, its own or another's: the import refuses one that does (`invalid`), since an entitlement key names one id.
 
 ## Order and failures
 

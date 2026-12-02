@@ -619,7 +619,7 @@ func (g *pageGroups) readerProgress(t *testing.T) []string {
 		page, err := g.client.ListEvents(t.Context(), query)
 		must(t, err)
 		for _, record := range page.Events {
-			if record.ContentID != g.ref.ID {
+			if record.VersionID != g.ref.Version {
 				continue
 			}
 			var fact media.ProcessingEvent

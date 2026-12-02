@@ -355,7 +355,7 @@ func TestMediaMasters(t *testing.T) {
 		g.storage.restart(t, g.app, func(c *ck.Config, _ *worker.Config) {
 			c.Media.Kinds[0].Private[0].Image = &media.Image{Width: 40, Height: 40}
 		})
-		n, err := g.app.engine.RegenerateMedia(t.Context(), media.Regeneration{Kind: "gallery", IDs: []string{g.ref.ID}})
+		n, err := g.app.engine.RegenerateMedia(t.Context(), media.Regeneration{Kind: "gallery", IDs: []string{g.ref.Version}})
 		must(t, err)
 		if n != 1 {
 			t.Fatalf("a regeneration of one item queued %d", n)
@@ -585,7 +585,7 @@ func TestMediaMasters(t *testing.T) {
 			}
 			wc.Hooks = []media.MasterHook{hook}
 		})
-		n, err := f.app.engine.RegenerateMedia(t.Context(), media.Regeneration{Kind: "clip", IDs: []string{f.Ref.ID}})
+		n, err := f.app.engine.RegenerateMedia(t.Context(), media.Regeneration{Kind: "clip", IDs: []string{f.Ref.Version}})
 		must(t, err)
 		if n != 1 {
 			t.Fatalf("a regeneration of one clip queued %d", n)
@@ -685,7 +685,7 @@ func TestMediaMasters(t *testing.T) {
 		settleMedia(t, f.world.pool, f.app.cfg.Media.WorkerSchema)
 		settled, _, err := manifests.Get(t.Context(), cref)
 		must(t, err)
-		_, err = f.app.engine.RegenerateMedia(t.Context(), media.Regeneration{Kind: "clip", IDs: []string{f.Ref.ID}})
+		_, err = f.app.engine.RegenerateMedia(t.Context(), media.Regeneration{Kind: "clip", IDs: []string{f.Ref.Version}})
 		must(t, err)
 		settleMedia(t, f.world.pool, f.app.cfg.Media.WorkerSchema)
 		again, _, err := manifests.Get(t.Context(), cref)

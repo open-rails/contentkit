@@ -693,7 +693,7 @@ func TestMediaZipDownload(t *testing.T) {
 			must(t, err)
 			var grant versions.FileDownload
 			must(t, json.Unmarshal(reply.Body, &grant))
-			base, err := url.Parse(g.app.server.URL + "/content/v1/contents/" + g.ref.ID + "/versions/" + g.ref.Version + "/download")
+			base, err := url.Parse(g.app.server.URL + "/content/v1/versions/" + g.ref.Version + "/download")
 			must(t, err)
 			target, err := base.Parse(grant.URL)
 			must(t, err)
@@ -751,7 +751,7 @@ func TestMediaCacheRebuild(t *testing.T) {
 			t.Helper()
 			var cached string
 			must(t, g.world.pool.QueryRow(t.Context(), `SELECT rev::text||state||images::text FROM `+pgx.Identifier{g.world.schema, "content_media_items"}.Sanitize()+
-				` WHERE content_version_id=$1`, g.ref.Version).Scan(&cached))
+				` WHERE content_id=$1`, g.ref.Version).Scan(&cached))
 			v, err := getVersion(t.Context(), reader, g.ref.Version)
 			must(t, err)
 			return cached, v

@@ -77,7 +77,7 @@ func TestMediaVideoFailureRecovery(t *testing.T) {
 					t.Fatal("video worker did not reach the held output")
 				}
 				stop()
-				read, err := client.GetMedia(t.Context(), ref.Kind, ref.ID, ck.GetMediaQuery{Status: true})
+				read, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Status: true})
 				must(t, err)
 				if read.Status == nil || read.Status.State != media.StateProcessing || read.Status.FailureCount != 0 {
 					t.Fatalf("shutdown marked video failed: %+v", read.Status)

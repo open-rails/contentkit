@@ -997,6 +997,9 @@ func (s *Store) insertVersion(ctx context.Context, tx pgx.Tx, contentID, kind st
 		return "", err
 	}
 	id := contentref.NewID()
+	if err := s.refuseSharedIDs(ctx, tx, nil, []string{id}); err != nil {
+		return "", err
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO `+s.t.versions+` (tenant_id, id, content_id, position, languages, traits, label, state, publish_at, published_at, access, attributes,
  ordinal, cover,original_title,original_language)
  SELECT $1, $2, $3, coalesce((SELECT max(position) + 1 FROM `+s.t.versions+` WHERE tenant_id = $1 AND content_id = $3), 0), $4, $5, $6, $7, $8,
@@ -1177,6 +1180,27 @@ func (s *Store) OrderVersions(ctx context.Context, actor access.Actor, contentID
 		fx.events = append(fx.events, catalog.Event{Type: catalog.EventContentUpdated, Kind: got[contentID].kind, ContentID: contentID})
 		return fx, nil
 	})
+}
+
+// refuseSharedIDs refuses a version id that is a content id of the tenant,
+// and a content id that is a version id: a key names one version by its id
+// alone, so a version sharing a content's id would answer that content's
+// grants.
+func (s *Store) refuseSharedIDs(ctx context.Context, q Querier, contents, versions []string) error {
+	for _, v := range versions {
+		if slices.Contains(contents, v) {
+			return invalid("version %s has a content's id", v)
+		}
+	}
+	var shared string
+	err := q.QueryRow(ctx, `SELECT id FROM `+s.t.items+` WHERE tenant_id = $1 AND id = ANY($2::text[])
+ UNION ALL SELECT id FROM `+s.t.versions+` WHERE tenant_id = $1 AND id = ANY($3::text[]) LIMIT 1`, s.tenant, orEmpty(versions), orEmpty(contents)).Scan(&shared)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return invalid("id %s names both a content and a version", shared)
 }
 
 // versionParents reads each version's parent: a version is named by its id

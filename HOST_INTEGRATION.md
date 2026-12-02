@@ -203,12 +203,12 @@ A host mounting a module alone passes the same Auth: `content.Options.Auth`
 Hosts use the routes and `ck.Client()` (the same surface in process).
 Search, typeahead, activity and discovery run inside the engine.
 
-Ordinary content deletion always addresses versions, each by its own id: `Catalog.DeleteVersions` in
-embedded Go, `Client.DeleteVersion` remotely, or
-`DELETE /v1/versions/{id}`. Hidden single-version kinds expose their
+Ordinary content deletion always addresses versions, each by its own id:
+`Client.DeleteVersion` (in process through `Engine.Client()`, or remote), that
+is `DELETE /v1/versions/{id}`. Hidden single-version kinds expose their
 sole version in `Content.Versions` and use the same operation. Deleting the final
 undeleted version soft-deletes its parent in the same transaction. Restoring an
-edition with `PutVersions` / `PATCH /v1/versions/{id}` and `state: "published"`
+edition with `Client.PatchVersion` (`PATCH /v1/versions/{id}`) and `state: "published"`
 restores only a parent automatically deleted for having no versions, preserving
 its earlier draft or publication schedule. Moderation and owner deletion remain
 separate embedded lifecycle operations and cannot be bypassed this way. There
@@ -448,7 +448,8 @@ the target's kind from `kinds.Config` and its id: `(tenant_id, content_kind,
 content_id, content_version_id)`, a version's with its parent read from the
 catalog. A work's interactions and each version's stay apart. Routes are
 `/v1/contents/{id}/comments|like|dislike|reaction|favorite|can-comment`, the
-same under `/v1/versions/{id}/` for one version,
+same under `/v1/versions/{id}/` for one version (a content route refuses a
+`version` query with 400 `invalid_request`),
 `/v1/entities/{id}/like|dislike|reaction` (entities take reactions only), then `/comments/{cid}/...`,
 `/comments/latest`, `/comments/admin?content_kind=&author=`, `/polls...`,
 `/moderation/...`, `/comment-bans...` and `/global-comment-bans...`. A merged

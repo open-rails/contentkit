@@ -177,7 +177,7 @@ func TestMediaFailureRecovery(t *testing.T) {
 				op := stageFile(t, client, ref.Media(), "pages/one.png", imageBytes(t))
 				_, err := client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{op}})
 				must(t, err)
-				logical, err := m.registry.Ref(ref.Kind, ref.ID)
+				logical, err := m.registry.Ref(ref.Kind, ref.Version)
 				must(t, err)
 				manifests, err := mediastore.NewManifests(m.storage.store, m.registry, mediastore.ManifestOptions{})
 				must(t, err)
@@ -245,7 +245,7 @@ func TestMediaFailureRecovery(t *testing.T) {
 					// manifest: the write lands, its record does not.
 					function := pgx.Identifier{m.schema, "critical_media_settlement_refusal"}.Sanitize()
 					table := pgx.Identifier{m.schema, "content_media_items"}.Sanitize()
-					_, err := m.pool.Exec(t.Context(), "CREATE FUNCTION "+function+"() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.content_version_id='"+ref.Version+"' THEN RAISE EXCEPTION 'owned media settlement refusal'; END IF; RETURN NEW; END $$; CREATE TRIGGER critical_media_settlement_refusal BEFORE INSERT OR UPDATE ON "+table+" FOR EACH ROW EXECUTE FUNCTION "+function+"()")
+					_, err := m.pool.Exec(t.Context(), "CREATE FUNCTION "+function+"() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.content_id='"+ref.Version+"' THEN RAISE EXCEPTION 'owned media settlement refusal'; END IF; RETURN NEW; END $$; CREATE TRIGGER critical_media_settlement_refusal BEFORE INSERT OR UPDATE ON "+table+" FOR EACH ROW EXECUTE FUNCTION "+function+"()")
 					must(t, err)
 					restore = func() {
 						_, err := m.pool.Exec(context.Background(), "DROP TRIGGER IF EXISTS critical_media_settlement_refusal ON "+table+"; DROP FUNCTION IF EXISTS "+function+"()")

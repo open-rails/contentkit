@@ -140,7 +140,7 @@ func favoriteRoutes() []httpapi.Route[*favorites] {
 		out = append(out,
 			httpapi.Route[*favorites]{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/" + string(typ) + "/{id}/favorite", Resource: "favorites", Auth: httpapi.User,
 				Doc:   "Favorites " + noun + " the caller sees; favoriting again is a no-op. Answers the state with its favorite count.",
-				Query: targetQuery(typ), Responses: []httpapi.Reply{httpapi.OK(content.FavoriteState{})}, Errors: []string{content.CodeForbidden, content.CodeNotFound, content.CodeRateLimited}},
+				Query: targetQuery(typ), Responses: []httpapi.Reply{httpapi.OK(content.FavoriteState{})}, Errors: targetErrors(typ, content.CodeForbidden, content.CodeNotFound, content.CodeRateLimited)},
 				Serve: func(f *favorites) http.HandlerFunc { return f.handleSet(typ, true) }},
 			httpapi.Route[*favorites]{Spec: httpapi.Spec{Method: httpapi.DELETE, Path: "/" + string(typ) + "/{id}/favorite", Resource: "favorites", Auth: httpapi.User,
 				Doc:   "Unfavorites " + noun + ", also one no longer visible. Answers the state with its favorite count.",

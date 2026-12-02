@@ -3,6 +3,7 @@ package contentstore
 import (
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	content "github.com/open-rails/contentkit/content"
@@ -51,11 +52,25 @@ func isContent(typ content.TargetType) bool {
 // targetQuery is a target route's query parameters besides its own.
 func targetQuery(_ content.TargetType, params ...httpapi.Param) []httpapi.Param { return params }
 
+// targetErrors are a target route's error codes: a content route also refuses
+// the retired version query (invalid_request).
+func targetErrors(typ content.TargetType, codes ...string) []string {
+	if typ == content.TargetContent && !slices.Contains(codes, content.CodeInvalidRequest) {
+		codes = append(codes, content.CodeInvalidRequest)
+		slices.Sort(codes)
+	}
+	return codes
+}
+
 // target reads a route's target: the content item, version, entity or channel
 // its id names, under its kind; a version with its content, read from the
 // catalog. An unknown id is ErrNotFound.
 func (rt *Runtime) target(req *http.Request, typ content.TargetType) (contentref.ContentRef, error) {
 	id := req.PathValue("id")
+	if typ == content.TargetContent && req.URL.Query().Has("version") {
+		// A guard for clients from before versions had routes of their own.
+		return contentref.ContentRef{}, badRequest("a version is addressed by its own id: /versions/{id}/…")
+	}
 	if contentref.ValidateID(id) != nil {
 		return contentref.ContentRef{}, ErrNotFound
 	}

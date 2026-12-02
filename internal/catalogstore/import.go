@@ -141,6 +141,9 @@ func (s *Store) Import(ctx context.Context, tx pgx.Tx, in []catalog.ImportConten
 			vids = append(vids, v.ID)
 		}
 	}
+	if err := s.refuseSharedIDs(ctx, tx, ids, vids); err != nil {
+		return err
+	}
 	var accounts []string
 	for _, c := range in {
 		for _, cr := range c.Creators {

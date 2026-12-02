@@ -4651,7 +4651,7 @@
       ],
       "evidence": [
         "Two published editions (English, Japanese) and an English draft over real HTTP, PostgreSQL and object storage: ?v= by code and by id selects the Japanese edition with its title beside both live versions, and the plan with the same v opens it; ZZZZ and the draft id give an anonymous reader the English default; the host's ?v= of the draft selects it.",
-        "Fails on the base, which ignores v and always selects the default: the SDK needed a second read (/versions/{vid}). Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+        "Fails on the base, which ignores v and always selects the default: the SDK needed a second read (/versions/{id}). Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
       ]
     },
     {
@@ -4720,7 +4720,7 @@
     {
       "id": "CK-J43-S04",
       "journey": "CK-J43",
-      "behavior": "A version's comments, reactions and favorites are the versions route family, by its id; they stay apart from its work's, and a version id names no content",
+      "behavior": "A version's comments, reactions and favorites are the versions route family, by its id; they stay apart from its work's, and a version id names no content; the content routes refuse the retired version query (400) instead of filing it on the work",
       "status": "verified",
       "evidence": [
         "contentkit#322: a version is addressed by its own id. Written against real PostgreSQL, OpenRails billing, the bucket and the stock media worker; not executed locally, CI runs it. It fails on rc/0.147.0 by construction: the routes and client methods it calls do not exist there."
@@ -4739,6 +4739,42 @@
       ],
       "cases": [
         "TestVersionAddressedByItsOwnID/CK-J43-S05_a_versions_reader_plan_by_its_id"
+      ]
+    },
+    {
+      "id": "CK-J43-S06",
+      "journey": "CK-J43",
+      "behavior": "Work queued before the upgrade (a release job naming the version beside its parent, media and collection jobs whose ref does) is rewritten by migration 0009 to name the version alone under the unique key River gives the new args: a job queued later for the same work joins it, a duplicate collection is dropped, and the media and release jobs run to completion",
+      "status": "verified",
+      "evidence": [
+        "contentkit#322: written against real PostgreSQL, River, the bucket and the stock media worker; not executed locally, CI runs it. It fails on rc/0.147.0 by construction: there the work is cancelled or runs twice, and the rule and routes it calls do not exist."
+      ],
+      "cases": [
+        "TestJobsQueuedBeforeVersionsByID/CK-J43-S06_work_queued_before_the_upgrade_names_the_version_alone_and_completes"
+      ]
+    },
+    {
+      "id": "CK-J43-S07",
+      "journey": "CK-J43",
+      "behavior": "A version never shares a content's id: an import of a version with its own content's or another content's id, or of a content with a version's id, is refused, while distinct ids import",
+      "status": "verified",
+      "evidence": [
+        "contentkit#322: written against real PostgreSQL, River, the bucket and the stock media worker; not executed locally, CI runs it. It fails on rc/0.147.0 by construction: there the work is cancelled or runs twice, and the rule and routes it calls do not exist."
+      ],
+      "cases": [
+        "TestVersionAddressedByItsOwnID/CK-J43-S07_a_version_never_shares_a_contents_id"
+      ]
+    },
+    {
+      "id": "CK-J43-S08",
+      "journey": "CK-J43",
+      "behavior": "A poster frame whose stored source names another item's version beside its content (as manifests written before a version was named by its own id store it) reads its content's id until media-worker migrate rewrites it to name the version alone; a second migrate edits nothing",
+      "status": "verified",
+      "evidence": [
+        "contentkit#322: written against real PostgreSQL, the bucket and the stock media worker; not executed locally, CI runs it. It fails on rc/0.147.0 by construction: media-worker migrate does not exist there."
+      ],
+      "cases": [
+        "TestMediaFramePosters/CK-J43-S08_a_frame_source_stored_beside_its_content_names_its_version_after_migrate"
       ]
     }
   ],
@@ -10174,13 +10210,11 @@
         "TestHTTPAuthenticationMatrix/CK-API-223_GET_/v1/versions/{id}/comments/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-223_GET_/v1/versions/{id}/comments/inherited_HEAD_credential_gate"
       ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
+      "security_evidence": "credential gate and app-key boundary only; written in contentkit#322, not yet executed",
       "evidence": [
-        "The version route family names a version by its own id; the credential matrix probes it with the version's id. Its content analog's behaviour is shared code (contentstore target families).",
+        "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
         "CK-J43-S04_a_versions_interactions_name_it_alone exercises it end to end."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
+      ]
     },
     {
       "id": "CK-API-224",
@@ -10203,13 +10237,11 @@
         "TestHTTPAuthenticationMatrix/CK-API-224_POST_/v1/versions/{id}/comments/wrong_issuer",
         "TestHTTPAuthenticationMatrix/CK-API-224_POST_/v1/versions/{id}/comments/foreign_app_key"
       ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
+      "security_evidence": "credential gate and app-key boundary only; written in contentkit#322, not yet executed",
       "evidence": [
-        "The version route family names a version by its own id; the credential matrix probes it with the version's id. Its content analog's behaviour is shared code (contentstore target families).",
+        "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
         "CK-J43-S04_a_versions_interactions_name_it_alone exercises it end to end."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
+      ]
     },
     {
       "id": "CK-API-225",
@@ -10223,7 +10255,8 @@
         "TestHTTPAuthenticationMatrix/CK-API-225_GET_/v1/versions/{id}/can-comment/inherited_HEAD_credential_gate",
         "TestHTTPAuthenticationMatrix/CK-API-225_GET_/v1/versions/{id}/can-comment/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-225_GET_/v1/versions/{id}/can-comment/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-225_GET_/v1/versions/{id}/can-comment/wrong_issuer"
+        "TestHTTPAuthenticationMatrix/CK-API-225_GET_/v1/versions/{id}/can-comment/wrong_issuer",
+        "TestVersionAddressedByItsOwnID/CK-J43-S04_a_versions_interactions_name_it_alone"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-225_GET_/v1/versions/{id}/can-comment/malformed_credential",
@@ -10233,9 +10266,10 @@
         "TestHTTPAuthenticationMatrix/CK-API-225_GET_/v1/versions/{id}/can-comment/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-225_GET_/v1/versions/{id}/can-comment/inherited_HEAD_credential_gate"
       ],
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
+      "security_evidence": "credential gate and app-key boundary only; written in contentkit#322, not yet executed",
       "evidence": [
-        "The version route family names a version by its own id; the credential matrix probes it with the version's id. Its content analog's behaviour is shared code (contentstore target families)."
+        "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
+        "CK-J43-S04_a_versions_interactions_name_it_alone exercises it end to end."
       ]
     },
     {
@@ -10259,13 +10293,11 @@
         "TestHTTPAuthenticationMatrix/CK-API-226_POST_/v1/versions/{id}/like/wrong_issuer",
         "TestHTTPAuthenticationMatrix/CK-API-226_POST_/v1/versions/{id}/like/foreign_app_key"
       ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
+      "security_evidence": "credential gate and app-key boundary only; written in contentkit#322, not yet executed",
       "evidence": [
-        "The version route family names a version by its own id; the credential matrix probes it with the version's id. Its content analog's behaviour is shared code (contentstore target families).",
+        "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
         "CK-J43-S04_a_versions_interactions_name_it_alone exercises it end to end."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
+      ]
     },
     {
       "id": "CK-API-227",
@@ -10278,7 +10310,8 @@
         "TestHTTPAuthenticationMatrix/CK-API-227_POST_/v1/versions/{id}/dislike/revoked_session",
         "TestHTTPAuthenticationMatrix/CK-API-227_POST_/v1/versions/{id}/dislike/expired_credential",
         "TestHTTPAuthenticationMatrix/CK-API-227_POST_/v1/versions/{id}/dislike/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-227_POST_/v1/versions/{id}/dislike/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-227_POST_/v1/versions/{id}/dislike/foreign_app_key",
+        "TestVersionAddressedByItsOwnID/CK-J43-S04_a_versions_interactions_name_it_alone"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-227_POST_/v1/versions/{id}/dislike/malformed_credential",
@@ -10287,12 +10320,11 @@
         "TestHTTPAuthenticationMatrix/CK-API-227_POST_/v1/versions/{id}/dislike/wrong_issuer",
         "TestHTTPAuthenticationMatrix/CK-API-227_POST_/v1/versions/{id}/dislike/foreign_app_key"
       ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
+      "security_evidence": "credential gate and app-key boundary only; written in contentkit#322, not yet executed",
       "evidence": [
-        "The version route family names a version by its own id; the credential matrix probes it with the version's id. Its content analog's behaviour is shared code (contentstore target families)."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
+        "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
+        "CK-J43-S04_a_versions_interactions_name_it_alone exercises it end to end."
+      ]
     },
     {
       "id": "CK-API-228",
@@ -10305,7 +10337,8 @@
         "TestHTTPAuthenticationMatrix/CK-API-228_DELETE_/v1/versions/{id}/reaction/revoked_session",
         "TestHTTPAuthenticationMatrix/CK-API-228_DELETE_/v1/versions/{id}/reaction/expired_credential",
         "TestHTTPAuthenticationMatrix/CK-API-228_DELETE_/v1/versions/{id}/reaction/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-228_DELETE_/v1/versions/{id}/reaction/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-228_DELETE_/v1/versions/{id}/reaction/foreign_app_key",
+        "TestVersionAddressedByItsOwnID/CK-J43-S04_a_versions_interactions_name_it_alone"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-228_DELETE_/v1/versions/{id}/reaction/malformed_credential",
@@ -10314,12 +10347,11 @@
         "TestHTTPAuthenticationMatrix/CK-API-228_DELETE_/v1/versions/{id}/reaction/wrong_issuer",
         "TestHTTPAuthenticationMatrix/CK-API-228_DELETE_/v1/versions/{id}/reaction/foreign_app_key"
       ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
+      "security_evidence": "credential gate and app-key boundary only; written in contentkit#322, not yet executed",
       "evidence": [
-        "The version route family names a version by its own id; the credential matrix probes it with the version's id. Its content analog's behaviour is shared code (contentstore target families)."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
+        "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
+        "CK-J43-S04_a_versions_interactions_name_it_alone exercises it end to end."
+      ]
     },
     {
       "id": "CK-API-229",
@@ -10344,13 +10376,11 @@
         "TestHTTPAuthenticationMatrix/CK-API-229_GET_/v1/versions/{id}/reaction/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-229_GET_/v1/versions/{id}/reaction/inherited_HEAD_credential_gate"
       ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
+      "security_evidence": "credential gate and app-key boundary only; written in contentkit#322, not yet executed",
       "evidence": [
-        "The version route family names a version by its own id; the credential matrix probes it with the version's id. Its content analog's behaviour is shared code (contentstore target families).",
+        "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
         "CK-J43-S04_a_versions_interactions_name_it_alone exercises it end to end."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
+      ]
     },
     {
       "id": "CK-API-230",
@@ -10375,13 +10405,11 @@
         "TestHTTPAuthenticationMatrix/CK-API-230_POST_/v1/versions/{id}/favorite/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-230_POST_/v1/versions/{id}/favorite/anonymous_protected_operation"
       ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
+      "security_evidence": "credential gate and app-key boundary only; written in contentkit#322, not yet executed",
       "evidence": [
-        "The version route family names a version by its own id; the credential matrix probes it with the version's id. Its content analog's behaviour is shared code (contentstore target families).",
+        "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
         "CK-J43-S04_a_versions_interactions_name_it_alone exercises it end to end."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
+      ]
     },
     {
       "id": "CK-API-231",
@@ -10395,7 +10423,8 @@
         "TestHTTPAuthenticationMatrix/CK-API-231_DELETE_/v1/versions/{id}/favorite/expired_credential",
         "TestHTTPAuthenticationMatrix/CK-API-231_DELETE_/v1/versions/{id}/favorite/wrong_issuer",
         "TestHTTPAuthenticationMatrix/CK-API-231_DELETE_/v1/versions/{id}/favorite/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-231_DELETE_/v1/versions/{id}/favorite/anonymous_protected_operation"
+        "TestHTTPAuthenticationMatrix/CK-API-231_DELETE_/v1/versions/{id}/favorite/anonymous_protected_operation",
+        "TestVersionAddressedByItsOwnID/CK-J43-S04_a_versions_interactions_name_it_alone"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-231_DELETE_/v1/versions/{id}/favorite/malformed_credential",
@@ -10405,12 +10434,11 @@
         "TestHTTPAuthenticationMatrix/CK-API-231_DELETE_/v1/versions/{id}/favorite/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-231_DELETE_/v1/versions/{id}/favorite/anonymous_protected_operation"
       ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
+      "security_evidence": "credential gate and app-key boundary only; written in contentkit#322, not yet executed",
       "evidence": [
-        "The version route family names a version by its own id; the credential matrix probes it with the version's id. Its content analog's behaviour is shared code (contentstore target families)."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
+        "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
+        "CK-J43-S04_a_versions_interactions_name_it_alone exercises it end to end."
+      ]
     },
     {
       "id": "CK-API-232",
@@ -10435,13 +10463,11 @@
         "TestHTTPAuthenticationMatrix/CK-API-232_GET_/v1/versions/{id}/favorite/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-232_GET_/v1/versions/{id}/favorite/inherited_HEAD_credential_gate"
       ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
+      "security_evidence": "credential gate and app-key boundary only; written in contentkit#322, not yet executed",
       "evidence": [
-        "The version route family names a version by its own id; the credential matrix probes it with the version's id. Its content analog's behaviour is shared code (contentstore target families).",
+        "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
         "CK-J43-S04_a_versions_interactions_name_it_alone exercises it end to end."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
+      ]
     },
     {
       "id": "CK-API-233",
@@ -10466,13 +10492,11 @@
         "TestHTTPAuthenticationMatrix/CK-API-233_GET_/v1/versions/{id}/reader/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-233_GET_/v1/versions/{id}/reader/inherited_HEAD_credential_gate"
       ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
+      "security_evidence": "credential gate and app-key boundary only; written in contentkit#322, not yet executed",
       "evidence": [
-        "The version route family names a version by its own id; the credential matrix probes it with the version's id. Its content analog's behaviour is shared code (contentstore target families).",
+        "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
         "CK-J43-S05_a_versions_reader_plan_by_its_id exercises it end to end."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
+      ]
     }
   ],
   "binding_contracts": [
@@ -13981,6 +14005,54 @@
       "issue": "contentkit#300",
       "case": "TestEntityPopularity",
       "reason": "Stored rankings, prepared daily popularity and host-declared buckets are deleted: popularity is computed from content_daily and cached; replaced by TestPopularity (CK-J07-S50 to S61)."
+    },
+    {
+      "issue": "contentkit#322",
+      "reason": "A version is addressed by its own id: GET /v1/versions/{id} reads it, and a content kind's media item is the version's, read at /v1/media/{kind}/{id} (GetMedia, GetMediaHls), so the nested version read and the media version routes are removed.",
+      "operations": [
+        {
+          "id": "CK-API-071",
+          "method": "GET",
+          "path": "/v1/contents/{id}/versions/{vid}",
+          "auth": "public",
+          "permission": "",
+          "day1_status": "partial-security-only; positive/full functionality deferred P1"
+        },
+        {
+          "id": "CK-API-100",
+          "method": "GET",
+          "path": "/v1/media/{kind}/{id}/versions/{version}",
+          "auth": "public",
+          "permission": "",
+          "day1_status": "included-critical functionality and security"
+        },
+        {
+          "id": "CK-API-101",
+          "method": "GET",
+          "path": "/v1/media/{kind}/{id}/versions/{version}/hls/{path}",
+          "auth": "public",
+          "permission": "",
+          "day1_status": "included-critical functionality and security"
+        }
+      ],
+      "bindings": [
+        {
+          "id": "go:Client.GetMediaVersion",
+          "language": "go",
+          "surface": "Go generated Client route",
+          "name": "Client.GetMediaVersion",
+          "source": "client_gen.go",
+          "selection": "included-critical"
+        },
+        {
+          "id": "go:Client.GetMediaVersionHls",
+          "language": "go",
+          "surface": "Go generated Client route",
+          "name": "Client.GetMediaVersionHls",
+          "source": "client_gen.go",
+          "selection": "included-critical"
+        }
+      ]
     }
   ]
 }

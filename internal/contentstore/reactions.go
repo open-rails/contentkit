@@ -256,7 +256,7 @@ func reactionRoutes() []httpapi.Route[*reactions] {
 			reaction(typ, httpapi.DELETE, "reaction", "Clears the caller's reaction to "+noun+".", 0),
 			httpapi.Route[*reactions]{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/" + string(typ) + "/{id}/reaction", Resource: "reactions", Auth: httpapi.Public,
 				Doc: "The like and dislike counts of " + noun + lockedNote(typ, "them") + " and the caller's own reaction.", Query: targetQuery(typ),
-				Responses: []httpapi.Reply{httpapi.OK(content.ReactionCounts{})}, Errors: []string{content.CodeNotFound}},
+				Responses: []httpapi.Reply{httpapi.OK(content.ReactionCounts{})}, Errors: targetErrors(typ, content.CodeNotFound)},
 				Serve: func(r *reactions) http.HandlerFunc { return r.rt.targetHandler(typ, r.handleGet) }})
 	}
 	return out

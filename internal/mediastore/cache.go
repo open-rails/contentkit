@@ -135,12 +135,8 @@ func (c *PGCache) Record(ctx context.Context, item Item, m *Manifest, etag strin
 	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
-	fact := media.ProcessingEvent{Kind: ref.ContentKind, ID: ref.ContentID, State: status.State,
+	fact := media.ProcessingEvent{Kind: ref.ContentKind, ContentID: ref.ContentID, State: status.State,
 		Uploads: status.Uploads, Archives: status.Archives, Presets: status.Presets, FailureCount: status.FailureCount}
-	statusJSON, err := json.Marshal(fact)
-	if err != nil {
-		return err
-	}
 	var advanced bool
 	err = pgx.BeginFunc(ctx, c.pool, func(tx pgx.Tx) error {
 		if c.o.Lock != nil && !defaults {
@@ -148,8 +144,20 @@ func (c *PGCache) Record(ctx context.Context, item Item, m *Manifest, etag strin
 				return err
 			}
 		}
+		fact := fact
+		if k.Versions && !defaults {
+			parent, err := c.versionParent(ctx, tx, ref)
+			if err != nil {
+				return err
+			}
+			fact.ContentID, fact.VersionID = parent, ref.ContentID
+		}
+		statusJSON, err := json.Marshal(fact)
+		if err != nil {
+			return err
+		}
 		var prev []byte
-		err := tx.QueryRow(ctx, `SELECT status FROM `+c.table+` WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3 FOR UPDATE`,
+		err = tx.QueryRow(ctx, `SELECT status FROM `+c.table+` WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3 FOR UPDATE`,
 			ref.TenantID, ref.ContentKind, ref.ContentID).Scan(&prev)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
@@ -217,6 +225,21 @@ func (c *PGCache) appendProcessing(ctx context.Context, tx pgx.Tx, ref contentre
 	}
 	return log.AppendTx(ctx, tx, eventlog.Event{ID: id, Source: "contentkit", Scope: scope, Type: eventType, Version: 1, OccurredAt: time.Now().UTC(),
 		Subject: eventlog.Subject{Type: ref.ContentKind, ID: ref.ContentID}, Data: payload})
+}
+
+// versionParent is the content of the version ref names, read from the
+// catalog; "" once the catalog no longer has it.
+func (c *PGCache) versionParent(ctx context.Context, tx pgx.Tx, ref contentref.ContentRef) (string, error) {
+	catalog, err := processingEventScope(ctx, tx, c.schema, ref.TenantID)
+	if err != nil {
+		return "", err
+	}
+	var parent string
+	err = tx.QueryRow(ctx, `SELECT content_id FROM `+pgx.Identifier{c.schema, "content_versions"}.Sanitize()+` WHERE tenant_id=$1 AND id=$2`, catalog, ref.ContentID).Scan(&parent)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return parent, err
 }
 
 func processingEventScope(ctx context.Context, tx pgx.Tx, schema, namespace string) (string, error) {

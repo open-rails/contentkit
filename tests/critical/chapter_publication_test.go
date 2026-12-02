@@ -383,7 +383,7 @@ func (g *hiddenStartGallery) archive(t *testing.T) []string {
 		must(t, err)
 		return reply.Status != http.StatusAccepted && reply.Decode(&grant) == nil && grant.URL != ""
 	})
-	base, err := url.Parse(g.a.server.URL + "/content/v1/contents/" + g.ref.ID + "/versions/" + g.ref.Version + "/download")
+	base, err := url.Parse(g.a.server.URL + "/content/v1/versions/" + g.ref.Version + "/download")
 	must(t, err)
 	relative, err := url.Parse(grant.URL)
 	must(t, err)

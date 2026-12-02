@@ -2,8 +2,10 @@ package critical_test
 
 import (
 	"bytes"
+	"compress/gzip"
 	"image"
 	"image/png"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -19,6 +21,7 @@ import (
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/media"
+	"github.com/open-rails/contentkit/media/worker"
 )
 
 // withPosters gives the tiny video kinds a poster upload grabbed from their
@@ -74,6 +77,7 @@ func TestMediaFramePosters(t *testing.T) {
 	}
 	from := &media.CopyFrom{ID: f.Ref.Version, Path: "source.mp4"}
 	var grabbedOf string
+	var crossItem versionRef
 
 	t.Run("own_video", func(t *testing.T) {
 		// 1.625 s falls inside frame 19 (1.583-1.667 s): that frame, not the next.
@@ -88,6 +92,7 @@ func TestMediaFramePosters(t *testing.T) {
 
 	t.Run("another_items_video", func(t *testing.T) {
 		dest := newClip(t, admin, "Poster from another clip")
+		crossItem = dest
 		crop := &media.Edit{Crop: &media.Crop{X: 64, Y: 0, W: 128, H: 144}}
 		must(t, commit(admin, dest.Media(), media.Op{Op: media.OpFrame, Path: "poster", T: seconds(0.5), Edit: crop, From: from}))
 		poster := awaitPoster(t, admin, dest.Media())
@@ -168,6 +173,59 @@ func TestMediaFramePosters(t *testing.T) {
 		}
 	})
 
+	t.Run("CK-J43-S08_a_frame_source_stored_beside_its_content_names_its_version_after_migrate", func(t *testing.T) {
+		if crossItem.Version == "" {
+			t.Fatal("no cross-item poster: another_items_video failed")
+		}
+		// Store the poster's manifest as a release before a version was named
+		// by its own id wrote it: the source's content beside its version.
+		key := galleryManifestKey(t, f.app, crossItem.Media())
+		body, obj, err := f.storage.store.Get(t.Context(), key, media.GetOptions{})
+		must(t, err)
+		packed, err := io.ReadAll(body)
+		body.Close()
+		must(t, err)
+		zr, err := gzip.NewReader(bytes.NewReader(packed))
+		must(t, err)
+		raw, err := io.ReadAll(zr)
+		must(t, err)
+		current := []byte(`"from":{"kind":"clip","id":"` + f.Ref.Version + `"`)
+		if !bytes.Contains(raw, current) {
+			t.Fatalf("the poster's manifest names no source %s: %s", f.Ref.Version, raw)
+		}
+		raw = bytes.Replace(raw, current, []byte(`"from":{"kind":"clip","id":"`+f.Ref.ID+`","version":"`+f.Ref.Version+`"`), 1)
+		var out bytes.Buffer
+		zw := gzip.NewWriter(&out)
+		_, err = zw.Write(raw)
+		must(t, err)
+		must(t, zw.Close())
+		_, err = f.storage.store.Put(t.Context(), key, bytes.NewReader(out.Bytes()), int64(out.Len()), media.PutOptions{ContentType: "application/gzip", CacheControl: "no-store", IfMatch: obj.ETag})
+		must(t, err)
+		source := func() string {
+			t.Helper()
+			for _, file := range editorRead(t, admin, crossItem.Media()).Files {
+				if file.Path == "poster.png" && file.Frame != nil && file.Frame.From != nil {
+					return file.Frame.From.ID
+				}
+			}
+			t.Fatal("the poster lost its frame provenance")
+			return ""
+		}
+		if got := source(); got != f.Ref.ID {
+			t.Fatalf("the stored old form reads as source %s, want its content %s", got, f.Ref.ID)
+		}
+		n, err := worker.Migrate(t.Context(), f.worker)
+		must(t, err)
+		if n < 1 {
+			t.Fatalf("migrate edited %d manifests", n)
+		}
+		if got := source(); got != f.Ref.Version {
+			t.Fatalf("after migrate the poster's source is %s, want the version %s", got, f.Ref.Version)
+		}
+		if again, err := worker.Migrate(t.Context(), f.worker); err != nil || again != 0 {
+			t.Fatalf("a second migrate edited %d manifests (%v)", again, err)
+		}
+	})
 }
 
 // sourceFrame decodes frame n of a tiny fixture's 12 fps source.
