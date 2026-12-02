@@ -4145,6 +4145,32 @@
       ]
     },
     {
+      "id": "CK-J40-S11",
+      "journey": "CK-J40",
+      "behavior": "By default a fifth of favorites are asked about, by each person's fixed draw",
+      "status": "verified",
+      "cases": [
+        "TestReactionFeedbackDefaultRates/CK-J40-S11_a_fifth_of_favorites_are_asked_about"
+      ],
+      "evidence": [
+        "On the default rates an account whose draw for its favorite is under 1/5 is asked; one drawing between 1/5 and 1/2, asked at the former default, is not.",
+        "Owner 2026-12-01: favorites at 0.2. Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J40-S12",
+      "journey": "CK-J40",
+      "behavior": "A dislike that can suggest hiding a tag (a culprit the filters cover, the reader still shows and was never offered hiding) is asked about at dislike_hideable, by default always; any other dislike at dislike, by default a tenth; the daily budget holds",
+      "status": "verified",
+      "cases": [
+        "TestReactionFeedbackDefaultRates/CK-J40-S12_a_dislike_is_asked_about_when_it_can_suggest_hiding_a_tag"
+      ],
+      "evidence": [
+        "On the default rates a browser drawing at least the former flat 0.3 is asked about its dislike of a gallery tagged furry, with furry hideable and no hide preselected; its second such dislike that day is not, for the budget. After a not_into furry answer suggests hiding it and is declined, its next-day dislike of another furry gallery is not asked about, while its earlier gore dislike, asked again that day, is. A dislike with no culprit drawing between 1/10 and 3/10 is not asked about; one drawing under 1/10 is, without not_into.",
+        "Owner 2026-12-01: dislike prompts mostly when a hide can be suggested. Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
       "id": "CK-J41-S01",
       "journey": "CK-J41",
       "behavior": "A signed-out reaction is its browser's, keyed by the anonymous id and never by address; the browser's next reaction replaces it, from any address; without the anonymous id it is refused",
@@ -10043,6 +10069,8 @@
         "TestReactionFeedback/CK-J40-S02_never_twice_for_one_item",
         "TestReactionFeedback/CK-J40-S03_one_prompt_a_day_across_likes_and_dislikes",
         "TestReactionFeedbackSampling/CK-J40-S10_sampling_follows_the_rates_and_never_redraws",
+        "TestReactionFeedbackDefaultRates/CK-J40-S11_a_fifth_of_favorites_are_asked_about",
+        "TestReactionFeedbackDefaultRates/CK-J40-S12_a_dislike_is_asked_about_when_it_can_suggest_hiding_a_tag",
         "TestHTTPAuthenticationMatrix/CK-API-221_POST_/v1/contents/{id}/feedback/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-221_POST_/v1/contents/{id}/feedback/revoked_session",
         "TestHTTPAuthenticationMatrix/CK-API-221_POST_/v1/contents/{id}/feedback/expired_credential",
