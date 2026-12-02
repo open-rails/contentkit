@@ -4816,7 +4816,7 @@
       "id": "CK-API-007",
       "method": "GET",
       "path": "/v1/comments/latest",
-      "selection": "partial-security-only; positive/full functionality deferred P1",
+      "selection": "included-critical functionality and security",
       "status": "verified",
       "cases": [
         "TestHTTPAuthenticationMatrix/CK-API-007_GET_/v1/comments/latest/malformed_credential",
@@ -4824,7 +4824,8 @@
         "TestHTTPAuthenticationMatrix/CK-API-007_GET_/v1/comments/latest/expired_credential",
         "TestHTTPAuthenticationMatrix/CK-API-007_GET_/v1/comments/latest/wrong_issuer",
         "TestHTTPAuthenticationMatrix/CK-API-007_GET_/v1/comments/latest/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-007_GET_/v1/comments/latest/inherited_HEAD_credential_gate"
+        "TestHTTPAuthenticationMatrix/CK-API-007_GET_/v1/comments/latest/inherited_HEAD_credential_gate",
+        "TestLatestCommentsContinuation/CK-J20-S13_a_hidden_page_continues_to_later_visible_comments"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-007_GET_/v1/comments/latest/malformed_credential",
@@ -5951,7 +5952,8 @@
         "TestHTTPAuthenticationMatrix/CK-API-049_GET_/v1/global-comment-bans/{user}/revoked_session",
         "TestHTTPAuthenticationMatrix/CK-API-049_GET_/v1/global-comment-bans/{user}/wrong_issuer",
         "TestCommentBansByPermission/CK-J20-S11_host_and_application_manage_global_bans",
-        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission"
+        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission",
+        "TestImportedCommentBanStart/CK-J27-S21_an_imported_ban_of_unknown_start_stays_unknown"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-049_GET_/v1/global-comment-bans/{user}/malformed_credential",
@@ -5986,7 +5988,9 @@
         "TestHTTPAuthenticationMatrix/CK-API-050_PUT_/v1/global-comment-bans/{user}/revoked_session",
         "TestHTTPAuthenticationMatrix/CK-API-050_PUT_/v1/global-comment-bans/{user}/wrong_issuer",
         "TestCommentBansByPermission/CK-J20-S11_host_and_application_manage_global_bans",
-        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission"
+        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission",
+        "TestImportedCommentBanStart/CK-J27-S21_an_imported_ban_keeps_its_known_start",
+        "TestImportedCommentBanStart/CK-J27-S21_only_an_importer_states_a_start_and_never_a_future_one"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-050_PUT_/v1/global-comment-bans/{user}/malformed_credential",
