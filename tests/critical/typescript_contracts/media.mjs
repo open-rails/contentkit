@@ -193,7 +193,7 @@ export async function runMediaContracts(group, fixture) {
       hash(Buffer.from(await (await fetch(source.url)).arrayBuffer())),
       fixture.sha256,
     );
-    await owner.contents.publishWhenReady(imageRef.content, undefined, 30_000);
+    await owner.contents.publishWhenReady(fixture.inlineContent, undefined, 30_000);
     const edited = await owner.media.commit(imageRef, [
       { op: "edit", path: named.path, edit: { rotate: 90 } },
     ]);
@@ -215,7 +215,7 @@ export async function runMediaContracts(group, fixture) {
       fixture.sha256,
     );
     assert.equal(
-      (await anonymous.contents.get(imageRef.content)).decision.allowed,
+      (await anonymous.contents.get(fixture.inlineContent)).decision.allowed,
       true,
     );
     proved("MediaClient.uploadNamed");
@@ -239,7 +239,7 @@ export async function runMediaContracts(group, fixture) {
     const publishedInline = async (previous) => {
       const deadline = Date.now() + 30_000;
       do {
-        const content = await anonymous.contents.get(imageRef.content);
+        const content = await anonymous.contents.get(fixture.inlineContent);
         const url = content.images?.[inline.name];
         if (typeof url === "string" && url !== previous) return content;
         await new Promise((resolve) => setTimeout(resolve, 50));
@@ -288,7 +288,7 @@ export async function runMediaContracts(group, fixture) {
       path: "pages/one.png",
       timeout: 30_000,
     });
-    await owner.contents.publishWhenReady(ref.content, undefined, 30_000);
+    await owner.contents.publishWhenReady(fixture.content, undefined, 30_000);
     let download;
     const deadline = Date.now() + 30_000;
     do {
@@ -315,7 +315,7 @@ export async function runMediaContracts(group, fixture) {
     const privateDeadline = Date.now() + 30_000;
     do {
       const edition = await owner.contents.version(imageRef.id);
-      locked = await anonymous.contents.get(imageRef.content);
+      locked = await anonymous.contents.get(fixture.inlineContent);
       if (edition.publication?.state === "completed" && !locked.decision.allowed) break;
       await new Promise((resolve) => setTimeout(resolve, 50));
     } while (Date.now() < privateDeadline);

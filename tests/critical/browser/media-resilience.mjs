@@ -87,7 +87,7 @@ try {
   let accepted;
   const acceptedPublication = new Promise(resolve => accepted = resolve);
   let publicationRequests = 0;
-  await page.route(`**/contents/${fixture.ref.content}/publish`, async route => {
+  await page.route(`**/contents/${fixture.content}/publish`, async route => {
     publicationRequests++;
     const response = await route.fetch();
     assert.equal(response.status(), 200, "publication must durably accept before media processing completes");
@@ -99,18 +99,18 @@ try {
   });
   await page.evaluate(() => {
     window.publicationSettled = false;
-    window.publication = client.contents.publishWhenReady(fixture.ref.content, undefined, 30_000)
+    window.publication = client.contents.publishWhenReady(fixture.content, undefined, 30_000)
       .then(content => { window.publicationSettled = true; return content; });
   });
   await bounded(acceptedPublication, "publishWhenReady never accepted durable work");
   assert.equal(await page.evaluate(() => publicationSettled), false, "publication completed while its media worker was stopped");
-  assert.equal(await page.evaluate(() => mediaFactory.createContentKitClient({baseUrl: "/content"}).contents.get(fixture.ref.content)
+  assert.equal(await page.evaluate(() => mediaFactory.createContentKitClient({baseUrl: "/content"}).contents.get(fixture.content)
     .then(() => false, error => error.status === 404)), true, "pending publication leaked to ordinary readers");
   await page.evaluate(() => fetch("/start-worker", {method: "POST"}).then(response => { if (response.status !== 204) throw Error("worker fixture did not start"); }));
   const released = await page.evaluate(() => publication.then(content => ({id: content.id, live: content.live})));
-  assert.deepEqual(released, {id: fixture.ref.content, live: true});
+  assert.deepEqual(released, {id: fixture.content, live: true});
   assert.equal(publicationRequests, 1, "completion polling resubmitted publication");
-  assert.equal(await page.evaluate(() => mediaFactory.createContentKitClient({baseUrl: "/content"}).contents.get(fixture.ref.content).then(content => content.id)), fixture.ref.content);
+  assert.equal(await page.evaluate(() => mediaFactory.createContentKitClient({baseUrl: "/content"}).contents.get(fixture.content).then(content => content.id)), fixture.content);
 
   // Dispose aborts an in-flight multipart part; a fresh queue restores the
   // saved public state and asks real S3 which parts already landed.

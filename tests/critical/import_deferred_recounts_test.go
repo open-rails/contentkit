@@ -304,16 +304,22 @@ func TestImportEngagementRemovals(t *testing.T) {
 	}
 	// A value-changing native write also takes over an imported row.
 	client := a.client(changedToken)
-	for _, id := range []string{"", item.Versions[0].ID} {
-		_, err := client.DeleteVersionFavorite(t.Context(), id)
-		must(t, err)
-		_, err = client.PostVersionDislike(t.Context(), id)
-		must(t, err)
-		_, err = client.PostVersionFavorite(t.Context(), id)
-		must(t, err)
-		_, err = client.PostVersionLike(t.Context(), id)
-		must(t, err)
-	}
+	_, err := client.DeleteContentFavorite(t.Context(), item.ID)
+	must(t, err)
+	_, err = client.PostContentDislike(t.Context(), item.ID)
+	must(t, err)
+	_, err = client.PostContentFavorite(t.Context(), item.ID)
+	must(t, err)
+	_, err = client.PostContentLike(t.Context(), item.ID)
+	must(t, err)
+	_, err = client.DeleteVersionFavorite(t.Context(), item.Versions[0].ID)
+	must(t, err)
+	_, err = client.PostVersionDislike(t.Context(), item.Versions[0].ID)
+	must(t, err)
+	_, err = client.PostVersionFavorite(t.Context(), item.Versions[0].ID)
+	must(t, err)
+	_, err = client.PostVersionLike(t.Context(), item.Versions[0].ID)
+	must(t, err)
 	// Simulate imported rows written before provenance existed.
 	for _, table := range []string{"content_favorites", "content_reactions"} {
 		_, err := w.pool.Exec(t.Context(), `UPDATE `+w.schema+`.`+table+` SET import_source=NULL WHERE `+appColumn(table)+`=$1 AND user_id=$2`, a.cfg.Scope.AppID.String(), unknown.ID)

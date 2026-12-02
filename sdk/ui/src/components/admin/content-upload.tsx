@@ -81,17 +81,15 @@ export function ContentUploadBody({ client, kind, model, languages: offered, lab
       created.set(file, draft);
     }
     const content = await applyDraftDefaults(client, draft, model, snapshot);
-    drafts.set(content.id, content);
+    // An entry names its item, the draft's version.
+    drafts.set(draft.ref.id, content);
     return draft.ref;
   };
   const openDraft = (ref: { id: string }) => {
     const known = drafts.get(ref.id);
     if (known) return open?.(known);
     // Resumed after a reload: the draft is no longer in memory.
-    void client.contents.manage({ kind, ids: [ref.id], limit: 1 }).then(
-      ([c]) => { if (c) open?.(c); },
-      (e) => report(e, "upload"),
-    );
+    void client.contents.getByVersion(ref.id).then((c) => open?.(c), (e) => report(e, "upload"));
   };
   const none = "__none__";
   return <>

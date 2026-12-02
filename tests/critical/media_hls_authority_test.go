@@ -63,7 +63,8 @@ func TestMediaHLSAuthorization(t *testing.T) {
 		readSegment(otherURL.String(), 206)
 		otherURL.RawQuery = firstURL.RawQuery
 		readSegment(otherURL.String(), 404)
-		_, err = f.Reader.GetMediaHls(t.Context(), f.Ref.Kind, other.Version, f.ChildPath, ck.GetMediaHlsQuery{})
+		// A version is its own item: its parent's id reaches no playlist.
+		_, err = f.Reader.GetMediaHls(t.Context(), other.Kind, other.ID, f.ChildPath, ck.GetMediaHlsQuery{})
 		requireError(t, err, 404, "not_found")
 		_, err = f.app.engine.Client().PostContentUnpublish(t.Context(), f.Ref.ID)
 		must(t, err)

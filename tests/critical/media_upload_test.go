@@ -59,9 +59,8 @@ func TestUploadAcceptanceAndRetry(t *testing.T) {
 		other := galleryRef(t, client, "another version folder")
 		_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: other.Media(), OperationID: uuid.NewString(), Ops: []media.Op{op}})
 		requireError(t, err, 409, "not_uploaded")
-		foreign := ref
-		foreign.ID = other.ID
-		_, err = client.PostMediaUploadPresign(t.Context(), media.PresignBody{Ref: foreign.Media(), Path: "pages/two.png", Type: "image/png", Size: int64(len(payload)), SHA256: digestBytes(payload)})
+		// A version is its own item: its parent's id names none to stage into.
+		_, err = client.PostMediaUploadPresign(t.Context(), media.PresignBody{Ref: media.RefBody{Kind: other.Kind, ID: other.ID}, Path: "pages/two.png", Type: "image/png", Size: int64(len(payload)), SHA256: digestBytes(payload)})
 		requireError(t, err, 403, "forbidden")
 		_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{op}})
 		must(t, err)
