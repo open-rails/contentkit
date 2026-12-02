@@ -56,6 +56,7 @@ export { MediaItemPanel, VideoMediaEditor, videoPaths, type MediaItemPanelProps,
 export { StatsDashboard, type StatsDashboardProps, type ActivitySeries } from "./components/admin/stats-dashboard.js";
 export { ReaderManifestEditor, type ReaderManifestEditorProps } from "./components/admin/reader-manifest.js";
 export { PageNotices, type PageNoticesProps } from "./components/admin/page-notices.js";
+export { ContentKeyPicker, EntitlementKey, SoldInPanel, keyText, priceText, type ContentKeyPickerProps, type EntitlementKeyProps, type SoldInPanelProps } from "./components/admin/sold-in.js";
 export { UploadQueue, type UploadQueueProps } from "./components/admin/upload-queue.js";
 export { NoAccess, Pager, useConfirm, type AdminFlowProps, type AdminRouteProps, type ConfirmOptions, type ContentKitGuard } from "./components/admin/shell.js";
 export type { AdminNavigation, ContentKitAuth, StaffAccess, StaffArea } from "./react/admin.js";

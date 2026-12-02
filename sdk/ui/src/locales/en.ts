@@ -20,4 +20,5 @@ export const en = {
   ...admin.readerManifest,
   ...admin.stats,
   ...admin.locationRules,
+  ...admin.soldIn,
 };

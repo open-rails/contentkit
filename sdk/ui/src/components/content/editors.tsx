@@ -26,6 +26,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#
 import { Switch } from "#ckui/ui/switch";
 import { ReaderManifestEditor } from "../admin/reader-manifest.js";
 import { PageNotices } from "../admin/page-notices.js";
+import { SoldInPanel } from "../admin/sold-in.js";
 import { ALL_EDITOR_FILES, editorMedia, PagePicker } from "../admin/page-picker.js";
 import { VideoMediaEditor, videoPaths } from "../admin/media-item-panel.js";
 import { Skeleton } from "#ckui/ui/skeleton";
@@ -802,6 +803,7 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
           </div>
         </form>
       </div>
+      {model?.products && <SoldInPanel version={v.id} labels={p.labels} client={p.client} onError={p.onError} className="border-t border-border pt-4" />}
       {readerToolsTarget && readingLayout && createPortal(readingLayout, readerToolsTarget)}
 
     </div>

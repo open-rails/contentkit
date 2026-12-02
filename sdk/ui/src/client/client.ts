@@ -12,6 +12,7 @@ import type { Batch, Config, ContentModel, RefBody, Result } from "./generated/w
 import { DiscoveryClient } from "./discovery.js";
 import { EntitiesClient } from "./entities.js";
 import { FeedbackClient } from "./feedback.js";
+import { ProductsClient } from "./products.js";
 import { StatsClient } from "./stats.js";
 import { VersionsClient } from "./versions.js";
 import { Http, type ContentKitChange, type ContentKitModule, type HttpOptions } from "./http.js";
@@ -63,6 +64,8 @@ export interface ContentKitClient {
   readonly versions: VersionsClient;
   /** Content-code lookup. */
   readonly codes: CodesClient;
+  /** Billing products selling versions, and readable entitlement keys (root:products:write). */
+  readonly products: ProductsClient;
   /** Staff activity and rankings; the signed-in reader's own statistics. */
   readonly stats: StatsClient;
   /** The signed-in person's account inbox; transport may be supplied by AuthKit. */
@@ -107,6 +110,7 @@ export function createContentKitClient(options: ContentKitClientOptions): Conten
     feedback: new FeedbackClient(h, discovery, preferences),
     versions: new VersionsClient(h),
     codes: new CodesClient(h),
+    products: new ProductsClient(h),
     stats: new StatsClient(h),
     preferences,
     config: (signal) => call(h, "GET", "/config", { signal }),

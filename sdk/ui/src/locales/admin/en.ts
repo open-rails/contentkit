@@ -535,4 +535,31 @@ export const locationRules = {
 };
 
 /** Every admin namespace: the shape other languages' admin bundles fill. */
-export type AdminMessages = typeof entitySave & typeof readerEditor & typeof contentAdmin & typeof admin & typeof standing & typeof editor & typeof pollManager & typeof contentManager & typeof mediaPanel & typeof uploadQueue & typeof moderationRules & typeof pageNotices & typeof pagePicker & typeof readerManifest & typeof stats & typeof locationRules;
+export const soldIn = {
+  soldIn: {
+    title: "Sold in",
+    hint: "Products whose buyers open this version. A change reaches every buyer at once.",
+    none: "Not sold in any product.",
+    archived: "Archived",
+    alsoGrants: "Also grants",
+    remove: "Remove from {name}",
+    choose: "Choose a product",
+    add: "Add to product",
+    once: "{price}",
+    months_one: "{price} / month",
+    months_other: "{price} / {count} months",
+    years_one: "{price} / year",
+    years_other: "{price} / {count} years",
+    days_one: "{price} / day",
+    days_other: "{price} / {count} days",
+    hours_one: "{price} / hour",
+    hours_other: "{price} / {count} hours",
+    tier: "{name} (tier)",
+    content: "{name} (content)",
+    channel: "{name} (membership)",
+    search: "Search content",
+    whichVersion: "Which version?",
+  },
+};
+
+export type AdminMessages = typeof entitySave & typeof readerEditor & typeof contentAdmin & typeof admin & typeof standing & typeof editor & typeof pollManager & typeof contentManager & typeof mediaPanel & typeof uploadQueue & typeof moderationRules & typeof pageNotices & typeof pagePicker & typeof readerManifest & typeof stats & typeof locationRules & typeof soldIn;

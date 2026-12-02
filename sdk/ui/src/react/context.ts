@@ -54,7 +54,8 @@ export type SocialOperation =
   | "membership.save"
   | "history.forget"
   | "filters.save"
-  | "preferences.save";
+  | "preferences.save"
+  | "products.save";
 
 /** The failure's context: the operation and, for one file, its name. */
 export interface ContentKitErrorInfo {

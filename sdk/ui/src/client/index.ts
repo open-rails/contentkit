@@ -58,6 +58,7 @@ export { anonymousId, renewAnonymousId } from "./anonymous.js";
 export { LETTERS, attributeInput, fold, fromLocalInput, humanize, letterOf, parseAttribute, parseAttributes, slugify, toLocalInput } from "./entity-fields.js";
 export type { EntityNameSource } from "./entity-fields.js";
 export { CodesClient } from "./codes.js";
+export { ProductsClient, type KeyLabelQuery, type ProductQuery } from "./products.js";
 export { ReaderPreferencesClient, type LanguagePreference, type ReaderPreferenceState } from "./reader-preferences.js";
 export { FeedbackClient, type FeedbackAnswerInput, type FeedbackReaction, type FeedbackReason, type FeedbackTarget } from "./feedback.js";
 export { BrowserReaderPreferences, type GuestReaderPreferences, type ReaderFilters, type ReaderFilterChoice } from "./browser-reader-preferences.js";
