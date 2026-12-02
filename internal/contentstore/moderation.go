@@ -181,6 +181,12 @@ func timeCursor(at *time.Time, id string) string {
 	return strconv.FormatInt(at.UnixMicro(), 10) + ":" + id
 }
 
+// A cursor's time lies within what PostgreSQL stores; any other was made up.
+var (
+	minCursorMicros = time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC).UnixMicro()
+	maxCursorMicros = time.Date(9999, 12, 31, 23, 59, 59, 999999000, time.UTC).UnixMicro()
+)
+
 // parseTimeCursor decodes timeCursor; "" starts from the beginning.
 func parseTimeCursor(cursor string) (*time.Time, string, error) {
 	if cursor == "" {
@@ -194,7 +200,7 @@ func parseTimeCursor(cursor string) (*time.Time, string, error) {
 		return nil, id, nil
 	}
 	n, err := strconv.ParseInt(micros, 10, 64)
-	if err != nil {
+	if err != nil || n < minCursorMicros || n > maxCursorMicros {
 		return nil, "", badRequest("invalid cursor")
 	}
 	at := time.UnixMicro(n).UTC()

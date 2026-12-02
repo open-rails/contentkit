@@ -182,7 +182,7 @@ var entityModerationRoutes = []httpapi.Route[*Runtime]{
 		Query: httpapi.Page, Responses: []httpapi.Reply{httpapi.OK([]content.CommentBan{})}, Errors: []string{content.CodeForbidden, content.CodeNotFound}},
 		Serve: httpapi.H((*Runtime).handleEntityBans)},
 	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/channels/{id}/comment-bans/{user}", Resource: "bans", Auth: httpapi.Editor, Perm: string(access.CommentsBan),
-		Doc:     "Bans a user from commenting on a user-owned group and the content it owns, or replaces the ban: for root:comments:ban holders and the group's comment moderators.",
+		Doc:     "Bans a user from commenting on a user-owned group and the content it owns, or replaces the ban: for root:comments:ban holders and the group's comment moderators. A root:import:write holder recording an imported ban keeps its start (at) or states it unknown (start_unknown).",
 		Request: content.BanInput{}, Responses: []httpapi.Reply{httpapi.OK(content.CommentBan{})}, Errors: []string{content.CodeForbidden, content.CodeNotFound}},
 		Serve: httpapi.H((*Runtime).handleEntityBan)},
 	{Spec: httpapi.Spec{Method: httpapi.DELETE, Path: "/channels/{id}/comment-bans/{user}", Resource: "bans", Auth: httpapi.Editor, Perm: string(access.CommentsBan),

@@ -3539,15 +3539,15 @@
     {
       "id": "CK-J20-S13",
       "journey": "CK-J20",
-      "behavior": "The latest comments feed reads a bounded page and keeps the comments the reader may see; a page whose comments are all hidden still carries next, so later visible comments load, and next is absent only once no comment is left; the shipped useLatestComments hook reads past such a page",
+      "behavior": "The latest comments feed reads a bounded page by index from its cursor (dated comments newest first, then those of unknown time) and keeps the comments the reader may see; a page whose comments are all hidden still carries next, so later visible comments load, and next is absent only once no comment is left; a malformed, out-of-range or non-canonical cursor is 400. The shipped useLatestComments hook reads past a few such pages a load and leaves the rest, with more to load, to the next",
       "status": "verified",
       "evidence": [
-        "fix/minor-audit-bugs: real PostgreSQL, publication jobs and HTTP. Comments on a thread unpublished after they were posted lie between two visible ones; two-comment pages read the first visible one, then only hidden ones with a next, then the last; a page reading every comment left has no next. The shipped hook, in Chromium against the same server, loads both visible comments and ends.",
+        "fix/minor-audit-bugs: real PostgreSQL, publication jobs and HTTP. Four comments on a thread unpublished after they were posted lie between two visible ones; two-comment pages read the first visible one, then only hidden ones with a next, then the last; a page reading every comment left has no next; made-up cursors are refused 400. The shipped hook, one comment a page in Chromium against the same server, shows the first visible comment, then reads four hidden pages and stops with more to load, then shows the last and ends.",
         "Written to fail on the base, whose feed paged by offset and returned no continuation, and whose hook ended at the first empty page."
       ],
       "cases": [
         "TestLatestCommentsContinuation/CK-J20-S13_a_hidden_page_continues_to_later_visible_comments",
-        "TestLatestCommentsContinuation/CK-J20-S13_the_shipped_hook_loads_past_a_hidden_page"
+        "TestLatestCommentsContinuation/CK-J20-S13_the_shipped_hook_loads_past_hidden_pages_a_few_a_load"
       ]
     },
     {

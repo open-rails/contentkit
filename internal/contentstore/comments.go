@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/open-rails/contentkit/access"
 	content "github.com/open-rails/contentkit/content"
@@ -321,21 +322,47 @@ func (c *comments) refOf(ctx context.Context, q querier, cid string) (contentref
 }
 
 // latest pages the newest published comments across all content of the
-// tenant (tombstones excluded) after cursor. It reads limit of them and keeps
-// those whose target the resolver shows this actor and it can open, so a page
-// may be short or empty; Next follows the last one read, kept or not, and is
-// empty once none is left. The page's distinct references are resolved in
-// one resolver call.
+// tenant (tombstones excluded) after cursor: dated ones newest first, then
+// those of unknown time. It reads limit of them, by index from the cursor,
+// and keeps those whose target the resolver shows this actor and it can open,
+// so a page may be short or empty; Next follows the last one read, kept or
+// not, and is empty once none is left. The page's distinct references are
+// resolved in one resolver call.
 func (c *comments) latest(ctx context.Context, actor access.Actor, language, cursor string, limit int) (content.FeedPage, error) {
 	page := content.FeedPage{Items: []content.FeedItem{}}
 	after, afterID, err := parseTimeCursor(cursor)
 	if err != nil {
 		return page, err
 	}
-	rows, err := c.s.pool.Query(ctx, `SELECT `+commentCols+`, content_kind, content_id, content_version_id
-		FROM `+c.s.t.comments+` WHERE tenant_id = $1 AND deleted_at IS NULL AND moderation = 'approved' AND NOT author_hidden AND ($3 = '' OR language = $3)
-		AND ($5 = '' OR CASE WHEN $4::timestamptz IS NULL THEN created_at IS NULL AND id::text < $5 ELSE (created_at, id::text) < ($4, $5) OR created_at IS NULL END)
-		ORDER BY created_at DESC NULLS LAST, id DESC LIMIT $2`, c.s.tenant, limit+1, language, after, afterID)
+	if id, err := uuid.Parse(afterID); afterID != "" && (err != nil || id.String() != afterID) {
+		return page, badRequest("invalid cursor")
+	}
+	// content_comments_latest_idx (content_comments_latest_language_idx with a
+	// language) holds exactly these rows in this order, so each branch reads at
+	// most limit+1 entries. The order names c.id: a bare id is the text output
+	// column.
+	args := []any{c.s.tenant, limit + 1}
+	from := `SELECT ` + commentCols + `, content_kind, content_id, content_version_id FROM ` + c.s.t.comments + ` c
+		WHERE tenant_id = $1 AND deleted_at IS NULL AND moderation = 'approved' AND NOT author_hidden`
+	if language != "" {
+		args = append(args, language)
+		from += fmt.Sprintf(` AND language = $%d`, len(args))
+	}
+	const order = ` ORDER BY c.created_at DESC NULLS LAST, c.id DESC LIMIT $2`
+	var query string
+	if afterID != "" && after == nil {
+		args = append(args, afterID)
+		query = from + fmt.Sprintf(` AND created_at IS NULL AND id < $%d::uuid`, len(args)) + order
+	} else {
+		dated := from + ` AND created_at IS NOT NULL`
+		if after != nil {
+			args = append(args, *after, afterID)
+			dated += fmt.Sprintf(` AND (created_at, id) < ($%d, $%d::uuid)`, len(args)-1, len(args))
+		}
+		query = `SELECT * FROM ((` + dated + order + `) UNION ALL (` + from + ` AND created_at IS NULL` + order + `)) latest
+		ORDER BY created_at DESC NULLS LAST, id::uuid DESC LIMIT $2`
+	}
+	rows, err := c.s.pool.Query(ctx, query, args...)
 	if err != nil {
 		return page, err
 	}
@@ -899,8 +926,8 @@ var languageParam = httpapi.Text("language", "only this language's comments; eve
 
 var otherCommentRoutes = []httpapi.Route[*comments]{
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/comments/latest", Resource: "comments", Auth: httpapi.Public,
-		Doc: "The newest published comments across the tenant, with their targets. A page holds only the comments the caller may see of those it read, " +
-			"so it may be short or empty while next continues; next is absent at the end.",
+		Doc: "The newest published comments across the tenant, with their targets: dated ones newest first, then those of unknown time. " +
+			"A page holds only the comments the caller may see of the limit it read, so it may be short or empty while next continues; next is absent at the end.",
 		Query:     []httpapi.Param{languageParam, httpapi.Text("cursor", "the previous page's next"), httpapi.Int("limit", "comments read: 20 by default, at most 100")},
 		Responses: []httpapi.Reply{httpapi.OK(content.FeedPage{})}},
 		Serve: httpapi.H((*comments).handleLatest)},

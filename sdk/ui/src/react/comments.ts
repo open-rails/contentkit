@@ -105,19 +105,22 @@ export function useCanComment(target: CommentTarget, o: { language?: string; cli
   return { standing: r.data ?? null, loading: r.loading || !r.loaded, error: r.error, reload: r.reload };
 }
 
+/** Server pages one load reads past while the caller may see none of their comments. */
+const latestEmptyReads = 4;
+
 /**
- * The newest published comments across the site, with their items (the host shows titles). A page the caller may see
- * none of is read past, so each load brings comments until the feed ends.
+ * The newest published comments across the site, with their items (the host shows titles). A load reads past pages the
+ * caller may see none of, up to a few; one that still found none is empty with `hasMore`, and the next load goes on.
  */
 export function useLatestComments(o: { pageSize?: number; client?: ContentKitClient } = {}): UseList<FeedItem> {
   const { client, store, scope } = useContentScope(o.client);
   const size = o.pageSize ?? 20;
   return useList<FeedItem>(store, keyOf("latest", scope, size), { type: "latest" }, async (cursor, signal) => {
     let next = typeof cursor === "string" ? cursor : undefined;
-    for (;;) {
+    for (let reads = 1; ; reads++) {
       const page = await client.comments.latest({ cursor: next, limit: size }, signal);
       next = page.next;
-      if (page.items.length || !next) return { items: page.items, next: next ?? null };
+      if (page.items.length || !next || reads === latestEmptyReads) return { items: page.items, next: next ?? null };
     }
   });
 }

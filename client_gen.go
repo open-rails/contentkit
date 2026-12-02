@@ -163,7 +163,7 @@ func (q GetCommentsLatestQuery) values() url.Values {
 	return v
 }
 
-// GetCommentsLatest is GET /v1/comments/latest (public). The newest published comments across the tenant, with their targets. A page holds only the comments the caller may see of those it read, so it may be short or empty while next continues; next is absent at the end.
+// GetCommentsLatest is GET /v1/comments/latest (public). The newest published comments across the tenant, with their targets: dated ones newest first, then those of unknown time. A page holds only the comments the caller may see of the limit it read, so it may be short or empty while next continues; next is absent at the end.
 func (c *Client) GetCommentsLatest(ctx context.Context, q GetCommentsLatestQuery) (content.FeedPage, error) {
 	var out content.FeedPage
 	err := c.call(ctx, http.MethodGet, "/v1/comments/latest", q.values(), nil, &out)
@@ -690,7 +690,7 @@ func (c *Client) GetCommentBans(ctx context.Context, q GetCommentBansQuery) ([]c
 	return out, err
 }
 
-// PutCommentBan is PUT /v1/comment-bans/{user} (user). Bans a user from commenting on the caller's content, or replaces the ban; no body bans without reason or end.
+// PutCommentBan is PUT /v1/comment-bans/{user} (user). Bans a user from commenting on the caller's content, or replaces the ban; no body bans without reason or end. A root:import:write holder recording an imported ban keeps its start (at) or states it unknown (start_unknown).
 func (c *Client) PutCommentBan(ctx context.Context, user string, body content.BanInput) (content.CommentBan, error) {
 	var out content.CommentBan
 	err := c.call(ctx, http.MethodPut, expand("/v1/comment-bans/{user}", "{user}", url.PathEscape(user)), nil, body, &out)
@@ -799,7 +799,7 @@ func (c *Client) GetChannelCommentBans(ctx context.Context, id string, q GetChan
 	return out, err
 }
 
-// PutChannelCommentBan is PUT /v1/channels/{id}/comment-bans/{user} (editor). Bans a user from commenting on a user-owned group and the content it owns, or replaces the ban: for root:comments:ban holders and the group's comment moderators.
+// PutChannelCommentBan is PUT /v1/channels/{id}/comment-bans/{user} (editor). Bans a user from commenting on a user-owned group and the content it owns, or replaces the ban: for root:comments:ban holders and the group's comment moderators. A root:import:write holder recording an imported ban keeps its start (at) or states it unknown (start_unknown).
 func (c *Client) PutChannelCommentBan(ctx context.Context, id string, user string, body content.BanInput) (content.CommentBan, error) {
 	var out content.CommentBan
 	err := c.call(ctx, http.MethodPut, expand("/v1/channels/{id}/comment-bans/{user}", "{id}", url.PathEscape(id), "{user}", url.PathEscape(user)), nil, body, &out)

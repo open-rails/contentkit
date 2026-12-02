@@ -228,7 +228,7 @@ var userBanRoutes = []httpapi.Route[*Runtime]{
 		Query: httpapi.Page, Responses: []httpapi.Reply{httpapi.OK([]content.CommentBan{})}},
 		Serve: func(rt *Runtime) http.HandlerFunc { return rt.handleListBans(false) }},
 	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/comment-bans/{user}", Resource: "bans", Auth: httpapi.User,
-		Doc:       "Bans a user from commenting on the caller's content, or replaces the ban; no body bans without reason or end.",
+		Doc:       "Bans a user from commenting on the caller's content, or replaces the ban; no body bans without reason or end. A root:import:write holder recording an imported ban keeps its start (at) or states it unknown (start_unknown).",
 		Request:   content.BanInput{},
 		Responses: []httpapi.Reply{httpapi.OK(content.CommentBan{})}},
 		Serve: func(rt *Runtime) http.HandlerFunc { return rt.handleBan(false) }},

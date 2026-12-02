@@ -433,7 +433,7 @@
         "tags": [
           "comments"
         ],
-        "summary": "The newest published comments across the tenant, with their targets. A page holds only the comments the caller may see of those it read, so it may be short or empty while next continues; next is absent at the end.",
+        "summary": "The newest published comments across the tenant, with their targets: dated ones newest first, then those of unknown time. A page holds only the comments the caller may see of the limit it read, so it may be short or empty while next continues; next is absent at the end.",
         "parameters": [
           {
             "name": "language",
@@ -2914,7 +2914,7 @@
         "tags": [
           "bans"
         ],
-        "summary": "Bans a user from commenting on the caller's content, or replaces the ban; no body bans without reason or end.",
+        "summary": "Bans a user from commenting on the caller's content, or replaces the ban; no body bans without reason or end. A root:import:write holder recording an imported ban keeps its start (at) or states it unknown (start_unknown).",
         "parameters": [
           {
             "name": "user",
@@ -3348,7 +3348,7 @@
         "tags": [
           "bans"
         ],
-        "summary": "Bans a user from commenting on a user-owned group and the content it owns, or replaces the ban: for root:comments:ban holders and the group's comment moderators.",
+        "summary": "Bans a user from commenting on a user-owned group and the content it owns, or replaces the ban: for root:comments:ban holders and the group's comment moderators. A root:import:write holder recording an imported ban keeps its start (at) or states it unknown (start_unknown).",
         "parameters": [
           {
             "name": "id",

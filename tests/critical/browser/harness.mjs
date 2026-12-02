@@ -42,7 +42,7 @@ window.critical = {
     root ??= createRoot(document.querySelector("#root"));
     root.render(React.createElement(ContentKitProvider, { client, viewer: currentViewer, language: "en" }, React.createElement(LatestFeed, { pageSize })));
   },
-  // Loads the feed's pages until it ends: its items, and whether it says more follow.
+  // Loads the feed until it ends: after each load, its items and whether it says more follow.
   async walkLatestComments() {
     const settled = async (ok) => {
       const deadline = Date.now() + 20000;
@@ -51,15 +51,18 @@ window.critical = {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
     };
+    const shown = () => ({ ids: window.latestFeed.items.map((item) => item.id), hasMore: window.latestFeed.hasMore });
     await settled((feed) => !feed.loading);
-    for (let loads = 0; window.latestFeed.hasMore; loads++) {
-      if (loads > 10) throw Error("latest feed never ended");
+    const loads = [shown()];
+    while (window.latestFeed.hasMore) {
+      if (loads.length > 10) throw Error("latest feed never ended");
       const before = window.latestFeed;
       await before.loadMore();
       await settled((feed) => feed !== before && !feed.loadingMore);
+      loads.push(shown());
     }
     if (window.latestFeed.error) throw Error(`latest feed failed: ${window.latestFeed.error.code}`);
-    return { ids: window.latestFeed.items.map((item) => item.id), hasMore: window.latestFeed.hasMore };
+    return loads;
   },
   mountPollEditor() {
     root ??= createRoot(document.querySelector("#root"));
