@@ -1,6 +1,6 @@
 # Open release candidate
 
-`rc/0.147.0` is the next release: User Intelligence v0.4.0, whose delivery queue numbers notice versions.
+None.
 
 Feature pull requests target the open release candidate, never `master`. A release candidate's first commit names its
 `rc/<version>` branch and purpose here; its last commit before it merges into `master` resets this file. So on `master`, and
