@@ -3372,6 +3372,18 @@
       ]
     },
     {
+      "id": "CK-J27-S22",
+      "journey": "CK-J27",
+      "behavior": "An import delete naming an entity merged away deletes nothing; its survivor stays",
+      "status": "verified",
+      "evidence": [
+        "After a real merge, a delete of the merged entity's external id is accepted, counted in merged, and leaves the survivor active and the tombstone merged into it, on replay too; the survivor's own delete still deletes it."
+      ],
+      "cases": [
+        "TestImportDeleteOfMergedEntity/CK-J27-S22_delete_of_a_merged_entity_keeps_its_survivor"
+      ]
+    },
+    {
       "id": "CK-J16-S13",
       "journey": "CK-J16",
       "behavior": "A channel's authorization group is its own id: the import wire cannot name one and storage refuses another",

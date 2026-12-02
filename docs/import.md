@@ -67,7 +67,8 @@ most 20,000 records.
 
 Re-sent
 records of merged entities are accepted without writing and counted in
-`merged`, not `skipped`. References resolve to the survivor; `ids` still
+`merged`, not `skipped`. References resolve to the survivor; a delete of a
+merged entity deletes nothing and is counted in `merged`. `ids` still
 reports only written records. Products and prices are managed through
 OpenRails, not the ContentKit import.
 
