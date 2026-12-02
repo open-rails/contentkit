@@ -10,7 +10,7 @@ import (
 )
 
 // Only the external moderation decision is controlled. Comment writes,
-// review authorization, source revisions and AuthKit inbox storage remain real.
+// review authorization, source revisions and inbox storage remain real.
 type notificationReviewControl struct{}
 
 func (notificationReviewControl) StatelessPolicy() {}
@@ -50,8 +50,7 @@ func TestAccountNotificationScreening(t *testing.T) {
 			t.Fatalf("review approval did not publish safe exact receipt: %+v", notices)
 		}
 		original := notices[0]
-		_, err = n.accounts.SetNotificationRead(t.Context(), owner.ID, original.ID, true)
-		must(t, err)
+		n.markRead(t, owner.ID, original.ID)
 		changed, err := n.a.client(writerToken).PatchComment(t.Context(), held.ID, content.CommentEdit{Body: "review: edited private reply"})
 		must(t, err)
 		if changed.Moderation != "held" || len(n.items(t, owner.ID)) != 0 {

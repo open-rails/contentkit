@@ -1062,14 +1062,7 @@ this uses the same checks and trusted npm publication without tagging the Go mod
 
 ## Account notifications
 
-AuthKit owns the user inbox and provides `NotificationInbox` and
-`NotificationBell` from `@openrails/auth-ui`. Render them under the normal
-AuthKit provider; they use its authenticated client directly. ContentKit no
-longer exports notification components, hooks, a client or a transport adapter.
-Its backend accepts a scoped AuthKit publisher for comment notifications.
-Billing-specific messages and actions are available from
-`@openrails/billing-ui`; hosts may supply them through AuthKit's optional
-`renderItem` callback. See [the notification guide](../../docs/notifications.md).
+User Intelligence owns the user inbox and provides `NotificationInbox` and `NotificationBell` from `@openrails/user-intelligence-ui`, over the host's authenticating `fetch`. ContentKit exports no notification components, hooks, client or transport adapter; its backend takes the inbox's publisher for comment notifications. Billing-specific messages and actions are available from `@openrails/billing-ui`; hosts may supply them through the inbox's optional `renderItem` callback. See [the notification guide](../../docs/notifications.md).
 
 ### Reader header controls
 

@@ -10,22 +10,20 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/open-rails/authkit"
 	"github.com/open-rails/authkit/authtest"
-	"github.com/open-rails/authkit/iam"
-	"github.com/open-rails/authkit/notify"
 	ck "github.com/open-rails/contentkit"
+	"github.com/open-rails/user-intelligence/notify"
 )
 
-// These fixture helpers call the app's inbox owner: its real publisher, its
-// HTTP API and AuthKit's inbox storage through its app view. No response,
-// identity, authorization decision or storage is mocked.
+// These fixture helpers call the app's inbox: its real publisher, its HTTP
+// API and its storage through the app's view. No response, identity,
+// authorization decision or storage is mocked.
 type inboxPublication struct{ Notifications []notify.Input }
 type inboxPublished struct{ Items []notify.Item }
 type inboxQuery struct{ Dismissed *bool }
 
 func (a *application) publishInbox(ctx context.Context, input inboxPublication) (inboxPublished, error) {
-	publisher, err := a.inbox.Notifications(authkit.NotificationProducer{Name: "application", Origin: notify.OriginScope{System: "critical", Scope: a.cfg.Scope.AppID.String()}})
+	publisher, err := a.inbox.Publisher(a.inboxScope, "application")
 	if err != nil {
 		return inboxPublished{}, err
 	}
@@ -52,8 +50,8 @@ func (a *application) publishInbox(ctx context.Context, input inboxPublication) 
 	return out, nil
 }
 
-// inboxItems is recipient's inbox as the app's inbox owner shows it, read from
-// AuthKit's storage: a purged account's is empty.
+// inboxItems is recipient's inbox as the app shows it, read from storage: an
+// erased account's is empty.
 func (a *application) inboxItems(t *testing.T, recipient string) []notify.Item {
 	t.Helper()
 	page, err := a.inboxStore.List(t.Context(), notify.Recipient{Audience: notify.AudienceUser, ID: recipient}, notify.ListOptions{Limit: 100})
@@ -66,25 +64,10 @@ type accountInboxClient struct {
 	authorize func(*http.Request)
 }
 
-// accountInbox is the HTTP inbox of token's account at the app's inbox owner,
-// which admits only sessions it issued: the account signs in there once.
+// accountInbox is the HTTP inbox of token's account at the app's inbox,
+// presenting the session as its browser does.
 func (a *application) accountInbox(token string) *accountInboxClient {
-	session := a.inboxSession(token)
-	return &accountInboxClient{base: a.inboxServer.URL + a.inbox.APIBase() + "/me/notifications", authorize: func(r *http.Request) { authtest.Authorize(a.test, a.inbox, r, session) }}
-}
-
-func (a *application) inboxSession(token string) string {
-	subject := tokenClaims(a.test, token).Subject
-	if session, ok := a.inboxSessions.Load(subject); ok {
-		return session.(string)
-	}
-	user, ok := a.world.people.Load(subject)
-	if !ok {
-		a.test.Fatalf("no fixture account %s to sign in at the inbox owner", subject)
-	}
-	session := authtest.SignIn(a.test, a.inbox, user.(authtest.User)).AccessToken
-	a.inboxSessions.Store(subject, session)
-	return session
+	return &accountInboxClient{base: a.inboxServer.URL + "/me/notifications", authorize: func(r *http.Request) { authtest.Authorize(a.test, a.world.auth, r, token) }}
 }
 
 // sessionClaims are a signed-in access token's account and session.
@@ -123,9 +106,11 @@ func (c *accountInboxClient) call(ctx context.Context, method, path string, out 
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		var body iam.ErrorEnvelope
+		var body struct {
+			Error struct{ Code, Message string }
+		}
 		if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
-			return fmt.Errorf("AuthKit notification response %d: %w", response.StatusCode, err)
+			return fmt.Errorf("inbox response %d: %w", response.StatusCode, err)
 		}
 		return &ck.Error{Status: response.StatusCode, Code: body.Error.Code, Message: body.Error.Message}
 	}

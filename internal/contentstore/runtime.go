@@ -13,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/open-rails/authkit/auth"
-	"github.com/open-rails/authkit/notify"
 	"github.com/open-rails/authkit/userinfo"
 	"github.com/open-rails/contentkit/access"
 	content "github.com/open-rails/contentkit/content"
@@ -24,6 +23,7 @@ import (
 	"github.com/open-rails/contentkit/internal/ratelimit"
 	"github.com/open-rails/contentkit/internal/resolve"
 	"github.com/open-rails/contentkit/kinds"
+	"github.com/open-rails/user-intelligence/notify"
 )
 
 // Options configures a Runtime. Pool, Schema, Tenant, Auth and Resolver are
