@@ -269,3 +269,11 @@ ts:FeedbackClient.ask	ts	TS class member	FeedbackClient.ask	sdk/ui/src/client/fe
 ts:FeedbackClient.answer	ts	TS class member	FeedbackClient.answer	sdk/ui/src/client/feedback.ts	included-critical
 ts:FeedbackClient.hide	ts	TS class member	FeedbackClient.hide	sdk/ui/src/client/feedback.ts	included-critical
 ts:ReaderPreferencesClient.carryGuestFilters	ts	TS class member	ReaderPreferencesClient.carryGuestFilters	sdk/ui/src/client/reader-preferences.ts	included-critical
+go:Client.GetProducts	go	Go generated Client route	Client.GetProducts	client_gen.go	included-critical
+go:Client.PutVersionProduct	go	Go generated Client route	Client.PutVersionProduct	client_gen.go	included-critical
+go:Client.DeleteVersionProduct	go	Go generated Client route	Client.DeleteVersionProduct	client_gen.go	included-critical
+go:Client.GetEntitlements	go	Go generated Client route	Client.GetEntitlements	client_gen.go	included-critical
+ts:ProductsClient.list	ts	TS class member	ProductsClient.list	sdk/ui/src/client/products.ts	included-critical
+ts:ProductsClient.add	ts	TS class member	ProductsClient.add	sdk/ui/src/client/products.ts	included-critical
+ts:ProductsClient.remove	ts	TS class member	ProductsClient.remove	sdk/ui/src/client/products.ts	included-critical
+ts:ProductsClient.labels	ts	TS class member	ProductsClient.labels	sdk/ui/src/client/products.ts	included-critical

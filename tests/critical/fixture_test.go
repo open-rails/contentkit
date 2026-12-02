@@ -53,6 +53,7 @@ type world struct {
 	commentManager     iam.Role
 	importer           iam.Role
 	locationManager    iam.Role
+	seller             iam.Role
 	globalReviewer     iam.Role
 	channelWriter      iam.Role
 	channelContributor iam.Role
@@ -141,6 +142,7 @@ func newWorldAuth(t *testing.T, configureAuth func(*authkit.Config), configure .
 	w.commentManager = appPersona.Role("comment-manager", moderate, permissions[access.CommentsBan], permissions[access.ModerationReview])
 	w.importer = appPersona.Role("importer", permissions[access.ImportWrite])
 	w.locationManager = appPersona.Role("location-manager", permissions[access.LocationsWrite])
+	w.seller = appPersona.Role("seller", permissions[access.ProductsWrite])
 	w.globalReviewer = w.roles.Root.Role("reviewer", moderate)
 	channel := w.roles.Persona("channel")
 	channelPermissions := map[string]iam.Perm{}

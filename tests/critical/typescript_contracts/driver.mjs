@@ -690,6 +690,31 @@ if (group === "catalog_publication") {
   const kept = (await browser.discovery.contentFilters()).filters.find((row) => row.entity.id === fixture.gore);
   assert.equal(kept?.overridden, false, "declining leaves the filters");
   proved("FeedbackClient.hide");
+} else if (group === "sold_in") {
+  assert.equal((await owner.kinds()).products, true);
+  assert.deepEqual((await owner.products.list({ version: fixture.version })).data, []);
+  const listed = (await owner.products.list()).data.find((p) => p.id === fixture.product);
+  assert.equal(listed?.name, "TypeScript bundle");
+  assert.equal(listed.archived, false);
+  assert.deepEqual(listed.entitlements, ["gold"]);
+  assert.deepEqual(listed.prices, [{ amount: "9.99", currency: "USD", interval_hours: 24 }]);
+  await refused(() => reader.products.list(), 403, "forbidden");
+  proved("ProductsClient.list");
+  const added = await owner.products.add(fixture.version, fixture.product);
+  assert.deepEqual([...added.entitlements].sort(), [fixture.key, "gold"].sort());
+  assert.deepEqual((await owner.products.list({ version: fixture.version })).data.map((p) => p.id), [fixture.product]);
+  proved("ProductsClient.add");
+  const sold = { key: fixture.key, kind: "content", id: fixture.version, name: "TypeScript sold edition" };
+  assert.deepEqual(await owner.products.labels({ keys: [fixture.key, "gold", "elsewhere"], versions: [fixture.version] }), [
+    sold,
+    { key: "gold", kind: "tier", id: "gold", name: "gold" },
+    { key: "elsewhere" },
+    sold,
+  ]);
+  proved("ProductsClient.labels");
+  assert.equal(await owner.products.remove(fixture.version, fixture.product), undefined);
+  assert.deepEqual((await owner.products.list({ version: fixture.version })).data, []);
+  proved("ProductsClient.remove");
 } else if (group.startsWith("media_")) {
   bindings.push(...(await runMediaContracts(group, fixture)));
 } else throw new Error(`Unknown contract group ${group}`);

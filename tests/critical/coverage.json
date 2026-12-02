@@ -4973,6 +4973,54 @@
       "cases": [
         "TestDeletedMediaFence/CK-J43-S09_a_purged_versions_media_events_keep_its_content"
       ]
+    },
+    {
+      "id": "CK-J44-S01",
+      "journey": "CK-J44",
+      "behavior": "Adding a version to a product through the Sold in panel's routes puts the version's own key into the OpenRails product beside its other keys, lists the product as selling the version, answers its prices in major units, and the product's existing holder opens the version at once; a repeated add changes nothing",
+      "status": "verified",
+      "evidence": [
+        "Written against real PostgreSQL, AuthKit and an embedded OpenRails engine (Stripe and FX the only local fixtures); not yet executed, CI runs it. It fails on rc/0.147.0 by construction: the routes, client methods and Deps.Products do not exist there."
+      ],
+      "cases": [
+        "TestSoldInPanel/CK-J44-S01_adding_a_version_to_a_product_grants_its_key_to_every_holder"
+      ]
+    },
+    {
+      "id": "CK-J44-S02",
+      "journey": "CK-J44",
+      "behavior": "Removing a version from a product takes its key out of the OpenRails product, keeps the product's other keys, lists it no more and locks the version for the product's holder at once; a repeated remove is harmless",
+      "status": "verified",
+      "evidence": [
+        "Written against real PostgreSQL, AuthKit and an embedded OpenRails engine (Stripe and FX the only local fixtures); not yet executed, CI runs it. It fails on rc/0.147.0 by construction: the routes, client methods and Deps.Products do not exist there."
+      ],
+      "cases": [
+        "TestSoldInPanel/CK-J44-S02_removing_a_version_from_a_product_takes_it_from_every_holder"
+      ]
+    },
+    {
+      "id": "CK-J44-S03",
+      "journey": "CK-J44",
+      "behavior": "Only root:products:write holders list or edit products (a content writer is refused and changes nothing); an unknown version or product is not_found; a site whose host passes no Deps.Products reports products false and answers not_configured",
+      "status": "verified",
+      "evidence": [
+        "Written against real PostgreSQL, AuthKit and an embedded OpenRails engine (Stripe and FX the only local fixtures); not yet executed, CI runs it. It fails on rc/0.147.0 by construction: the routes, client methods and Deps.Products do not exist there."
+      ],
+      "cases": [
+        "TestSoldInPanel/CK-J44-S03_only_product_editors_on_a_site_with_products"
+      ]
+    },
+    {
+      "id": "CK-J44-S04",
+      "journey": "CK-J44",
+      "behavior": "Entitlement keys read as labels: a configured tier, a version by its title, a channel by its name; another app's key, an unconfigured tier and a string outside the grammar stay unnamed; versions named by id answer their keys; the read needs root:products:write and at least one key",
+      "status": "verified",
+      "evidence": [
+        "Written against real PostgreSQL, AuthKit and an embedded OpenRails engine (Stripe and FX the only local fixtures); not yet executed, CI runs it. It fails on rc/0.147.0 by construction: the routes, client methods and Deps.Products do not exist there."
+      ],
+      "cases": [
+        "TestSoldInPanel/CK-J44-S04_keys_read_as_labels"
+      ]
     }
   ],
   "review_notes": {
@@ -10694,6 +10742,137 @@
         "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
         "CK-J43-S05_a_versions_reader_plan_by_its_id exercises it end to end."
       ]
+    },
+    {
+      "id": "CK-API-234",
+      "method": "GET",
+      "path": "/v1/products",
+      "selection": "included-critical functionality and security",
+      "status": "verified",
+      "cases": [
+        "TestSoldInPanel/CK-J44-S01_adding_a_version_to_a_product_grants_its_key_to_every_holder",
+        "TestSoldInPanel/CK-J44-S02_removing_a_version_from_a_product_takes_it_from_every_holder",
+        "TestSoldInPanel/CK-J44-S03_only_product_editors_on_a_site_with_products",
+        "TestTypeScriptPublicContracts/sold_in",
+        "TestHTTPAuthenticationMatrix/CK-API-234_GET_/v1/products/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-234_GET_/v1/products/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-234_GET_/v1/products/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-234_GET_/v1/products/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-234_GET_/v1/products/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-234_GET_/v1/products/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-234_GET_/v1/products/inherited_HEAD_credential_gate",
+        "TestHTTPAuthenticationMatrix/CK-API-234_GET_/v1/products/member_without_named_permission"
+      ],
+      "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-234_GET_/v1/products/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-234_GET_/v1/products/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-234_GET_/v1/products/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-234_GET_/v1/products/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-234_GET_/v1/products/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-234_GET_/v1/products/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-234_GET_/v1/products/inherited_HEAD_credential_gate",
+        "TestHTTPAuthenticationMatrix/CK-API-234_GET_/v1/products/member_without_named_permission"
+      ],
+      "evidence": [
+        "The Sold in panel's routes over a real OpenRails merchant: the generated Go client and the shipped TypeScript client act and the product is read back from OpenRails.",
+        "Reviewed executable contract mapping; this is not an execution receipt. Final combined qualification must run every selected case."
+      ]
+    },
+    {
+      "id": "CK-API-235",
+      "method": "PUT",
+      "path": "/v1/versions/{id}/products/{product}",
+      "selection": "included-critical functionality and security",
+      "status": "verified",
+      "cases": [
+        "TestSoldInPanel/CK-J44-S01_adding_a_version_to_a_product_grants_its_key_to_every_holder",
+        "TestSoldInPanel/CK-J44-S03_only_product_editors_on_a_site_with_products",
+        "TestTypeScriptPublicContracts/sold_in",
+        "TestHTTPAuthenticationMatrix/CK-API-235_PUT_/v1/versions/{id}/products/{product}/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-235_PUT_/v1/versions/{id}/products/{product}/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-235_PUT_/v1/versions/{id}/products/{product}/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-235_PUT_/v1/versions/{id}/products/{product}/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-235_PUT_/v1/versions/{id}/products/{product}/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-235_PUT_/v1/versions/{id}/products/{product}/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-235_PUT_/v1/versions/{id}/products/{product}/member_without_named_permission"
+      ],
+      "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-235_PUT_/v1/versions/{id}/products/{product}/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-235_PUT_/v1/versions/{id}/products/{product}/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-235_PUT_/v1/versions/{id}/products/{product}/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-235_PUT_/v1/versions/{id}/products/{product}/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-235_PUT_/v1/versions/{id}/products/{product}/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-235_PUT_/v1/versions/{id}/products/{product}/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-235_PUT_/v1/versions/{id}/products/{product}/member_without_named_permission"
+      ],
+      "evidence": [
+        "The Sold in panel's routes over a real OpenRails merchant: the generated Go client and the shipped TypeScript client act and the product is read back from OpenRails.",
+        "Reviewed executable contract mapping; this is not an execution receipt. Final combined qualification must run every selected case."
+      ]
+    },
+    {
+      "id": "CK-API-236",
+      "method": "DELETE",
+      "path": "/v1/versions/{id}/products/{product}",
+      "selection": "included-critical functionality and security",
+      "status": "verified",
+      "cases": [
+        "TestSoldInPanel/CK-J44-S02_removing_a_version_from_a_product_takes_it_from_every_holder",
+        "TestTypeScriptPublicContracts/sold_in",
+        "TestHTTPAuthenticationMatrix/CK-API-236_DELETE_/v1/versions/{id}/products/{product}/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-236_DELETE_/v1/versions/{id}/products/{product}/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-236_DELETE_/v1/versions/{id}/products/{product}/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-236_DELETE_/v1/versions/{id}/products/{product}/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-236_DELETE_/v1/versions/{id}/products/{product}/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-236_DELETE_/v1/versions/{id}/products/{product}/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-236_DELETE_/v1/versions/{id}/products/{product}/member_without_named_permission"
+      ],
+      "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-236_DELETE_/v1/versions/{id}/products/{product}/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-236_DELETE_/v1/versions/{id}/products/{product}/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-236_DELETE_/v1/versions/{id}/products/{product}/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-236_DELETE_/v1/versions/{id}/products/{product}/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-236_DELETE_/v1/versions/{id}/products/{product}/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-236_DELETE_/v1/versions/{id}/products/{product}/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-236_DELETE_/v1/versions/{id}/products/{product}/member_without_named_permission"
+      ],
+      "evidence": [
+        "The Sold in panel's routes over a real OpenRails merchant: the generated Go client and the shipped TypeScript client act and the product is read back from OpenRails.",
+        "Reviewed executable contract mapping; this is not an execution receipt. Final combined qualification must run every selected case."
+      ]
+    },
+    {
+      "id": "CK-API-237",
+      "method": "GET",
+      "path": "/v1/entitlements",
+      "selection": "included-critical functionality and security",
+      "status": "verified",
+      "cases": [
+        "TestSoldInPanel/CK-J44-S04_keys_read_as_labels",
+        "TestTypeScriptPublicContracts/sold_in",
+        "TestHTTPAuthenticationMatrix/CK-API-237_GET_/v1/entitlements/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-237_GET_/v1/entitlements/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-237_GET_/v1/entitlements/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-237_GET_/v1/entitlements/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-237_GET_/v1/entitlements/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-237_GET_/v1/entitlements/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-237_GET_/v1/entitlements/inherited_HEAD_credential_gate",
+        "TestHTTPAuthenticationMatrix/CK-API-237_GET_/v1/entitlements/member_without_named_permission"
+      ],
+      "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-237_GET_/v1/entitlements/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-237_GET_/v1/entitlements/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-237_GET_/v1/entitlements/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-237_GET_/v1/entitlements/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-237_GET_/v1/entitlements/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-237_GET_/v1/entitlements/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-237_GET_/v1/entitlements/inherited_HEAD_credential_gate",
+        "TestHTTPAuthenticationMatrix/CK-API-237_GET_/v1/entitlements/member_without_named_permission"
+      ],
+      "evidence": [
+        "The Sold in panel's routes over a real OpenRails merchant: the generated Go client and the shipped TypeScript client act and the product is read back from OpenRails.",
+        "Reviewed executable contract mapping; this is not an execution receipt. Final combined qualification must run every selected case."
+      ]
     }
   ],
   "binding_contracts": [
@@ -13987,6 +14166,97 @@
       "evidence": [
         "Signing in carries the browser's hidden tag into the account's content filters.",
         "contentkit#300: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "go:Client.GetProducts",
+      "name": "Client.GetProducts",
+      "status": "verified",
+      "cases": [
+        "TestSoldInPanel/CK-J44-S01_adding_a_version_to_a_product_grants_its_key_to_every_holder",
+        "TestSoldInPanel/CK-J44-S02_removing_a_version_from_a_product_takes_it_from_every_holder",
+        "TestSoldInPanel/CK-J44-S03_only_product_editors_on_a_site_with_products"
+      ],
+      "evidence": [
+        "The panel's interface over a real embedded OpenRails engine; the product is read back from OpenRails. Written against real PostgreSQL, AuthKit and an embedded OpenRails engine (Stripe and FX the only local fixtures); not yet executed, CI runs it. It fails on rc/0.147.0 by construction: the routes, client methods and Deps.Products do not exist there."
+      ]
+    },
+    {
+      "id": "go:Client.PutVersionProduct",
+      "name": "Client.PutVersionProduct",
+      "status": "verified",
+      "cases": [
+        "TestSoldInPanel/CK-J44-S01_adding_a_version_to_a_product_grants_its_key_to_every_holder",
+        "TestSoldInPanel/CK-J44-S03_only_product_editors_on_a_site_with_products"
+      ],
+      "evidence": [
+        "The panel's interface over a real embedded OpenRails engine; the product is read back from OpenRails. Written against real PostgreSQL, AuthKit and an embedded OpenRails engine (Stripe and FX the only local fixtures); not yet executed, CI runs it. It fails on rc/0.147.0 by construction: the routes, client methods and Deps.Products do not exist there."
+      ]
+    },
+    {
+      "id": "go:Client.DeleteVersionProduct",
+      "name": "Client.DeleteVersionProduct",
+      "status": "verified",
+      "cases": [
+        "TestSoldInPanel/CK-J44-S02_removing_a_version_from_a_product_takes_it_from_every_holder"
+      ],
+      "evidence": [
+        "The panel's interface over a real embedded OpenRails engine; the product is read back from OpenRails. Written against real PostgreSQL, AuthKit and an embedded OpenRails engine (Stripe and FX the only local fixtures); not yet executed, CI runs it. It fails on rc/0.147.0 by construction: the routes, client methods and Deps.Products do not exist there."
+      ]
+    },
+    {
+      "id": "go:Client.GetEntitlements",
+      "name": "Client.GetEntitlements",
+      "status": "verified",
+      "cases": [
+        "TestSoldInPanel/CK-J44-S04_keys_read_as_labels"
+      ],
+      "evidence": [
+        "The panel's interface over a real embedded OpenRails engine; the product is read back from OpenRails. Written against real PostgreSQL, AuthKit and an embedded OpenRails engine (Stripe and FX the only local fixtures); not yet executed, CI runs it. It fails on rc/0.147.0 by construction: the routes, client methods and Deps.Products do not exist there."
+      ]
+    },
+    {
+      "id": "ts:ProductsClient.list",
+      "name": "ProductsClient.list",
+      "status": "verified",
+      "cases": [
+        "TestTypeScriptPublicContracts/sold_in"
+      ],
+      "evidence": [
+        "The built TypeScript client against the same real services; the driver proves each binding by name. Written against real PostgreSQL, AuthKit and an embedded OpenRails engine (Stripe and FX the only local fixtures); not yet executed, CI runs it. It fails on rc/0.147.0 by construction: the routes, client methods and Deps.Products do not exist there."
+      ]
+    },
+    {
+      "id": "ts:ProductsClient.add",
+      "name": "ProductsClient.add",
+      "status": "verified",
+      "cases": [
+        "TestTypeScriptPublicContracts/sold_in"
+      ],
+      "evidence": [
+        "The built TypeScript client against the same real services; the driver proves each binding by name. Written against real PostgreSQL, AuthKit and an embedded OpenRails engine (Stripe and FX the only local fixtures); not yet executed, CI runs it. It fails on rc/0.147.0 by construction: the routes, client methods and Deps.Products do not exist there."
+      ]
+    },
+    {
+      "id": "ts:ProductsClient.remove",
+      "name": "ProductsClient.remove",
+      "status": "verified",
+      "cases": [
+        "TestTypeScriptPublicContracts/sold_in"
+      ],
+      "evidence": [
+        "The built TypeScript client against the same real services; the driver proves each binding by name. Written against real PostgreSQL, AuthKit and an embedded OpenRails engine (Stripe and FX the only local fixtures); not yet executed, CI runs it. It fails on rc/0.147.0 by construction: the routes, client methods and Deps.Products do not exist there."
+      ]
+    },
+    {
+      "id": "ts:ProductsClient.labels",
+      "name": "ProductsClient.labels",
+      "status": "verified",
+      "cases": [
+        "TestTypeScriptPublicContracts/sold_in"
+      ],
+      "evidence": [
+        "The built TypeScript client against the same real services; the driver proves each binding by name. Written against real PostgreSQL, AuthKit and an embedded OpenRails engine (Stripe and FX the only local fixtures); not yet executed, CI runs it. It fails on rc/0.147.0 by construction: the routes, client methods and Deps.Products do not exist there."
       ]
     }
   ],

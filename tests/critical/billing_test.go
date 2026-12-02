@@ -78,6 +78,7 @@ func attachBilling(t *testing.T, w *world, a *application, configure ...func(*op
 	a.server.Close()
 	must(t, a.engine.Close(t.Context()))
 	a.deps.Billing = ckbilling.Billing(b.merchant)
+	a.deps.Products = ckbilling.Products(b.merchant)
 	a.cfg.Database.SkipMigrations = true
 	a.engine, err = ck.New(t.Context(), a.cfg, a.deps)
 	must(t, err)

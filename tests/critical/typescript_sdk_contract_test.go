@@ -94,6 +94,31 @@ func TestTypeScriptPublicContracts(t *testing.T) {
 		})
 	})
 
+	t.Run("sold_in", func(t *testing.T) {
+		w := newWorld(t)
+		a := w.apps[0]
+		b := attachBilling(t, w, a)
+		item := publishedArticle(t, a, "TypeScript sold edition")
+		staff, token := w.person(t, 0)
+		authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(staff.ID), w.seller)
+		_, readerToken := w.person(t, 0)
+		product, err := b.merchant.CreateProduct(t.Context(), billing.CreateProductParams{Key: "typescript-bundle", DisplayName: "TypeScript bundle", Entitlements: []string{"gold"}})
+		must(t, err)
+		day := 24
+		_, err = b.merchant.CreatePrice(t.Context(), billing.CreatePriceParams{ProductID: product.ID, Key: "typescript-bundle-day", UnitAmount: 9_990_000, Currency: "USD", BillingIntervalHours: &day, AccessDurationHours: &day})
+		must(t, err)
+		key, err := access.VersionKey(a.cfg.Scope.AppID.String(), item.Versions[0].ID)
+		must(t, err)
+		runTypeScriptContract(t, "sold_in", map[string]any{"base": a.server.URL + "/content", "owner": token, "reader": readerToken, "version": item.Versions[0].ID, "product": product.ID.String(), "key": key.String()}, []string{
+			"ProductsClient.list", "ProductsClient.add", "ProductsClient.remove", "ProductsClient.labels",
+		})
+		got, err := b.merchant.Uncached().GetProduct(t.Context(), product.ID)
+		must(t, err)
+		if len(got.Entitlements) != 1 || got.Entitlements[0] != "gold" {
+			t.Fatalf("the TypeScript client left the product's keys %v", got.Entitlements)
+		}
+	})
+
 	t.Run("discovery_entities", func(t *testing.T) {
 		w := newWorld(t, func(c *ck.Config) {
 			c.Content.EntityKinds["tag"] = kinds.EntityKind{Route: "tags", MembershipScopes: []kinds.MembershipScope{kinds.ContentScope}}

@@ -191,3 +191,7 @@ CK-API-230	POST	/v1/versions/{id}/favorite	user		partial-security-only; positive
 CK-API-231	DELETE	/v1/versions/{id}/favorite	user		partial-security-only; positive/full functionality deferred P1
 CK-API-232	GET	/v1/versions/{id}/favorite	public		partial-security-only; positive/full functionality deferred P1
 CK-API-233	GET	/v1/versions/{id}/reader	public		partial-security-only; positive/full functionality deferred P1
+CK-API-234	GET	/v1/products	staff	root:products:write	included-critical functionality and security
+CK-API-235	PUT	/v1/versions/{id}/products/{product}	staff	root:products:write	included-critical functionality and security
+CK-API-236	DELETE	/v1/versions/{id}/products/{product}	staff	root:products:write	included-critical functionality and security
+CK-API-237	GET	/v1/entitlements	staff	root:products:write	included-critical functionality and security
