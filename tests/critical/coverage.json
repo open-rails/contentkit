@@ -1346,6 +1346,18 @@
       ]
     },
     {
+      "id": "CK-J11-S14",
+      "journey": "CK-J11",
+      "behavior": "A retried commit whose first write landed still moves chapter markers for its renames",
+      "status": "verified",
+      "evidence": [
+        "A rename commit's marker step fails once after its manifest write lands; the same commit retried finds its receipt and moves the chapter marker to the new path, from the changes the receipt recorded."
+      ],
+      "cases": [
+        "TestRetriedRenameMovesChapterMarkers/CK-J11-S14_retried_rename_moves_chapter_markers"
+      ]
+    },
+    {
       "id": "CK-J12-S01",
       "journey": "CK-J12",
       "behavior": "Real video produces playable configured AV1 and H264 renditions with its soundtrack",

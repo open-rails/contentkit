@@ -251,6 +251,8 @@ type EditOptions struct {
 	// Reserve is what the manifest may still grow by (Kind.Unwritten): an
 	// edit that grows the projected size past MaxManifestBytes is refused.
 	Reserve func(*Manifest) int64
+	// Paths, which fn sets on each attempt, are recorded with Sum's receipt.
+	Paths *PathChanges
 }
 
 // Edit applies fn to ref's manifest (empty if none) and writes it. fn may
@@ -369,7 +371,12 @@ func (m *Manifests) try(ctx context.Context, item Item, o EditOptions, fn func(*
 	}
 	next.Rev, next.Op, next.WrittenAt = cur.Rev+1, o.Op, now
 	if o.Sum != "" {
-		next.Ops = append(next.Ops, OpReceipt{ID: o.Op, Sum: o.Sum})
+		receipt := OpReceipt{ID: o.Op, Sum: o.Sum}
+		if o.Paths != nil && (o.Paths.changed() || o.Paths.CancelsPending) {
+			paths := *o.Paths
+			receipt.Paths = &paths
+		}
+		next.Ops = append(next.Ops, receipt)
 		if n := len(next.Ops); n > maxReceipts {
 			next.Ops = next.Ops[n-maxReceipts:]
 		}
