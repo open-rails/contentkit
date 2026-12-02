@@ -91,9 +91,15 @@ const (
 	LocationsWrite Permission = "root:locations:write"
 )
 
+const (
+	// ProductsWrite: see which billing products sell content and add content
+	// to them or take it out (Deps.Products).
+	ProductsWrite Permission = "root:products:write"
+)
+
 // Permissions is every application permission; hosts choose which roles hold them.
 func Permissions() []Permission {
-	return []Permission{ContentCreate, ContentEditOwn, ContentWrite, ContentViewRestricted, PollsWrite, CommentsModerate, CommentsBan, ModerationReview, EntitiesWrite, ChannelsWrite, NotificationsPublish, ImportWrite, AvatarsWrite, AccountsLifecycle, LocationsWrite}
+	return []Permission{ContentCreate, ContentEditOwn, ContentWrite, ContentViewRestricted, PollsWrite, CommentsModerate, CommentsBan, ModerationReview, EntitiesWrite, ChannelsWrite, NotificationsPublish, ImportWrite, AvatarsWrite, AccountsLifecycle, LocationsWrite, ProductsWrite}
 }
 
 func (p Permission) String() string { return string(p) }

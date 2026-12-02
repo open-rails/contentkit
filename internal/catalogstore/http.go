@@ -24,7 +24,10 @@ import (
 	versionstore "github.com/open-rails/contentkit/internal/versionstore"
 )
 
-func init() { routes = append(routes, repostRoutes...); httpapi.Register(httpapi.Contents, routes) }
+func init() {
+	routes = append(append(routes, repostRoutes...), productRoutes...)
+	httpapi.Register(httpapi.Contents, routes)
+}
 
 const editorsDoc = " The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority."
 
@@ -216,6 +219,10 @@ func classify(err error) (int, string, string) {
 		return http.StatusConflict, httpapi.CodeConflict, httpapi.Message(httpapi.CodeConflict)
 	case errors.Is(err, errMediaNotConfigured):
 		return http.StatusNotImplemented, "not_configured", "images need ContentKit media"
+	case errors.Is(err, errProductsNotConfigured):
+		return http.StatusNotImplemented, "not_configured", "this site edits no billing products"
+	case errors.Is(err, errProductsUnavailable):
+		return http.StatusServiceUnavailable, httpapi.CodeUnavailable, "billing is unavailable; retry"
 	case errors.Is(err, errFixedOwnerUnavailable):
 		return http.StatusServiceUnavailable, httpapi.CodeUnavailable, "configured content channel is unavailable"
 	case errors.Is(err, pglock.ErrContended):

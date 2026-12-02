@@ -11,7 +11,7 @@
         "tags": [
           "kinds"
         ],
-        "summary": "The site's content model: languages, tiers, content kinds, entity kinds, whether activity is logged and people's avatar preset.",
+        "summary": "The site's content model: languages, tiers, content kinds, entity kinds, whether activity is logged, whether editors may add versions to billing products and people's avatar preset.",
         "responses": {
           "200": {
             "description": "OK",
@@ -6814,6 +6814,260 @@
         "x-contentkit-errors": [
           "forbidden",
           "not_found"
+        ],
+        "x-contentkit-error-sets": [
+          "module:contents",
+          "auth",
+          "request"
+        ]
+      }
+    },
+    "/v1/products": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Billing products newest first, archived ones included, with their names, keys and current prices; version narrows them to the products selling that version's key.",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "query",
+            "description": "only products whose entitlements include this version's key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "opaque continuation from the previous page",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "page size: 100 by default, at most 100",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "host": []
+          }
+        ],
+        "x-contentkit-module": "contents",
+        "x-contentkit-auth": "staff",
+        "x-contentkit-permission": "root:products:write",
+        "x-contentkit-errors": [
+          "not_found",
+          "not_configured",
+          "unavailable"
+        ],
+        "x-contentkit-error-sets": [
+          "module:contents",
+          "auth",
+          "request"
+        ]
+      }
+    },
+    "/v1/versions/{id}/products/{product}": {
+      "put": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Adds the version's key to a billing product's entitlements, keeping its other keys; idempotent. The key is the version's own, `{app}:content:{version id}`; holders of the product gain or lose the version at once.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "product",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Product"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "host": []
+          }
+        ],
+        "x-contentkit-module": "contents",
+        "x-contentkit-auth": "staff",
+        "x-contentkit-permission": "root:products:write",
+        "x-contentkit-errors": [
+          "not_found",
+          "not_configured",
+          "unavailable"
+        ],
+        "x-contentkit-error-sets": [
+          "module:contents",
+          "auth",
+          "request"
+        ]
+      },
+      "delete": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Takes the version's key out of a billing product's entitlements, keeping its other keys; idempotent. The key is the version's own, `{app}:content:{version id}`; holders of the product gain or lose the version at once.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "product",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "host": []
+          }
+        ],
+        "x-contentkit-module": "contents",
+        "x-contentkit-auth": "staff",
+        "x-contentkit-permission": "root:products:write",
+        "x-contentkit-errors": [
+          "not_found",
+          "not_configured",
+          "unavailable"
+        ],
+        "x-contentkit-error-sets": [
+          "module:contents",
+          "auth",
+          "request"
+        ]
+      }
+    },
+    "/v1/entitlements": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Names entitlement keys for product screens: each key in order as a configured tier, one of this catalog's versions (its title) or channels (its name), or unknown; then each existing version named by version, with its key.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "query",
+            "description": "entitlement keys to name",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "description": "version ids whose keys to name",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "description": "the language to show text in; the site's first language, then any, when it has none",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/KeyLabel"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "host": []
+          }
+        ],
+        "x-contentkit-module": "contents",
+        "x-contentkit-auth": "staff",
+        "x-contentkit-permission": "root:products:write",
+        "x-contentkit-errors": [
+          "invalid_request"
         ],
         "x-contentkit-error-sets": [
           "module:contents",
@@ -15113,6 +15367,9 @@
           "signals": {
             "type": "boolean"
           },
+          "products": {
+            "type": "boolean"
+          },
           "avatars": {
             "$ref": "#/components/schemas/PresetRule"
           }
@@ -15122,7 +15379,8 @@
           "tiers",
           "kinds",
           "entity_kinds",
-          "signals"
+          "signals",
+          "products"
         ]
       },
       "ContentPage": {
@@ -17123,6 +17381,31 @@
           "items"
         ]
       },
+      "KeyLabel": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "channel",
+              "content",
+              "tier"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
       "Kind": {
         "type": "object",
         "properties": {
@@ -18966,6 +19249,27 @@
           }
         }
       },
+      "Price": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "interval_months": {
+            "type": "integer"
+          },
+          "interval_hours": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "amount",
+          "currency"
+        ]
+      },
       "ProcessingCount": {
         "type": "object",
         "properties": {
@@ -19002,6 +19306,56 @@
           "path",
           "code",
           "message"
+        ]
+      },
+      "Product": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "entitlements": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "prices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Price"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "archived",
+          "entitlements",
+          "prices"
+        ]
+      },
+      "ProductPage": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Product"
+            }
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "data"
         ]
       },
       "PublicImage": {

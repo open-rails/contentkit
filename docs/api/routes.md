@@ -2,7 +2,7 @@
 
 # Routes
 
-Every route of ContentKit's HTTP API (192). `contentkit.Engine.Routes` returns them under the host's prefix (`contentkit.Routes.Prefix`), each module a route group at its sub-path: kinds `/v1`, content `/v1`, contents `/v1`, upload `/v1/media/upload`, media `/v1/media`, codes `/v1/codes`, entities `/v1`, channels `/v1`, versions `/v1`, discovery `/v1`, import `/v1`. Request and response names are the schemas of [`api/openapi.json`](../../api/openapi.json), which also lists each route's query parameters and error codes.
+Every route of ContentKit's HTTP API (196). `contentkit.Engine.Routes` returns them under the host's prefix (`contentkit.Routes.Prefix`), each module a route group at its sub-path: kinds `/v1`, content `/v1`, contents `/v1`, upload `/v1/media/upload`, media `/v1/media`, codes `/v1/codes`, entities `/v1`, channels `/v1`, versions `/v1`, discovery `/v1`, import `/v1`. Request and response names are the schemas of [`api/openapi.json`](../../api/openapi.json), which also lists each route's query parameters and error codes.
 
 **Tier** is what a route requires of its caller, enforced by ContentKit's gate over the host's `auth.Authenticator`, asked at most once per request: `open` (anyone; never authenticates), `public` (anonymous without a credential, else the one it proves; the host's resolver decides what it sees), `user` (a signed-in person, else 401 `unauthorized`, 403 `forbidden` for an application), `staff` (a person or an application holding the permission named, one of `access.Permissions()`, in the root scope of the host's auth, else 403 `forbidden`), `editor` (signed in, else 401 `unauthorized`; staff holding the permission named, or the target's own editors: its creators, a user-owned group's owner and holders of `{kind}:settings:manage` in its AuthKit scope, else 403 `forbidden`). A credential that fails is 401 `unauthorized` with the provider's `WWW-Authenticate` challenge on every tier but `open`; an auth outage is 503 `unavailable`.
 
@@ -16,7 +16,7 @@ Anonymous readers can send `ContentKit-Reader-Preferences: {"filters":[{"group_i
 
 | Method | Path | Tier | Request | Response | Description |
 |---|---|---|---|---|---|
-| GET | `/v1/kinds` | open | — | 200 `ContentModel` | The site's content model: languages, tiers, content kinds, entity kinds, whether activity is logged and people's avatar preset. **Cached:** `public, max-age=60`. |
+| GET | `/v1/kinds` | open | — | 200 `ContentModel` | The site's content model: languages, tiers, content kinds, entity kinds, whether activity is logged, whether editors may add versions to billing products and people's avatar preset. **Cached:** `public, max-age=60`. |
 
 ## Content: config, comments, reactions, favorites, polls, bans, moderation (`/v1`)
 
@@ -136,6 +136,10 @@ Anonymous readers can send `ContentKit-Reader-Preferences: {"filters":[{"group_i
 | PUT | `/v1/versions/{id}/segments` | public | `SegmentsInput` | 200 `Version` | Replaces a version's chapters: ordered start markers naming virtual manifest files, with optional publication schedules. A chapter becomes released only after its durable publication completes. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority. |
 | PUT | `/v1/channels/{id}/reposts/{content_id}` | editor `root:content:write` | — | 200 `ChannelRepost` | Idempotently reposts a published original into a channel the caller may post to; original ownership and access remain unchanged. |
 | DELETE | `/v1/channels/{id}/reposts/{content_id}` | editor `root:content:write` | — | 204 — | Removes only the destination repost reference. Requires destination editorship or the original reposter's current posting permission. |
+| GET | `/v1/products` | staff `root:products:write` | — | 200 `ProductPage` | Billing products newest first, archived ones included, with their names, keys and current prices; version narrows them to the products selling that version's key. Query: `version`, `cursor`, `limit`. |
+| PUT | `/v1/versions/{id}/products/{product}` | staff `root:products:write` | — | 200 `Product` | Adds the version's key to a billing product's entitlements, keeping its other keys; idempotent. The key is the version's own, `{app}:content:{version id}`; holders of the product gain or lose the version at once. |
+| DELETE | `/v1/versions/{id}/products/{product}` | staff `root:products:write` | — | 204 — | Takes the version's key out of a billing product's entitlements, keeping its other keys; idempotent. The key is the version's own, `{app}:content:{version id}`; holders of the product gain or lose the version at once. |
+| GET | `/v1/entitlements` | staff `root:products:write` | — | 200 `KeyLabel[]` | Names entitlement keys for product screens: each key in order as a configured tier, one of this catalog's versions (its title) or channels (its name), or unknown; then each existing version named by version, with its key. Query: `key`, `version`, `language`. |
 
 ## Media uploads (`/v1/media/upload`)
 

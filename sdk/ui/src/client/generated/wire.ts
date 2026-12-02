@@ -543,6 +543,7 @@ export interface ContentModel {
   kinds: Record<string, Kind>;
   entity_kinds: Record<string, EntityKind>;
   signals: boolean;
+  products: boolean;
   avatars?: PresetRule;
 }
 
@@ -1144,6 +1145,13 @@ export interface InteractionPage {
   summary?: ListingSummary;
 }
 
+export interface KeyLabel {
+  key: string;
+  kind?: "channel" | "content" | "tier";
+  id?: string;
+  name?: string;
+}
+
 export interface Kind {
   title_policy?: "localized" | "original_and_version";
   access_levels?: string[];
@@ -1685,6 +1693,13 @@ export interface Preview {
   segments?: number;
 }
 
+export interface Price {
+  amount: string;
+  currency: string;
+  interval_months?: number;
+  interval_hours?: number;
+}
+
 export interface ProcessingCount {
   completed: number;
   total: number;
@@ -1695,6 +1710,19 @@ export interface ProcessingFailure {
   path: string;
   code: string;
   message: string;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  archived: boolean;
+  entitlements: string[];
+  prices: Price[];
+}
+
+export interface ProductPage {
+  data: Product[];
+  next_cursor?: string;
 }
 
 export interface PublicImage {

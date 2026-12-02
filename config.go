@@ -357,6 +357,11 @@ type Deps struct {
 	// over an embedded engine or the remote client): held entitlement keys
 	// and prices, free grants. Nil holds no keys and sells nothing.
 	Billing access.Billing
+	// Products edits which billing products sell a version
+	// (adapters/openrails.Products): the editor's "Sold in" panel and
+	// GET /v1/entitlements' labels for product screens. Nil answers the
+	// product routes not_configured.
+	Products access.Products
 	// Scopes provisions and retires the AuthKit groups of auth_scope entity
 	// kinds (adapters/authkit.Scopes over an AuthKit client); nil leaves
 	// auth_scope to staff.

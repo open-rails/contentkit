@@ -74,7 +74,8 @@ func (m Module) Prefix() string {
 // kind with one of these names would be unreachable under the host's prefix.
 func Reserved() []string {
 	return []string{"media", "codes", "entities", "channels", "contents", "kinds", "me", "catalog", "events", "notifications", "accounts",
-		"search", "typeahead", "recommendations", "release-dates", "releases", "signals", "exposures", "import", "sitemap", "stats", "content-filters"}
+		"search", "typeahead", "recommendations", "release-dates", "releases", "signals", "exposures", "import", "sitemap", "stats", "content-filters",
+		"products", "entitlements"}
 }
 
 // Tier is what a route requires of its caller before its handler acts. The

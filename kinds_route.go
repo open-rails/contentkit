@@ -25,6 +25,9 @@ type ContentModel struct {
 	// Signals: the site logs activity (it has a signal plane). Without,
 	// clients send none: POST /v1/activity answers not_configured.
 	Signals bool `json:"signals"`
+	// Products: editors may add a version to billing products
+	// (Deps.Products). Without, the product routes answer not_configured.
+	Products bool `json:"products"`
 	// Avatars is people's avatar preset with its default image; uploads
 	// target {kind, user id}. Absent: people have none. Another person's
 	// avatar is listed beside what they wrote.
@@ -33,9 +36,9 @@ type ContentModel struct {
 
 // publicModel is c's public part, with empty lists and maps rather than null
 // and each kind's locked view spelled out.
-func publicModel(c kinds.Config, signals bool, avatars *media.PresetRule) ContentModel {
+func publicModel(c kinds.Config, signals, products bool, avatars *media.PresetRule) ContentModel {
 	m := ContentModel{Channels: c.Channels, Languages: c.Languages, Tiers: c.Tiers, Kinds: map[string]kinds.Kind{}, EntityKinds: c.EntityKinds,
-		Signals: signals, Avatars: avatars}
+		Signals: signals, Products: products, Avatars: avatars}
 	for name, k := range c.Kinds {
 		l := k.LockedView()
 		if l.Show == nil {
@@ -57,14 +60,15 @@ func publicModel(c kinds.Config, signals bool, avatars *media.PresetRule) Conten
 }
 
 type kindsServer struct {
-	content kinds.Config
-	avatars func(context.Context) *media.PresetRule
-	signals func() bool
+	content  kinds.Config
+	avatars  func(context.Context) *media.PresetRule
+	signals  func() bool
+	products bool
 }
 
 // kindsHandler serves the content model and the current domain’s configured buckets.
-func kindsHandler(guard httpapi.Guard, c kinds.Config, signals func() bool, avatars func(context.Context) *media.PresetRule) http.Handler {
-	srv := &kindsServer{content: c, signals: signals, avatars: avatars}
+func kindsHandler(guard httpapi.Guard, c kinds.Config, signals func() bool, products bool, avatars func(context.Context) *media.PresetRule) http.Handler {
+	srv := &kindsServer{content: c, signals: signals, products: products, avatars: avatars}
 	mux := http.NewServeMux()
 	httpapi.Mount(mux, guard, srv, kindsRoutes)
 	return mux
@@ -74,12 +78,12 @@ func init() { httpapi.Register(httpapi.Kinds, kindsRoutes) }
 
 var kindsRoutes = []httpapi.Route[*kindsServer]{
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/kinds", Resource: "kinds", Auth: httpapi.Open,
-		Doc:       "The site's content model: languages, tiers, content kinds, entity kinds, whether activity is logged and people's avatar preset.",
+		Doc:       "The site's content model: languages, tiers, content kinds, entity kinds, whether activity is logged, whether editors may add versions to billing products and people's avatar preset.",
 		Responses: []httpapi.Reply{httpapi.OK(ContentModel{})}, Cache: httpapi.Cache{MaxAge: time.Minute}}, Serve: httpapi.H((*kindsServer).handle)},
 }
 
 func (s *kindsServer) handle(w http.ResponseWriter, r *http.Request) {
-	model := publicModel(s.content, s.signals(), s.avatars(r.Context()))
+	model := publicModel(s.content, s.signals(), s.products, s.avatars(r.Context()))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(model)
 }

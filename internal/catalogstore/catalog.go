@@ -61,6 +61,9 @@ type Options struct {
 	// Options.NamesChanged to Store.EntitiesRenamed.
 	Entities Entities
 	Channels *channelstore.Store
+	// Products edits which billing products sell a version; nil answers its
+	// routes not_configured.
+	Products access.Products
 	// Body sanitizes HTML bodies; nil strips every tag.
 	Body catalog.HTMLSanitizer
 	// DeletedRetention: see DefaultDeletedRetention.
@@ -92,6 +95,7 @@ type Store struct {
 	accessG        *entitlement.Gate
 	entities       Entities
 	channels       *channelstore.Store
+	products       access.Products
 	body           catalog.HTMLSanitizer
 	media          *Media
 	publicationMu  sync.RWMutex
@@ -145,7 +149,7 @@ func New(ctx context.Context, opts Options) (*Store, error) {
 	s := &Store{
 		pool: opts.Pool, locks: opts.Locks, schema: opts.Schema, qs: pgx.Identifier{opts.Schema}.Sanitize(), tenant: opts.Tenant, cfg: opts.Kinds,
 		t:     catalogTables(opts.Schema),
-		guard: &gate.Gate{Auth: opts.Auth, Log: opts.Logger}, accessG: opts.Gate, entities: opts.Entities, channels: opts.Channels,
+		guard: &gate.Gate{Auth: opts.Auth, Log: opts.Logger}, accessG: opts.Gate, entities: opts.Entities, channels: opts.Channels, products: opts.Products,
 		body: opts.Body, retention: opts.DeletedRetention, eventRetention: opts.EventRetention, onPurge: opts.OnPurge, afterPurge: opts.AfterPurge, documents: opts.DocumentsChanged,
 		now: opts.Now, log: opts.Logger,
 	}

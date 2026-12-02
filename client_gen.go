@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/open-rails/contentkit/access"
 	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/channels"
 	"github.com/open-rails/contentkit/content"
@@ -20,7 +21,7 @@ import (
 	"github.com/open-rails/contentkit/media/versions"
 )
 
-// GetKinds is GET /v1/kinds (open). The site's content model: languages, tiers, content kinds, entity kinds, whether activity is logged and people's avatar preset.
+// GetKinds is GET /v1/kinds (open). The site's content model: languages, tiers, content kinds, entity kinds, whether activity is logged, whether editors may add versions to billing products and people's avatar preset.
 func (c *Client) GetKinds(ctx context.Context) (ContentModel, error) {
 	var out ContentModel
 	err := c.call(ctx, http.MethodGet, "/v1/kinds", nil, nil, &out)
@@ -1455,6 +1456,80 @@ func (c *Client) PutChannelRepost(ctx context.Context, id string, contentId stri
 // DeleteChannelRepost is DELETE /v1/channels/{id}/reposts/{content_id} (editor). Removes only the destination repost reference. Requires destination editorship or the original reposter's current posting permission.
 func (c *Client) DeleteChannelRepost(ctx context.Context, id string, contentId string) error {
 	return c.call(ctx, http.MethodDelete, expand("/v1/channels/{id}/reposts/{content_id}", "{id}", url.PathEscape(id), "{content_id}", url.PathEscape(contentId)), nil, nil, nil)
+}
+
+// GetProductsQuery is the query of GetProducts.
+type GetProductsQuery struct {
+	// only products whose entitlements include this version's key
+	Version string
+	// opaque continuation from the previous page
+	Cursor string
+	// page size: 100 by default, at most 100
+	Limit int
+}
+
+func (q GetProductsQuery) values() url.Values {
+	v := url.Values{}
+	if q.Version != "" {
+		v.Set("version", q.Version)
+	}
+	if q.Cursor != "" {
+		v.Set("cursor", q.Cursor)
+	}
+	if q.Limit != 0 {
+		v.Set("limit", fmt.Sprint(q.Limit))
+	}
+	return v
+}
+
+// GetProducts is GET /v1/products (staff). Billing products newest first, archived ones included, with their names, keys and current prices; version narrows them to the products selling that version's key.
+func (c *Client) GetProducts(ctx context.Context, q GetProductsQuery) (access.ProductPage, error) {
+	var out access.ProductPage
+	err := c.call(ctx, http.MethodGet, "/v1/products", q.values(), nil, &out)
+	return out, err
+}
+
+// PutVersionProduct is PUT /v1/versions/{id}/products/{product} (staff). Adds the version's key to a billing product's entitlements, keeping its other keys; idempotent. The key is the version's own, `{app}:content:{version id}`; holders of the product gain or lose the version at once.
+func (c *Client) PutVersionProduct(ctx context.Context, id string, product string) (access.Product, error) {
+	var out access.Product
+	err := c.call(ctx, http.MethodPut, expand("/v1/versions/{id}/products/{product}", "{id}", url.PathEscape(id), "{product}", url.PathEscape(product)), nil, nil, &out)
+	return out, err
+}
+
+// DeleteVersionProduct is DELETE /v1/versions/{id}/products/{product} (staff). Takes the version's key out of a billing product's entitlements, keeping its other keys; idempotent. The key is the version's own, `{app}:content:{version id}`; holders of the product gain or lose the version at once.
+func (c *Client) DeleteVersionProduct(ctx context.Context, id string, product string) error {
+	return c.call(ctx, http.MethodDelete, expand("/v1/versions/{id}/products/{product}", "{id}", url.PathEscape(id), "{product}", url.PathEscape(product)), nil, nil, nil)
+}
+
+// GetEntitlementsQuery is the query of GetEntitlements.
+type GetEntitlementsQuery struct {
+	// entitlement keys to name
+	Key []string
+	// version ids whose keys to name
+	Version []string
+	// the language to show text in; the site's first language, then any, when it has none
+	Language string
+}
+
+func (q GetEntitlementsQuery) values() url.Values {
+	v := url.Values{}
+	for _, s := range q.Key {
+		v.Add("key", s)
+	}
+	for _, s := range q.Version {
+		v.Add("version", s)
+	}
+	if q.Language != "" {
+		v.Set("language", q.Language)
+	}
+	return v
+}
+
+// GetEntitlements is GET /v1/entitlements (staff). Names entitlement keys for product screens: each key in order as a configured tier, one of this catalog's versions (its title) or channels (its name), or unknown; then each existing version named by version, with its key.
+func (c *Client) GetEntitlements(ctx context.Context, q GetEntitlementsQuery) ([]access.KeyLabel, error) {
+	var out []access.KeyLabel
+	err := c.call(ctx, http.MethodGet, "/v1/entitlements", q.values(), nil, &out)
+	return out, err
 }
 
 // PostMediaUploadPresign is POST /v1/media/upload/presign (editor). Plans one upload after checking its path's rules and CanUpload: exists (commit directly), one PUT, or a multipart ticket.
