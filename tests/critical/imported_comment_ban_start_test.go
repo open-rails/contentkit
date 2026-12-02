@@ -28,7 +28,7 @@ func TestImportedCommentBanStart(t *testing.T) {
 	until := time.Now().Add(24 * time.Hour)
 	blocked := func(t *testing.T, token string) {
 		t.Helper()
-		_, err := a.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Banned since " + start.String()}, ck.PostContentCommentsQuery{})
+		_, err := a.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Banned since " + start.String()})
 		requireError(t, err, 403, "comment_banned")
 	}
 
