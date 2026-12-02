@@ -110,7 +110,7 @@ func (rt *Runtime) ListHeld(ctx context.Context, kind, cursor string, limit int)
 	} else if limit > 100 {
 		limit = 100
 	}
-	after, afterID, err := parseHeldCursor(cursor)
+	after, afterID, err := parseTimeCursor(cursor)
 	if err != nil {
 		return content.HeldPage{}, err
 	}
@@ -172,17 +172,17 @@ func (rt *Runtime) enrichHeld(ctx context.Context, items []content.HeldItem) {
 	}
 }
 
-// heldCursor encodes the position after it: "<unix micros>:<id>", or ":<id>"
-// when its creation time is unknown.
-func heldCursor(it content.HeldItem) string {
-	if it.CreatedAt == nil {
-		return ":" + it.ID
+// timeCursor encodes the position after a row created at, with id:
+// "<unix micros>:<id>", or ":<id>" when its creation time is unknown.
+func timeCursor(at *time.Time, id string) string {
+	if at == nil {
+		return ":" + id
 	}
-	return strconv.FormatInt(it.CreatedAt.UnixMicro(), 10) + ":" + it.ID
+	return strconv.FormatInt(at.UnixMicro(), 10) + ":" + id
 }
 
-// parseHeldCursor decodes heldCursor; "" starts from the beginning.
-func parseHeldCursor(cursor string) (*time.Time, string, error) {
+// parseTimeCursor decodes timeCursor; "" starts from the beginning.
+func parseTimeCursor(cursor string) (*time.Time, string, error) {
 	if cursor == "" {
 		return nil, "", nil
 	}

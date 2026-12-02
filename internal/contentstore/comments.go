@@ -320,16 +320,24 @@ func (c *comments) refOf(ctx context.Context, q querier, cid string) (contentref
 	return k.Ref(), err
 }
 
-// latest returns the newest published comments across all content of the
-// tenant (tombstones excluded), dropping ones whose target the resolver no
-// longer shows to this actor or that it can't open, so a page may under-fill. The page's distinct
-// references are resolved in one resolver call.
-func (c *comments) latest(ctx context.Context, actor access.Actor, language string, limit, offset int) ([]content.FeedItem, error) {
-	rows, err := c.s.pool.Query(ctx, `SELECT `+commentCols+`, content_kind, content_id, content_version_id
-		FROM `+c.s.t.comments+` WHERE tenant_id = $1 AND deleted_at IS NULL AND moderation = 'approved' AND NOT author_hidden AND ($4 = '' OR language = $4)
-		ORDER BY created_at DESC NULLS LAST, id DESC LIMIT $2 OFFSET $3`, c.s.tenant, limit, offset, language)
+// latest pages the newest published comments across all content of the
+// tenant (tombstones excluded) after cursor. It reads limit of them and keeps
+// those whose target the resolver shows this actor and it can open, so a page
+// may be short or empty; Next follows the last one read, kept or not, and is
+// empty once none is left. The page's distinct references are resolved in
+// one resolver call.
+func (c *comments) latest(ctx context.Context, actor access.Actor, language, cursor string, limit int) (content.FeedPage, error) {
+	page := content.FeedPage{Items: []content.FeedItem{}}
+	after, afterID, err := parseTimeCursor(cursor)
 	if err != nil {
-		return nil, err
+		return page, err
+	}
+	rows, err := c.s.pool.Query(ctx, `SELECT `+commentCols+`, content_kind, content_id, content_version_id
+		FROM `+c.s.t.comments+` WHERE tenant_id = $1 AND deleted_at IS NULL AND moderation = 'approved' AND NOT author_hidden AND ($3 = '' OR language = $3)
+		AND ($5 = '' OR CASE WHEN $4::timestamptz IS NULL THEN created_at IS NULL AND id::text < $5 ELSE (created_at, id::text) < ($4, $5) OR created_at IS NULL END)
+		ORDER BY created_at DESC NULLS LAST, id DESC LIMIT $2`, c.s.tenant, limit+1, language, after, afterID)
+	if err != nil {
+		return page, err
 	}
 	defer rows.Close()
 
@@ -340,14 +348,18 @@ func (c *comments) latest(ctx context.Context, actor access.Actor, language stri
 		var deletedAt *time.Time
 		var kind, id, version, state, reason string
 		if err := rows.Scan(&it.ID, &replyTo, &userID, &anonName, &it.Body, &it.Likes, &it.Dislikes, &it.ReplyCount, &deletedAt, &it.CreatedAt, &it.UpdatedAt, &state, &reason, &it.Language, &kind, &id, versionid.Into(&version)); err != nil {
-			return nil, err
+			return page, err
 		}
 		it.ContentRef = contentref.NewVersion(c.s.tenant, kind, id, version)
 		it.ReplyToID, it.UserID, it.AnonName = deref(replyTo), deref(userID), deref(anonName)
 		items = append(items, it)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return page, err
+	}
+	if len(items) > limit {
+		items = items[:limit]
+		page.Next = timeCursor(items[limit-1].CreatedAt, items[limit-1].ID)
 	}
 
 	var refs []contentref.ContentRef
@@ -362,7 +374,7 @@ func (c *comments) latest(ctx context.Context, actor access.Actor, language stri
 	if len(refs) > 0 {
 		res, err := c.rt.resolver.Resolve(ctx, refs, actor)
 		if err != nil {
-			return nil, err
+			return page, err
 		}
 		for _, ref := range refs {
 			_, err := c.rt.admit(ref, res, false)
@@ -378,7 +390,7 @@ func (c *comments) latest(ctx context.Context, actor access.Actor, language stri
 		}
 	}
 	if len(kept) == 0 {
-		return []content.FeedItem{}, nil
+		return page, nil
 	}
 	var authorIDs []string
 	for i := range flat {
@@ -388,12 +400,13 @@ func (c *comments) latest(ctx context.Context, actor access.Actor, language stri
 	}
 	c.enrichAuthors(ctx, flat, authorIDs)
 	if err := c.attachMine(ctx, actor, flat); err != nil {
-		return nil, err
+		return page, err
 	}
 	for i := range kept {
 		kept[i].Comment = flat[i]
 	}
-	return kept, nil
+	page.Items = kept
+	return page, nil
 }
 
 // adminList returns comments newest-first for moderation, soft-deleted, held
@@ -886,8 +899,10 @@ var languageParam = httpapi.Text("language", "only this language's comments; eve
 
 var otherCommentRoutes = []httpapi.Route[*comments]{
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/comments/latest", Resource: "comments", Auth: httpapi.Public,
-		Doc:   "The newest published comments across the tenant, with their targets; a page may under-fill.",
-		Query: append([]httpapi.Param{languageParam}, httpapi.Page...), Responses: []httpapi.Reply{httpapi.OK([]content.FeedItem{})}},
+		Doc: "The newest published comments across the tenant, with their targets. A page holds only the comments the caller may see of those it read, " +
+			"so it may be short or empty while next continues; next is absent at the end.",
+		Query:     []httpapi.Param{languageParam, httpapi.Text("cursor", "the previous page's next"), httpapi.Int("limit", "comments read: 20 by default, at most 100")},
+		Responses: []httpapi.Reply{httpapi.OK(content.FeedPage{})}},
 		Serve: httpapi.H((*comments).handleLatest)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/comments/admin", Resource: "comments", Auth: httpapi.Staff, Perm: string(access.CommentsModerate),
 		Doc: "Every comment, newest first, deleted, held and rejected ones with their real bodies.",
@@ -988,17 +1003,14 @@ func (c *comments) handleRestore(w http.ResponseWriter, req *http.Request) {
 }
 
 func (c *comments) handleLatest(w http.ResponseWriter, req *http.Request) {
-	actor := c.rt.actor(req.Context())
-	limit, offset, ok := commentPage(w, req)
-	if !ok {
-		return
-	}
-	items, err := c.latest(req.Context(), actor, req.URL.Query().Get("language"), limit, offset)
+	limit, _ := parsePage(req)
+	q := req.URL.Query()
+	page, err := c.latest(req.Context(), c.rt.actor(req.Context()), q.Get("language"), q.Get("cursor"), limit)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, orEmpty(items))
+	writeJSON(w, http.StatusOK, page)
 }
 
 func (c *comments) handleReplies(w http.ResponseWriter, req *http.Request) {

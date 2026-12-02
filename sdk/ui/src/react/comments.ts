@@ -105,11 +105,21 @@ export function useCanComment(target: CommentTarget, o: { language?: string; cli
   return { standing: r.data ?? null, loading: r.loading || !r.loaded, error: r.error, reload: r.reload };
 }
 
-/** The newest published comments across the site, with their items (the host shows titles). */
+/**
+ * The newest published comments across the site, with their items (the host shows titles). A page the caller may see
+ * none of is read past, so each load brings comments until the feed ends.
+ */
 export function useLatestComments(o: { pageSize?: number; client?: ContentKitClient } = {}): UseList<FeedItem> {
   const { client, store, scope } = useContentScope(o.client);
   const size = o.pageSize ?? 20;
-  return useList(store, keyOf("latest", scope, size), { type: "latest" }, offsetPages(size, (q, signal) => client.comments.latest(q, signal), true));
+  return useList<FeedItem>(store, keyOf("latest", scope, size), { type: "latest" }, async (cursor, signal) => {
+    let next = typeof cursor === "string" ? cursor : undefined;
+    for (;;) {
+      const page = await client.comments.latest({ cursor: next, limit: size }, signal);
+      next = page.next;
+      if (page.items.length || !next) return { items: page.items, next: next ?? null };
+    }
+  });
 }
 
 export interface UseAdminComments extends UseList<AdminComment> {

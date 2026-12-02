@@ -3520,6 +3520,20 @@
       ]
     },
     {
+      "id": "CK-J20-S13",
+      "journey": "CK-J20",
+      "behavior": "The latest comments feed reads a bounded page and keeps the comments the reader may see; a page whose comments are all hidden still carries next, so later visible comments load, and next is absent only once no comment is left; the shipped useLatestComments hook reads past such a page",
+      "status": "verified",
+      "evidence": [
+        "fix/minor-audit-bugs: real PostgreSQL, publication jobs and HTTP. Comments on a thread unpublished after they were posted lie between two visible ones; two-comment pages read the first visible one, then only hidden ones with a next, then the last; a page reading every comment left has no next. The shipped hook, in Chromium against the same server, loads both visible comments and ends.",
+        "Written to fail on the base, whose feed paged by offset and returned no continuation, and whose hook ended at the first empty page."
+      ],
+      "cases": [
+        "TestLatestCommentsContinuation/CK-J20-S13_a_hidden_page_continues_to_later_visible_comments",
+        "TestLatestCommentsContinuation/CK-J20-S13_the_shipped_hook_loads_past_a_hidden_page"
+      ]
+    },
+    {
       "id": "CK-J09-S36",
       "journey": "CK-J09",
       "behavior": "Concurrent manifest writers converge through 412 and re-apply; a retried op writes once; a manifest never names absent bytes",

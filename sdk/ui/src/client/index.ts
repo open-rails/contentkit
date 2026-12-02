@@ -17,7 +17,7 @@ export {
 export { IMAGE_SCHEME, imageRef, imageRefs, ContentsClient, type ManageQuery } from "./contents.js";
 export { resolveInlineImageReferences } from "./inline-images.js";
 export { CatalogClient, type CatalogTotalsQuery, type CatalogEventsQuery } from "./catalog.js";
-export { CommentsClient, type AdminCommentQuery, type CommentQuery } from "./content/comments.js";
+export { CommentsClient, type AdminCommentQuery, type CommentQuery, type LatestQuery } from "./content/comments.js";
 export { ReactionsClient } from "./content/reactions.js";
 export { FavoritesClient, type MineQuery } from "./content/favorites.js";
 export { PollsClient, type PollAdminQuery, type PollQuery, type PollState } from "./content/polls.js";

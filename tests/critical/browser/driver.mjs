@@ -60,6 +60,12 @@ try {
     assert.equal(await page.getByRole("button",{name:"Add option",exact:true}).isDisabled(),true);
     const stored=await page.evaluate(id=>window.client.polls.get(id),fixture.poll);
     assert.equal(stored.options[0].label,"Summer");assert.equal(stored.options[1].label,"Autumn");assert.equal(stored.total_votes,1);
+  } else if(scenario==="CK-J20-S13") {
+    // The latest feed's hook reads past a page of comments the reader may not see.
+    await page.evaluate(size=>window.critical.mountLatestComments(size),fixture.pageSize);
+    const feed=await page.evaluate(()=>window.critical.walkLatestComments());
+    assert.deepEqual(feed.ids,fixture.expected,"the hook stopped before the visible comments after a hidden page");
+    assert.equal(feed.hasMore,false);
   } else if(scenario==="CK-J17-S06") {
     // Comment bodies are plain text: markup in one renders as its characters.
     const body='<img src=x onerror="window.ckInjected=1"><b>bold</b>';

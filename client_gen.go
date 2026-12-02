@@ -143,10 +143,10 @@ func (c *Client) PostChannelComments(ctx context.Context, id string, body conten
 type GetCommentsLatestQuery struct {
 	// only this language's comments; every language by default
 	Language string
-	// page size: 20 by default, at most 100
+	// the previous page's next
+	Cursor string
+	// comments read: 20 by default, at most 100
 	Limit int
-	// items to skip
-	Offset int
 }
 
 func (q GetCommentsLatestQuery) values() url.Values {
@@ -154,18 +154,18 @@ func (q GetCommentsLatestQuery) values() url.Values {
 	if q.Language != "" {
 		v.Set("language", q.Language)
 	}
+	if q.Cursor != "" {
+		v.Set("cursor", q.Cursor)
+	}
 	if q.Limit != 0 {
 		v.Set("limit", fmt.Sprint(q.Limit))
-	}
-	if q.Offset != 0 {
-		v.Set("offset", fmt.Sprint(q.Offset))
 	}
 	return v
 }
 
-// GetCommentsLatest is GET /v1/comments/latest (public). The newest published comments across the tenant, with their targets; a page may under-fill.
-func (c *Client) GetCommentsLatest(ctx context.Context, q GetCommentsLatestQuery) ([]content.FeedItem, error) {
-	var out []content.FeedItem
+// GetCommentsLatest is GET /v1/comments/latest (public). The newest published comments across the tenant, with their targets. A page holds only the comments the caller may see of those it read, so it may be short or empty while next continues; next is absent at the end.
+func (c *Client) GetCommentsLatest(ctx context.Context, q GetCommentsLatestQuery) (content.FeedPage, error) {
+	var out content.FeedPage
 	err := c.call(ctx, http.MethodGet, "/v1/comments/latest", q.values(), nil, &out)
 	return out, err
 }

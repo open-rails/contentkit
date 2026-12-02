@@ -227,7 +227,7 @@ func (rt *Runtime) handleEntityHeld(w http.ResponseWriter, req *http.Request) {
 	}
 	limit, _ := parsePage(req)
 	limit = min(max(limit, 1), 100)
-	after, afterID, err := parseHeldCursor(req.URL.Query().Get("cursor"))
+	after, afterID, err := parseTimeCursor(req.URL.Query().Get("cursor"))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -297,6 +297,6 @@ func trimHeld(p *content.HeldPage, limit int) {
 	if len(p.Items) > limit {
 		p.Items = p.Items[:limit]
 		last := p.Items[limit-1]
-		p.Next = heldCursor(last)
+		p.Next = timeCursor(last.CreatedAt, last.ID)
 	}
 }

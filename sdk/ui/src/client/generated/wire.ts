@@ -989,6 +989,11 @@ export interface FeedItem {
   content_version_id?: string;
 }
 
+export interface FeedPage {
+  items: FeedItem[];
+  next?: string;
+}
+
 export interface FeedbackAnswer {
   reason: "artist" | "artwork" | "bad_art" | "bad_story" | "misleading" | "not_into" | "other" | "series" | "story" | "tag";
   entity_id: string | null;

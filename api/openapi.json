@@ -433,7 +433,7 @@
         "tags": [
           "comments"
         ],
-        "summary": "The newest published comments across the tenant, with their targets; a page may under-fill.",
+        "summary": "The newest published comments across the tenant, with their targets. A page holds only the comments the caller may see of those it read, so it may be short or empty while next continues; next is absent at the end.",
         "parameters": [
           {
             "name": "language",
@@ -444,17 +444,17 @@
             }
           },
           {
-            "name": "limit",
+            "name": "cursor",
             "in": "query",
-            "description": "page size: 20 by default, at most 100",
+            "description": "the previous page's next",
             "schema": {
-              "type": "integer"
+              "type": "string"
             }
           },
           {
-            "name": "offset",
+            "name": "limit",
             "in": "query",
-            "description": "items to skip",
+            "description": "comments read: 20 by default, at most 100",
             "schema": {
               "type": "integer"
             }
@@ -476,10 +476,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/FeedItem"
-                  }
+                  "$ref": "#/components/schemas/FeedPage"
                 }
               }
             }
@@ -16414,6 +16411,23 @@
           "tenant_id",
           "content_kind",
           "content_id"
+        ]
+      },
+      "FeedPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeedItem"
+            }
+          },
+          "next": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
         ]
       },
       "FeedbackAnswer": {
