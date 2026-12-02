@@ -382,10 +382,11 @@ func Rebuild(ctx context.Context, c Config) (int, error) {
 	return jobs.Rebuild(ctx, cache, kinds...)
 }
 
-// Migrate brings the bucket's manifests to this release: a frame whose
-// source named another item's version beside its content names the version
-// alone (mediastore.Jobs.MigrateFrameSources). Run it once after upgrading,
-// before the workers; repeating it changes nothing.
+// Migrate stores the bucket's manifests in this release's form: a frame
+// whose source named another item's version beside its content is stored
+// naming the version alone (mediastore.Jobs.MigrateFrameSources). Reading
+// either form gives the same frame, so it may run any time after upgrading;
+// repeating it writes nothing.
 func Migrate(ctx context.Context, c Config) (int, error) {
 	if err := c.defaults(); err != nil {
 		return 0, err

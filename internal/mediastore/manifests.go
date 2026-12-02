@@ -240,6 +240,9 @@ type EditOptions struct {
 	// (Manifest.Ops), so a retry after later writes is recognised and a
 	// reused Op with another Sum is ErrOpReused.
 	Sum string
+	// Persist writes the manifest even when the edit changes nothing: its
+	// stored form is older than the one it decodes to.
+	Persist bool
 	// Grace overrides how long what this edit stops referencing stays
 	// retired; negative is due at once.
 	Grace time.Duration
@@ -358,7 +361,7 @@ func (m *Manifests) try(ctx context.Context, item Item, o EditOptions, fn func(*
 	if err != nil {
 		return nil, "", false, err
 	}
-	if etag != "" && unchanged(cur, next) {
+	if etag != "" && unchanged(cur, next) && !o.Persist {
 		return cur, etag, false, nil
 	}
 	if err := next.Validate(); err != nil {

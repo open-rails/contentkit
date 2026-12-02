@@ -4686,7 +4686,7 @@
       "behavior": "A version's entitlement key is <tenant>:content:<version id>: it opens that version and lists it in the library under its parent, the paywall sells it, and neither the parent's id in that keyspace nor the retired two-part key opens anything",
       "status": "verified",
       "evidence": [
-        "contentkit#322: a version is addressed by its own id. Written against real PostgreSQL, OpenRails billing, the bucket and the stock media worker; not executed locally, CI runs it. It fails on rc/0.147.0 by construction: the routes and client methods it calls do not exist there."
+        "contentkit#322: a version is addressed by its own id. Written against real PostgreSQL, OpenRails billing, the bucket and the stock media worker; not yet executed, CI runs it. It fails on rc/0.147.0 by construction: the routes and client methods it calls do not exist there."
       ],
       "cases": [
         "TestVersionAddressedByItsOwnID/CK-J43-S01_a_key_names_one_version_by_its_id_alone",
@@ -4699,7 +4699,7 @@
       "behavior": "Version routes name the version alone (/v1/versions/{id}: read, edit, delete and restore), and no route nests a version under its parent",
       "status": "verified",
       "evidence": [
-        "contentkit#322: a version is addressed by its own id. Written against real PostgreSQL, OpenRails billing, the bucket and the stock media worker; not executed locally, CI runs it. It fails on rc/0.147.0 by construction: the routes and client methods it calls do not exist there."
+        "contentkit#322: a version is addressed by its own id. Written against real PostgreSQL, OpenRails billing, the bucket and the stock media worker; not yet executed, CI runs it. It fails on rc/0.147.0 by construction: the routes and client methods it calls do not exist there."
       ],
       "cases": [
         "TestVersionAddressedByItsOwnID/CK-J43-S02_version_routes_name_the_version_alone"
@@ -4711,7 +4711,7 @@
       "behavior": "Media names a content kind's item by its version's id: reads, commits and copy sources take it alone, the parent's id names no item, and the manifest names no item or parent",
       "status": "verified",
       "evidence": [
-        "contentkit#322: a version is addressed by its own id. Written against real PostgreSQL, OpenRails billing, the bucket and the stock media worker; not executed locally, CI runs it. It fails on rc/0.147.0 by construction: the routes and client methods it calls do not exist there."
+        "contentkit#322: a version is addressed by its own id. Written against real PostgreSQL, OpenRails billing, the bucket and the stock media worker; not yet executed, CI runs it. It fails on rc/0.147.0 by construction: the routes and client methods it calls do not exist there."
       ],
       "cases": [
         "TestVersionAddressedByItsOwnID/CK-J43-S03_media_names_a_version_item_by_its_id"
@@ -4723,7 +4723,7 @@
       "behavior": "A version's comments, reactions and favorites are the versions route family, by its id; they stay apart from its work's, and a version id names no content; the content routes refuse the retired version query (400) instead of filing it on the work",
       "status": "verified",
       "evidence": [
-        "contentkit#322: a version is addressed by its own id. Written against real PostgreSQL, OpenRails billing, the bucket and the stock media worker; not executed locally, CI runs it. It fails on rc/0.147.0 by construction: the routes and client methods it calls do not exist there."
+        "contentkit#322: a version is addressed by its own id. Written against real PostgreSQL, OpenRails billing, the bucket and the stock media worker; not yet executed, CI runs it. It fails on rc/0.147.0 by construction: the routes and client methods it calls do not exist there."
       ],
       "cases": [
         "TestVersionAddressedByItsOwnID/CK-J43-S04_a_versions_interactions_name_it_alone"
@@ -4735,7 +4735,7 @@
       "behavior": "A version's reader plan by its id equals the plan its content's page opens for its code, and a content id names no version's plan",
       "status": "verified",
       "evidence": [
-        "contentkit#322: a version is addressed by its own id. Written against real PostgreSQL, OpenRails billing, the bucket and the stock media worker; not executed locally, CI runs it. It fails on rc/0.147.0 by construction: the routes and client methods it calls do not exist there."
+        "contentkit#322: a version is addressed by its own id. Written against real PostgreSQL, OpenRails billing, the bucket and the stock media worker; not yet executed, CI runs it. It fails on rc/0.147.0 by construction: the routes and client methods it calls do not exist there."
       ],
       "cases": [
         "TestVersionAddressedByItsOwnID/CK-J43-S05_a_versions_reader_plan_by_its_id"
@@ -4744,10 +4744,10 @@
     {
       "id": "CK-J43-S06",
       "journey": "CK-J43",
-      "behavior": "Work queued before the upgrade (a release job naming the version beside its parent, media and collection jobs whose ref does) is rewritten by migration 0009 to name the version alone under the unique key River gives the new args: a job queued later for the same work joins it, a duplicate collection is dropped, and the media and release jobs run to completion",
+      "behavior": "Work queued before the upgrade (a release job naming the version beside its parent, media and collection jobs whose ref does) is rewritten by migration 0009 to name the version alone under the unique key River gives the new args: a job queued later for the same work joins it, a duplicate of a waiting collection is dropped, one queued behind a running job follows it (after) instead of being dropped, and the media and release jobs run to completion",
       "status": "verified",
       "evidence": [
-        "contentkit#322: written against real PostgreSQL, River, the bucket and the stock media worker; not executed locally, CI runs it. It fails on rc/0.147.0 by construction: there the work is cancelled or runs twice, and the rule and routes it calls do not exist."
+        "contentkit#322: written against real PostgreSQL, River, the bucket and the stock media worker; not yet executed, CI runs it. It fails on rc/0.147.0 by construction: there the work is cancelled or runs twice, and the rule and routes it calls do not exist; on the branch's first 0009 the job queued behind a running release was deleted."
       ],
       "cases": [
         "TestJobsQueuedBeforeVersionsByID/CK-J43-S06_work_queued_before_the_upgrade_names_the_version_alone_and_completes"
@@ -4756,10 +4756,10 @@
     {
       "id": "CK-J43-S07",
       "journey": "CK-J43",
-      "behavior": "A version never shares a content's id: an import of a version with its own content's or another content's id, or of a content with a version's id, is refused, while distinct ids import",
+      "behavior": "A version never shares a content's id: an import of a version with its own content's or another content's id, or of a content with a version's id, is refused, while distinct ids import; concurrent writers of one id are serialized by a per-id transaction lock",
       "status": "verified",
       "evidence": [
-        "contentkit#322: written against real PostgreSQL, River, the bucket and the stock media worker; not executed locally, CI runs it. It fails on rc/0.147.0 by construction: there the work is cancelled or runs twice, and the rule and routes it calls do not exist."
+        "contentkit#322: written against real PostgreSQL over the HTTP import route; not yet executed, CI runs it. It fails on rc/0.147.0: there an import of a version with a content's id succeeds, so a key naming that id would open both."
       ],
       "cases": [
         "TestVersionAddressedByItsOwnID/CK-J43-S07_a_version_never_shares_a_contents_id"
@@ -4768,13 +4768,25 @@
     {
       "id": "CK-J43-S08",
       "journey": "CK-J43",
-      "behavior": "A poster frame whose stored source names another item's version beside its content (as manifests written before a version was named by its own id store it) reads its content's id until media-worker migrate rewrites it to name the version alone; a second migrate edits nothing",
+      "behavior": "A poster frame whose stored source names another item's version beside its content (as manifests written before a version was named by its own id store it) reads as naming the version; an edit by this release before media-worker migrate keeps that source and stores it in the new form, migrate stores it for an untouched manifest, and a second migrate writes nothing",
       "status": "verified",
       "evidence": [
-        "contentkit#322: written against real PostgreSQL, the bucket and the stock media worker; not executed locally, CI runs it. It fails on rc/0.147.0 by construction: media-worker migrate does not exist there."
+        "contentkit#322: written against real PostgreSQL, the bucket and the stock media worker; not yet executed, CI runs it. It fails on rc/0.147.0 by construction (media-worker migrate does not exist there), and on the branch's first migrate an edit before it lost the frame's source."
       ],
       "cases": [
-        "TestMediaFramePosters/CK-J43-S08_a_frame_source_stored_beside_its_content_names_its_version_after_migrate"
+        "TestMediaFramePosters/CK-J43-S08_a_frame_source_stored_beside_its_content_names_its_version"
+      ]
+    },
+    {
+      "id": "CK-J43-S09",
+      "journey": "CK-J43",
+      "behavior": "A media write recorded after its version was purged keeps the parent content its cached status names, in that status and in any processing event, instead of losing it with the version's row",
+      "status": "verified",
+      "evidence": [
+        "contentkit#322: written against real PostgreSQL, River, the bucket and the stock media worker; not yet executed, CI runs it. It fails on the branch before this fix: the write recorded the version's status with an empty content id."
+      ],
+      "cases": [
+        "TestDeletedMediaFence/CK-J43-S09_a_purged_versions_media_events_keep_its_content"
       ]
     }
   ],

@@ -272,4 +272,58 @@ func TestDeletedMediaFence(t *testing.T) {
 		expect(http.StatusOK, firstCover, page())
 		purchased()
 	})
+
+	t.Run("CK-J43-S09_a_purged_versions_media_events_keep_its_content", func(t *testing.T) {
+		var kept bool
+		must(t, w.pool.QueryRow(t.Context(), "SELECT EXISTS (SELECT 1 FROM "+pgx.Identifier{w.schema, "content_versions"}.Sanitize()+" WHERE tenant_id=$1 AND id=$2)",
+			a.cfg.Scope.AppID.String(), second).Scan(&kept))
+		if kept {
+			t.Fatal("the purge kept the version's row: CK-J08-S11 failed")
+		}
+		config, err := a.cfg.MediaKinds()
+		must(t, err)
+		registry, err := mediastore.NewRegistry(config, mediastore.Hooks{})
+		must(t, err)
+		cache, err := mediastore.NewPGCache(w.pool, w.schema, registry, mediastore.CacheOptions{})
+		must(t, err)
+		manifests, err := mediastore.NewManifests(m.store, registry, mediastore.ManifestOptions{Written: cache.Record})
+		must(t, err)
+		ref, err := registry.Ref("gallery", second)
+		must(t, err)
+		recorded := func() (rev int64, content, version string) {
+			t.Helper()
+			must(t, w.pool.QueryRow(t.Context(), "SELECT rev, status->>'content_id', status->>'version_id' FROM "+pgx.Identifier{w.schema, "content_media_items"}.Sanitize()+
+				" WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3", ref.TenantID, ref.ContentKind, ref.ContentID).Scan(&rev, &content, &version))
+			return rev, content, version
+		}
+		before, content, version := recorded()
+		if content != item.ID || version != second {
+			t.Fatalf("before the write the version's media status names %s/%s, want %s/%s", content, version, item.ID, second)
+		}
+		// A write after the purge (a collection, a migrate) records the erased
+		// manifest once more.
+		_, err = manifests.EditWith(t.Context(), ref, mediastore.EditOptions{Existing: true, Lifecycle: true, Persist: true}, func(*mediastore.Manifest) error { return nil })
+		must(t, err)
+		after, content, version := recorded()
+		if after <= before {
+			t.Fatalf("the write was not recorded: rev %d after %d", after, before)
+		}
+		if content != item.ID || version != second {
+			t.Fatalf("after the purge the version's media status names %q/%q, want %s/%s", content, version, item.ID, second)
+		}
+		query := catalog.EventQuery{Types: []string{media.EventProcessingProgressed, media.EventProcessingCompleted}}
+		for {
+			page, err := admin.ListEvents(t.Context(), query)
+			must(t, err)
+			for _, record := range page.Events {
+				if record.VersionID == second && record.ContentID != item.ID {
+					t.Fatalf("processing event %s of version %s names content %q, want %s", record.ID, second, record.ContentID, item.ID)
+				}
+			}
+			if !page.HasMore {
+				break
+			}
+			query.After = page.NextCursor
+		}
+	})
 }

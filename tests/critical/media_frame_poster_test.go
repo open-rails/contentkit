@@ -173,57 +173,78 @@ func TestMediaFramePosters(t *testing.T) {
 		}
 	})
 
-	t.Run("CK-J43-S08_a_frame_source_stored_beside_its_content_names_its_version_after_migrate", func(t *testing.T) {
+	t.Run("CK-J43-S08_a_frame_source_stored_beside_its_content_names_its_version", func(t *testing.T) {
 		if crossItem.Version == "" {
 			t.Fatal("no cross-item poster: another_items_video failed")
 		}
-		// Store the poster's manifest as a release before a version was named
-		// by its own id wrote it: the source's content beside its version.
 		key := galleryManifestKey(t, f.app, crossItem.Media())
-		body, obj, err := f.storage.store.Get(t.Context(), key, media.GetOptions{})
-		must(t, err)
-		packed, err := io.ReadAll(body)
-		body.Close()
-		must(t, err)
-		zr, err := gzip.NewReader(bytes.NewReader(packed))
-		must(t, err)
-		raw, err := io.ReadAll(zr)
-		must(t, err)
 		current := []byte(`"from":{"kind":"clip","id":"` + f.Ref.Version + `"`)
-		if !bytes.Contains(raw, current) {
-			t.Fatalf("the poster's manifest names no source %s: %s", f.Ref.Version, raw)
+		old := []byte(`"from":{"kind":"clip","id":"` + f.Ref.ID + `","version":"` + f.Ref.Version + `"`)
+		stored := func() []byte {
+			t.Helper()
+			body, _, err := f.storage.store.Get(t.Context(), key, media.GetOptions{})
+			must(t, err)
+			defer body.Close()
+			zr, err := gzip.NewReader(body)
+			must(t, err)
+			raw, err := io.ReadAll(zr)
+			must(t, err)
+			return raw
 		}
-		raw = bytes.Replace(raw, current, []byte(`"from":{"kind":"clip","id":"`+f.Ref.ID+`","version":"`+f.Ref.Version+`"`), 1)
-		var out bytes.Buffer
-		zw := gzip.NewWriter(&out)
-		_, err = zw.Write(raw)
-		must(t, err)
-		must(t, zw.Close())
-		_, err = f.storage.store.Put(t.Context(), key, bytes.NewReader(out.Bytes()), int64(out.Len()), media.PutOptions{ContentType: "application/gzip", CacheControl: "no-store", IfMatch: obj.ETag})
-		must(t, err)
-		source := func() string {
+		// storeOld writes the poster's manifest as a release before a version
+		// was named by its own id did: the source's content beside its version.
+		storeOld := func() {
+			t.Helper()
+			_, obj, err := f.storage.store.Get(t.Context(), key, media.GetOptions{})
+			must(t, err)
+			raw := stored()
+			if !bytes.Contains(raw, current) {
+				t.Fatalf("the poster's manifest names no source %s: %s", f.Ref.Version, raw)
+			}
+			var out bytes.Buffer
+			zw := gzip.NewWriter(&out)
+			_, err = zw.Write(bytes.Replace(raw, current, old, 1))
+			must(t, err)
+			must(t, zw.Close())
+			_, err = f.storage.store.Put(t.Context(), key, bytes.NewReader(out.Bytes()), int64(out.Len()), media.PutOptions{ContentType: "application/gzip", CacheControl: "no-store", IfMatch: obj.ETag})
+			must(t, err)
+		}
+		requireSource := func(when string) {
 			t.Helper()
 			for _, file := range editorRead(t, admin, crossItem.Media()).Files {
 				if file.Path == "poster.png" && file.Frame != nil && file.Frame.From != nil {
-					return file.Frame.From.ID
+					if file.Frame.From.ID != f.Ref.Version || file.Frame.From.Kind != "clip" || file.Frame.From.Path != "source.mp4" {
+						t.Fatalf("%s the poster's source is %+v, want the version %s", when, *file.Frame.From, f.Ref.Version)
+					}
+					return
 				}
 			}
-			t.Fatal("the poster lost its frame provenance")
-			return ""
+			t.Fatalf("%s the poster lost its frame provenance", when)
 		}
-		if got := source(); got != f.Ref.ID {
-			t.Fatalf("the stored old form reads as source %s, want its content %s", got, f.Ref.ID)
+		requireStoredCurrent := func(when string) {
+			t.Helper()
+			if raw := stored(); !bytes.Contains(raw, current) || bytes.Contains(raw, []byte(`"version":`)) {
+				t.Fatalf("%s the stored manifest keeps the old source form: %s", when, raw)
+			}
 		}
+
+		storeOld()
+		requireSource("stored in the old form,")
+		// Any write by this release keeps it, before migrate has run.
+		must(t, commit(admin, crossItem.Media(), media.Op{Op: media.OpMeta, Meta: map[string]any{"title": "Edited before migrate"}}))
+		requireSource("after an edit before migrate,")
+		requireStoredCurrent("after an edit before migrate,")
+
+		storeOld()
 		n, err := worker.Migrate(t.Context(), f.worker)
 		must(t, err)
 		if n < 1 {
-			t.Fatalf("migrate edited %d manifests", n)
+			t.Fatalf("migrate wrote %d manifests", n)
 		}
-		if got := source(); got != f.Ref.Version {
-			t.Fatalf("after migrate the poster's source is %s, want the version %s", got, f.Ref.Version)
-		}
+		requireSource("after migrate,")
+		requireStoredCurrent("after migrate,")
 		if again, err := worker.Migrate(t.Context(), f.worker); err != nil || again != 0 {
-			t.Fatalf("a second migrate edited %d manifests (%v)", again, err)
+			t.Fatalf("a second migrate wrote %d manifests (%v)", again, err)
 		}
 	})
 }

@@ -35,6 +35,7 @@ func (preUpgradeRelease) Kind() string { return "contentkit_publication" }
 // upgradedRelease is the same job as this release queues it.
 type upgradedRelease struct {
 	Version string `json:"version"`
+	After   int64  `json:"after,omitempty"`
 }
 
 func (upgradedRelease) Kind() string { return "contentkit_publication" }
@@ -79,6 +80,13 @@ func TestJobsQueuedBeforeVersionsByID(t *testing.T) {
 	release := insert(hostClient, preUpgradeRelease{Content: ref.ID, Version: ref.Version}, releaseQueue, later).Job.ID
 	derivatives := insert(workerClient, workqueue.DerivativeArgs{Ref: before, Force: true}, workqueue.DerivativeQueue, later).Job.ID
 	insert(hostClient, mediastore.GCArgs{Ref: before}, mediastore.GCQueueName, later)
+	// Another version's release already runs in the new form (as a worker of
+	// the new release took it), and the old form is queued behind it.
+	other := galleryRef(t, admin, "Queued behind a running release")
+	running := insert(hostClient, upgradedRelease{Version: other.Version}, releaseQueue, later).Job.ID
+	_, err = w.pool.Exec(t.Context(), `UPDATE `+pgx.Identifier{host, "river_job"}.Sanitize()+` SET state = 'running', attempt = 1, attempted_at = now() WHERE id = $1`, running)
+	must(t, err)
+	behind := insert(hostClient, preUpgradeRelease{Content: other.ID, Version: other.Version}, releaseQueue, later).Job.ID
 
 	// The upgrade: migration 0009 as MigratePostgres runs it.
 	sql, err := fs.ReadFile(migrations.Postgres, "0009_versions_by_id.up.sql")
@@ -116,6 +124,22 @@ func TestJobsQueuedBeforeVersionsByID(t *testing.T) {
 		if res := insert(workerClient, workqueue.DerivativeArgs{Ref: item, Force: true}, workqueue.DerivativeQueue, later); !res.UniqueSkippedAsDuplicate || res.Job.ID != derivatives {
 			t.Fatalf("a media job queued after the upgrade did not join the rewritten one: %+v", res.Job)
 		}
+		// The old form queued behind a running release follows it, as a
+		// release queued now behind it would: it is neither dropped nor run
+		// beside it.
+		var follows upgradedRelease
+		must(t, json.Unmarshal(job(hostClient, behind).EncodedArgs, &follows))
+		if follows.Version != other.Version || follows.After != running {
+			t.Fatalf("the release queued behind running job %d is %s", running, job(hostClient, behind).EncodedArgs)
+		}
+		if res := insert(hostClient, upgradedRelease{Version: other.Version}, releaseQueue, later); !res.UniqueSkippedAsDuplicate || res.Job.ID != running {
+			t.Fatalf("a release queued after the upgrade did not join the running one: %+v", res.Job)
+		}
+		if res := insert(hostClient, upgradedRelease{Version: other.Version, After: running}, releaseQueue, later); !res.UniqueSkippedAsDuplicate || res.Job.ID != behind {
+			t.Fatalf("a follow-up queued after the upgrade did not join the rewritten one: %+v", res.Job)
+		}
+		_, err := w.pool.Exec(t.Context(), `UPDATE `+pgx.Identifier{host, "river_job"}.Sanitize()+` SET state = 'completed', finalized_at = now() WHERE id = $1`, running)
+		must(t, err)
 		// The item's collection was already queued in the new form: the
 		// rewritten one was its duplicate, so one remains.
 		var collections, old int

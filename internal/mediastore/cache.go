@@ -144,22 +144,32 @@ func (c *PGCache) Record(ctx context.Context, item Item, m *Manifest, etag strin
 				return err
 			}
 		}
+		var prev []byte
+		err := tx.QueryRow(ctx, `SELECT status FROM `+c.table+` WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3 FOR UPDATE`,
+			ref.TenantID, ref.ContentKind, ref.ContentID).Scan(&prev)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
 		fact := fact
 		if k.Versions && !defaults {
 			parent, err := c.versionParent(ctx, tx, ref)
 			if err != nil {
 				return err
 			}
+			if parent == "" && prev != nil {
+				// A purged version keeps the parent its row recorded.
+				var recorded struct {
+					ContentID string `json:"content_id"`
+				}
+				if err := json.Unmarshal(prev, &recorded); err != nil {
+					return err
+				}
+				parent = recorded.ContentID
+			}
 			fact.ContentID, fact.VersionID = parent, ref.ContentID
 		}
 		statusJSON, err := json.Marshal(fact)
 		if err != nil {
-			return err
-		}
-		var prev []byte
-		err = tx.QueryRow(ctx, `SELECT status FROM `+c.table+` WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3 FOR UPDATE`,
-			ref.TenantID, ref.ContentKind, ref.ContentID).Scan(&prev)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO `+c.table+` AS t

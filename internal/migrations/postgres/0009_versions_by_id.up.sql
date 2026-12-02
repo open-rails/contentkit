@@ -22,17 +22,26 @@ CREATE INDEX IF NOT EXISTS content_access_history_by_version ON content_access_h
 -- release job's args ({content, version}), a media job's ref and a video
 -- run's ({content_id: parent, content_version_id: version}). This catalog's
 -- (its release queues, its apps' media partitions) are rewritten to name the
--- version alone, in every River schema of the database, with River's unique
--- key recomputed for the new args (sha256 of "&kind=K&args=" and the args
--- object with its keys sorted), so a job queued later for the same work
--- joins it. Of jobs that now share a key, one is kept: one already in the
--- new form, else a running one, else the oldest; a running one stays and
--- drops its key. Finished jobs are history and left as they are.
+-- version alone, in every River schema of the database it may change, with
+-- River's unique key recomputed for the new args (sha256 of "&kind=K&args="
+-- and the args object with its keys sorted), so a job queued later for the
+-- same work joins it. Running jobs go first. A rewritten job whose key a
+-- waiting job holds is redundant and dropped; one whose key a running job
+-- holds follows it ("after", as the runtime queues a follow-up); a running
+-- job keeps running, without the key when another holds it. Finished jobs
+-- are history and left as they are.
 DO $ckdo$
 DECLARE
     queues text[];
     partitions text[];
     s text;
+    r record;
+    args jsonb;
+    key bytea;
+    holder bigint;
+    holder_state text;
+    redundant boolean;
+    hops int;
 BEGIN
     SELECT coalesce(array_agg('contentkit_publication_' || left(encode(sha256(convert_to(catalog_key, 'UTF8')), 'hex'), 32)), '{}'),
            coalesce(array_agg('tenant_' || tenant_id || '_app_' || app_id), '{}')
@@ -40,51 +49,58 @@ BEGIN
     IF cardinality(queues) = 0 THEN
         RETURN;
     END IF;
-    CREATE TEMP TABLE ck_requeued (id bigint PRIMARY KEY, kind text NOT NULL, state text NOT NULL, unique_states bit(8),
-        had_key boolean NOT NULL, args jsonb NOT NULL, unique_key bytea, keep boolean NOT NULL DEFAULT true) ON COMMIT DROP;
     FOR s IN SELECT n.nspname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-             WHERE c.relname = 'river_job' AND c.relkind IN ('r', 'p') ORDER BY 1 LOOP
+             WHERE c.relname = 'river_job' AND c.relkind IN ('r', 'p') AND has_schema_privilege(n.oid, 'USAGE')
+               AND has_table_privilege(c.oid, 'SELECT') AND has_table_privilege(c.oid, 'UPDATE') AND has_table_privilege(c.oid, 'DELETE')
+               AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid = c.oid AND NOT a.attisdropped
+                     AND a.attname IN ('args', 'kind', 'queue', 'state', 'finalized_at', 'unique_key', 'unique_states')) = 7
+             ORDER BY 1 LOOP
       -- Another deployment's schema may be dropped meanwhile.
       BEGIN
-        TRUNCATE ck_requeued;
-        EXECUTE format($q$
-INSERT INTO ck_requeued (id, kind, state, unique_states, had_key, args)
-SELECT j.id, j.kind, j.state::text, j.unique_states, j.unique_key IS NOT NULL,
+        FOR r IN EXECUTE format($q$
+SELECT j.id, j.kind, j.state::text AS state, j.unique_key IS NOT NULL AS had_key,
        CASE WHEN j.kind = 'contentkit_publication' THEN j.args - 'content'
             ELSE jsonb_set(j.args, '{ref}', ((j.args->'ref') - 'content_version_id')
-                 || jsonb_build_object('content_id', j.args->'ref'->>'content_version_id')) END
+                 || jsonb_build_object('content_id', j.args->'ref'->>'content_version_id')) END AS args
   FROM %1$I.river_job j
  WHERE j.finalized_at IS NULL
    AND (j.kind = 'contentkit_publication' AND j.queue = ANY($1) AND j.args ? 'content'
         OR j.kind IN ('contentkit_media_ingest', 'contentkit_media_derivatives', 'contentkit_media_gc')
            AND j.args->'ref'->>'tenant_id' = ANY($2) AND coalesce(j.args->'ref'->>'content_version_id', '') <> '')
-$q$, s) USING queues, partitions;
-        UPDATE ck_requeued r SET unique_key = sha256(convert_to('&kind=' || r.kind || '&args={' || (
-            SELECT string_agg(to_json(e.key)::text || ':' || CASE
-                     WHEN e.key = 'ref' THEN '{"tenant_id":' || to_json(e.value->>'tenant_id')::text
-                         || ',"content_kind":' || to_json(e.value->>'content_kind')::text
-                         || ',"content_id":' || to_json(e.value->>'content_id')::text || '}'
-                     WHEN jsonb_typeof(e.value) = 'string' THEN to_json(e.value #>> '{}')::text
-                     ELSE e.value::text END, ',' ORDER BY e.key COLLATE "C")
-              FROM jsonb_each(r.args) e) || '}', 'UTF8'))
-         WHERE r.had_key;
-        -- A rewritten job is redundant beside a job already holding its key,
-        -- or a rewritten one ranked before it.
-        EXECUTE format($q$
-UPDATE ck_requeued r SET keep = false
- WHERE r.unique_key IS NOT NULL
-   AND (EXISTS (SELECT 1 FROM %1$I.river_job o WHERE o.unique_key = r.unique_key AND o.id <> r.id
-                AND NOT EXISTS (SELECT 1 FROM ck_requeued x WHERE x.id = o.id)
-                AND o.unique_states IS NOT NULL AND %1$I.river_job_state_in_bitmask(o.unique_states, o.state))
-        OR EXISTS (SELECT 1 FROM ck_requeued o WHERE o.unique_key = r.unique_key AND o.id <> r.id
-                   AND (o.state = 'running') > (r.state = 'running')
-                    OR o.unique_key = r.unique_key AND o.id < r.id AND (o.state = 'running') = (r.state = 'running')))
-$q$, s);
-        EXECUTE format($q$DELETE FROM %1$I.river_job j USING ck_requeued r WHERE j.id = r.id AND NOT r.keep AND r.state <> 'running'$q$, s);
-        EXECUTE format($q$
-UPDATE %1$I.river_job j SET args = r.args, unique_key = CASE WHEN r.keep THEN r.unique_key END
-  FROM ck_requeued r WHERE j.id = r.id AND (r.keep OR r.state = 'running')
-$q$, s);
+ ORDER BY j.state = 'running' DESC, j.id
+   FOR UPDATE
+$q$, s) USING queues, partitions LOOP
+            args := r.args;
+            key := NULL;
+            redundant := false;
+            hops := 0;
+            WHILE r.had_key LOOP
+                SELECT sha256(convert_to('&kind=' || r.kind || '&args={' || string_agg(to_json(e.key)::text || ':' || CASE
+                         WHEN e.key = 'ref' THEN '{"tenant_id":' || to_json(e.value->>'tenant_id')::text
+                             || ',"content_kind":' || to_json(e.value->>'content_kind')::text
+                             || ',"content_id":' || to_json(e.value->>'content_id')::text || '}'
+                         WHEN jsonb_typeof(e.value) = 'string' THEN to_json(e.value #>> '{}')::text
+                         ELSE e.value::text END, ',' ORDER BY e.key COLLATE "C") || '}', 'UTF8'))
+                  INTO key FROM jsonb_each(args) e;
+                EXECUTE format($q$
+SELECT o.id, o.state::text FROM %1$I.river_job o
+ WHERE o.unique_key = $1 AND o.id <> $2 AND o.unique_states IS NOT NULL AND %1$I.river_job_state_in_bitmask(o.unique_states, o.state)
+$q$, s) INTO holder, holder_state USING key, r.id;
+                EXIT WHEN holder IS NULL;
+                IF r.state = 'running' OR holder_state <> 'running' OR hops = 8 THEN
+                    redundant := r.state <> 'running' AND holder_state <> 'running';
+                    key := NULL;
+                    EXIT;
+                END IF;
+                args := jsonb_set(args, '{after}', to_jsonb(holder));
+                hops := hops + 1;
+            END LOOP;
+            IF redundant THEN
+                EXECUTE format('DELETE FROM %1$I.river_job WHERE id = $1', s) USING r.id;
+            ELSE
+                EXECUTE format('UPDATE %1$I.river_job SET args = $2, unique_key = $3 WHERE id = $1', s) USING r.id, args, key;
+            END IF;
+        END LOOP;
       EXCEPTION WHEN undefined_table OR invalid_schema_name OR undefined_function THEN
         NULL;
       END;
@@ -92,7 +108,11 @@ $q$, s);
     -- A media worker's video runs, keyed by their item's ref: an interrupted
     -- conversion resumes from its chunks.
     FOR s IN SELECT n.nspname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-             WHERE c.relname = 'encode_run' AND c.relkind IN ('r', 'p') ORDER BY 1 LOOP
+             WHERE c.relname = 'encode_run' AND c.relkind IN ('r', 'p') AND has_schema_privilege(n.oid, 'USAGE')
+               AND has_table_privilege(c.oid, 'SELECT') AND has_table_privilege(c.oid, 'UPDATE') AND has_table_privilege(c.oid, 'DELETE')
+               AND (SELECT count(*) FROM pg_attribute a WHERE a.attrelid = c.oid AND NOT a.attisdropped
+                     AND a.attname IN ('ref', 'file_name', 'source_name', 'source_etag', 'spec', 'rung')) = 6
+             ORDER BY 1 LOOP
       BEGIN
         EXECUTE format($q$
 UPDATE %1$I.encode_run r SET ref = (r.ref - 'content_version_id') || jsonb_build_object('content_id', r.ref->>'content_version_id')

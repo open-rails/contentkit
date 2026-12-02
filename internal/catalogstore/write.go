@@ -1185,12 +1185,17 @@ func (s *Store) OrderVersions(ctx context.Context, actor access.Actor, contentID
 // refuseSharedIDs refuses a version id that is a content id of the tenant,
 // and a content id that is a version id: a key names one version by its id
 // alone, so a version sharing a content's id would answer that content's
-// grants.
+// grants. It locks each id for the transaction, in one order, so a
+// concurrent writer of the same id waits and then sees it.
 func (s *Store) refuseSharedIDs(ctx context.Context, q Querier, contents, versions []string) error {
 	for _, v := range versions {
 		if slices.Contains(contents, v) {
 			return invalid("version %s has a content's id", v)
 		}
+	}
+	if _, err := q.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1 || ':id:' || id, 0))
+ FROM unnest($2::text[]) AS id ORDER BY id COLLATE "C"`, s.tenant, slices.Concat(contents, versions)); err != nil {
+		return err
 	}
 	var shared string
 	err := q.QueryRow(ctx, `SELECT id FROM `+s.t.items+` WHERE tenant_id = $1 AND id = ANY($2::text[])
