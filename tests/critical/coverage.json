@@ -797,13 +797,14 @@
       "status": "verified",
       "evidence": [
         "Admin cases cover all seven location-rule operations, default/configured domains, normalized network and country/subdivision matching, target labels, immediate enable/disable, transactional history/rollback, tenant isolation and administration from a blocked IP.",
-        "Visitor-read coverage refuses covered list/search/similar/recommendations/history/favorites/detail/comments/code reads with uncovered positive controls. The nested real-media case refuses a covered visitor grant while an uncovered visitor still succeeds.",
+        "Visitor-read coverage refuses covered list/search/similar/recommendations/history/favorites/detail/comments/code reads with uncovered positive controls. Media reads over the real handler refuse a covered visitor, editor flag or not, while an uncovered visitor still reads (CK-J07-S66).",
         "Reviewed executable contract mapping for ContentKit #285; final combined qualification must execute every selected case. This is not an execution receipt."
       ],
       "cases": [
         "TestAdminLocationRules",
         "TestAdminLocationRuleDefaultDomains",
-        "TestDiscoveryVisibility/location_rules_cover_all_visitor_read_paths"
+        "TestDiscoveryVisibility/location_rules_cover_all_visitor_read_paths",
+        "TestLocationRulesCoverEditorMediaReads/CK-J07-S66_editor_flag_does_not_lift_location_rules"
       ]
     },
     {
@@ -4665,6 +4666,19 @@
       "evidence": [
         "A series with a covered pilot and a season holding a cover-less episode, plus a cover-less standalone video, listed anonymously with card_entities=season: the episode's fallback_cover is the series detail's cover renditions and loads from storage; the pilot and the standalone carry none.",
         "Fails on the base, whose cards have no fallback_cover, so the SDK read each series' detail per card. Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J07-S66",
+      "journey": "CK-J07",
+      "behavior": "A media read's editor flag never lifts location rules: only the item's editors manage it from a covered location",
+      "status": "verified",
+      "evidence": [
+        "Over the real media handler, a covered visitor's version read and HLS master playlist answer 404 with or without the editor flag (the item routes too, which read a versioned kind only by version until versions are addressed by id), an uncovered visitor's editor-flagged reads are the ordinary published reads, and staff covered by a rule still manage the item."
+      ],
+      "cases": [
+        "TestLocationRulesCoverEditorMediaReads/CK-J07-S66_editor_flag_does_not_lift_location_rules",
+        "TestLocationRulesCoverEditorHLSReads/CK-J07-S66_editor_flag_does_not_lift_location_rules_on_HLS"
       ]
     },
     {

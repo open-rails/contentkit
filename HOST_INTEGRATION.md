@@ -1740,7 +1740,8 @@ Declare `access.LocationsWrite` (`root:locations:write`) for staff who manage
 history, partial updates (including `enabled`), and `/check?ip=...`, which resolves
 an address and lists matching enabled rules per configured domain. Rule changes
 and their history snapshots commit together. Rules apply to staff content reads
-too; only the location-rule administration routes are exempt.
+too. Management reads (`/manage`, writes, a media read's `?editor`) lift them only
+for the item's editors, and the location-rule administration routes are exempt.
 
 A rule targeting entities also covers the content they own: a channel target hides the channel's posts from covered visitors everywhere (detail, lists, feeds, search and counts), as a tag target hides tagged content.
 
