@@ -2436,6 +2436,20 @@
       ]
     },
     {
+      "id": "CK-J08-S14",
+      "journey": "CK-J08",
+      "behavior": "A restore brings an item back in the state it was deleted from: one unpublished before its deletion comes back a draft, though it was once published, and stays unreadable; a published one comes back published and live",
+      "status": "verified",
+      "evidence": [
+        "fix/minor-audit-bugs: real PostgreSQL, publication jobs and AuthKit channel scopes. An article published, unpublished and withdrawn, then deleted with its last version, comes back a draft when the version is restored; of a channel's two posts, the unpublished one comes back a draft and the published one published and live when the deleted channel is restored.",
+        "Written to fail on the base, whose restore made every once-published item published again (published OR publish_at)."
+      ],
+      "cases": [
+        "TestRestoreKeepsPublicationState/CK-J08-S14_restoring_its_version_keeps_an_unpublished_item_a_draft",
+        "TestRestoreKeepsPublicationState/CK-J08-S14_restoring_its_channel_brings_each_item_back_as_it_was_deleted"
+      ]
+    },
+    {
       "id": "CK-J16-S06",
       "journey": "CK-J16",
       "behavior": "Entity counts and covers reflect writes without workers or stale periodic projections, including letter-filtered directory pages; a content-kind directory lists only entities with live content in its language",
