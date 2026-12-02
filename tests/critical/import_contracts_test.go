@@ -126,7 +126,7 @@ func TestImportContracts(t *testing.T) {
 			res.Written[importer.SectionReactions] != 2 || res.Written[importer.SectionFavorites] != 1 {
 			t.Fatalf("canonical import: %+v", res)
 		}
-		state, err := a.client(token).GetContentFavorite(ctx, item.ID, ck.GetContentFavoriteQuery{})
+		state, err := a.client(token).GetContentFavorite(ctx, item.ID)
 		must(t, err)
 		if !state.Favorited {
 			t.Fatal("a favorite imported under a non-canonical account id is not the account's")
@@ -150,7 +150,7 @@ func TestImportContracts(t *testing.T) {
 		if len(got) != 2 || got[0].Value != -1 || got[1].Value != 1 || got[0].Actor == got[1].Actor || got[0].Actor.Version() != 8 || got[1].Actor.Version() != 8 {
 			t.Fatalf("imported anonymous reactions stored as %+v", got)
 		}
-		counts, err := a.client("").GetContentReaction(ctx, item.ID, ck.GetContentReactionQuery{})
+		counts, err := a.client("").GetContentReaction(ctx, item.ID)
 		must(t, err)
 		if counts.Likes == nil || *counts.Likes != 1 || counts.Dislikes == nil || *counts.Dislikes != 1 {
 			t.Fatalf("imported counts %+v", counts)

@@ -93,9 +93,9 @@ func TestHostServiceSurface(t *testing.T) {
 	t.Run("CK-J31-S05_account_lifecycle_over_http", func(t *testing.T) {
 		user, token := w.person(t, 0)
 		item := publishedArticle(t, a, "remote lifecycle")
-		comment, err := a.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Delivered remotely", Language: "en"}, ck.PostContentCommentsQuery{})
+		comment, err := a.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Delivered remotely", Language: "en"})
 		must(t, err)
-		_, err = a.client(token).PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+		_, err = a.client(token).PostContentFavorite(t.Context(), item.ID)
 		must(t, err)
 		must(t, host.PutAccountDeleted(t.Context(), user.ID, content.AccountDeleted{Deleted: true}))
 		if got := readComment(t, a, item.ID, comment.ID); got.UserID != "" || got.Author != nil || got.AnonName != "<Deleted>" {
@@ -111,7 +111,7 @@ func TestHostServiceSurface(t *testing.T) {
 		if got.UserID != "" || got.Author != nil || got.Body != "Delivered remotely" {
 			t.Fatalf("remote anonymization lost discussion or kept attribution: %+v", got)
 		}
-		state, err := a.client("").GetContentFavorite(t.Context(), item.ID, ck.GetContentFavoriteQuery{})
+		state, err := a.client("").GetContentFavorite(t.Context(), item.ID)
 		must(t, err)
 		if state.Count == nil || *state.Count != 1 {
 			t.Fatalf("remote anonymization destroyed aggregate contribution: %+v", state)

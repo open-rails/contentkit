@@ -46,13 +46,13 @@ func TestReleasedChapterFutureDateWithdrawsItsFiles(t *testing.T) {
 	})
 	admin, reader := a.engine.Client(), a.client("")
 	ref := galleryRef(t, admin, "Chapter date changes")
-	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{
+	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{
 		{Path: "pages/01.png", Type: "image/png", Body: bytes.NewReader(chapterImage(t, 31))},
 		{Path: "pages/20.png", Type: "image/png", Body: bytes.NewReader(chapterImage(t, 97))},
 	})
 	must(t, err)
-	awaitMediaReady(t, admin, ref)
-	chapters, err := admin.PutContentVersionSegments(t.Context(), ref.ID, ref.Version, catalog.SegmentsInput{Segments: []catalog.SegmentInput{
+	awaitMediaReady(t, admin, ref.Media())
+	chapters, err := admin.PutVersionSegments(t.Context(), ref.Version, catalog.SegmentsInput{Segments: []catalog.SegmentInput{
 		{Title: "One", StartPage: "pages/01.png"}, {Title: "Two", StartPage: "pages/20.png"},
 	}})
 	must(t, err)
@@ -60,7 +60,7 @@ func TestReleasedChapterFutureDateWithdrawsItsFiles(t *testing.T) {
 	must(t, err)
 	var oldURL string
 	waitForChapterPublication(t, func() bool {
-		view, err := reader.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+		view, err := reader.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 		if err != nil {
 			return false
 		}
@@ -76,13 +76,13 @@ func TestReleasedChapterFutureDateWithdrawsItsFiles(t *testing.T) {
 		{ID: chapters.Segments[0].ID, Title: "One", StartPage: "pages/01.png"},
 		{ID: chapters.Segments[1].ID, Title: "Two", StartPage: "pages/20.png", ReleaseAt: &future},
 	}}
-	updated, err := admin.PutContentVersionSegments(t.Context(), ref.ID, ref.Version, input)
+	updated, err := admin.PutVersionSegments(t.Context(), ref.Version, input)
 	must(t, err)
 	if updated.Segments[1].ReleasedAt != nil || updated.Segments[1].ID != chapters.Segments[1].ID {
 		t.Fatalf("future date did not withdraw the same chapter intent: %+v", updated.Segments[1])
 	}
 	waitForChapterPublication(t, func() bool {
-		view, err := reader.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+		view, err := reader.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 		if err != nil {
 			return false
 		}
@@ -105,7 +105,7 @@ func TestReleasedChapterFutureDateWithdrawsItsFiles(t *testing.T) {
 	})
 	// Repeating the same intent does not create a new chapter or undo its
 	// future boundary: the version's release waits for the date.
-	_, err = admin.PutContentVersionSegments(t.Context(), ref.ID, ref.Version, input)
+	_, err = admin.PutVersionSegments(t.Context(), ref.Version, input)
 	must(t, err)
 	var job publicationJob
 	waitFor(t, func() bool {
@@ -132,7 +132,7 @@ func TestReleasedChapterFutureDateWithdrawsItsFiles(t *testing.T) {
 	w.clock.set(future.Add(time.Second))
 	wake()
 	waitForChapterPublication(t, func() bool {
-		view, err := reader.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+		view, err := reader.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 		if err != nil {
 			return false
 		}
@@ -154,15 +154,15 @@ func TestIndependentChaptersSkipUnreleasedMiddle(t *testing.T) {
 	})
 	admin, reader := a.engine.Client(), a.client("")
 	ref := galleryRef(t, admin, "Independent chapter deadlines")
-	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{
+	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{
 		{Path: "pages/01.png", Type: "image/png", Body: bytes.NewReader(chapterImage(t, 41))},
 		{Path: "pages/20.png", Type: "image/png", Body: bytes.NewReader(chapterImage(t, 83))},
 		{Path: "pages/40.png", Type: "image/png", Body: bytes.NewReader(chapterImage(t, 129))},
 	})
 	must(t, err)
-	awaitMediaReady(t, admin, ref)
+	awaitMediaReady(t, admin, ref.Media())
 	future := w.clock.now().Add(time.Hour)
-	_, err = admin.PutContentVersionSegments(t.Context(), ref.ID, ref.Version, catalog.SegmentsInput{Segments: []catalog.SegmentInput{
+	_, err = admin.PutVersionSegments(t.Context(), ref.Version, catalog.SegmentsInput{Segments: []catalog.SegmentInput{
 		{Title: "One", StartPage: "pages/01.png"},
 		{Title: "Two", StartPage: "pages/20.png", ReleaseAt: &future},
 		{Title: "Three", StartPage: "pages/40.png"},
@@ -171,7 +171,7 @@ func TestIndependentChaptersSkipUnreleasedMiddle(t *testing.T) {
 	_, err = admin.PostContentPublish(t.Context(), ref.ID, catalog.PublishInput{})
 	must(t, err)
 	waitForChapterPublication(t, func() bool {
-		view, err := reader.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+		view, err := reader.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 		if err != nil {
 			return false
 		}
@@ -185,7 +185,7 @@ func TestIndependentChaptersSkipUnreleasedMiddle(t *testing.T) {
 		}
 		return first && third
 	})
-	view, err := reader.GetContentVersion(t.Context(), ref.ID, ref.Version, ck.GetContentVersionQuery{})
+	view, err := getVersion(t.Context(), reader, ref.Version)
 	must(t, err)
 	if len(view.Segments) != 2 || view.Segments[0].Title != "One" || view.Segments[1].Title != "Three" {
 		t.Fatalf("catalog chapters did not use the completed snapshot: %+v", view.Segments)
@@ -207,21 +207,21 @@ func TestReleaseDuringPageSelectionKeepsCopyPrivate(t *testing.T) {
 	m.start(t)
 	admin, reader := m.app.engine.Client(), m.app.client("")
 	ref := galleryRef(t, admin, "Processing after release")
-	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{
+	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{
 		{Path: "pages/01.png", Type: "image/png", Body: bytes.NewReader(chapterImage(t, 31))},
 		{Path: "pages/20.png", Type: "image/png", Body: bytes.NewReader(chapterImage(t, 97))},
 	})
 	must(t, err)
-	awaitMediaReady(t, admin, ref)
+	awaitMediaReady(t, admin, ref.Media())
 	future := m.clock.now().Add(time.Hour)
-	_, err = admin.PutContentVersionSegments(t.Context(), ref.ID, ref.Version, catalog.SegmentsInput{Segments: []catalog.SegmentInput{
+	_, err = admin.PutVersionSegments(t.Context(), ref.Version, catalog.SegmentsInput{Segments: []catalog.SegmentInput{
 		{Title: "One", StartPage: "pages/01.png"}, {Title: "Two", StartPage: "pages/20.png", ReleaseAt: &future},
 	}})
 	must(t, err)
 	_, err = admin.PostContentPublish(t.Context(), ref.ID, catalog.PublishInput{})
 	must(t, err)
 	served := func() []string {
-		view, err := reader.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+		view, err := reader.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 		if err != nil {
 			return nil
 		}
@@ -251,10 +251,10 @@ func TestReleaseDuringPageSelectionKeepsCopyPrivate(t *testing.T) {
 	hold := m.wire.pause(t, func(r *http.Request) bool {
 		return r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/internal/") && strings.HasPrefix(r.Header.Get("Content-Type"), "image/webp")
 	})
-	op := stageFile(t, admin, ref, "pages/30.png", copied.Bytes())
+	op := stageFile(t, admin, ref.Media(), "pages/30.png", copied.Bytes())
 	index := 1
 	op.Index = &index
-	_, err = admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{op}})
+	_, err = admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{op}})
 	must(t, err)
 	select {
 	case <-hold.arrived:
@@ -269,7 +269,7 @@ func TestReleaseDuringPageSelectionKeepsCopyPrivate(t *testing.T) {
 		t.Fatalf("a release during processing changed what is served: %v", paths)
 	}
 	hold.unblock()
-	awaitMediaReady(t, admin, ref)
+	awaitMediaReady(t, admin, ref.Media())
 	awaitDuePublications(t, m.app)
 	for stable := time.Now().Add(2 * time.Second); time.Now().Before(stable); time.Sleep(50 * time.Millisecond) {
 		if paths := served(); !slices.Equal(paths, []string{"reader/01.webp"}) {

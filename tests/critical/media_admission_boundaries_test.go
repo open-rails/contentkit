@@ -41,7 +41,7 @@ func TestMediaAdmissionBoundaries(t *testing.T) {
 		m := newResilientMedia(t)
 		client := m.app.engine.Client()
 		ref := galleryRef(t, client, "Expiring multipart capability")
-		plan, err := client.PostMediaUploadPresign(t.Context(), media.PresignBody{Ref: ref, Path: "attachments/expiry.txt", Type: "text/plain", Size: media.MaxSinglePut + 1, SHA256: strings.Repeat("ab", 32)})
+		plan, err := client.PostMediaUploadPresign(t.Context(), media.PresignBody{Ref: ref.Media(), Path: "attachments/expiry.txt", Type: "text/plain", Size: media.MaxSinglePut + 1, SHA256: strings.Repeat("ab", 32)})
 		must(t, err)
 		if plan.Multipart == nil {
 			t.Fatal("large source was not allocated as multipart")
@@ -82,7 +82,7 @@ func TestMediaAdmissionBoundaries(t *testing.T) {
 		if len(listed.Parts) != 0 {
 			t.Fatal("expired credential changed the multipart upload")
 		}
-		read, err := client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true})
+		read, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
 		must(t, err)
 		if len(read.Files) != 0 {
 			t.Fatal("expired ticket published bytes")
@@ -140,26 +140,26 @@ func TestMediaAdmissionBoundaries(t *testing.T) {
 		}
 		first, second := m.app.client(credential), b.client(credential)
 		firstRef, secondRef := galleryRef(t, first, "App A media"), galleryRef(t, second, "App B media")
-		aUpload := stageFile(t, first, firstRef, "pages/a.png", imageBytes(t))
-		bUpload := stageFile(t, second, secondRef, "pages/b.png", imageBytes(t))
-		_, err = first.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: firstRef, OperationID: uuid.NewString(), Ops: []media.Op{aUpload}})
+		aUpload := stageFile(t, first, firstRef.Media(), "pages/a.png", imageBytes(t))
+		bUpload := stageFile(t, second, secondRef.Media(), "pages/b.png", imageBytes(t))
+		_, err = first.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: firstRef.Media(), OperationID: uuid.NewString(), Ops: []media.Op{aUpload}})
 		must(t, err)
-		_, err = second.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: secondRef, OperationID: uuid.NewString(), Ops: []media.Op{bUpload}})
+		_, err = second.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: secondRef.Media(), OperationID: uuid.NewString(), Ops: []media.Op{bUpload}})
 		must(t, err)
-		_, err = second.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: firstRef, OperationID: uuid.NewString(), Ops: []media.Op{aUpload}})
+		_, err = second.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: firstRef.Media(), OperationID: uuid.NewString(), Ops: []media.Op{aUpload}})
 		requireError(t, err, 403, "forbidden")
 		stolen := aUpload
 		stolen.Path = "pages/stolen.png"
-		_, err = second.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: secondRef, OperationID: uuid.NewString(), Ops: []media.Op{stolen}})
+		_, err = second.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: secondRef.Media(), OperationID: uuid.NewString(), Ops: []media.Op{stolen}})
 		requireError(t, err, 409, "not_uploaded")
-		_, err = second.GetMediaVersion(t.Context(), firstRef.Kind, firstRef.ID, firstRef.Version, ck.GetMediaVersionQuery{Editor: true})
+		_, err = second.GetMedia(t.Context(), firstRef.Kind, firstRef.Version, ck.GetMediaQuery{Editor: true})
 		requireError(t, err, 404, "not_found")
 		for _, control := range []struct {
 			client *ck.Client
-			ref    media.RefBody
+			ref    versionRef
 			path   string
 		}{{first, firstRef, aUpload.Path}, {second, secondRef, bUpload.Path}} {
-			read, err := control.client.GetMediaVersion(t.Context(), control.ref.Kind, control.ref.ID, control.ref.Version, ck.GetMediaVersionQuery{Editor: true})
+			read, err := control.client.GetMedia(t.Context(), control.ref.Kind, control.ref.Version, ck.GetMediaQuery{Editor: true})
 			must(t, err)
 			requireMediaPaths(t, read, control.path)
 		}
@@ -176,8 +176,8 @@ func TestMediaAdmissionBoundaries(t *testing.T) {
 			client := a.client(token)
 			ref := galleryRef(t, client, "Commit limit")
 			for i, name := range []string{"pages/one.png", "pages/two.png"} {
-				op := stageFile(t, client, ref, name, imageBytes(t))
-				if _, err := client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{op}}); err != nil {
+				op := stageFile(t, client, ref.Media(), name, imageBytes(t))
+				if _, err := client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{op}}); err != nil {
 					if i == 0 {
 						t.Fatalf("first commit: %v", err)
 					}
@@ -197,9 +197,9 @@ func TestMediaAdmissionBoundaries(t *testing.T) {
 		})
 		admin := a.engine.Client()
 		ref := galleryRef(t, admin, "Per-viewer read limit")
-		_, err := admin.IngestMedia(t.Context(), nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
+		_, err := admin.IngestMedia(t.Context(), nil, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
 		must(t, err)
-		awaitMediaReady(t, admin, ref)
+		awaitMediaReady(t, admin, ref.Media())
 		_, err = admin.PostContentPublish(t.Context(), ref.ID, catalog.PublishInput{})
 		must(t, err)
 		awaitEditionPublication(t, a, admin, ref.ID, ref.Version)
@@ -208,17 +208,17 @@ func TestMediaAdmissionBoundaries(t *testing.T) {
 		first, second := a.client(firstToken), a.client(secondToken)
 		// Issue the burst without sleeps or retries that could replenish its allowance.
 		for range 2 {
-			read, err := first.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+			read, err := first.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 			must(t, err)
 			requireMediaPaths(t, read, "reader/one.webp")
 		}
-		_, err = first.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+		_, err = first.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 		requireError(t, err, 429, "rate_limited")
 		var limited *ck.Error
 		if !errors.As(err, &limited) || limited.RetryAfter < time.Second {
 			t.Fatalf("rate-limited read omitted a positive Retry-After: %v", err)
 		}
-		read, err := second.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+		read, err := second.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 		must(t, err)
 		requireMediaPaths(t, read, "reader/one.webp")
 	})

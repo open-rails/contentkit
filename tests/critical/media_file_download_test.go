@@ -35,7 +35,7 @@ type transferDownloadPolicy struct{ denied atomic.Bool }
 func (p *transferDownloadPolicy) Decide(context.Context, versions.DownloadRequest) (versions.DownloadDecision, error) {
 	return versions.DownloadDecision{Allowed: !p.denied.Load(), Reason: "download_disabled"}, nil
 }
-func (*transferDownloadPolicy) Mark(_ context.Context, _ access.Actor, _ versions.Target, _ int, b []byte) ([]byte, string, error) {
+func (*transferDownloadPolicy) Mark(_ context.Context, _ access.Actor, _ string, _ int, b []byte) ([]byte, string, error) {
 	return b, ".png", nil
 }
 
@@ -58,7 +58,7 @@ func TestPublishedSingleFileDownload(t *testing.T) {
 	reader := a.client("")
 	var grant versions.FileDownload
 	waitForWithin(t, 45*time.Second, func() bool {
-		reply, err := reader.GetContentVersionDownload(t.Context(), f.Ref.ID, f.Ref.Version)
+		reply, err := reader.GetVersionDownload(t.Context(), f.Ref.Version)
 		must(t, err)
 		if reply.Status == http.StatusAccepted {
 			return false
@@ -69,7 +69,7 @@ func TestPublishedSingleFileDownload(t *testing.T) {
 	if !strings.HasPrefix(grant.URL, "archive?") || !strings.Contains(grant.URL, "file=true") || !strings.HasSuffix(grant.Name, ".mp4") || grant.Size != int64(len(f.Source)) {
 		t.Fatalf("an original download is a ticketed transfer named {title}{ext}: %+v", grant)
 	}
-	base := a.server.URL + "/content/v1/contents/" + f.Ref.ID + "/versions/" + f.Ref.Version + "/"
+	base := a.server.URL + "/content/v1/versions/" + f.Ref.Version + "/"
 	get := func(rangeHeader string) (*http.Response, []byte) {
 		t.Helper()
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+grant.URL, nil)
@@ -99,7 +99,7 @@ func TestPublishedSingleFileDownload(t *testing.T) {
 	must(t, err)
 	reg, err := mediastore.NewRegistry(config, mediastore.Hooks{})
 	must(t, err)
-	ref, err := reg.VersionRef(f.Ref.Kind, f.Ref.ID, f.Ref.Version)
+	ref, err := reg.Ref(f.Ref.Kind, f.Ref.Version)
 	must(t, err)
 	manifest, _, err := mustManifests(t, f.storage.store, reg).Get(t.Context(), ref)
 	must(t, err)
@@ -117,7 +117,7 @@ func TestPublishedSingleFileDownload(t *testing.T) {
 		}
 	}
 	policy.denied.Store(true)
-	_, err = reader.GetContentVersionDownload(t.Context(), f.Ref.ID, f.Ref.Version)
+	_, err = reader.GetVersionDownload(t.Context(), f.Ref.Version)
 	requireError(t, err, 403, "download_unavailable")
 	if refused, _ := get(""); refused.StatusCode == http.StatusOK {
 		t.Fatal("a granted transfer outlived the policy's refusal")
@@ -146,9 +146,9 @@ func TestZIPDownloadRefusesUnreadablePagesBeforeCharging(t *testing.T) {
 	})
 	admin := a.engine.Client()
 	ref := galleryRef(t, admin, "Unreadable gallery")
-	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
+	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
 	must(t, err)
-	awaitMediaReady(t, admin, ref)
+	awaitMediaReady(t, admin, ref.Media())
 	_, err = admin.PostContentPublish(t.Context(), ref.ID, catalog.PublishInput{})
 	must(t, err)
 	awaitEditionPublication(t, a, admin, ref.ID, ref.Version)
@@ -157,7 +157,7 @@ func TestZIPDownloadRefusesUnreadablePagesBeforeCharging(t *testing.T) {
 	must(t, err)
 	registry, err := mediastore.NewRegistry(config, mediastore.Hooks{})
 	must(t, err)
-	target, err := registry.VersionRef(ref.Kind, ref.ID, ref.Version)
+	target, err := registry.Ref(ref.Kind, ref.Version)
 	must(t, err)
 	item, err := registry.Item(target)
 	must(t, err)
@@ -193,12 +193,12 @@ func TestZIPDownloadRefusesUnreadablePagesBeforeCharging(t *testing.T) {
 	must(t, err)
 	// Reads trust the item cache's revision: drop its row, as a rebuild
 	// would find it, so the next read fetches the rewritten manifest.
-	_, err = w.pool.Exec(t.Context(), `DELETE FROM `+pgx.Identifier{w.schema, "content_media_items"}.Sanitize()+` WHERE content_version_id=$1`, ref.Version)
+	_, err = w.pool.Exec(t.Context(), `DELETE FROM `+pgx.Identifier{w.schema, "content_media_items"}.Sanitize()+` WHERE content_id=$1`, ref.Version)
 	must(t, err)
 
 	// Twice under a one-download quota: a charged refusal would make the second 429.
 	for range 2 {
-		_, err = reader.GetContentVersionDownload(t.Context(), ref.ID, ref.Version)
+		_, err = reader.GetVersionDownload(t.Context(), ref.Version)
 		requireError(t, err, http.StatusConflict, "no_download")
 	}
 }
@@ -229,7 +229,7 @@ func TestDeliveryRotationKeepsTickets(t *testing.T) {
 		t.Helper()
 		var grant versions.FileDownload
 		waitForWithin(t, 45*time.Second, func() bool {
-			reply, err := a.client("").GetContentVersionDownload(t.Context(), ref.ID, ref.Version)
+			reply, err := a.client("").GetVersionDownload(t.Context(), ref.Version)
 			must(t, err)
 			if reply.Status == http.StatusAccepted {
 				return false
@@ -244,7 +244,7 @@ func TestDeliveryRotationKeepsTickets(t *testing.T) {
 	}
 	transfer := func(t *testing.T, ticket string) int {
 		t.Helper()
-		response, err := http.Get(a.server.URL + "/content/v1/contents/" + ref.ID + "/versions/" + ref.Version + "/" + ticket)
+		response, err := http.Get(a.server.URL + "/content/v1/versions/" + ref.Version + "/" + ticket)
 		must(t, err)
 		_, err = io.Copy(io.Discard, response.Body)
 		response.Body.Close()
@@ -321,7 +321,7 @@ func TestDownloadOutlivesHostWriteTimeout(t *testing.T) {
 	t.Run("CK-J13-S11_a_slow_download_outlives_the_host_servers_WriteTimeout", func(t *testing.T) {
 		var grant versions.FileDownload
 		waitForWithin(t, 45*time.Second, func() bool {
-			reply, err := a.client("").GetContentVersionDownload(t.Context(), f.Ref.ID, f.Ref.Version)
+			reply, err := a.client("").GetVersionDownload(t.Context(), f.Ref.Version)
 			must(t, err)
 			if reply.Status == http.StatusAccepted {
 				return false
@@ -338,7 +338,7 @@ func TestDownloadOutlivesHostWriteTimeout(t *testing.T) {
 			return set
 		}}
 		slow := &http.Client{Transport: &http.Transport{DialContext: dialer.DialContext, DisableCompression: true}}
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, host.URL+"/content/v1/contents/"+f.Ref.ID+"/versions/"+f.Ref.Version+"/"+grant.URL, nil)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, host.URL+"/content/v1/versions/"+f.Ref.Version+"/"+grant.URL, nil)
 		must(t, err)
 		response, err := slow.Do(req)
 		must(t, err)

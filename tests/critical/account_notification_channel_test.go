@@ -88,7 +88,7 @@ func (n *accountNoticeWorld) markRead(t *testing.T, recipient, id string) {
 }
 func (n *accountNoticeWorld) reply(t *testing.T, token, target, parent, body string) content.Comment {
 	t.Helper()
-	value, err := n.a.client(token).PostContentComments(t.Context(), target, content.CommentInput{Body: body, ReplyToID: parent}, ck.PostContentCommentsQuery{})
+	value, err := n.a.client(token).PostContentComments(t.Context(), target, content.CommentInput{Body: body, ReplyToID: parent})
 	must(t, err)
 	return value
 }
@@ -289,7 +289,7 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 		// can turn a failed source transaction into a passing test.
 		_, err := n.w.pool.Exec(t.Context(), `ALTER TABLE `+table+` ADD CONSTRAINT reject_new_reply CHECK (kind <> 'comment.reply') NOT VALID`)
 		must(t, err)
-		_, err = n.a.client(writerToken).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Must roll back", ReplyToID: parent.ID}, ck.PostContentCommentsQuery{})
+		_, err = n.a.client(writerToken).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Must roll back", ReplyToID: parent.ID})
 		if err == nil {
 			t.Fatal("reply committed after inbox publication failed")
 		}
@@ -367,7 +367,7 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 		must(t, err)
 		result := make(chan error, 1)
 		go func() {
-			_, err := n.a.client(writerToken).PostContentComments(ctx, item.ID, content.CommentInput{Body: "Racing reply", ReplyToID: parent.ID}, ck.PostContentCommentsQuery{})
+			_, err := n.a.client(writerToken).PostContentComments(ctx, item.ID, content.CommentInput{Body: "Racing reply", ReplyToID: parent.ID})
 			result <- err
 		}()
 		for {
@@ -583,13 +583,13 @@ func hiddenCommentAuthorReactions(t *testing.T, n *accountNoticeWorld) {
 	imported := postComment(t, ownerClient, item.ID, "Imported hidden like")
 	_, err := writerClient.PostCommentLike(t.Context(), parent.ID)
 	must(t, err)
-	_, err = writerClient.PostContentLike(t.Context(), item.ID, ck.PostContentLikeQuery{})
+	_, err = writerClient.PostContentLike(t.Context(), item.ID)
 	must(t, err)
 	_, err = public.PostCommentLike(t.Context(), parent.ID)
 	must(t, err)
-	_, err = public.PostContentLike(t.Context(), item.ID, ck.PostContentLikeQuery{})
+	_, err = public.PostContentLike(t.Context(), item.ID)
 	must(t, err)
-	_, err = writerClient.PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+	_, err = writerClient.PostContentFavorite(t.Context(), item.ID)
 	must(t, err)
 
 	checkCounts := func(kind, id string, likes, dislikes int) {
@@ -655,7 +655,7 @@ func hiddenCommentAuthorReactions(t *testing.T, n *accountNoticeWorld) {
 		if standing.Count == nil || *standing.Count != 4 {
 			t.Fatalf("hidden author's comment rollup=%v; want 4", standing.Count)
 		}
-		fav, err := writerClient.GetContentFavorite(t.Context(), item.ID, ck.GetContentFavoriteQuery{})
+		fav, err := writerClient.GetContentFavorite(t.Context(), item.ID)
 		must(t, err)
 		if !fav.Favorited || fav.Count == nil || *fav.Count != 1 {
 			t.Fatalf("hiding changed favorite: %+v", fav)
@@ -677,9 +677,9 @@ func hiddenCommentAuthorReactions(t *testing.T, n *accountNoticeWorld) {
 	must(t, err)
 	_, err = writerClient.PostCommentDislike(t.Context(), negative.ID)
 	must(t, err)
-	_, err = writerClient.PostContentDislike(t.Context(), item.ID, ck.PostContentDislikeQuery{})
+	_, err = writerClient.PostContentDislike(t.Context(), item.ID)
 	must(t, err)
-	_, err = writerClient.PostContentLike(t.Context(), second.ID, ck.PostContentLikeQuery{})
+	_, err = writerClient.PostContentLike(t.Context(), second.ID)
 	must(t, err)
 	importReactions(importer.ReactionRecord{Target: importer.TargetRef{Comment: &importer.Ref{ID: imported.ID}}, UserID: writer.ID, Value: 1})
 	checkHidden()
@@ -690,7 +690,7 @@ func hiddenCommentAuthorReactions(t *testing.T, n *accountNoticeWorld) {
 			t.Fatalf("hidden reaction %s mine=%d; want %d", id, got, value)
 		}
 	}
-	state, err := writerClient.GetContentReaction(t.Context(), item.ID, ck.GetContentReactionQuery{})
+	state, err := writerClient.GetContentReaction(t.Context(), item.ID)
 	must(t, err)
 	if state.Mine != -1 {
 		t.Fatalf("hidden content reaction was not stored: %+v", state)

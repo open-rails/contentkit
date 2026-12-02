@@ -12,7 +12,6 @@ import (
 	"github.com/open-rails/contentkit/access"
 	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/internal/jobhook"
-	"github.com/open-rails/contentkit/media"
 	"github.com/riverqueue/river"
 )
 
@@ -25,14 +24,14 @@ func TestRescheduledPublication(t *testing.T) {
 	attachMedia(t, w, a)
 	admin := a.engine.Client()
 	base := w.clock.now()
-	gallery := func(title string, rule *access.Rule) media.RefBody {
+	gallery := func(title string, rule *access.Rule) versionRef {
 		t.Helper()
 		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "gallery", Access: rule, Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: title}}}}})
 		must(t, err)
-		ref := media.RefBody{Kind: "gallery", ID: item.ID, Version: item.Versions[0].ID}
-		_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{{Path: "pages/01.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
+		ref := versionRef{Kind: "gallery", ID: item.ID, Version: item.Versions[0].ID}
+		_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "pages/01.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
 		must(t, err)
-		awaitMediaReady(t, admin, ref)
+		awaitMediaReady(t, admin, ref.Media())
 		return ref
 	}
 	// Gold until a public release half a minute in: its fact belongs to the
@@ -54,11 +53,11 @@ func TestRescheduledPublication(t *testing.T) {
 	release := func(t *testing.T) { t.Helper(); runPublicationWorker(t, fleet, a) }
 	// shown checks every reader surface: the page, the edition, its card and
 	// its media.
-	shown := func(t *testing.T, ref media.RefBody, want bool) {
+	shown := func(t *testing.T, ref versionRef, want bool) {
 		t.Helper()
 		_, page := reader.GetContent(t.Context(), ref.ID, ck.GetContentQuery{})
 		_, edition := reader.GetVersion(t.Context(), ref.Version, ck.GetVersionQuery{})
-		_, files := reader.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+		_, files := reader.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 		for _, surface := range []struct {
 			name string
 			err  error
@@ -78,7 +77,7 @@ func TestRescheduledPublication(t *testing.T) {
 			t.Fatalf("listed=%t at %v, want %t", listed, w.clock.now(), want)
 		}
 	}
-	status := func(t *testing.T, ref media.RefBody) catalog.VersionStatus {
+	status := func(t *testing.T, ref versionRef) catalog.VersionStatus {
 		t.Helper()
 		got, err := admin.GetVersions(t.Context(), ck.GetVersionsQuery{Ids: []string{ref.Version}})
 		must(t, err)
@@ -87,7 +86,7 @@ func TestRescheduledPublication(t *testing.T) {
 		}
 		return got[0]
 	}
-	released := func(t *testing.T, ref media.RefBody) bool {
+	released := func(t *testing.T, ref versionRef) bool {
 		t.Helper()
 		var released bool
 		must(t, w.pool.QueryRow(t.Context(), `SELECT released FROM `+w.schema+`.content_versions WHERE tenant_id=$1 AND id=$2`, publicationTenant(a), ref.Version).Scan(&released))

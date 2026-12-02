@@ -14,9 +14,9 @@ func TestAccountAttributionAndAnonymization(t *testing.T) {
 		user, token := w.person(t, 0)
 		item := publishedArticle(t, a, "soft deletion")
 		client := a.client(token)
-		comment, err := client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Retained discussion", Language: "en"}, ck.PostContentCommentsQuery{})
+		comment, err := client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Retained discussion", Language: "en"})
 		must(t, err)
-		favorite, err := client.PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+		favorite, err := client.PostContentFavorite(t.Context(), item.ID)
 		must(t, err)
 		if favorite.Count == nil || *favorite.Count != 1 {
 			t.Fatal("favorite fixture did not record one contribution")
@@ -26,7 +26,7 @@ func TestAccountAttributionAndAnonymization(t *testing.T) {
 		if got.Body != "Retained discussion" || got.Deleted || got.UserID != "" || got.AnonName != "<Deleted>" || got.Author != nil {
 			t.Fatalf("soft deletion changed discussion or exposed attribution: %+v", got)
 		}
-		state, err := client.GetContentFavorite(t.Context(), item.ID, ck.GetContentFavoriteQuery{})
+		state, err := client.GetContentFavorite(t.Context(), item.ID)
 		must(t, err)
 		if !state.Favorited || state.Count == nil || *state.Count != 1 {
 			t.Fatalf("reversible deletion destroyed favorite: %+v", state)
@@ -35,7 +35,7 @@ func TestAccountAttributionAndAnonymization(t *testing.T) {
 	t.Run("CK-J24-S02_restore_recovers_attribution", func(t *testing.T) {
 		user, token := w.person(t, 0)
 		item := publishedArticle(t, a, "restoration")
-		comment, err := a.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Recoverable attribution"}, ck.PostContentCommentsQuery{})
+		comment, err := a.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Recoverable attribution"})
 		must(t, err)
 		must(t, a.engine.SetAccountDeleted(t.Context(), user.ID, true))
 		must(t, a.engine.SetAccountDeleted(t.Context(), user.ID, false))
@@ -48,16 +48,16 @@ func TestAccountAttributionAndAnonymization(t *testing.T) {
 		user, token := w.person(t, 0)
 		item := publishedArticle(t, a, "permanent deletion")
 		client := a.client(token)
-		comment, err := client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Anonymous contribution"}, ck.PostContentCommentsQuery{})
+		comment, err := client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Anonymous contribution"})
 		must(t, err)
-		_, err = client.PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+		_, err = client.PostContentFavorite(t.Context(), item.ID)
 		must(t, err)
 		must(t, a.engine.AnonymizeAccount(t.Context(), user.ID))
 		got := readComment(t, a, item.ID, comment.ID)
 		if got.UserID != "" || got.Author != nil || got.AnonName != "<Deleted>" || got.Body != "Anonymous contribution" {
 			t.Fatalf("permanent erasure lost discussion or retained attribution: %+v", got)
 		}
-		state, err := a.client("").GetContentFavorite(t.Context(), item.ID, ck.GetContentFavoriteQuery{})
+		state, err := a.client("").GetContentFavorite(t.Context(), item.ID)
 		must(t, err)
 		if state.Count == nil || *state.Count != 1 {
 			t.Fatalf("anonymization destroyed aggregate contribution: %+v", state)
@@ -71,7 +71,7 @@ func TestAccountAttributionAndAnonymization(t *testing.T) {
 	t.Run("CK-J24-S04_replayed_terminal_event_is_idempotent", func(t *testing.T) {
 		user, token := w.person(t, 0)
 		item := publishedArticle(t, a, "duplicate terminal event")
-		comment, err := a.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Exactly one surviving comment"}, ck.PostContentCommentsQuery{})
+		comment, err := a.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Exactly one surviving comment"})
 		must(t, err)
 		must(t, a.engine.AnonymizeAccount(t.Context(), user.ID))
 		must(t, a.engine.AnonymizeAccount(t.Context(), user.ID))
@@ -89,7 +89,7 @@ func TestAccountAttributionAndAnonymization(t *testing.T) {
 		user, token := w.person(t, 0)
 		item := publishedArticle(t, a, "late writer")
 		must(t, a.engine.AnonymizeAccount(t.Context(), user.ID))
-		_, err := a.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Must never be attached"}, ck.PostContentCommentsQuery{})
+		_, err := a.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Must never be attached"})
 		requireError(t, err, 403, "forbidden")
 		all, err := a.client("").GetContentComments(t.Context(), item.ID, ck.GetContentCommentsQuery{})
 		must(t, err)

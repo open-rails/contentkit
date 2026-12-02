@@ -183,7 +183,7 @@ func TestHostAPIContract(t *testing.T) {
 		admin := a.engine.Client()
 		live := publishedArticle(t, a, "Live edition")
 		removed := publishedArticle(t, a, "Deleted edition")
-		must(t, admin.DeleteContentVersion(t.Context(), removed.ID, removed.Versions[0].ID))
+		must(t, admin.DeleteVersion(t.Context(), removed.Versions[0].ID))
 		draft, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "gallery", Versions: []catalog.VersionInput{{Languages: []string{"de"}, Text: map[string]catalog.VersionText{"de": {Title: "Entwurf"}}}}})
 		must(t, err)
 		scheduled, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "article", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Scheduled edition", Body: "Later"}}}}})

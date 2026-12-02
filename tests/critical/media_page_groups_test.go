@@ -78,7 +78,7 @@ func TestMediaPageGroups(t *testing.T) {
 		if len(progress) < 2 || !slices.Equal(progress[len(progress)-2:], want) {
 			t.Fatalf("processing events %v do not report each group, want them to end %v", progress, want)
 		}
-		awaitMediaReady(t, g.client, g.ref)
+		awaitMediaReady(t, g.client, g.ref.Media())
 	})
 
 	t.Run("a_retried_job_records_in_groups", func(t *testing.T) {
@@ -178,8 +178,8 @@ func TestMediaPageGroups(t *testing.T) {
 			done <- g.processor(t, mediaimage.Config{Workers: 2, GroupSize: 32, GroupWait: time.Minute}).Process(g.job(t.Context()), mediastore.ProcessJob{Ref: g.target})
 		}()
 		g.store.awaitHeld(t)
-		_, err := g.client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: g.ref, OperationID: uuid.NewString(),
-			Ops: []media.Op{stageFile(t, g.client, g.ref, replaced, pageImage(t, 64, 96, 29))}})
+		_, err := g.client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: g.ref.Media(), OperationID: uuid.NewString(),
+			Ops: []media.Op{stageFile(t, g.client, g.ref.Media(), replaced, pageImage(t, 64, 96, 29))}})
 		must(t, err)
 		g.place(t, 1)
 		current := g.blobKey(t, replaced)
@@ -289,7 +289,7 @@ func TestMediaPageTransientDatabaseError(t *testing.T) {
 				page, wantReaders := "pages/p00.png", 1
 				if kind == (workqueue.IngestArgs{}).Kind() {
 					page, wantReaders = "pages/p01.png", 2
-					_, err := g.client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: g.ref, OperationID: uuid.NewString(), Ops: []media.Op{stageFile(t, g.client, g.ref, page, pageImage(t, 96, 64, 1))}})
+					_, err := g.client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: g.ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{stageFile(t, g.client, g.ref.Media(), page, pageImage(t, 96, 64, 1))}})
 					must(t, err)
 				}
 				// Fail the database call that records a written manifest. The
@@ -400,7 +400,7 @@ SET attempt = attempt + $2, errors = errors || ARRAY(
 					must(t, err)
 					return job.State == rivertype.JobStateCompleted
 				})
-				awaitMediaReady(t, g.client, g.ref)
+				awaitMediaReady(t, g.client, g.ref.Media())
 				snapshot, readers := g.readers(t)
 				file, _ := snapshot.Get(page)
 				if file.Fail() != nil || len(file.Pending) != 0 || len(readers) != wantReaders {
@@ -417,13 +417,13 @@ func TestMediaIngestContentFailure(t *testing.T) {
 			m := newResilientMedia(t)
 			client := m.app.engine.Client()
 			ref := galleryRef(t, client, "Permanent ingest failure")
-			op := stageFile(t, client, ref, "pages/one.png", imageBytes(t))
-			_, err := client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{op}})
+			op := stageFile(t, client, ref.Media(), "pages/one.png", imageBytes(t))
+			_, err := client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{op}})
 			must(t, err)
 			var wantMessage string
 			if fault == "unavailable-object" {
 				wantMessage = media.ErrUnavailable.Error()
-				target, err := m.registry.VersionRef(ref.Kind, ref.ID, ref.Version)
+				target, err := m.registry.Ref(ref.Kind, ref.Version)
 				must(t, err)
 				item, err := m.registry.Item(target)
 				must(t, err)
@@ -471,7 +471,7 @@ func TestMediaIngestContentFailure(t *testing.T) {
 				}
 				return false
 			})
-			manifests, target := failureManifests(t, m, ref)
+			manifests, target := failureManifests(t, m, ref.Media())
 			snapshot, _, err := manifests.Get(t.Context(), target)
 			must(t, err)
 			file, ok := snapshot.Get("pages/one.png")
@@ -511,7 +511,7 @@ func pageImage(t testing.TB, width, height, seed int) []byte {
 type pageGroups struct {
 	m         *resilientMedia
 	client    *ck.Client
-	ref       media.RefBody
+	ref       versionRef
 	target    contentref.ContentRef
 	item      mediastore.Item
 	store     *pageStore
@@ -524,7 +524,7 @@ func newPageGroups(t *testing.T, m *resilientMedia, title string, pages []pageSo
 	g := &pageGroups{m: m, client: m.app.engine.Client(), store: &pageStore{Store: m.storage.store}, jobs: m.queue(t)}
 	g.ref = galleryRef(t, g.client, title)
 	var err error
-	g.target, err = m.registry.VersionRef(g.ref.Kind, g.ref.ID, g.ref.Version)
+	g.target, err = m.registry.Ref(g.ref.Kind, g.ref.Version)
 	must(t, err)
 	g.item, err = m.registry.Item(g.target)
 	must(t, err)
@@ -535,9 +535,9 @@ func newPageGroups(t *testing.T, m *resilientMedia, title string, pages []pageSo
 	must(t, err)
 	ops := make([]media.Op, len(pages))
 	for i, page := range pages {
-		ops[i] = stageFile(t, g.client, g.ref, page.path, page.data)
+		ops[i] = stageFile(t, g.client, g.ref.Media(), page.path, page.data)
 	}
-	_, err = g.client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: g.ref, OperationID: uuid.NewString(), Ops: ops})
+	_, err = g.client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: g.ref.Media(), OperationID: uuid.NewString(), Ops: ops})
 	must(t, err)
 	g.place(t, len(pages))
 	return g

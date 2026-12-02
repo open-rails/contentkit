@@ -40,7 +40,7 @@ func TestPostAttachmentPolicies(t *testing.T) {
 	client := a.client(key.Secret)
 	item, err := client.PostContents(t.Context(), catalog.ContentInput{Kind: "article", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Independent attachment ceilings", Body: "A mixed-media post"}}}}})
 	must(t, err)
-	ref := media.RefBody{Kind: "article", ID: item.ID, Version: item.Versions[0].ID}
+	ref := versionRef{Kind: "article", ID: item.ID, Version: item.Versions[0].ID}
 	payload := imageBytes(t)
 	t.Run("auditor_can_read_draft_but_cannot_allocate_upload", func(t *testing.T) {
 		viewer, token := w.person(t, 0)
@@ -51,16 +51,16 @@ func TestPostAttachmentPolicies(t *testing.T) {
 		if draft.Editor || draft.Body != "A mixed-media post" {
 			t.Fatalf("draft read privilege became edit authority: %+v", draft)
 		}
-		_, err = auditor.PostMediaUploadPresign(t.Context(), media.PresignBody{Ref: ref, Path: "images/auditor.png", Type: "image/png", Size: int64(len(payload)), SHA256: digestBytes(payload)})
+		_, err = auditor.PostMediaUploadPresign(t.Context(), media.PresignBody{Ref: ref.Media(), Path: "images/auditor.png", Type: "image/png", Size: int64(len(payload)), SHA256: digestBytes(payload)})
 		requireError(t, err, 403, "forbidden")
 	})
 	ops := make([]media.Op, 6)
 	for i := range ops {
-		ops[i] = stageFile(t, client, ref, fmt.Sprintf("images/%d.png", i), payload)
+		ops[i] = stageFile(t, client, ref.Media(), fmt.Sprintf("images/%d.png", i), payload)
 	}
-	_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: ops[:4]})
+	_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: ops[:4]})
 	must(t, err)
-	awaitMediaReady(t, client, ref)
+	awaitMediaReady(t, client, ref.Media())
 	// A second application instance shares the bucket and the item cache.
 	cfg := a.cfg
 	cfg.Database.SkipMigrations = true
@@ -79,7 +79,7 @@ func TestPostAttachmentPolicies(t *testing.T) {
 	for i, c := range []*ck.Client{client, second} {
 		go func(i int, c *ck.Client) {
 			<-start
-			_, err := c.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{ops[4+i]}})
+			_, err := c.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{ops[4+i]}})
 			results <- result{ops[4+i], err}
 		}(i, c)
 	}
@@ -101,11 +101,11 @@ func TestPostAttachmentPolicies(t *testing.T) {
 	if successes != 1 {
 		t.Fatalf("concurrent fifth-image admissions succeeded %d times; want one", successes)
 	}
-	read := awaitMediaReady(t, client, ref)
+	read := awaitMediaReady(t, client, ref.Media())
 	// The winner has completed its durable work. A refused concurrent request
 	// cannot bypass the count policy when retried after its transient lock ends.
 	for _, op := range refused {
-		_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{op}})
+		_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{op}})
 		requireError(t, err, 409, "too_many_files")
 	}
 	count := 0
@@ -126,7 +126,7 @@ func TestPostAttachmentPolicies(t *testing.T) {
 	video, err := os.ReadFile(source)
 	must(t, err)
 	stageVideo := func(name string) media.Op {
-		plan := uploadPlan(t, client, ref, name, "video/mp4", video)
+		plan := uploadPlan(t, client, ref.Media(), name, "video/mp4", video)
 		if !plan.Exists {
 			if plan.Put == nil {
 				t.Fatal("small video needs direct PUT")
@@ -138,14 +138,14 @@ func TestPostAttachmentPolicies(t *testing.T) {
 		return media.Op{Op: media.OpPut, Path: plan.Path, Blob: plan.Blob}
 	}
 	video1, video2 := stageVideo("videos/one.mp4"), stageVideo("videos/two.mp4")
-	_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{video1}})
+	_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{video1}})
 	must(t, err)
-	awaitMediaReady(t, client, ref)
-	_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{video2}})
+	awaitMediaReady(t, client, ref.Media())
+	_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{video2}})
 	requireError(t, err, 409, "too_many_files")
-	_, err = client.PostMediaUploadPresign(t.Context(), media.PresignBody{Ref: ref, Path: "images/not-a-video.mp4", Type: "video/mp4", Size: int64(len(video)), SHA256: digestBytes(video)})
+	_, err = client.PostMediaUploadPresign(t.Context(), media.PresignBody{Ref: ref.Media(), Path: "images/not-a-video.mp4", Type: "video/mp4", Size: int64(len(video)), SHA256: digestBytes(video)})
 	requireError(t, err, 415, "type_not_allowed")
-	read = awaitMediaReady(t, client, ref)
+	read = awaitMediaReady(t, client, ref.Media())
 	images, videos := 0, 0
 	for _, f := range read.Files {
 		if !f.Upload {

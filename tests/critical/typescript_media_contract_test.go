@@ -53,7 +53,7 @@ func TestTypeScriptMediaContracts(t *testing.T) {
 		fixture := typeScriptMediaFixture(t, w, a)
 		item, err := a.client(fixture["owner"].(string)).PostContents(t.Context(), catalog.ContentInput{Kind: "article", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Inline image post"}}}}})
 		must(t, err)
-		fixture["inlineRef"] = media.RefBody{Kind: "article", ID: item.ID, Version: item.Versions[0].ID}
+		fixture["inlineRef"] = versionRef{Kind: "article", ID: item.ID, Version: item.Versions[0].ID}
 		runTypeScriptContract(t, "media_named_inline", fixture, []string{"MediaClient.uploadNamed", "MediaClient.uploadInline", "VersionsClient.download"})
 	})
 	t.Run("media_abort", func(t *testing.T) {

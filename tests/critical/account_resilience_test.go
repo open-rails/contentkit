@@ -114,10 +114,10 @@ func TestAccountAnonymizationRecoveryAcrossStores(t *testing.T) {
 	comment := postComment(t, a.client(credential), item.ID, "Discussion survives every retry")
 	siblingComment := postComment(t, sibling.client(credential), siblingItem.ID, "Sibling app discussion")
 	for _, token := range []string{credential, otherCredential} {
-		_, err := a.client(token).PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+		_, err := a.client(token).PostContentFavorite(t.Context(), item.ID)
 		must(t, err)
 	}
-	_, err = sibling.client(credential).PostContentFavorite(t.Context(), siblingItem.ID, ck.PostContentFavoriteQuery{})
+	_, err = sibling.client(credential).PostContentFavorite(t.Context(), siblingItem.ID)
 	must(t, err)
 	for _, app := range []*application{a, sibling} {
 		_, err := app.publishInbox(t.Context(), inboxPublication{Notifications: []notify.Input{{Recipient: notify.Recipient{Audience: "user", ID: user.ID}, Origin: notify.Origin{System: "critical", Scope: app.cfg.Scope.AppID.String(), ID: uuid.NewString()}, Kind: "account.private", CreatedAt: time.Now(), Data: json.RawMessage(`{"message":"Private account inbox"}`)}}})
@@ -167,7 +167,7 @@ func TestAccountAnonymizationRecoveryAcrossStores(t *testing.T) {
 		app *application
 		id  string
 	}{{a, item.ID}, {sibling, siblingItem.ID}} {
-		_, err := target.app.client(appResetCredential).PostContentFavorite(t.Context(), target.id, ck.PostContentFavoriteQuery{})
+		_, err := target.app.client(appResetCredential).PostContentFavorite(t.Context(), target.id)
 		must(t, err)
 		opened(t, target.app.client(appResetCredential), target.id)
 		appNotice[target.app] = uuid.NewString()
@@ -257,12 +257,12 @@ func TestAccountAnonymizationRecoveryAcrossStores(t *testing.T) {
 		if got := inboxOf(t, sibling); !slices.Equal(got, isolated(sibling)) {
 			t.Fatalf("app replay changed sibling inbox: %v, want %v", got, isolated(sibling))
 		}
-		favorite, err := sibling.client(appResetCredential).GetContentFavorite(t.Context(), siblingItem.ID, ck.GetContentFavoriteQuery{})
+		favorite, err := sibling.client(appResetCredential).GetContentFavorite(t.Context(), siblingItem.ID)
 		must(t, err)
 		if !favorite.Favorited {
 			t.Fatal("app replay erased sibling activity")
 		}
-		retained, err := a.client("").GetContentFavorite(t.Context(), item.ID, ck.GetContentFavoriteQuery{})
+		retained, err := a.client("").GetContentFavorite(t.Context(), item.ID)
 		must(t, err)
 		if retained.Count == nil || *retained.Count != 3 {
 			t.Fatalf("app replay lost an anonymous contribution: %+v", retained)
@@ -341,7 +341,7 @@ CREATE CONSTRAINT TRIGGER critical_reject_anonymization AFTER INSERT OR UPDATE O
 		if masked.UserID != "" || masked.Author != nil || masked.AnonName != "<Deleted>" || masked.Body != comment.Body {
 			t.Fatalf("PG retry lost discussion or attribution fence: %+v", masked)
 		}
-		counts, err := a.client("").GetContentFavorite(t.Context(), item.ID, ck.GetContentFavoriteQuery{})
+		counts, err := a.client("").GetContentFavorite(t.Context(), item.ID)
 		must(t, err)
 		if counts.Count == nil || *counts.Count != 3 {
 			t.Fatal("anonymization lost a retained contribution")
@@ -441,7 +441,7 @@ CREATE CONSTRAINT TRIGGER critical_reject_anonymization AFTER INSERT OR UPDATE O
 		if masked.UserID != "" || masked.Body != comment.Body || masked.AnonName != "<Deleted>" {
 			t.Fatal("restart relinked or removed retained discussion")
 		}
-		counts, err := a.client("").GetContentFavorite(t.Context(), item.ID, ck.GetContentFavoriteQuery{})
+		counts, err := a.client("").GetContentFavorite(t.Context(), item.ID)
 		must(t, err)
 		if counts.Count == nil || *counts.Count != 3 {
 			t.Fatal("retry double-counted or lost an anonymous contribution")
@@ -454,11 +454,11 @@ CREATE CONSTRAINT TRIGGER critical_reject_anonymization AFTER INSERT OR UPDATE O
 		}
 		// AuthKit refuses the purged account's session; ContentKit's own fence
 		// refuses an account this app erased while it still signs in.
-		_, err = a.client(credential).PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+		_, err = a.client(credential).PostContentFavorite(t.Context(), item.ID)
 		requireError(t, err, 401, "unauthorized")
-		_, err = a.client(appResetCredential).PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+		_, err = a.client(appResetCredential).PostContentFavorite(t.Context(), item.ID)
 		requireError(t, err, 403, "forbidden")
-		live, err := a.client(otherCredential).GetContentFavorite(t.Context(), item.ID, ck.GetContentFavoriteQuery{})
+		live, err := a.client(otherCredential).GetContentFavorite(t.Context(), item.ID)
 		must(t, err)
 		if !live.Favorited {
 			t.Fatalf("unrelated account %s lost its favorite", other.ID)
@@ -508,7 +508,7 @@ CREATE CONSTRAINT TRIGGER critical_reject_anonymization AFTER INSERT OR UPDATE O
 		// The sibling holds no evidence of a purge its consumer never began:
 		// its event reader finishes it, as user.purged arrives.
 		must(t, sibling.engine.AnonymizeAccount(t.Context(), appReset.ID))
-		favorite, err := sibling.client("").GetContentFavorite(t.Context(), siblingItem.ID, ck.GetContentFavoriteQuery{})
+		favorite, err := sibling.client("").GetContentFavorite(t.Context(), siblingItem.ID)
 		must(t, err)
 		var attributed int
 		must(t, w.pool.QueryRow(t.Context(), "SELECT count(*) FROM "+pgx.Identifier{w.schema, "content_favorites"}.Sanitize()+" WHERE app_id=$1::uuid AND user_id=$2::uuid", sibling.cfg.Scope.AppID.String(), appReset.ID).Scan(&attributed))

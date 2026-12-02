@@ -440,7 +440,7 @@ func authoredArticle(t *testing.T, a *application, author *ck.Client, entity str
 
 func postComment(t *testing.T, c *ck.Client, id, body string) content.Comment {
 	t.Helper()
-	comment, err := c.PostContentComments(t.Context(), id, content.CommentInput{Body: body}, ck.PostContentCommentsQuery{})
+	comment, err := c.PostContentComments(t.Context(), id, content.CommentInput{Body: body})
 	must(t, err)
 	if comment.ID == "" || comment.Body != body || comment.Moderation != "" {
 		t.Fatalf("unexpected accepted comment: %+v", comment)
@@ -512,11 +512,11 @@ func TestCommentModerationBoundaries(t *testing.T) {
 			run  func() error
 		}{
 			{"new", func() error {
-				_, err := client.PostContentComments(t.Context(), mine.ID, content.CommentInput{Body: "blocked"}, ck.PostContentCommentsQuery{})
+				_, err := client.PostContentComments(t.Context(), mine.ID, content.CommentInput{Body: "blocked"})
 				return err
 			}},
 			{"reply", func() error {
-				_, err := client.PostContentComments(t.Context(), mine.ID, content.CommentInput{Body: "blocked", ReplyToID: old.ID}, ck.PostContentCommentsQuery{})
+				_, err := client.PostContentComments(t.Context(), mine.ID, content.CommentInput{Body: "blocked", ReplyToID: old.ID})
 				return err
 			}},
 			{"edit", func() error {
@@ -533,7 +533,7 @@ func TestCommentModerationBoundaries(t *testing.T) {
 			t.Fatalf("ban not reflected by standing: %+v", standing)
 		}
 		postComment(t, client, other.ID, "Different owner's thread remains open")
-		_, err = client.PostContentFavorite(t.Context(), mine.ID, ck.PostContentFavoriteQuery{})
+		_, err = client.PostContentFavorite(t.Context(), mine.ID)
 		must(t, err)
 		bans, err := a.client(ownerToken).GetCommentBans(t.Context(), ck.GetCommentBansQuery{})
 		must(t, err)
@@ -585,7 +585,7 @@ func TestCommentModerationBoundaries(t *testing.T) {
 		}
 		_, err = viewer.PostChannelComments(t.Context(), string(one.ID), content.CommentInput{Body: "blocked on entity"})
 		requireError(t, err, 403, "comment_banned")
-		_, err = viewer.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "blocked on owned content"}, ck.PostContentCommentsQuery{})
+		_, err = viewer.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "blocked on owned content"})
 		requireError(t, err, 403, "comment_banned")
 		postComment(t, viewer, second.ID, "Other channel still open")
 		bans, err := client.GetChannelCommentBans(t.Context(), string(one.ID), ck.GetChannelCommentBansQuery{})
@@ -606,7 +606,7 @@ func TestCommentModerationBoundaries(t *testing.T) {
 		first, second := publishedArticle(t, a, "Global target"), publishedArticle(t, sibling, "Sibling target")
 		_, err := managerClient.PutGlobalCommentBan(t.Context(), writer.ID, content.BanInput{})
 		must(t, err)
-		_, err = a.client(token).PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "blocked globally"}, ck.PostContentCommentsQuery{})
+		_, err = a.client(token).PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "blocked globally"})
 		requireError(t, err, 403, "comment_banned")
 		postComment(t, sibling.client(token), second.ID, "Sibling app is independent")
 		ban, err := managerClient.GetGlobalCommentBan(t.Context(), writer.ID)
@@ -649,7 +649,7 @@ func TestCommentModerationBoundaries(t *testing.T) {
 				if standing.CanComment != sample.allowed {
 					t.Fatalf("ban boundary %s: %+v", sample.name, standing)
 				}
-				_, err = a.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Expiry boundary " + sample.name}, ck.PostContentCommentsQuery{})
+				_, err = a.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Expiry boundary " + sample.name})
 				if sample.allowed {
 					must(t, err)
 				} else {
@@ -688,11 +688,11 @@ func TestCommentModerationBoundaries(t *testing.T) {
 		}
 		for i, text := range []string{"forbidden", "FORBIDDEN", "for\u200bbidden", "ＦＯＲＢＩＤＤＥＮ"} {
 			t.Run(fmt.Sprint(i), func(t *testing.T) {
-				_, err := client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: text}, ck.PostContentCommentsQuery{})
+				_, err := client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: text})
 				requireError(t, err, 422, "moderation_rejected")
 			})
 		}
-		masked, err := client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "A MASKED word"}, ck.PostContentCommentsQuery{})
+		masked, err := client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "A MASKED word"})
 		must(t, err)
 		if masked.Body != "A ****** word" {
 			t.Fatalf("mask failed: %q", masked.Body)
@@ -728,13 +728,13 @@ func TestCommentModerationBoundaries(t *testing.T) {
 		if len(storedBans) != 1 || storedBans[0].Network != "127.0.0.0/24" || storedBans[0].Reason != "Normalized subnet" {
 			t.Fatalf("IP-ban list lost persisted rule: %+v", storedBans)
 		}
-		_, err = client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "banned subnet"}, ck.PostContentCommentsQuery{})
+		_, err = client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "banned subnet"})
 		requireError(t, err, 403, "comment_banned")
 		must(t, admin.DeleteModerationIpBans(t.Context(), []string{"127.0.0.45/24"}))
 		postComment(t, client, item.ID, "Network lift takes effect")
 		_, err = admin.PostModerationIpBans(t.Context(), []content.IPBanInput{{Network: "::ffff:127.0.0.1"}})
 		must(t, err)
-		_, err = client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "mapped address ban"}, ck.PostContentCommentsQuery{})
+		_, err = client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "mapped address ban"})
 		requireError(t, err, 403, "comment_banned")
 		must(t, admin.DeleteModerationIpBans(t.Context(), []string{"127.0.0.1"}))
 		_, err = admin.PostModerationIpBans(t.Context(), []content.IPBanInput{{Network: "192.0.2.1"}, {Network: "invalid"}})
@@ -919,10 +919,10 @@ func TestCommentInputLimits(t *testing.T) {
 		requireError(t, err, 400, "invalid_request")
 		_, err = admin.GetCommentsAdmin(t.Context(), ck.GetCommentsAdminQuery{Offset: 10001})
 		requireError(t, err, 400, "invalid_request")
-		_, err = public.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Text", AnonName: strings.Repeat("界", 61)}, ck.PostContentCommentsQuery{})
+		_, err = public.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Text", AnonName: strings.Repeat("界", 61)})
 		requireError(t, err, 400, "invalid_request")
 		name := strings.Repeat("界", 60)
-		cm, err := public.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "  <b>Plain text</b>  ", AnonName: "  " + name + "  "}, ck.PostContentCommentsQuery{})
+		cm, err := public.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "  <b>Plain text</b>  ", AnonName: "  " + name + "  "})
 		must(t, err)
 		if cm.AnonName != name || cm.Body != "<b>Plain text</b>" {
 			t.Fatalf("plain text or trimmed rune boundary changed: %+v", cm)
@@ -931,12 +931,12 @@ func TestCommentInputLimits(t *testing.T) {
 		requireError(t, err, 400, "invalid_request")
 		_, err = admin.PostModerationBannedWords(t.Context(), []content.BannedWordInput{{Word: "masked", Action: "mask"}, {Word: "forbidden", Action: "reject"}})
 		must(t, err)
-		cm, err = public.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Text", AnonName: " A MASKED name "}, ck.PostContentCommentsQuery{})
+		cm, err = public.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Text", AnonName: " A MASKED name "})
 		must(t, err)
 		if cm.AnonName != "A ****** name" || ownComment(t, public, item.ID, cm.ID).AnonName != cm.AnonName {
 			t.Fatalf("anonymous name mask was not stored: %+v", cm)
 		}
-		_, err = public.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Text", AnonName: "forbidden"}, ck.PostContentCommentsQuery{})
+		_, err = public.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Text", AnonName: "forbidden"})
 		requireError(t, err, 422, "moderation_rejected")
 	})
 	t.Run("edits_share_create_allowance", func(t *testing.T) {
@@ -953,7 +953,7 @@ func TestCommentInputLimits(t *testing.T) {
 		must(t, err)
 		_, err = client.PatchComment(t.Context(), cm.ID, content.CommentEdit{Body: "No third allowance"})
 		requireError(t, err, 429, "rate_limited")
-		_, err = client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "No create allowance either"}, ck.PostContentCommentsQuery{})
+		_, err = client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "No create allowance either"})
 		requireError(t, err, 429, "rate_limited")
 	})
 	t.Run("refused_comments_spend_no_allowance", func(t *testing.T) {
@@ -967,18 +967,18 @@ func TestCommentInputLimits(t *testing.T) {
 		item := publishedArticle(t, a, "Refusals keep allowance")
 		_, err := a.engine.Client().PostModerationBannedWords(t.Context(), []content.BannedWordInput{{Word: "forbidden", Action: "reject"}})
 		must(t, err)
-		_, err = client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "   "}, ck.PostContentCommentsQuery{})
+		_, err = client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "   "})
 		requireError(t, err, 400, "invalid_request")
-		_, err = client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: strings.Repeat("a", 10001)}, ck.PostContentCommentsQuery{})
+		_, err = client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: strings.Repeat("a", 10001)})
 		requireError(t, err, 422, "comment_too_long")
-		_, err = client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "a forbidden word"}, ck.PostContentCommentsQuery{})
+		_, err = client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "a forbidden word"})
 		requireError(t, err, 422, "moderation_rejected")
 		cm := postComment(t, client, item.ID, "First allowance")
 		_, err = client.PatchComment(t.Context(), cm.ID, content.CommentEdit{Body: "  "})
 		requireError(t, err, 400, "invalid_request")
 		_, err = client.PatchComment(t.Context(), cm.ID, content.CommentEdit{Body: "Second allowance"})
 		must(t, err)
-		_, err = client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "No third allowance"}, ck.PostContentCommentsQuery{})
+		_, err = client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "No third allowance"})
 		requireError(t, err, 429, "rate_limited")
 	})
 	t.Run("refused_comment_floods_hit_the_attempt_cap", func(t *testing.T) {
@@ -988,10 +988,10 @@ func TestCommentInputLimits(t *testing.T) {
 		client := a.client(token)
 		item := publishedArticle(t, a, "Refusal flood")
 		for i := 0; i < 30; i++ {
-			_, err := client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: " "}, ck.PostContentCommentsQuery{})
+			_, err := client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: " "})
 			requireError(t, err, 400, "invalid_request")
 		}
-		_, err := client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Valid but flooded"}, ck.PostContentCommentsQuery{})
+		_, err := client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Valid but flooded"})
 		requireError(t, err, 429, "rate_limited")
 	})
 }
@@ -1009,7 +1009,7 @@ func TestDuplicateComments(t *testing.T) {
 			client := a.client(token)
 			first := publishedArticle(t, a, "Duplicate target")
 			parent := postComment(t, client, first.ID, "Same text")
-			_, err := client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "  Same text  "}, ck.PostContentCommentsQuery{})
+			_, err := client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "  Same text  "})
 			if window == 0 {
 				must(t, err)
 				return
@@ -1021,31 +1021,31 @@ func TestDuplicateComments(t *testing.T) {
 			second := publishedArticle(t, a, "Another target")
 			postComment(t, client, second.ID, "Same text")
 			for _, language := range []string{"en", "de"} {
-				_, err = client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Same text", Language: language}, ck.PostContentCommentsQuery{})
+				_, err = client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Same text", Language: language})
 				must(t, err)
 			}
-			_, err = client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Same text", ReplyToID: parent.ID}, ck.PostContentCommentsQuery{})
+			_, err = client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Same text", ReplyToID: parent.ID})
 			must(t, err)
-			_, err = client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Same text", ReplyToID: parent.ID}, ck.PostContentCommentsQuery{})
+			_, err = client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Same text", ReplyToID: parent.ID})
 			requireError(t, err, 422, "duplicate_comment")
 			deleted := postComment(t, client, first.ID, "Delete parent")
 			must(t, client.DeleteComment(t.Context(), deleted.ID))
-			_, err = client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Retry after failed save", ReplyToID: deleted.ID}, ck.PostContentCommentsQuery{})
+			_, err = client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Retry after failed save", ReplyToID: deleted.ID})
 			requireError(t, err, 400, "invalid_request")
 			_, err = a.engine.Client().PostCommentRestore(t.Context(), deleted.ID)
 			must(t, err)
-			_, err = client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Retry after failed save", ReplyToID: deleted.ID}, ck.PostContentCommentsQuery{})
+			_, err = client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Retry after failed save", ReplyToID: deleted.ID})
 			must(t, err)
 			must(t, client.DeleteComment(t.Context(), deleted.ID))
 			postComment(t, client, first.ID, "Delete parent")
 			for range 2 {
-				_, err = a.client("").PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Anonymous repeat", AnonName: "Visitor"}, ck.PostContentCommentsQuery{})
+				_, err = a.client("").PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Anonymous repeat", AnonName: "Visitor"})
 				must(t, err)
 			}
 			results := make(chan error, 2)
 			for range 2 {
 				go func() {
-					_, err := client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Concurrent duplicate"}, ck.PostContentCommentsQuery{})
+					_, err := client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Concurrent duplicate"})
 					results <- err
 				}()
 			}
@@ -1086,7 +1086,7 @@ func TestDeletedCommentThreads(t *testing.T) {
 		}
 		lone := postComment(t, client, item.ID, "Lone root")
 		parent := postComment(t, client, item.ID, "Answered root")
-		reply, err := client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "An answer", ReplyToID: parent.ID}, ck.PostContentCommentsQuery{})
+		reply, err := client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "An answer", ReplyToID: parent.ID})
 		must(t, err)
 		count(2)
 		must(t, client.DeleteComment(t.Context(), lone.ID))

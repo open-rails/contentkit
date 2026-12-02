@@ -48,15 +48,15 @@ func TestVersionDirectories(t *testing.T) {
 		return bodies[key]
 	}
 	in := func(id string) *string { return &id }
-	commit := func(ref media.RefBody, ops ...media.Op) (media.CommitReply, error) {
-		return admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: ops})
+	commit := func(ref versionRef, ops ...media.Op) (media.CommitReply, error) {
+		return admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: ops})
 	}
-	put := func(ref media.RefBody, name, dir, key string) media.Op {
-		op := stageFile(t, admin, ref, "pages/"+name+".png", page(key))
+	put := func(ref versionRef, name, dir, key string) media.Op {
+		op := stageFile(t, admin, ref.Media(), "pages/"+name+".png", page(key))
 		op.Dir = in(dir)
 		return op
 	}
-	refused := func(t *testing.T, code string, ref media.RefBody, ops ...media.Op) {
+	refused := func(t *testing.T, code string, ref versionRef, ops ...media.Op) {
 		t.Helper()
 		_, err := commit(ref, ops...)
 		var failure *ck.Error
@@ -64,9 +64,9 @@ func TestVersionDirectories(t *testing.T) {
 			t.Fatalf("commit %+v = %v, want %s", ops, err, code)
 		}
 	}
-	editor := func(ref media.RefBody) media.ReadResult {
+	editor := func(ref versionRef) media.ReadResult {
 		t.Helper()
-		read, err := admin.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true})
+		read, err := admin.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
 		must(t, err)
 		return read
 	}
@@ -119,7 +119,7 @@ func TestVersionDirectories(t *testing.T) {
 			paths[f.Path] = true
 		}
 	}
-	plan := func(t *testing.T, client *ck.Client, ref media.RefBody) versions.ReaderPlan {
+	plan := func(t *testing.T, client *ck.Client, ref versionRef) versions.ReaderPlan {
 		t.Helper()
 		reply, err := client.GetContentReader(t.Context(), ref.ID, ck.GetContentReaderQuery{V: ref.Version})
 		must(t, err)
@@ -150,11 +150,11 @@ func TestVersionDirectories(t *testing.T) {
 		}
 		return out
 	}
-	download := func(t *testing.T, client *ck.Client, ref media.RefBody) map[string][]byte {
+	download := func(t *testing.T, client *ck.Client, ref versionRef) map[string][]byte {
 		t.Helper()
 		var grant versions.FileDownload
 		waitForWithin(t, 45*time.Second, func() bool {
-			reply, err := client.GetContentVersionDownload(t.Context(), ref.ID, ref.Version)
+			reply, err := client.GetVersionDownload(t.Context(), ref.Version)
 			must(t, err)
 			if reply.Status == http.StatusAccepted {
 				return false
@@ -166,7 +166,7 @@ func TestVersionDirectories(t *testing.T) {
 			return grant.URL != ""
 		})
 		name := grant.Name
-		base, err := url.Parse(a.server.URL + "/content/v1/contents/" + ref.ID + "/versions/" + ref.Version + "/download")
+		base, err := url.Parse(a.server.URL + "/content/v1/versions/" + ref.Version + "/download")
 		must(t, err)
 		relative, err := url.Parse(grant.URL)
 		must(t, err)
@@ -194,7 +194,7 @@ func TestVersionDirectories(t *testing.T) {
 		out["\x00order"], out["\x00raw"], out["\x00name"] = []byte(strings.Join(order, "|")), body, []byte(name)
 		return out
 	}
-	publish := func(t *testing.T, ref media.RefBody) {
+	publish := func(t *testing.T, ref versionRef) {
 		t.Helper()
 		_, err := admin.PostContentPublish(t.Context(), ref.ID, catalog.PublishInput{})
 		must(t, err)
@@ -202,7 +202,7 @@ func TestVersionDirectories(t *testing.T) {
 	}
 
 	gallery := galleryRef(t, admin, "Gallery with directories")
-	var imported media.RefBody // CK-J42-S05's, which CK-J42-S09 downloads and uploads again
+	var imported versionRef // CK-J42-S05's, which CK-J42-S09 downloads and uploads again
 	bonus, sketches, extras := uuid.NewString(), uuid.NewString(), uuid.NewString()
 
 	t.Run("CK-J42-S01_one_commit_creates_nested_directories_and_files_pages_in_reading_order", func(t *testing.T) {
@@ -222,7 +222,7 @@ func TestVersionDirectories(t *testing.T) {
 		if len(reply.Directories) != 2 || reply.Directories[1].Parent != bonus {
 			t.Fatalf("commit reply directories = %+v", reply.Directories)
 		}
-		awaitMediaReady(t, admin, gallery)
+		awaitMediaReady(t, admin, gallery.Media())
 		expect(t, editor(gallery), []string{"01", "02", "Bonus/01", "Bonus/02", "Bonus/Sketches/01"}, []string{"Bonus", "Bonus/Sketches"})
 	})
 
@@ -257,7 +257,7 @@ func TestVersionDirectories(t *testing.T) {
 		refused(t, media.CodeConflict, gallery, media.Op{Op: media.OpDirectory, Directory: &media.Directory{ID: uuid.NewString(), Name: "bonus"}})
 		refused(t, media.CodeInvalid, gallery, media.Op{Op: media.OpDirectory, Directory: &media.Directory{ID: bonus, Name: "Bonus", Parent: bonus}})
 		refused(t, media.CodeInvalid, gallery, media.Op{Op: media.OpMove, Path: pathOf("01"), Dir: in(uuid.NewString()), Index: &zero})
-		cover := stageFile(t, admin, gallery, "cover.png", page("cover"))
+		cover := stageFile(t, admin, gallery.Media(), "cover.png", page("cover"))
 		cover.Dir = in(bonus)
 		refused(t, media.CodeInvalid, gallery, cover)
 		read = editor(gallery)
@@ -316,12 +316,12 @@ func TestVersionDirectories(t *testing.T) {
 		for _, key := range []string{"import/001", "import/002", "import/bonus/001", "import/bonus/002", "import/bonus/omake/001"} {
 			page(key)
 		}
-		_, err := admin.IngestMedia(t.Context(), nil, ref, uuid.NewString(), files(), folder, omake)
+		_, err := admin.IngestMedia(t.Context(), nil, ref.Media(), uuid.NewString(), files(), folder, omake)
 		must(t, err)
-		first := awaitMediaReady(t, admin, ref)
+		first := awaitMediaReady(t, admin, ref.Media())
 		expect(t, first, []string{"001", "002", "Bonus/001", "Bonus/002", "Bonus/omake/001"}, []string{"Bonus", "Bonus/omake"})
 		// Re-sent, the same import finds every page in its directory.
-		_, err = admin.IngestMedia(t.Context(), nil, ref, uuid.NewString(), files(), folder, omake)
+		_, err = admin.IngestMedia(t.Context(), nil, ref.Media(), uuid.NewString(), files(), folder, omake)
 		must(t, err)
 		again := editor(ref)
 		expect(t, again, []string{"001", "002", "Bonus/001", "Bonus/002", "Bonus/omake/001"}, []string{"Bonus", "Bonus/omake"})
@@ -353,14 +353,14 @@ func TestVersionDirectories(t *testing.T) {
 
 	t.Run("CK-J42-S06_a_directory_has_no_access_of_its_own", func(t *testing.T) {
 		ref := galleryRef(t, admin, "Paid gallery with a sub-folder")
-		_, err := admin.PatchContentVersion(t.Context(), ref.ID, ref.Version, catalog.VersionInput{Access: &access.Rule{Level: access.PPV}})
+		_, err := admin.PatchVersion(t.Context(), ref.Version, catalog.VersionInput{Access: &access.Rule{Level: access.PPV}})
 		must(t, err)
 		extra := uuid.NewString()
 		_, err = commit(ref,
 			media.Op{Op: media.OpDirectory, Directory: &media.Directory{ID: extra, Name: "Extra"}},
 			put(ref, "1", "", "paid/1"), put(ref, "2", extra, "paid/extra/2"))
 		must(t, err)
-		awaitMediaReady(t, admin, ref)
+		awaitMediaReady(t, admin, ref.Media())
 		publish(t, ref)
 		locked := plan(t, a.client(""), ref)
 		if names := planPages(locked); len(names) != 0 {
@@ -369,12 +369,12 @@ func TestVersionDirectories(t *testing.T) {
 		if dirs := planDirs(locked); !slices.Equal(dirs, []string{"Extra:1-2"}) {
 			t.Fatalf("a locked reader's directories %q", dirs)
 		}
-		reply, err := a.client("").GetContentVersionDownload(t.Context(), ref.ID, ref.Version)
+		reply, err := a.client("").GetVersionDownload(t.Context(), ref.Version)
 		if err == nil && reply.Status == http.StatusOK {
 			t.Fatal("a locked reader was granted the download")
 		}
 
-		key, err := access.VersionKey(a.cfg.Scope.AppID.String(), ref.ID, ref.Version)
+		key, err := access.VersionKey(a.cfg.Scope.AppID.String(), ref.Version)
 		must(t, err)
 		product, err := b.merchant.CreateProduct(t.Context(), billing.CreateProductParams{Key: "paid-directories", DisplayName: "Paid directories", Entitlements: []string{key.String()}})
 		must(t, err)
@@ -413,13 +413,13 @@ func TestVersionDirectories(t *testing.T) {
 		inside := uuid.NewString()
 		_, err := commit(ref, media.Op{Op: media.OpDirectory, Directory: &media.Directory{ID: inside, Name: "Inside"}}, put(ref, "1", inside, "stored/1"))
 		must(t, err)
-		awaitMediaReady(t, admin, ref)
+		awaitMediaReady(t, admin, ref.Media())
 		// An earlier writer's manifest, edited past the commit API.
 		config, err := a.cfg.MediaKinds()
 		must(t, err)
 		registry, err := mediastore.NewRegistry(config, mediastore.Hooks{})
 		must(t, err)
-		target, err := registry.VersionRef(ref.Kind, ref.ID, ref.Version)
+		target, err := registry.Ref(ref.Kind, ref.Version)
 		must(t, err)
 		_, err = mustManifests(t, storage.store, registry).Edit(t.Context(), target, func(m *mediastore.Manifest) error {
 			for i, f := range m.Files {
@@ -455,15 +455,15 @@ func TestVersionDirectories(t *testing.T) {
 		}
 		first := download(t, a.client(""), imported)
 		ref := galleryRef(t, admin, "Gallery uploaded from a download")
-		reupload := func(ref media.RefBody, archive map[string][]byte) media.ReadResult {
+		reupload := func(ref versionRef, archive map[string][]byte) media.ReadResult {
 			t.Helper()
-			_, err := admin.IngestMedia(t.Context(), nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "import/" + string(archive["\x00name"]), Type: "application/zip", Body: bytes.NewReader(archive["\x00raw"])}})
+			_, err := admin.IngestMedia(t.Context(), nil, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "import/" + string(archive["\x00name"]), Type: "application/zip", Body: bytes.NewReader(archive["\x00raw"])}})
 			must(t, err)
-			return awaitMediaReady(t, admin, ref)
+			return awaitMediaReady(t, admin, ref.Media())
 		}
-		_, err := admin.IngestMedia(t.Context(), nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "import/" + string(first["\x00name"]), Type: "application/zip", Body: bytes.NewReader(first["\x00raw"])}})
+		_, err := admin.IngestMedia(t.Context(), nil, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "import/" + string(first["\x00name"]), Type: "application/zip", Body: bytes.NewReader(first["\x00raw"])}})
 		must(t, err)
-		expect(t, awaitMediaReady(t, admin, ref), []string{"001", "002", "Bonus/001", "Bonus/002", "Bonus/omake/001"}, []string{"Bonus", "Bonus/omake"})
+		expect(t, awaitMediaReady(t, admin, ref.Media()), []string{"001", "002", "Bonus/001", "Bonus/002", "Bonus/omake/001"}, []string{"Bonus", "Bonus/omake"})
 		publish(t, ref)
 		second := download(t, a.client(""), ref)
 		if string(second["\x00order"]) != string(first["\x00order"]) {
@@ -480,7 +480,7 @@ func TestVersionDirectories(t *testing.T) {
 		only := uuid.NewString()
 		_, err = commit(single, media.Op{Op: media.OpDirectory, Directory: &media.Directory{ID: only, Name: "Extras"}}, put(single, "01", only, "single/01"), put(single, "02", only, "single/02"))
 		must(t, err)
-		awaitMediaReady(t, admin, single)
+		awaitMediaReady(t, admin, single.Media())
 		publish(t, single)
 		folder := download(t, a.client(""), single)
 		if string(folder["\x00order"]) != "Extras/01.png|Extras/02.png" {
@@ -500,7 +500,7 @@ func TestVersionDirectories(t *testing.T) {
 		}
 		must(t, zw.Close())
 		upload := galleryRef(t, admin, "Gallery uploaded as a folder")
-		staged := uploadPlan(t, admin, upload, "import/My Title.zip", "application/zip", wrapped.Bytes())
+		staged := uploadPlan(t, admin, upload.Media(), "import/My Title.zip", "application/zip", wrapped.Bytes())
 		if !staged.Exists {
 			if code, body := transfer(t, *staged.Put, wrapped.Bytes()); code != http.StatusOK {
 				t.Fatalf("S3 PUT: %d %s", code, body)
@@ -509,7 +509,7 @@ func TestVersionDirectories(t *testing.T) {
 		archive := media.Op{Op: media.OpPut, Path: staged.Path, Blob: staged.Blob, Dir: in(inside)}
 		_, err = commit(upload, media.Op{Op: media.OpDirectory, Directory: &media.Directory{ID: inside, Name: "Uploads"}}, archive)
 		must(t, err)
-		expect(t, awaitMediaReady(t, admin, upload), []string{"Uploads/01", "Uploads/Omake/01", "Uploads/Omake/02"}, []string{"Uploads", "Uploads/Omake"})
+		expect(t, awaitMediaReady(t, admin, upload.Media()), []string{"Uploads/01", "Uploads/Omake/01", "Uploads/Omake/02"}, []string{"Uploads", "Uploads/Omake"})
 	})
 
 	t.Run("CK-J42-S10_a_zip_whose_folders_leave_it_or_nest_too_deep_is_refused", func(t *testing.T) {
@@ -528,10 +528,10 @@ func TestVersionDirectories(t *testing.T) {
 			}
 			must(t, zw.Close())
 			ref := galleryRef(t, admin, "Refused ZIP: "+name)
-			_, err := admin.IngestMedia(t.Context(), nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "import/refused.zip", Type: "application/zip", Body: bytes.NewReader(body.Bytes())}})
+			_, err := admin.IngestMedia(t.Context(), nil, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "import/refused.zip", Type: "application/zip", Body: bytes.NewReader(body.Bytes())}})
 			must(t, err)
 			waitForWithin(t, 45*time.Second, func() bool {
-				read, err := admin.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Status: true})
+				read, err := admin.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Status: true})
 				must(t, err)
 				if read.Status != nil && read.Status.State == media.StateReady {
 					t.Fatalf("%s: the ZIP was ingested", name)

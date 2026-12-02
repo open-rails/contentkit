@@ -317,8 +317,8 @@ func TestMediaFactsDoNotRefreshSearch(t *testing.T) {
 	if pagesBefore != nil && *pagesBefore != 0 {
 		t.Fatalf("new gallery already has %d pages", *pagesBefore)
 	}
-	op := stageFile(t, client, ref, "pages/one.png", imageBytes(t))
-	_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{op}})
+	op := stageFile(t, client, ref.Media(), "pages/one.png", imageBytes(t))
+	_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{op}})
 	must(t, err)
 	var pages int
 	must(t, m.pool.QueryRow(t.Context(), `SELECT pages FROM `+q("content_versions")+` WHERE id=$1`, ref.Version).Scan(&pages))

@@ -80,10 +80,10 @@ func TestArchiveIngestScratch(t *testing.T) {
 	})
 	admin := a.engine.Client()
 	ref := galleryRef(t, admin, "Scratch-bounded archive")
-	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{
+	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{
 		{Path: "import/pages.zip", Type: "application/zip", Body: bytes.NewReader(archive.Bytes())}})
 	must(t, err)
-	ready := awaitMediaReady(t, admin, ref)
+	ready := awaitMediaReady(t, admin, ref.Media())
 	close(stop)
 	watching.Wait()
 	imported := 0

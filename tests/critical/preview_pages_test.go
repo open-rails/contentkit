@@ -50,25 +50,25 @@ func TestLockedPreviewPages(t *testing.T) {
 		}
 		return rule
 	}
-	gallery := func(title string, rule *access.Rule, pages int) (media.RefBody, mediastore.Item) {
+	gallery := func(title string, rule *access.Rule, pages int) (versionRef, mediastore.Item) {
 		t.Helper()
 		ref := galleryRef(t, admin, title)
-		_, err := admin.PatchContentVersion(t.Context(), ref.ID, ref.Version, catalog.VersionInput{Access: rule})
+		_, err := admin.PatchVersion(t.Context(), ref.Version, catalog.VersionInput{Access: rule})
 		must(t, err)
 		var files []ck.MediaFile
 		for i := range pages {
 			files = append(files, ck.MediaFile{Path: fmt.Sprintf("pages/%02d.png", i+1), Type: "image/png", Body: bytes.NewReader(chapterImage(t, uint8(31+i*17)))})
 		}
-		_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), files)
+		_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), files)
 		must(t, err)
-		awaitMediaReady(t, admin, ref)
-		target, err := registry.VersionRef(ref.Kind, ref.ID, ref.Version)
+		awaitMediaReady(t, admin, ref.Media())
+		target, err := registry.Ref(ref.Kind, ref.Version)
 		must(t, err)
 		item, err := registry.Item(target)
 		must(t, err)
 		return ref, item
 	}
-	plan := func(client *ck.Client, ref media.RefBody) versions.ReaderPlan {
+	plan := func(client *ck.Client, ref versionRef) versions.ReaderPlan {
 		t.Helper()
 		reply, err := client.GetContentReader(t.Context(), ref.ID, ck.GetContentReaderQuery{V: ref.Version})
 		must(t, err)
@@ -95,9 +95,9 @@ func TestLockedPreviewPages(t *testing.T) {
 	}
 	// placement maps each reader rendition to its area, and checks that
 	// public/ holds exactly the manifest's public objects (no stray copy).
-	placement := func(ref media.RefBody, item mediastore.Item) (map[string]string, bool) {
+	placement := func(ref versionRef, item mediastore.Item) (map[string]string, bool) {
 		t.Helper()
-		target, err := registry.VersionRef(ref.Kind, ref.ID, ref.Version)
+		target, err := registry.Ref(ref.Kind, ref.Version)
 		must(t, err)
 		manifest, _, err := manifests.Get(t.Context(), target)
 		must(t, err)
@@ -124,7 +124,7 @@ func TestLockedPreviewPages(t *testing.T) {
 		slices.Sort(stored)
 		return areas, slices.Equal(public, stored)
 	}
-	awaitPreviews := func(ref media.RefBody, item mediastore.Item, want []int, public ...string) versions.ReaderPlan {
+	awaitPreviews := func(ref versionRef, item mediastore.Item, want []int, public ...string) versions.ReaderPlan {
 		t.Helper()
 		var got versions.ReaderPlan
 		var areas map[string]string
@@ -170,7 +170,7 @@ func TestLockedPreviewPages(t *testing.T) {
 				t.Fatalf("non-payer plan exposes locked pages: %+v", segment)
 			}
 		}
-		target, err := registry.VersionRef(ref.Kind, ref.ID, ref.Version)
+		target, err := registry.Ref(ref.Kind, ref.Version)
 		must(t, err)
 		manifest, _, err := manifests.Get(t.Context(), target)
 		must(t, err)
@@ -190,7 +190,7 @@ func TestLockedPreviewPages(t *testing.T) {
 		if got := status(m.gateway.URL + layout.URLPrefix + key); got != http.StatusNotFound {
 			t.Fatalf("a page past the preview answers %d without a token, want the gateway's refusal", got)
 		}
-		read, err := anonymous.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+		read, err := anonymous.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 		must(t, err)
 		listed := []string{}
 		for _, f := range read.Files {
@@ -205,7 +205,7 @@ func TestLockedPreviewPages(t *testing.T) {
 	})
 
 	t.Run("CK-J06-S08_entitled_reader_reads_every_page_and_no_previews", func(t *testing.T) {
-		key, err := access.VersionKey(a.cfg.Scope.AppID.String(), ref.ID, ref.Version)
+		key, err := access.VersionKey(a.cfg.Scope.AppID.String(), ref.Version)
 		must(t, err)
 		product, err := b.merchant.CreateProduct(t.Context(), billing.CreateProductParams{Key: "preview-gallery", DisplayName: "Preview gallery", Entitlements: []string{key.String()}})
 		must(t, err)
@@ -230,13 +230,13 @@ func TestLockedPreviewPages(t *testing.T) {
 	})
 
 	t.Run("CK-J06-S08_shrinking_the_preview_retires_its_public_copies", func(t *testing.T) {
-		_, err := admin.PatchContentVersion(t.Context(), ref.ID, ref.Version, catalog.VersionInput{Access: paid(1)})
+		_, err := admin.PatchVersion(t.Context(), ref.Version, catalog.VersionInput{Access: paid(1)})
 		must(t, err)
 		unsigned(awaitPreviews(ref, item, []int{0}, "reader/01.webp"), item)
 		if got := status(first.Previews[1].URL); got != http.StatusNotFound {
 			t.Fatalf("retired second preview: HTTP %d", got)
 		}
-		_, err = admin.PatchContentVersion(t.Context(), ref.ID, ref.Version, catalog.VersionInput{Access: paid(0)})
+		_, err = admin.PatchVersion(t.Context(), ref.Version, catalog.VersionInput{Access: paid(0)})
 		must(t, err)
 		awaitPreviews(ref, item, []int{})
 		if got := status(first.Previews[0].URL); got != http.StatusNotFound {
@@ -246,7 +246,7 @@ func TestLockedPreviewPages(t *testing.T) {
 
 	t.Run("CK-J09-S65_a_page_made_free_keeps_its_private_copy_readable_for_an_hour", func(t *testing.T) {
 		// The third page was never free: it moves from private/ to public/.
-		target, err := registry.VersionRef(ref.Kind, ref.ID, ref.Version)
+		target, err := registry.Ref(ref.Kind, ref.Version)
 		must(t, err)
 		before, _, err := manifests.Get(t.Context(), target)
 		must(t, err)
@@ -259,7 +259,7 @@ func TestLockedPreviewPages(t *testing.T) {
 		ring, err := token.NewRing(m.key, nil)
 		must(t, err)
 		signed := m.gateway.URL + layout.URLPrefix + key + "?t=" + url.QueryEscape(ring.Sign(privateFileScope(m.bucket, key), time.Now().Add(time.Hour)))
-		_, err = admin.PatchContentVersion(t.Context(), ref.ID, ref.Version, catalog.VersionInput{Access: paid(3)})
+		_, err = admin.PatchVersion(t.Context(), ref.Version, catalog.VersionInput{Access: paid(3)})
 		must(t, err)
 		var after *mediastore.Manifest
 		waitForChapterPublication(t, func() bool {
@@ -286,7 +286,7 @@ func TestLockedPreviewPages(t *testing.T) {
 	t.Run("CK-J06-S08_scheduled_chapter_never_contributes_previews", func(t *testing.T) {
 		ref, item := gallery("Paid chapters with free pages", paid(3), 4)
 		future := w.clock.now().Add(time.Hour)
-		_, err := admin.PutContentVersionSegments(t.Context(), ref.ID, ref.Version, catalog.SegmentsInput{Segments: []catalog.SegmentInput{
+		_, err := admin.PutVersionSegments(t.Context(), ref.Version, catalog.SegmentsInput{Segments: []catalog.SegmentInput{
 			{Position: 0, StartPage: "pages/01.png"},
 			{Position: 1, StartPage: "pages/03.png", ReleaseAt: &future},
 		}})

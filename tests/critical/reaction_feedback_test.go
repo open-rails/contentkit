@@ -154,7 +154,7 @@ func TestReactionFeedback(t *testing.T) {
 		if p := f.ask(reader, full.ID, discovery.FeedbackFavorite); p != nil {
 			t.Fatalf("a favorite prompt without a favorite: %+v", p)
 		}
-		_, err := reader.PostContentLike(t.Context(), full.ID, ck.PostContentLikeQuery{})
+		_, err := reader.PostContentLike(t.Context(), full.ID)
 		must(t, err)
 		if p := f.ask(reader, full.ID, discovery.FeedbackDislike); p != nil {
 			t.Fatalf("a dislike prompt while the reader likes it: %+v", p)
@@ -172,7 +172,7 @@ func TestReactionFeedback(t *testing.T) {
 		if len(p.Tags) != 2 || p.Tags[0].ID != string(f.furry.ID) || p.Tags[1].ID != string(f.plain.ID) || len(p.Artists) != 1 || p.Artists[0].Name != "Alice" || len(p.Series) != 1 || p.Series[0].ID != string(f.saga.ID) {
 			t.Fatalf("like prompt choices: %+v", p)
 		}
-		_, err = reader.PostContentLike(t.Context(), bare.ID, ck.PostContentLikeQuery{})
+		_, err = reader.PostContentLike(t.Context(), bare.ID)
 		must(t, err)
 		w.clock.set(w.clock.now().Add(25 * time.Hour))
 		p = f.ask(reader, bare.ID, discovery.FeedbackLike)
@@ -192,13 +192,13 @@ func TestReactionFeedback(t *testing.T) {
 		user, token := w.person(t, 0)
 		reader := a.client(token)
 		item := once
-		_, err := reader.PostContentLike(t.Context(), item.ID, ck.PostContentLikeQuery{})
+		_, err := reader.PostContentLike(t.Context(), item.ID)
 		must(t, err)
 		if f.ask(reader, item.ID, discovery.FeedbackLike) == nil {
 			t.Fatal("first like was not asked about")
 		}
 		w.clock.set(w.clock.now().Add(25 * time.Hour))
-		_, err = reader.PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+		_, err = reader.PostContentFavorite(t.Context(), item.ID)
 		must(t, err)
 		if p := f.ask(reader, item.ID, discovery.FeedbackFavorite); p != nil {
 			t.Fatalf("asked twice about one item: %+v", p)
@@ -214,9 +214,9 @@ func TestReactionFeedback(t *testing.T) {
 	t.Run("CK-J40-S03_one_prompt_a_day_across_likes_and_dislikes", func(t *testing.T) {
 		user, token := w.person(t, 0)
 		reader := a.client(token)
-		_, err := reader.PostContentLike(t.Context(), first.ID, ck.PostContentLikeQuery{})
+		_, err := reader.PostContentLike(t.Context(), first.ID)
 		must(t, err)
-		_, err = reader.PostContentDislike(t.Context(), second.ID, ck.PostContentDislikeQuery{})
+		_, err = reader.PostContentDislike(t.Context(), second.ID)
 		must(t, err)
 		if f.ask(reader, first.ID, discovery.FeedbackLike) == nil {
 			t.Fatal("the day's first reaction was not asked about")
@@ -236,13 +236,13 @@ func TestReactionFeedback(t *testing.T) {
 		// anonymous id, though the rig's browsers share an address.
 		one, two := f.browser(uuid.NewString()), f.browser(uuid.NewString())
 		for _, b := range []*ck.Client{one, two} {
-			_, err = b.PostContentLike(t.Context(), first.ID, ck.PostContentLikeQuery{})
+			_, err = b.PostContentLike(t.Context(), first.ID)
 			must(t, err)
 			if f.ask(b, first.ID, discovery.FeedbackLike) == nil {
 				t.Fatal("a signed-out browser was not asked")
 			}
 		}
-		_, err = one.PostContentLike(t.Context(), first.ID, ck.PostContentLikeQuery{})
+		_, err = one.PostContentLike(t.Context(), first.ID)
 		must(t, err)
 		if p := f.ask(one, first.ID, discovery.FeedbackLike); p != nil {
 			t.Fatalf("one browser asked twice: %+v", p)
@@ -253,7 +253,7 @@ func TestReactionFeedback(t *testing.T) {
 		user, token := w.person(t, 0)
 		reader := a.client(token)
 		item := likeAnswers
-		_, err := reader.PostContentLike(t.Context(), item.ID, ck.PostContentLikeQuery{})
+		_, err := reader.PostContentLike(t.Context(), item.ID)
 		must(t, err)
 		if f.ask(reader, item.ID, discovery.FeedbackLike) == nil {
 			t.Fatal("like was not asked about")
@@ -312,7 +312,7 @@ func TestReactionFeedback(t *testing.T) {
 		user, token := w.person(t, 0)
 		reader := a.client(token)
 		item := dislikeAnswers
-		_, err := reader.PostContentDislike(t.Context(), item.ID, ck.PostContentDislikeQuery{})
+		_, err := reader.PostContentDislike(t.Context(), item.ID)
 		must(t, err)
 		p := f.ask(reader, item.ID, discovery.FeedbackDislike)
 		if p == nil || !slices.Equal(p.Reasons, []discovery.FeedbackReason{discovery.ReasonBadArt, discovery.ReasonBadStory, discovery.ReasonMisleading, discovery.ReasonOther}) ||
@@ -338,7 +338,7 @@ func TestReactionFeedback(t *testing.T) {
 		// Culprits are the tags the filters offer, in their order, at most three.
 		_, token = w.person(t, 0)
 		second := a.client(token)
-		_, err = second.PostContentDislike(t.Context(), many.ID, ck.PostContentDislikeQuery{})
+		_, err = second.PostContentDislike(t.Context(), many.ID)
 		must(t, err)
 		p = f.ask(second, many.ID, discovery.FeedbackDislike)
 		if p == nil || !slices.Equal(p.Reasons, []discovery.FeedbackReason{discovery.ReasonBadArt, discovery.ReasonBadStory, discovery.ReasonNotInto, discovery.ReasonMisleading, discovery.ReasonOther}) {
@@ -355,9 +355,9 @@ func TestReactionFeedback(t *testing.T) {
 		// A tag the reader already dislikes is a culprit though no filter offers it.
 		_, token = w.person(t, 0)
 		third := a.client(token)
-		_, err = third.PostContentDislike(t.Context(), plainOne.ID, ck.PostContentDislikeQuery{})
+		_, err = third.PostContentDislike(t.Context(), plainOne.ID)
 		must(t, err)
-		_, err = third.PostContentDislike(t.Context(), plainTwo.ID, ck.PostContentDislikeQuery{})
+		_, err = third.PostContentDislike(t.Context(), plainTwo.ID)
 		must(t, err)
 		p = f.ask(third, plainTwo.ID, discovery.FeedbackDislike)
 		if p == nil || len(p.Tags) != 1 || p.Tags[0].ID != string(f.plain.ID) || p.Tags[0].Hideable {
@@ -376,7 +376,7 @@ func TestReactionFeedback(t *testing.T) {
 		user, token := w.person(t, 0)
 		reader := a.client(token)
 		item := hideItem
-		_, err := reader.PostContentDislike(t.Context(), item.ID, ck.PostContentDislikeQuery{})
+		_, err := reader.PostContentDislike(t.Context(), item.ID)
 		must(t, err)
 		p := f.ask(reader, item.ID, discovery.FeedbackDislike)
 		if p == nil || len(p.Tags) != 1 || p.Tags[0].ID != string(f.furry.ID) || !p.Tags[0].Hideable || p.Hide != nil || p.HideTaken != nil {
@@ -415,9 +415,9 @@ func TestReactionFeedback(t *testing.T) {
 		// A tag the reader already dislikes comes before the filters' order; declining keeps the filters.
 		_, token = w.person(t, 0)
 		picky := a.client(token)
-		_, err = picky.PostContentDislike(t.Context(), earlier.ID, ck.PostContentDislikeQuery{})
+		_, err = picky.PostContentDislike(t.Context(), earlier.ID)
 		must(t, err)
-		_, err = picky.PostContentDislike(t.Context(), both.ID, ck.PostContentDislikeQuery{})
+		_, err = picky.PostContentDislike(t.Context(), both.ID)
 		must(t, err)
 		if p := f.ask(picky, both.ID, discovery.FeedbackDislike); p == nil || !slices.Equal(feedbackIDs(p.Tags), []string{string(f.gore.ID), string(f.furry.ID)}) {
 			t.Fatalf("the already disliked tag was not first: %+v", p)
@@ -438,7 +438,7 @@ func TestReactionFeedback(t *testing.T) {
 		hider := a.client(token)
 		_, err = hider.PatchMeContentFilters(t.Context(), discovery.ContentFiltersUpdate{Filters: []discovery.GuestFilterSetting{{EntityID: string(f.furry.ID), Visible: boolPtr(false)}}}, ck.PatchMeContentFiltersQuery{})
 		must(t, err)
-		_, err = hider.PostContentDislike(t.Context(), item.ID, ck.PostContentDislikeQuery{})
+		_, err = hider.PostContentDislike(t.Context(), item.ID)
 		must(t, err)
 		if p := f.ask(hider, item.ID, discovery.FeedbackDislike); p == nil || len(p.Tags) != 1 || p.Tags[0].Hideable {
 			t.Fatalf("offered to hide a tag the reader hides already: %+v", p)
@@ -451,7 +451,7 @@ func TestReactionFeedback(t *testing.T) {
 		item := signedOut
 		id := uuid.NewString()
 		anonymous := f.browser(id)
-		_, err := anonymous.PostContentDislike(t.Context(), item.ID, ck.PostContentDislikeQuery{})
+		_, err := anonymous.PostContentDislike(t.Context(), item.ID)
 		must(t, err)
 		p := f.ask(anonymous, item.ID, discovery.FeedbackDislike)
 		if p == nil || len(p.Tags) != 1 || p.Tags[0].ID != string(f.furry.ID) || !p.Tags[0].Hideable {
@@ -537,7 +537,7 @@ func TestReactionFeedback(t *testing.T) {
 		user, token := w.person(t, 0)
 		reader := a.client(token)
 		item := erased
-		_, err := reader.PostContentLike(t.Context(), item.ID, ck.PostContentLikeQuery{})
+		_, err := reader.PostContentLike(t.Context(), item.ID)
 		must(t, err)
 		if f.ask(reader, item.ID, discovery.FeedbackLike) == nil {
 			t.Fatal("like was not asked about")
@@ -572,9 +572,9 @@ func TestReactionFeedbackSampling(t *testing.T) {
 	liked, disliked := f.item("Sampled like", f.plain), f.item("Sampled dislike", f.plain)
 	react := func(b *ck.Client) {
 		t.Helper()
-		_, err := b.PostContentLike(t.Context(), liked.ID, ck.PostContentLikeQuery{})
+		_, err := b.PostContentLike(t.Context(), liked.ID)
 		must(t, err)
-		_, err = b.PostContentDislike(t.Context(), disliked.ID, ck.PostContentDislikeQuery{})
+		_, err = b.PostContentDislike(t.Context(), disliked.ID)
 		must(t, err)
 	}
 
@@ -663,7 +663,7 @@ func TestReactionFeedbackDefaultRates(t *testing.T) {
 		}
 		for _, u := range []*authtest.User{asked, passed} {
 			reader := a.client(authtest.SignIn(t, w.tenant[0], *u).AccessToken)
-			_, err := reader.PostContentFavorite(t.Context(), favorited.ID, ck.PostContentFavoriteQuery{})
+			_, err := reader.PostContentFavorite(t.Context(), favorited.ID)
 			must(t, err)
 			if p := f.ask(reader, favorited.ID, discovery.FeedbackFavorite); (p != nil) != (u == asked) {
 				t.Fatalf("a favorite drawing %.3f got prompt %+v", draw(accountSubject(t, u.ID), favorited.ID, discovery.FeedbackFavorite), p)
@@ -676,7 +676,7 @@ func TestReactionFeedbackDefaultRates(t *testing.T) {
 		x := f.browser(browser(t, 0.3, 1, furry.ID, furryAgain.ID))
 		dislike := func(c *ck.Client, item catalog.Content) *discovery.ReactionFeedback {
 			t.Helper()
-			_, err := c.PostContentDislike(t.Context(), item.ID, ck.PostContentDislikeQuery{})
+			_, err := c.PostContentDislike(t.Context(), item.ID)
 			must(t, err)
 			return f.ask(c, item.ID, discovery.FeedbackDislike)
 		}

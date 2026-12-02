@@ -28,7 +28,7 @@ func hlsEnd(t *testing.T, reader *ck.Client, ref media.RefBody, master string) f
 	t.Helper()
 	read := func(p string) string {
 		t.Helper()
-		got, err := reader.GetMediaVersionHls(t.Context(), ref.Kind, ref.ID, ref.Version, p, ck.GetMediaVersionHlsQuery{})
+		got, err := reader.GetMediaHls(t.Context(), ref.Kind, ref.ID, p, ck.GetMediaHlsQuery{})
 		must(t, err)
 		if got.Status != http.StatusOK {
 			t.Fatalf("playlist %s: %d %s", p, got.Status, got.Body)
@@ -96,12 +96,12 @@ func TestVideoCompletion(t *testing.T) {
 	item, err := admin.PostContents(ctx, catalog.ContentInput{Kind: "clip", Versions: []catalog.VersionInput{{Languages: []string{"en"},
 		Text: map[string]catalog.VersionText{"en": {Title: "Watched to the end"}}}}})
 	must(t, err)
-	ref := media.RefBody{Kind: "clip", ID: item.ID, Version: item.Versions[0].ID}
-	_, err = admin.IngestMedia(ctx, http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{{Path: "source.mp4", Type: "video/mp4", Body: bytes.NewReader(data)}})
+	ref := versionRef{Kind: "clip", ID: item.ID, Version: item.Versions[0].ID}
+	_, err = admin.IngestMedia(ctx, http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "source.mp4", Type: "video/mp4", Body: bytes.NewReader(data)}})
 	must(t, err)
 	waitForWithin(t, 2*time.Minute, func() bool {
 		time.Sleep(50 * time.Millisecond)
-		read, err := admin.GetMediaVersion(ctx, ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true})
+		read, err := admin.GetMedia(ctx, ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
 		must(t, err)
 		if read.Status != nil && read.Status.FailureCount != 0 {
 			t.Fatalf("real video processing failed: %+v", read.Status.Failures)
@@ -111,7 +111,7 @@ func TestVideoCompletion(t *testing.T) {
 	_, err = admin.PostContentPublish(ctx, ref.ID, catalog.PublishInput{})
 	must(t, err)
 	awaitEditionPublication(t, a, admin, ref.ID, ref.Version)
-	version, err := admin.GetContentVersion(ctx, ref.ID, ref.Version, ck.GetContentVersionQuery{})
+	version, err := getVersion(ctx, admin, ref.Version)
 	must(t, err)
 	if version.DurationMS == nil || *version.DurationMS <= 0 {
 		t.Fatalf("published video has no duration: %+v", version.DurationMS)
@@ -120,7 +120,7 @@ func TestVideoCompletion(t *testing.T) {
 
 	person, credential := w.person(t, 0)
 	reader := a.client(credential)
-	end := uint32(math.Round(hlsEnd(t, reader, ref, "streams/master.m3u8") * 1000))
+	end := uint32(math.Round(hlsEnd(t, reader, ref.Media(), "streams/master.m3u8") * 1000))
 	if end <= stored {
 		t.Fatalf("the rendition ends at %d ms, within the stored %d ms: the fixture does not reproduce a longer timeline", end, stored)
 	}

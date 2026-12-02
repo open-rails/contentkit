@@ -260,11 +260,11 @@ func (g *releasedGallery) transfer(t *testing.T, client *ck.Client, rangeHeader 
 	t.Helper()
 	var grant versions.FileDownload
 	waitForWithin(t, 45*time.Second, func() bool {
-		reply, err := client.GetContentVersionDownload(t.Context(), g.ref.ID, g.ref.Version)
+		reply, err := client.GetVersionDownload(t.Context(), g.ref.Version)
 		must(t, err)
 		return reply.Status != http.StatusAccepted && json.Unmarshal(reply.Body, &grant) == nil && grant.URL != ""
 	})
-	base, err := url.Parse(g.app.server.URL + "/content/v1/contents/" + g.ref.ID + "/versions/" + g.ref.Version + "/download")
+	base, err := url.Parse(g.app.server.URL + "/content/v1/versions/" + g.ref.Version + "/download")
 	must(t, err)
 	target, err := base.Parse(grant.URL)
 	must(t, err)
@@ -338,10 +338,10 @@ func TestMediaMasters(t *testing.T) {
 		other := *g
 		admin := g.app.engine.Client()
 		other.ref = galleryRef(t, admin, "Untouched by a selected regeneration")
-		_, err := admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: other.ref, OperationID: uuid.NewString(), Ops: []media.Op{stageFile(t, admin, other.ref, "pages/001.png", chapterImage(t, 67))}})
+		_, err := admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: other.ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{stageFile(t, admin, other.ref.Media(), "pages/001.png", chapterImage(t, 67))}})
 		must(t, err)
-		awaitMediaReady(t, admin, other.ref)
-		other.cref, err = g.reg.VersionRef("gallery", other.ref.ID, other.ref.Version)
+		awaitMediaReady(t, admin, other.ref.Media())
+		other.cref, err = g.reg.Ref("gallery", other.ref.Version)
 		must(t, err)
 		other.publish(t)
 		other.awaitReleased(t)
@@ -522,7 +522,7 @@ func TestMediaMasters(t *testing.T) {
 		var read media.ReadResult
 		waitForWithin(t, 45*time.Second, func() bool {
 			var err error
-			read, err = reader.GetMediaVersion(t.Context(), g.ref.Kind, g.ref.ID, g.ref.Version, ck.GetMediaVersionQuery{})
+			read, err = reader.GetMedia(t.Context(), g.ref.Kind, g.ref.Version, ck.GetMediaQuery{})
 			return err == nil && len(read.Files) > 0 && g.released(t)
 		})
 		hook := &failingHook{}
@@ -558,7 +558,7 @@ func TestMediaMasters(t *testing.T) {
 		if !g.released(t) {
 			t.Fatal("a failed hook withdrew the release")
 		}
-		now, err := g.app.client("").GetMediaVersion(t.Context(), g.ref.Kind, g.ref.ID, g.ref.Version, ck.GetMediaVersionQuery{})
+		now, err := g.app.client("").GetMedia(t.Context(), g.ref.Kind, g.ref.Version, ck.GetMediaQuery{})
 		must(t, err)
 		if len(now.Files) != len(read.Files) || len(now.Files) == 0 || now.Files[0].Path != read.Files[0].Path {
 			t.Fatalf("a failed hook changed what readers get: %d -> %d files", len(read.Files), len(now.Files))
@@ -569,11 +569,11 @@ func TestMediaMasters(t *testing.T) {
 		f := newTinyHLSConfiguredFixture(t, false, withPosters)
 		admin := f.app.engine.Client()
 		at := 1.0
-		_, err := admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: f.Ref, OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpFrame, Path: "poster", T: &at}}})
+		_, err := admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: f.Ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpFrame, Path: "poster", T: &at}}})
 		must(t, err)
-		oldPoster := fetchPNG(t, awaitPoster(t, admin, f.Ref).URL)
+		oldPoster := fetchPNG(t, awaitPoster(t, admin, f.Ref.Media()).URL)
 		settleMedia(t, f.world.pool, f.app.cfg.Media.WorkerSchema)
-		manifests, cref := failureManifests(t, f.resilientMedia, f.Ref)
+		manifests, cref := failureManifests(t, f.resilientMedia, f.Ref.Media())
 		before, _, err := manifests.Get(t.Context(), cref)
 		must(t, err)
 		hook := &negateHook{}
@@ -659,7 +659,7 @@ func TestMediaMasters(t *testing.T) {
 			t.Fatalf("the poster %s and its thumbnail %s were not made again", poster.Blob, thumb.Blob)
 		}
 		var newPoster media.FileInfo
-		for _, file := range editorRead(t, admin, f.Ref).Files {
+		for _, file := range editorRead(t, admin, f.Ref.Media()).Files {
 			if file.Upload && file.Path == "poster.png" {
 				newPoster = file
 			}
@@ -669,9 +669,9 @@ func TestMediaMasters(t *testing.T) {
 			t.Fatalf("the poster is not grabbed from the negated master: %.1f from the negative, %.1f from the old poster", near, far)
 		}
 		// Readers stream the new renditions.
-		master, err := f.Reader.GetMediaVersionHls(t.Context(), f.Ref.Kind, f.Ref.ID, f.Ref.Version, f.MasterPath, ck.GetMediaVersionHlsQuery{})
+		master, err := f.Reader.GetMediaHls(t.Context(), f.Ref.Kind, f.Ref.Version, f.MasterPath, ck.GetMediaHlsQuery{})
 		must(t, err)
-		child, err := f.Reader.GetMediaVersionHls(t.Context(), f.Ref.Kind, f.Ref.ID, f.Ref.Version, path.Join(path.Dir(f.MasterPath), playlistURIForTest(t, master.Body)), ck.GetMediaVersionHlsQuery{})
+		child, err := f.Reader.GetMediaHls(t.Context(), f.Ref.Kind, f.Ref.Version, path.Join(path.Dir(f.MasterPath), playlistURIForTest(t, master.Body)), ck.GetMediaHlsQuery{})
 		must(t, err)
 		served := false
 		for _, o := range after.Outputs("source.mp4", "stream") {
@@ -897,7 +897,7 @@ func (p *markingPolicy) Decide(_ context.Context, r versions.DownloadRequest) (v
 	return d, nil
 }
 
-func (p *markingPolicy) Mark(_ context.Context, actor access.Actor, _ versions.Target, page int, b []byte) ([]byte, string, error) {
+func (p *markingPolicy) Mark(_ context.Context, actor access.Actor, _ string, page int, b []byte) ([]byte, string, error) {
 	n := p.marks.Add(1)
 	return append(bytes.Clone(b), fmt.Sprintf("WM:%s:%d:%d", actor.ID, page, n)...), ".png", nil
 }

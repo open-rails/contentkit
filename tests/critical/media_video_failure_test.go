@@ -60,10 +60,10 @@ func TestMediaVideoFailureRecovery(t *testing.T) {
 			if mode == "subtitle" {
 				files = append(files, ck.MediaFile{Path: "subs/en.srt", Type: "application/x-subrip", Body: strings.NewReader(subtitle)})
 			}
-			_, err = client.IngestMedia(t.Context(), nil, ref, uuid.NewString(), files)
+			_, err = client.IngestMedia(t.Context(), nil, ref.Media(), uuid.NewString(), files)
 			must(t, err)
 			if mode == "poster" {
-				_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpFrame, Path: "poster", Auto: true}}})
+				_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpFrame, Path: "poster", Auto: true}}})
 				must(t, err)
 			}
 			if mode == "shutdown" {
@@ -77,14 +77,14 @@ func TestMediaVideoFailureRecovery(t *testing.T) {
 					t.Fatal("video worker did not reach the held output")
 				}
 				stop()
-				read, err := client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Status: true})
+				read, err := client.GetMedia(t.Context(), ref.Kind, ref.ID, ck.GetMediaQuery{Status: true})
 				must(t, err)
 				if read.Status == nil || read.Status.State != media.StateProcessing || read.Status.FailureCount != 0 {
 					t.Fatalf("shutdown marked video failed: %+v", read.Status)
 				}
 				hold.unblock()
 				startVideoFailureWorker(t, m)
-				awaitVideoRecovery(t, client, ref)
+				awaitVideoRecovery(t, client, ref.Media())
 				jobs, err := m.queue(t).JobList(t.Context(), river.NewJobListParams().Kinds((workqueue.DerivativeArgs{}).Kind()))
 				must(t, err)
 				for _, job := range jobs.Jobs {
@@ -143,12 +143,12 @@ func TestMediaVideoFailureRecovery(t *testing.T) {
 			if finished.State != rivertype.JobStateCancelled || finished.Attempt != workqueue.MaxAttempts {
 				t.Fatalf("exhausted job: state=%s attempt=%d errors=%+v", finished.State, finished.Attempt, finished.Errors)
 			}
-			read, err := client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Status: true})
+			read, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Status: true})
 			must(t, err)
 			if read.Status == nil || read.Status.State != media.StateFailed {
 				t.Fatalf("exhausted %s remained pending: %+v", mode, read.Status)
 			}
-			manifests, logical := failureManifests(t, m, ref)
+			manifests, logical := failureManifests(t, m, ref.Media())
 			before, _, err := manifests.Get(t.Context(), logical)
 			must(t, err)
 			want := []string{"source.mp4"}
@@ -199,9 +199,9 @@ func TestMediaVideoFailureRecovery(t *testing.T) {
 			m.wire.mu.Lock()
 			m.wire.refuseOutput = nil
 			m.wire.mu.Unlock()
-			_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpRegenerate}}})
+			_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpRegenerate}}})
 			must(t, err)
-			awaitVideoRecovery(t, client, ref)
+			awaitVideoRecovery(t, client, ref.Media())
 			after, _, err := manifests.Get(t.Context(), logical)
 			must(t, err)
 			for path, blob := range outputs {
@@ -250,7 +250,7 @@ func startVideoFailureWorker(t *testing.T, m *resilientMedia) func() {
 
 func failureManifests(t *testing.T, m *resilientMedia, ref media.RefBody) (*mediastore.Manifests, contentref.ContentRef) {
 	t.Helper()
-	logical, err := m.registry.VersionRef(ref.Kind, ref.ID, ref.Version)
+	logical, err := m.registry.Ref(ref.Kind, ref.ID)
 	must(t, err)
 	manifests, err := mediastore.NewManifests(m.storage.store, m.registry, mediastore.ManifestOptions{})
 	must(t, err)
@@ -260,7 +260,7 @@ func failureManifests(t *testing.T, m *resilientMedia, ref media.RefBody) (*medi
 func awaitVideoRecovery(t *testing.T, client *ck.Client, ref media.RefBody) {
 	t.Helper()
 	waitForWithin(t, 60*time.Second, func() bool {
-		read, err := client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Status: true})
+		read, err := client.GetMedia(t.Context(), ref.Kind, ref.ID, ck.GetMediaQuery{Status: true})
 		must(t, err)
 		return read.Status != nil && read.Status.State == media.StateReady && read.Status.FailureCount == 0
 	})

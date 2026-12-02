@@ -46,13 +46,13 @@ func TestDeletedContentPurgeOwnsMedia(t *testing.T) {
 	m := attachMedia(t, w, a)
 	admin := a.engine.Client()
 	ref := galleryRef(t, admin, "Purchased gallery to purge")
-	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
+	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
 	must(t, err)
-	awaitMediaReady(t, admin, ref)
+	awaitMediaReady(t, admin, ref.Media())
 	_, err = admin.PostContentPublish(t.Context(), ref.ID, catalog.PublishInput{})
 	must(t, err)
 	awaitEditionPublication(t, a, admin, ref.ID, ref.Version)
-	contentKey, err := access.VersionKey(a.cfg.Scope.AppID.String(), ref.ID, ref.Version)
+	contentKey, err := access.VersionKey(a.cfg.Scope.AppID.String(), ref.Version)
 	must(t, err)
 	product, err := b.merchant.CreateProduct(t.Context(), billing.CreateProductParams{Key: "purge-history", DisplayName: "Retained billing product", Entitlements: []string{contentKey.String()}})
 	must(t, err)
@@ -171,7 +171,7 @@ func TestDeletedContentPurgeOwnsMedia(t *testing.T) {
 	if objectCount() == 0 {
 		t.Fatal("purge positive control has no durable media")
 	}
-	must(t, admin.DeleteContentVersion(t.Context(), ref.ID, ref.Version))
+	must(t, admin.DeleteVersion(t.Context(), ref.Version))
 	awaitPublicationJobsIdle(t, w, a)
 	deleted, err := admin.GetManage(t.Context(), ck.GetManageQuery{State: "deleted", Ids: []string{ref.ID}})
 	must(t, err)
@@ -258,7 +258,7 @@ func TestDeletedContentPurgeOwnsMedia(t *testing.T) {
 				t.Fatal("retained manifest still references erased media")
 			}
 		}
-		_, err = admin.GetContentVersion(t.Context(), ref.ID, ref.Version, ck.GetContentVersionQuery{})
+		_, err = getVersion(t.Context(), admin, ref.Version)
 		requireError(t, err, 404, "not_found")
 		payment, err := b.merchant.GetPayment(t.Context(), *purchase.Payment.PaymentID)
 		must(t, err)
@@ -274,15 +274,15 @@ func TestDeletedContentPurgeOwnsMedia(t *testing.T) {
 		must(t, err)
 	})
 	t.Run("CK-J08-S06_restore_and_durable_purge_claim_have_one_winner", func(t *testing.T) {
-		makeDeleted := func(title string) media.RefBody {
+		makeDeleted := func(title string) versionRef {
 			ref := galleryRef(t, admin, title)
-			_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
+			_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
 			must(t, err)
-			awaitMediaReady(t, admin, ref)
+			awaitMediaReady(t, admin, ref.Media())
 			_, err = admin.PostContentPublish(t.Context(), ref.ID, catalog.PublishInput{})
 			must(t, err)
 			awaitEditionPublication(t, a, admin, ref.ID, ref.Version)
-			must(t, admin.DeleteContentVersion(t.Context(), ref.ID, ref.Version))
+			must(t, admin.DeleteVersion(t.Context(), ref.Version))
 			awaitPublicationJobsIdle(t, w, a)
 			rows, err := admin.GetManage(t.Context(), ck.GetManageQuery{State: "deleted", Ids: []string{ref.ID}})
 			must(t, err)
@@ -315,7 +315,7 @@ CREATE TRIGGER critical_pause_restore BEFORE UPDATE ON %s.content_versions FOR E
 		defer cancel()
 		result := make(chan error, 1)
 		go func() {
-			_, err := admin.PatchContentVersion(ctx, restored.ID, restored.Version, catalog.VersionInput{State: "published"})
+			_, err := admin.PatchVersion(ctx, restored.Version, catalog.VersionInput{State: "published"})
 			result <- err
 		}()
 		waitFor(t, func() bool {
@@ -332,7 +332,7 @@ CREATE TRIGGER critical_pause_restore BEFORE UPDATE ON %s.content_versions FOR E
 		if live.DeletedAt != nil || !live.Live {
 			t.Fatalf("restore lost after holding the row first: %+v", live)
 		}
-		read, err := admin.GetMediaVersion(t.Context(), restored.Kind, restored.ID, restored.Version, ck.GetMediaVersionQuery{Editor: true})
+		read, err := admin.GetMedia(t.Context(), restored.Kind, restored.Version, ck.GetMediaQuery{Editor: true})
 		must(t, err)
 		if len(read.Files) == 0 {
 			t.Fatal("purger erased media of the winning restore")
@@ -349,7 +349,7 @@ CREATE TRIGGER critical_pause_restore BEFORE UPDATE ON %s.content_versions FOR E
 		}
 		var locks int
 		must(t, w.pool.QueryRow(t.Context(), `SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE l.locktype='tuple' OR (l.mode='RowExclusiveLock' AND a.state='idle in transaction')`).Scan(&locks))
-		_, err = admin.PatchContentVersion(t.Context(), claimed.ID, claimed.Version, catalog.VersionInput{State: "published"})
+		_, err = admin.PatchVersion(t.Context(), claimed.Version, catalog.VersionInput{State: "published"})
 		if err == nil {
 			var state, parent string
 			_ = w.pool.QueryRow(t.Context(), `SELECT v.state,c.state FROM `+qs+`.content_versions v JOIN `+qs+`.content_items c ON c.id=v.content_id AND c.tenant_id=v.tenant_id WHERE v.id=$1`, claimed.Version).Scan(&state, &parent)

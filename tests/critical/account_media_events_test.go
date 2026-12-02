@@ -69,7 +69,7 @@ func TestAccountMediaEventReader(t *testing.T) {
 			for _, event := range page.Events {
 				var fact media.ProcessingEvent
 				must(t, json.Unmarshal(event.Data, &fact))
-				if fact.Kind != "user" || fact.ContentID != user.ID || fact.VersionID != "" {
+				if fact.Kind != "user" || fact.ID != user.ID {
 					t.Fatalf("account stream leaked a different item: %+v", fact)
 				}
 				if event.Type == media.EventProcessingCompleted && fact.State == media.StateReady && fact.Uploads.Completed == 1 {

@@ -7,7 +7,7 @@ const checks = new Map();
 const check = (name, run) => checks.set(name, run);
 const uuid = "019c6e27-e55b-73d1-87d8-4e01f1f75043";
 const imageName = "i-af985306-d261-4499-8c67-eccdcde5612e";
-const ref = { kind: "gallery", id: uuid, version: "v1" };
+const ref = { kind: "gallery", id: uuid };
 
 check("imageRef", () => assert.equal(sdk.imageRef(imageName), `contentkit:${imageName}`));
 check("imageRefs", () => {
@@ -102,16 +102,13 @@ check("isContentId", () => {
   for (const bad of [uuid.toUpperCase(), "af985306-d261-4499-8c67-eccdcde5612e", "00000000-0000-0000-0000-000000000000", "019c6e27-e55b-73d1-17d8-4e01f1f75043", "", ` ${uuid}`, `${uuid} `]) assert.equal(sdk.isContentId(bad), false);
 });
 check("itemKey", () => {
-  assert.equal(sdk.itemKey(ref), `gallery/${uuid}/v1`);
-  assert.equal(sdk.itemKey({ kind: "gallery", id: uuid }), `gallery/${uuid}`);
+  assert.equal(sdk.itemKey(ref), `gallery/${uuid}`);
   assert.equal(sdk.itemKey({ kind: "article", id: "019c6e27-e55b-73d1-87d8-4e01f1f75044" }), "article/019c6e27-e55b-73d1-87d8-4e01f1f75044");
 });
 check("sameItem", () => {
   assert.equal(sdk.sameItem(ref, { ...ref }), true);
-  assert.equal(sdk.sameItem(ref, { ...ref, version: "v2" }), false);
   assert.equal(sdk.sameItem(ref, { ...ref, kind: "article" }), false);
   assert.equal(sdk.sameItem(ref, { ...ref, id: "019c6e27-e55b-73d1-87d8-4e01f1f75044" }), false);
-  assert.equal(sdk.sameItem({ kind: "gallery", id: uuid }, { kind: "gallery", id: uuid, version: "" }), true);
 });
 check("checkRef", () => {
   assert.doesNotThrow(() => sdk.checkRef(ref)); assert.doesNotThrow(() => sdk.checkRef(undefined));

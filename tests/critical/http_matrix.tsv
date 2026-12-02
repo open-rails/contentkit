@@ -61,10 +61,9 @@ CK-API-066	GET	/v1/events	staff	root:content:view-restricted	included-critical f
 CK-API-067	GET	/v1/catalog/totals	open		included-critical functionality and security
 CK-API-068	GET	/v1/contents/{id}	public		partial-security-only; positive/full functionality deferred P1
 CK-API-069	PATCH	/v1/contents/{id}	public		partial-security-only; positive/full functionality deferred P1
-CK-API-070	GET	/v1/versions/{vid}	public		partial-security-only; positive/full functionality deferred P1
-CK-API-071	GET	/v1/contents/{id}/versions/{vid}	public		partial-security-only; positive/full functionality deferred P1
-CK-API-072	PATCH	/v1/contents/{id}/versions/{vid}	public		partial-security-only; positive/full functionality deferred P1
-CK-API-073	DELETE	/v1/contents/{id}/versions/{vid}	public		included-critical functionality and security
+CK-API-070	GET	/v1/versions/{id}	public		partial-security-only; positive/full functionality deferred P1
+CK-API-072	PATCH	/v1/versions/{id}	public		partial-security-only; positive/full functionality deferred P1
+CK-API-073	DELETE	/v1/versions/{id}	public		included-critical functionality and security
 CK-API-074	GET	/v1/manage	public		partial-security-only; positive/full functionality deferred P1
 CK-API-075	GET	/v1/manage/{kind}	public		partial-security-only; positive/full functionality deferred P1
 CK-API-076	GET	/v1/manage/{kind}/count	public		partial-security-only; positive/full functionality deferred P1
@@ -74,10 +73,10 @@ CK-API-079	POST	/v1/contents/{id}/restore	public		included-critical functionalit
 CK-API-080	POST	/v1/contents/{id}/publish	public		included-critical functionality and security
 CK-API-081	POST	/v1/contents/{id}/unpublish	public		included-critical functionality and security
 CK-API-084	PUT	/v1/contents/{id}/creators	public		partial-security-only; positive/full functionality deferred P1
-CK-API-085	POST	/v1/contents/{id}/images	public		partial-security-only; positive/full functionality deferred P1
+CK-API-085	POST	/v1/versions/{id}/images	public		partial-security-only; positive/full functionality deferred P1
 CK-API-086	POST	/v1/contents/{id}/versions	public		partial-security-only; positive/full functionality deferred P1
 CK-API-087	PUT	/v1/contents/{id}/versions/order	public		partial-security-only; positive/full functionality deferred P1
-CK-API-088	PUT	/v1/contents/{id}/versions/{vid}/segments	public		partial-security-only; positive/full functionality deferred P1
+CK-API-088	PUT	/v1/versions/{id}/segments	public		partial-security-only; positive/full functionality deferred P1
 CK-API-089	POST	/v1/media/upload/presign	editor	root:content:write	included-critical functionality and security
 CK-API-090	POST	/v1/media/upload/copy	staff	root:import:write	partial-security-only; positive/full functionality deferred P1
 CK-API-091	POST	/v1/media/upload/parts	editor	root:content:write	included-critical functionality and security
@@ -88,8 +87,6 @@ CK-API-095	POST	/v1/media/upload/commit	editor	root:content:write	included-criti
 CK-API-097	GET	/v1/media/presets	open		included-critical functionality and security
 CK-API-098	GET	/v1/media/{kind}/{id}	public		included-critical functionality and security
 CK-API-099	GET	/v1/media/{kind}/{id}/hls/{path}	public		included-critical functionality and security
-CK-API-100	GET	/v1/media/{kind}/{id}/versions/{version}	public		included-critical functionality and security
-CK-API-101	GET	/v1/media/{kind}/{id}/versions/{version}/hls/{path}	public		included-critical functionality and security
 CK-API-102	GET	/v1/codes/{code}	public		partial-security-only; positive/full functionality deferred P1
 CK-API-103	POST	/v1/codes/aliases	open		partial-security-only; positive/full functionality deferred P1
 CK-API-104	GET	/v1/entities	public		partial-security-only; positive/full functionality deferred P1
@@ -111,14 +108,14 @@ CK-API-121	PUT	/v1/entities/{id}/members/order	staff	root:entities:write	partial
 CK-API-122	GET	/v1/contents/{id}/entities	staff	root:entities:write	partial-security-only; positive/full functionality deferred P1
 CK-API-123	PUT	/v1/contents/{id}/entities	staff	root:entities:write	partial-security-only; positive/full functionality deferred P1
 CK-API-124	PUT	/v1/contents/{id}/entities/shared	staff	root:entities:write	partial-security-only; positive/full functionality deferred P1
-CK-API-125	PUT	/v1/contents/{id}/versions/{vid}/entities	staff	root:entities:write	partial-security-only; positive/full functionality deferred P1
-CK-API-132	GET	/v1/contents/{id}/versions/{version}/page-notices	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
-CK-API-133	POST	/v1/contents/{id}/versions/{version}/page-notices/{notice}/dismiss	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
-CK-API-134	POST	/v1/contents/{id}/versions/{version}/page-notices/{notice}/restore	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
+CK-API-125	PUT	/v1/versions/{id}/entities	staff	root:entities:write	partial-security-only; positive/full functionality deferred P1
+CK-API-132	GET	/v1/versions/{id}/page-notices	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
+CK-API-133	POST	/v1/versions/{id}/page-notices/{notice}/dismiss	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
+CK-API-134	POST	/v1/versions/{id}/page-notices/{notice}/restore	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
 CK-API-135	GET	/v1/contents/{id}/reader	public		partial-security-only; positive/full functionality deferred P1
-CK-API-136	PUT	/v1/contents/{id}/versions/{version}/reader	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
-CK-API-138	GET	/v1/contents/{id}/versions/{version}/download	public		included-critical functionality and security
-CK-API-139	GET	/v1/contents/{id}/versions/{version}/archive	public		included-critical functionality and security
+CK-API-136	PUT	/v1/versions/{id}/reader	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
+CK-API-138	GET	/v1/versions/{id}/download	public		included-critical functionality and security
+CK-API-139	GET	/v1/versions/{id}/archive	public		included-critical functionality and security
 CK-API-140	GET	/v1/me/library	user		included-critical functionality and security
 CK-API-143	GET	/v1/releases	public		included-critical functionality and security
 CK-API-144	GET	/v1/content-cards	public		included-critical functionality and security
@@ -183,3 +180,14 @@ CK-API-206	GET	/v1/me/continue	public		included-critical functionality and secur
 CK-API-220	POST	/v1/me/content-filters/merge	user		included-critical functionality and security
 CK-API-221	POST	/v1/contents/{id}/feedback	public		included-critical functionality and security
 CK-API-222	PATCH	/v1/contents/{id}/feedback	public		included-critical functionality and security
+CK-API-223	GET	/v1/versions/{id}/comments	public		partial-security-only; positive/full functionality deferred P1
+CK-API-224	POST	/v1/versions/{id}/comments	public		partial-security-only; positive/full functionality deferred P1
+CK-API-225	GET	/v1/versions/{id}/can-comment	public		included-critical functionality and security
+CK-API-226	POST	/v1/versions/{id}/like	public		partial-security-only; positive/full functionality deferred P1
+CK-API-227	POST	/v1/versions/{id}/dislike	public		partial-security-only; positive/full functionality deferred P1
+CK-API-228	DELETE	/v1/versions/{id}/reaction	public		partial-security-only; positive/full functionality deferred P1
+CK-API-229	GET	/v1/versions/{id}/reaction	public		partial-security-only; positive/full functionality deferred P1
+CK-API-230	POST	/v1/versions/{id}/favorite	user		partial-security-only; positive/full functionality deferred P1
+CK-API-231	DELETE	/v1/versions/{id}/favorite	user		partial-security-only; positive/full functionality deferred P1
+CK-API-232	GET	/v1/versions/{id}/favorite	public		partial-security-only; positive/full functionality deferred P1
+CK-API-233	GET	/v1/versions/{id}/reader	public		partial-security-only; positive/full functionality deferred P1

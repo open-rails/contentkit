@@ -86,7 +86,7 @@ func TestContentPurgeRetriesSignalCleanup(t *testing.T) {
 	}
 	assertState(deleted, true)
 	assertState(untouched, true)
-	must(t, a.engine.Client().DeleteContentVersion(t.Context(), deleted.ID, deleted.Versions[0].ID))
+	must(t, a.engine.Client().DeleteVersion(t.Context(), deleted.Versions[0].ID))
 	must(t, fleet.Stop(t.Context()))
 	w.clock.set(time.Now().Add(31 * 24 * time.Hour))
 	producer, err := river.NewClient(riverpgxv5.New(w.pool), &river.Config{Schema: w.schema + "_river"})

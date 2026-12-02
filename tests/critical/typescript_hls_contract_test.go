@@ -25,7 +25,7 @@ func TestTypeScriptVideoContracts(t *testing.T) {
 		persona, err := f.world.auth.Persona("app")
 		must(t, err)
 		authtest.GrantRole(t, f.world.tenant[0], f.app.group, iam.UserSubject(owner.ID), persona.OwnerRole())
-		_, err = f.app.engine.Client().PatchContentVersion(t.Context(), f.Ref.ID, f.Ref.Version, catalog.VersionInput{Access: &access.Rule{Level: access.TierLevel, Tiers: []string{"gold"}}})
+		_, err = f.app.engine.Client().PatchVersion(t.Context(), f.Ref.Version, catalog.VersionInput{Access: &access.Rule{Level: access.TierLevel, Tiers: []string{"gold"}}})
 		must(t, err)
 		// Policy acceptance leaves the prior public release usable until the
 		// release job moves the files into private/ and records the new access.
@@ -36,7 +36,7 @@ func TestTypeScriptVideoContracts(t *testing.T) {
 				f.app.cfg.Scope.AppID.String(), f.Ref.Version).Scan(&completed))
 			return completed
 		})
-		child, err := f.app.client(token).GetMediaVersionHls(t.Context(), f.Ref.Kind, f.Ref.ID, f.Ref.Version, f.ChildPath, ck.GetMediaVersionHlsQuery{})
+		child, err := f.app.client(token).GetMediaHls(t.Context(), f.Ref.Kind, f.Ref.Version, f.ChildPath, ck.GetMediaHlsQuery{})
 		must(t, err)
 		if child.Status != http.StatusOK {
 			t.Fatalf("completed private HLS child: %d %s", child.Status, child.Body)

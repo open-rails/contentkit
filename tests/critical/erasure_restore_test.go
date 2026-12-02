@@ -31,7 +31,7 @@ func TestRestoredAccountAnonymization(t *testing.T) {
 			must(t, err)
 			awaitEditionPublication(t, a, client, item.ID, item.Versions[0].ID)
 			comment := postComment(t, client, item.ID, "Keep this discussion")
-			favorite, err := client.PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+			favorite, err := client.PostContentFavorite(t.Context(), item.ID)
 			must(t, err)
 			if favorite.Count == nil || *favorite.Count != 1 || readComment(t, a, item.ID, comment.ID).UserID != user.ID {
 				t.Fatal("restore fixture lacks attributed contributions")
@@ -110,7 +110,7 @@ WHERE a.tenant_id=$1 AND a.actor_id=$2`, a.cfg.Scope.AppID.String(), user.ID, a.
 			if kept.UserID != "" || kept.AnonName != "<Deleted>" || kept.Body != comment.Body || kept.Author != nil {
 				t.Fatalf("replay resurrected comment attribution or lost discussion: %+v", kept)
 			}
-			favorite, err = a.client("").GetContentFavorite(t.Context(), item.ID, ck.GetContentFavoriteQuery{})
+			favorite, err = a.client("").GetContentFavorite(t.Context(), item.ID)
 			must(t, err)
 			if favorite.Count == nil || *favorite.Count != 1 {
 				t.Fatalf("replayed favorite count: got %+v want 1", favorite)
@@ -125,7 +125,7 @@ func TestRestoredErasureFence(t *testing.T) {
 	user, token := w.person(t, 0)
 	item := publishedArticle(t, a, "Erased app backup")
 	client := a.client(token)
-	_, err := client.PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+	_, err := client.PostContentFavorite(t.Context(), item.ID)
 	must(t, err)
 	qs := pgx.Identifier{w.schema}.Sanitize()
 	// These are actual pre-erasure rows copied inside this owned database,
@@ -137,7 +137,7 @@ func TestRestoredErasureFence(t *testing.T) {
 		must(t, err)
 	}
 	must(t, a.engine.AnonymizeAccount(t.Context(), user.ID))
-	state, err := client.GetContentFavorite(t.Context(), item.ID, ck.GetContentFavoriteQuery{})
+	state, err := client.GetContentFavorite(t.Context(), item.ID)
 	must(t, err)
 	if state.Favorited || state.Count == nil || *state.Count != 1 {
 		t.Fatalf("deletion did not keep the favorite anonymously: %+v", state)
@@ -170,12 +170,12 @@ func TestRestoredErasureFence(t *testing.T) {
 		a.engine, err = ck.New(t.Context(), a.cfg, a.deps)
 		must(t, err)
 		a.server = mountEngine(t, a.engine)
-		state, err := a.client(token).GetContentFavorite(t.Context(), item.ID, ck.GetContentFavoriteQuery{})
+		state, err := a.client(token).GetContentFavorite(t.Context(), item.ID)
 		must(t, err)
 		if state.Favorited || state.Count == nil || *state.Count != 1 {
 			t.Fatalf("replay did not end as live deletion (anonymous, counted once): %+v", state)
 		}
-		_, err = a.client(token).PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+		_, err = a.client(token).PostContentFavorite(t.Context(), item.ID)
 		requireError(t, err, 403, "forbidden")
 		_, err = a.client("").GetContent(t.Context(), item.ID, ck.GetContentQuery{})
 		must(t, err)
@@ -205,7 +205,7 @@ CREATE TRIGGER critical_pause_favorite BEFORE INSERT ON %s.content_favorites FOR
 		defer cancel()
 		written, erased := make(chan error, 1), make(chan error, 1)
 		go func() {
-			_, err := a.client(token).PostContentFavorite(ctx, item.ID, ck.PostContentFavoriteQuery{})
+			_, err := a.client(token).PostContentFavorite(ctx, item.ID)
 			written <- err
 		}()
 		waitFor(t, func() bool {
@@ -225,15 +225,15 @@ CREATE TRIGGER critical_pause_favorite BEFORE INSERT ON %s.content_favorites FOR
 		must(t, err)
 		must(t, <-written)
 		must(t, <-erased)
-		state, err := a.client(token).GetContentFavorite(t.Context(), item.ID, ck.GetContentFavoriteQuery{})
+		state, err := a.client(token).GetContentFavorite(t.Context(), item.ID)
 		must(t, err)
 		if state.Favorited || state.Count == nil || *state.Count != 1 {
 			t.Fatalf("pre-deletion write kept its attribution or was lost: %+v", state)
 		}
-		_, err = a.client(token).PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+		_, err = a.client(token).PostContentFavorite(t.Context(), item.ID)
 		requireError(t, err, 403, "forbidden")
 		_, sibling := w.person(t, 0)
-		state, err = a.client(sibling).PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+		state, err = a.client(sibling).PostContentFavorite(t.Context(), item.ID)
 		must(t, err)
 		if !state.Favorited || state.Count == nil || *state.Count != 2 {
 			t.Fatalf("fence blocked an unrelated reader: %+v", state)

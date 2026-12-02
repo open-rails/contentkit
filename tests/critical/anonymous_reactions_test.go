@@ -102,18 +102,18 @@ func TestAnonymousReactions(t *testing.T) {
 		id := uuid.NewString()
 		who, _ := subject.Anonymous(x.app(), id)
 		browser := browserAt(a, id, "")
-		got, err := browser.PostContentLike(t.Context(), replaced.ID, ck.PostContentLikeQuery{})
+		got, err := browser.PostContentLike(t.Context(), replaced.ID)
 		must(t, err)
 		counted(t, got, 1, 0, 1)
-		got, err = browser.PostContentDislike(t.Context(), replaced.ID, ck.PostContentDislikeQuery{})
+		got, err = browser.PostContentDislike(t.Context(), replaced.ID)
 		must(t, err)
 		counted(t, got, 0, 1, -1)
 		// The same browser from another address is the same person.
-		got, err = browserAt(a, id, "198.51.100.7").PostContentLike(t.Context(), replaced.ID, ck.PostContentLikeQuery{})
+		got, err = browserAt(a, id, "198.51.100.7").PostContentLike(t.Context(), replaced.ID)
 		must(t, err)
 		counted(t, got, 1, 0, 1)
 		// Another browser at the address holds no reaction.
-		got, err = browserAt(a, uuid.NewString(), "198.51.100.7").GetContentReaction(t.Context(), replaced.ID, ck.GetContentReactionQuery{})
+		got, err = browserAt(a, uuid.NewString(), "198.51.100.7").GetContentReaction(t.Context(), replaced.ID)
 		must(t, err)
 		counted(t, got, 1, 0, 0)
 		rows := x.reactionRows(t, "article", replaced.ID)
@@ -127,18 +127,18 @@ func TestAnonymousReactions(t *testing.T) {
 			t.Fatal("content_reactions still stores an address")
 		}
 		// Without its anonymous id a signed-out reaction is refused.
-		_, err = browserAt(a, "", "").PostContentLike(t.Context(), replaced.ID, ck.PostContentLikeQuery{})
+		_, err = browserAt(a, "", "").PostContentLike(t.Context(), replaced.ID)
 		requireError(t, err, http.StatusBadRequest, "invalid_request")
 	})
 
 	t.Run("CK-J41-S02_two_browsers_behind_one_address_keep_their_own_reactions", func(t *testing.T) {
 		one, two := browserAt(a, uuid.NewString(), ""), browserAt(a, uuid.NewString(), "")
-		_, err := one.PostContentLike(t.Context(), shared.ID, ck.PostContentLikeQuery{})
+		_, err := one.PostContentLike(t.Context(), shared.ID)
 		must(t, err)
-		got, err := two.PostContentDislike(t.Context(), shared.ID, ck.PostContentDislikeQuery{})
+		got, err := two.PostContentDislike(t.Context(), shared.ID)
 		must(t, err)
 		counted(t, got, 1, 1, -1)
-		got, err = one.GetContentReaction(t.Context(), shared.ID, ck.GetContentReactionQuery{})
+		got, err = one.GetContentReaction(t.Context(), shared.ID)
 		must(t, err)
 		counted(t, got, 1, 1, 1)
 		// Comments too: each browser's like counts and reads back as its own.
@@ -160,25 +160,25 @@ func TestAnonymousReactions(t *testing.T) {
 	t.Run("CK-J41-S03_the_per_address_ballot_limit_refuses_past_its_limit", func(t *testing.T) {
 		browsers := []string{uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()}
 		for _, id := range browsers[:3] {
-			_, err := browserAt(a, id, "").PostContentLike(t.Context(), limited.ID, ck.PostContentLikeQuery{})
+			_, err := browserAt(a, id, "").PostContentLike(t.Context(), limited.ID)
 			must(t, err)
 		}
 		if status, code, action := refusedLike(t, a, limited.ID, browsers[3], ""); status != http.StatusTooManyRequests || code != "rate_limited" || action != string(content.ActionAnonymousReaction) {
 			t.Fatalf("a fourth browser from the address: %d %s %s", status, code, action)
 		}
 		// A counted browser changing its own reaction spends nothing more.
-		got, err := browserAt(a, browsers[0], "").PostContentDislike(t.Context(), limited.ID, ck.PostContentDislikeQuery{})
+		got, err := browserAt(a, browsers[0], "").PostContentDislike(t.Context(), limited.ID)
 		must(t, err)
 		counted(t, got, 2, 1, -1)
 		// Another item, or another address, has its own allowance.
-		_, err = browserAt(a, browsers[3], "").PostContentLike(t.Context(), other.ID, ck.PostContentLikeQuery{})
+		_, err = browserAt(a, browsers[3], "").PostContentLike(t.Context(), other.ID)
 		must(t, err)
-		got, err = browserAt(a, browsers[3], "198.51.100.9").PostContentLike(t.Context(), limited.ID, ck.PostContentLikeQuery{})
+		got, err = browserAt(a, browsers[3], "198.51.100.9").PostContentLike(t.Context(), limited.ID)
 		must(t, err)
 		counted(t, got, 3, 1, 1)
 		// An account is never counted by it.
 		_, token := x.person(t, 0)
-		_, err = a.client(token).PostContentLike(t.Context(), limited.ID, ck.PostContentLikeQuery{})
+		_, err = a.client(token).PostContentLike(t.Context(), limited.ID)
 		must(t, err)
 	})
 
@@ -186,15 +186,15 @@ func TestAnonymousReactions(t *testing.T) {
 		mineID, neighbour := uuid.NewString(), browserAt(a, uuid.NewString(), "")
 		mine := browserAt(a, mineID, "")
 		anon, _ := subject.Anonymous(x.app(), mineID)
-		_, err := mine.PostContentLike(t.Context(), folded.ID, ck.PostContentLikeQuery{})
+		_, err := mine.PostContentLike(t.Context(), folded.ID)
 		must(t, err)
-		_, err = neighbour.PostContentDislike(t.Context(), folded.ID, ck.PostContentDislikeQuery{})
+		_, err = neighbour.PostContentDislike(t.Context(), folded.ID)
 		must(t, err)
-		_, err = mine.PostContentLike(t.Context(), owned.ID, ck.PostContentLikeQuery{})
+		_, err = mine.PostContentLike(t.Context(), owned.ID)
 		must(t, err)
 		user, token := x.person(t, 0)
 		member := x.reader(t, token, "")
-		_, err = member.PostContentDislike(t.Context(), owned.ID, ck.PostContentDislikeQuery{})
+		_, err = member.PostContentDislike(t.Context(), owned.ID)
 		must(t, err)
 		must(t, member.PostMeAnonymousLink(t.Context(), discovery.AnonymousLink{AnonymousID: mineID}))
 		x.runJob(t)
@@ -209,11 +209,11 @@ func TestAnonymousReactions(t *testing.T) {
 		if reaction[folded.ID] != 1 || reaction[owned.ID] != -1 {
 			t.Fatalf("the account's reactions after the fold: %v", reaction)
 		}
-		got, err := neighbour.GetContentReaction(t.Context(), folded.ID, ck.GetContentReactionQuery{})
+		got, err := neighbour.GetContentReaction(t.Context(), folded.ID)
 		must(t, err)
 		counted(t, got, 1, 1, -1)
 		// The account's own reaction wins; the browser's keeps counting, unlinked.
-		got, err = member.GetContentReaction(t.Context(), owned.ID, ck.GetContentReactionQuery{})
+		got, err = member.GetContentReaction(t.Context(), owned.ID)
 		must(t, err)
 		counted(t, got, 1, 1, -1)
 		for _, item := range []string{folded.ID, owned.ID} {
@@ -231,7 +231,7 @@ func TestAnonymousReactions(t *testing.T) {
 	t.Run("CK-J41-S05_expiry_keeps_public_counts", func(t *testing.T) {
 		ids := []string{uuid.NewString(), uuid.NewString()}
 		for _, id := range ids {
-			_, err := browserAt(a, id, "").PostContentLike(t.Context(), expiring.ID, ck.PostContentLikeQuery{})
+			_, err := browserAt(a, id, "").PostContentLike(t.Context(), expiring.ID)
 			must(t, err)
 		}
 		before := x.likes(t, expiring.ID)
@@ -257,7 +257,7 @@ func TestAnonymousReactions(t *testing.T) {
 			t.Fatalf("a recount from the rows finds %d likes, the public count is %d", recount, before)
 		}
 		// A browser returning after expiry starts fresh.
-		got, err := browserAt(a, ids[0], "").GetContentReaction(t.Context(), expiring.ID, ck.GetContentReactionQuery{})
+		got, err := browserAt(a, ids[0], "").GetContentReaction(t.Context(), expiring.ID)
 		must(t, err)
 		counted(t, got, 2, 0, 0)
 	})

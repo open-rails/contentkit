@@ -462,7 +462,7 @@ type releasedGallery struct {
 	storage   *mediaWorld
 	manifests *mediastore.Manifests
 	reg       *mediastore.Registry
-	ref       media.RefBody
+	ref       versionRef
 	cref      contentref.ContentRef
 }
 
@@ -483,12 +483,12 @@ func newReleasedGallery(t *testing.T, store func(media.Store) media.Store, pages
 	ref := galleryRef(t, admin, "Released by a move")
 	var ops []media.Op
 	for i, page := range pages {
-		ops = append(ops, stageFile(t, admin, ref, fmt.Sprintf("pages/%03d.png", i+1), page))
+		ops = append(ops, stageFile(t, admin, ref.Media(), fmt.Sprintf("pages/%03d.png", i+1), page))
 	}
-	_, err = admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: ops})
+	_, err = admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: ops})
 	must(t, err)
-	awaitMediaReady(t, admin, ref)
-	cref, err := reg.VersionRef("gallery", ref.ID, ref.Version)
+	awaitMediaReady(t, admin, ref.Media())
+	cref, err := reg.Ref("gallery", ref.Version)
 	must(t, err)
 	return &releasedGallery{world: w, app: a, storage: m, manifests: manifests, reg: reg, ref: ref, cref: cref}
 }
@@ -689,7 +689,7 @@ func TestMediaZipDownload(t *testing.T) {
 		admin := g.app.engine.Client()
 		fetch := func(rangeHeader string) (*http.Response, []byte) {
 			t.Helper()
-			reply, err := admin.GetContentVersionDownload(t.Context(), g.ref.ID, g.ref.Version)
+			reply, err := admin.GetVersionDownload(t.Context(), g.ref.Version)
 			must(t, err)
 			var grant versions.FileDownload
 			must(t, json.Unmarshal(reply.Body, &grant))
@@ -752,7 +752,7 @@ func TestMediaCacheRebuild(t *testing.T) {
 			var cached string
 			must(t, g.world.pool.QueryRow(t.Context(), `SELECT rev::text||state||images::text FROM `+pgx.Identifier{g.world.schema, "content_media_items"}.Sanitize()+
 				` WHERE content_version_id=$1`, g.ref.Version).Scan(&cached))
-			v, err := reader.GetContentVersion(t.Context(), g.ref.ID, g.ref.Version, ck.GetContentVersionQuery{})
+			v, err := getVersion(t.Context(), reader, g.ref.Version)
 			must(t, err)
 			return cached, v
 		}

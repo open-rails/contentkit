@@ -86,7 +86,7 @@ try {
   await expect(picker.getByRole("button", { name: "Automatic" })).toHaveCount(0);
   await picker.getByRole("button", { name: "Use this frame" }).click();
   const other = await saved();
-  assert.deepEqual(other.saved.frame.from, { kind: fixture.own.kind, id: fixture.own.id, version: fixture.own.version, path: "source.mp4" });
+  assert.deepEqual(other.saved.frame.from, { kind: fixture.own.kind, id: fixture.own.id, path: "source.mp4" });
   assert.ok(near(other.saved.frame.t, 0.5), JSON.stringify(other.saved.frame));
   assert.ok(other.closed);
   await page.screenshot({ path: path.join(fixture.results, "picker-other.png") });

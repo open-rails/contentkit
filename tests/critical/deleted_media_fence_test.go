@@ -48,13 +48,13 @@ func TestDeletedMediaFence(t *testing.T) {
 	must(t, err)
 	first, second := item.Versions[0].ID, item.Versions[1].ID
 	for _, version := range []string{first, second} {
-		ref := media.RefBody{Kind: "gallery", ID: item.ID, Version: version}
-		_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{
+		ref := versionRef{Kind: "gallery", ID: item.ID, Version: version}
+		_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{
 			{Path: "pages/01.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))},
 			{Path: "cover.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))},
 		})
 		must(t, err)
-		awaitMediaReady(t, admin, ref)
+		awaitMediaReady(t, admin, ref.Media())
 	}
 	_, err = admin.PostContentPublish(t.Context(), item.ID, catalog.PublishInput{})
 	must(t, err)
@@ -62,7 +62,7 @@ func TestDeletedMediaFence(t *testing.T) {
 		awaitEditionPublication(t, a, admin, item.ID, version)
 	}
 
-	key, err := access.VersionKey(a.cfg.Scope.AppID.String(), item.ID, first)
+	key, err := access.VersionKey(a.cfg.Scope.AppID.String(), first)
 	must(t, err)
 	person, credential := w.person(t, 0)
 	customer, err := billing.ParseCustomerID(person.ID)
@@ -121,7 +121,7 @@ func TestDeletedMediaFence(t *testing.T) {
 	}
 	page := func() string {
 		t.Helper()
-		got, err := buyer.GetMediaVersion(t.Context(), "gallery", item.ID, first, ck.GetMediaVersionQuery{})
+		got, err := buyer.GetMedia(t.Context(), "gallery", first, ck.GetMediaQuery{})
 		must(t, err)
 		if len(got.Files) != 1 || got.Files[0].URL == "" || !strings.Contains(got.Files[0].URL, "/private/") {
 			t.Fatalf("buyer lacks the private page: %+v", got)
@@ -172,7 +172,7 @@ func TestDeletedMediaFence(t *testing.T) {
 		// The buyer's own freshly signed URL, so only the fence can refuse it.
 		bought := page()
 		expect(http.StatusOK, firstCover, secondCover, bought, private(first))
-		must(t, admin.DeleteContentVersion(t.Context(), item.ID, first))
+		must(t, admin.DeleteVersion(t.Context(), first))
 		// No job has run yet: the deletion's own commit closed the gateway.
 		expect(http.StatusNotFound, firstCover, bought, private(first))
 		expect(http.StatusOK, secondCover, private(second))
@@ -181,7 +181,7 @@ func TestDeletedMediaFence(t *testing.T) {
 		}
 		_, err := buyer.GetVersion(t.Context(), first, ck.GetVersionQuery{})
 		requireError(t, err, 404, "not_found")
-		_, err = buyer.GetMediaVersion(t.Context(), "gallery", item.ID, first, ck.GetMediaVersionQuery{})
+		_, err = buyer.GetMedia(t.Context(), "gallery", first, ck.GetMediaQuery{})
 		requireError(t, err, 404, "not_found")
 		awaitPublicationJobsIdle(t, w, a)
 		expect(http.StatusNotFound, firstCover, private(first))
@@ -191,7 +191,7 @@ func TestDeletedMediaFence(t *testing.T) {
 		purchased()
 	})
 	t.Run("CK-J08-S09_restoring_a_version_reopens_it_to_the_same_purchase", func(t *testing.T) {
-		_, err := admin.PatchContentVersion(t.Context(), item.ID, first, catalog.VersionInput{State: "published"})
+		_, err := admin.PatchVersion(t.Context(), first, catalog.VersionInput{State: "published"})
 		must(t, err)
 		expect(http.StatusOK, firstCover, private(first))
 		if kind, ok := fence(first); ok {
@@ -212,8 +212,8 @@ func TestDeletedMediaFence(t *testing.T) {
 		purchased()
 	})
 	t.Run("CK-J08-S10_content_deletion_closes_every_version_and_restore_only_the_restored", func(t *testing.T) {
-		must(t, admin.DeleteContentVersion(t.Context(), item.ID, second))
-		must(t, admin.DeleteContentVersion(t.Context(), item.ID, first))
+		must(t, admin.DeleteVersion(t.Context(), second))
+		must(t, admin.DeleteVersion(t.Context(), first))
 		deleted, err := admin.GetManage(t.Context(), ck.GetManageQuery{State: "deleted", Ids: []string{item.ID}})
 		must(t, err)
 		if len(deleted) != 1 {
@@ -221,7 +221,7 @@ func TestDeletedMediaFence(t *testing.T) {
 		}
 		expect(http.StatusNotFound, firstCover, secondCover, private(first), private(second))
 		// Restoring one version restores the content; the other stays closed.
-		_, err = admin.PatchContentVersion(t.Context(), item.ID, first, catalog.VersionInput{State: "published"})
+		_, err = admin.PatchVersion(t.Context(), first, catalog.VersionInput{State: "published"})
 		must(t, err)
 		expect(http.StatusOK, firstCover, private(first))
 		expect(http.StatusNotFound, secondCover, private(second))
@@ -253,7 +253,7 @@ func TestDeletedMediaFence(t *testing.T) {
 		if kind, ok := fence(second); !ok || kind != layout.FenceErased {
 			t.Fatalf("purged version has fence %q (present %v)", kind, ok)
 		}
-		_, err = admin.PatchContentVersion(t.Context(), item.ID, second, catalog.VersionInput{State: "published"})
+		_, err = admin.PatchVersion(t.Context(), second, catalog.VersionInput{State: "published"})
 		requireError(t, err, 404, "not_found")
 		// Even a stale restore's fence sync leaves an erasure in place.
 		config, err := a.cfg.MediaKinds()
@@ -262,7 +262,7 @@ func TestDeletedMediaFence(t *testing.T) {
 		must(t, err)
 		jobs, err := mediastore.NewJobs(mediastore.JobsConfig{Manifests: mustManifests(t, m.store, registry)})
 		must(t, err)
-		ref, err := registry.VersionRef("gallery", item.ID, second)
+		ref, err := registry.Ref("gallery", second)
 		must(t, err)
 		must(t, jobs.SetDeleted(t.Context(), ref, false))
 		if kind, ok := fence(second); !ok || kind != layout.FenceErased {
