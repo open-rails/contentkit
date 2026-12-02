@@ -418,9 +418,13 @@ func TestModeratorErasureLockOrder(t *testing.T) {
 	if len(queue.Items) != 1 || queue.Items[0].ID != self.ID {
 		t.Fatalf("unexpected self-review queue: %+v", queue)
 	}
+	// A reviewer never approves their own comment; rejecting it takes the
+	// author's and reviewer's one fence once.
 	_, err = a.client(lowToken).PostModerationResolve(ctx, content.KindComment, self.ID, content.ResolveInput{Decision: content.DecisionApprove, Revision: queue.Items[0].Revision})
+	requireError(t, err, 403, "forbidden")
+	_, err = a.client(lowToken).PostModerationResolve(ctx, content.KindComment, self.ID, content.ResolveInput{Decision: content.DecisionReject, Revision: queue.Items[0].Revision})
 	must(t, err)
-	assertCommentVisibility(t, a.client(""), item.ID, self.ID, true)
+	assertCommentVisibility(t, a.client(""), item.ID, self.ID, false)
 }
 
 func authoredArticle(t *testing.T, a *application, author *ck.Client, entity string) catalog.Content {

@@ -19,7 +19,14 @@ import (
 // promptly while retaining the full worker timeout.
 func waitForChapterPublication(t *testing.T, ready func() bool) {
 	t.Helper()
-	deadline := time.NewTimer(45 * time.Second)
+	waitForPublicationWithin(t, 45*time.Second, ready)
+}
+
+// waitForPublicationWithin is waitForChapterPublication with its own budget,
+// for a fixture that releases many items.
+func waitForPublicationWithin(t *testing.T, within time.Duration, ready func() bool) {
+	t.Helper()
+	deadline := time.NewTimer(within)
 	defer deadline.Stop()
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
@@ -31,7 +38,7 @@ func waitForChapterPublication(t *testing.T, ready func() bool) {
 		case <-t.Context().Done():
 			t.Fatal(t.Context().Err())
 		case <-deadline.C:
-			t.Fatal("publication did not reach the expected state within 45 seconds")
+			t.Fatalf("publication did not reach the expected state within %s", within)
 		case <-tick.C:
 		}
 	}

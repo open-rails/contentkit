@@ -15,14 +15,17 @@ import (
 
 	"github.com/open-rails/authkit/authtest"
 	"github.com/open-rails/authkit/iam"
+	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/content"
+	"github.com/open-rails/contentkit/kinds"
 )
 
 func TestShippedBrowserClient(t *testing.T) {
 	if _, err := os.Stat(".browser-dist/index.html"); err != nil {
 		t.Fatal("build the shipped UI and critical browser harness before this selected test: pnpm --dir ../../sdk/ui build; pnpm --dir ../../sdk/ui exec vite build --config ../../tests/critical/browser/vite.config.mjs")
 	}
-	w := newWorld(t)
+	// CK-J29-S11 edits a tag.
+	w := newWorld(t, func(cfg *ck.Config) { cfg.Content.EntityKinds["tag"] = kinds.EntityKind{Route: "tags"} })
 	a := w.apps[0]
 	attachMedia(t, w, a)
 	alice, aliceToken := w.person(t, 0)
