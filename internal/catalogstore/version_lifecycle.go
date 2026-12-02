@@ -10,7 +10,7 @@ import (
 // deleteEmptyParents follows version deletion in the already locked content
 // transaction. Independent moderation and owner deletions keep their cause.
 func (s *Store) deleteEmptyParents(ctx context.Context, tx pgx.Tx, ids []string) ([]catalog.Event, error) {
-	rows, err := tx.Query(ctx, `UPDATE `+s.t.items+` c SET state='deleted',deleted_at=clock_timestamp(),deleted_without_versions=true
+	rows, err := tx.Query(ctx, `UPDATE `+s.t.items+` c SET state='deleted',state_before_deletion=c.state,deleted_at=clock_timestamp(),deleted_without_versions=true
  WHERE c.tenant_id=$1 AND c.id=ANY($2) AND c.state<>'deleted'
  AND NOT EXISTS (SELECT 1 FROM `+s.t.versions+` v WHERE v.tenant_id=c.tenant_id AND v.content_id=c.id AND v.state<>'deleted')
  RETURNING c.id,c.kind`, s.tenant, ids)
