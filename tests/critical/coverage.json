@@ -429,6 +429,18 @@
       "contract_change": "ContentKit #250 replaces clock-only publication and parent/subset access; preserved scenario identifiers do not preserve obsolete behavior."
     },
     {
+      "id": "CK-J05-S07",
+      "journey": "CK-J05",
+      "behavior": "A page kept served while its replacement fails moves with its version's access: locking a free version takes it out of public storage",
+      "status": "verified",
+      "evidence": [
+        "A free gallery's two pages are released publicly; the second is replaced by bytes that cannot render, its failure recorded by the real worker while its served rendition stays public; then the version is locked, and the release moves both pages' renditions to private storage, the kept one included."
+      ],
+      "cases": [
+        "TestKeptPageFollowsVersionArea/CK-J05-S07_locking_moves_a_kept_page_out_of_public"
+      ]
+    },
+    {
       "id": "CK-J06-S01",
       "journey": "CK-J06",
       "behavior": "Edition, entity and tier grants are scoped; parent content grants do not authorize editions",

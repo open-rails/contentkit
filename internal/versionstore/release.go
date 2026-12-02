@@ -254,6 +254,7 @@ func (s *Service) planRelease(ctx context.Context, q querier, k *mediastore.Regi
 		area = layout.AreaPublic
 	}
 	served := map[string]bool{} // upload paths released
+	kept := map[string]bool{}   // renditions served while their page's replacement processes
 	if live && k.Publish != nil {
 		groups, err := s.segments(ctx, q, []string{t.Version})
 		if err != nil {
@@ -321,7 +322,7 @@ func (s *Service) planRelease(ctx context.Context, q querier, k *mediastore.Regi
 				} else if was, ok := servedPage(k, m, p.Path); ok {
 					pages = append(pages, was)
 					for _, r := range was.Files {
-						plan.Want[r.Path] = layout.BlobArea(r.Blob)
+						kept[r.Path] = true
 					}
 				}
 			}
@@ -341,7 +342,7 @@ func (s *Service) planRelease(ctx context.Context, q querier, k *mediastore.Regi
 	initial := live && (k.Publish == nil || len(plan.View.Pages.Pages) > 0 || len(sourcePages(k, m)) == 0 && len(imports(k, m)) == 0)
 	if live && !k.Readiness(m).Ready() && len(k.Missing(m)) > 0 {
 		// A release without a required upload is withdrawn, not kept.
-		initial, served, plan.View, plan.Want = false, map[string]bool{}, releaseView{}, map[string]string{}
+		initial, served, kept, plan.View, plan.Want = false, map[string]bool{}, map[string]bool{}, releaseView{}, map[string]string{}
 	}
 	if initial {
 		for _, f := range m.Files {
@@ -357,6 +358,14 @@ func (s *Service) planRelease(ctx context.Context, q querier, k *mediastore.Regi
 			for _, r := range pg.Files {
 				previewed[r.Path] = true
 			}
+		}
+	}
+	// A kept page stays served, in the area the version's access gives it
+	// now: a page served free does not stay public once the version locks.
+	for path := range kept {
+		plan.Want[path] = area
+		if previewed[path] {
+			plan.Want[path] = layout.AreaPublic
 		}
 	}
 	// Areas are decided per file, not per blob: pages with identical bytes
