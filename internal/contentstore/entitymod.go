@@ -150,7 +150,7 @@ var commentModerationRoutes = []httpapi.Route[*comments]{
 		Responses: []httpapi.Reply{httpapi.NoContent}, Errors: []string{content.CodeConflict, content.CodeForbidden, content.CodeNotFound}},
 		Serve: httpapi.H((*comments).handleHold)},
 	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/comments/{cid}/release", Resource: "comments", Auth: httpapi.Person,
-		Doc:       "Publishes a held comment, as a reviewer's approval does." + entityModeratorsDoc,
+		Doc:       "Publishes a held comment, as a reviewer's approval does; never the caller's own." + entityModeratorsDoc,
 		Responses: []httpapi.Reply{httpapi.NoContent}, Errors: []string{content.CodeForbidden, content.CodeNotFound}},
 		Serve: httpapi.H((*comments).handleRelease)},
 }

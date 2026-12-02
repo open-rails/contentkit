@@ -39,7 +39,7 @@ Anonymous readers can send `ContentKit-Reader-Preferences: {"filters":[{"group_i
 | POST | `/v1/comments/{cid}/dislike` | public | — | 200 `ReactionCounts` | Dislikes a comment. |
 | DELETE | `/v1/comments/{cid}/reaction` | public | — | 200 `ReactionCounts` | Clears the caller's reaction to a comment. |
 | POST | `/v1/comments/{cid}/hold` | person | — | 204 — | Holds a published comment for review: out of its thread, shown to its author only, until released or deleted. For root:comments:moderate holders and, on a user-owned group or its content, the group's comment moderators (its owner, holders of {kind}:comments:moderate in its AuthKit scope). |
-| POST | `/v1/comments/{cid}/release` | person | — | 204 — | Publishes a held comment, as a reviewer's approval does. For root:comments:moderate holders and, on a user-owned group or its content, the group's comment moderators (its owner, holders of {kind}:comments:moderate in its AuthKit scope). |
+| POST | `/v1/comments/{cid}/release` | person | — | 204 — | Publishes a held comment, as a reviewer's approval does; never the caller's own. For root:comments:moderate holders and, on a user-owned group or its content, the group's comment moderators (its owner, holders of {kind}:comments:moderate in its AuthKit scope). |
 | POST | `/v1/contents/{id}/like` | public | — | 200 `ReactionCounts` | Likes a content item. |
 | POST | `/v1/contents/{id}/dislike` | public | — | 200 `ReactionCounts` | Dislikes a content item. |
 | DELETE | `/v1/contents/{id}/reaction` | public | — | 200 `ReactionCounts` | Clears the caller's reaction to a content item. |
@@ -92,7 +92,7 @@ Anonymous readers can send `ContentKit-Reader-Preferences: {"filters":[{"group_i
 | GET | `/v1/versions/{id}/can-comment` | public | — | 200 `CommentStanding` | Whether the caller may comment on a version, the ban that stops it, and the authoritative visible top-level comment count. Counts include tombstones and the author's held/rejected rows; omitted when comments are hidden or locked. Query: `language`. |
 | GET | `/v1/channels/{id}/can-comment` | public | — | 200 `CommentStanding` | Whether the caller may comment on a channel, the ban that stops it, and the authoritative visible top-level comment count. Counts include tombstones and the author's held/rejected rows; omitted when comments are hidden or locked. Query: `language`. |
 | GET | `/v1/moderation/held` | staff `root:moderation:review` | — | 200 `HeldPage` | Held comments awaiting review, oldest first. Query: `kind`, `cursor`, `limit`. |
-| POST | `/v1/moderation/{kind}/{id}/resolve` | staff `root:moderation:review` | `ResolveInput` | 200 `ReviewOutcome` | Approves (publishes) or rejects a held comment, at the revision the queue listed. |
+| POST | `/v1/moderation/{kind}/{id}/resolve` | staff `root:moderation:review` | `ResolveInput` | 200 `ReviewOutcome` | Approves (publishes) or rejects a held comment, at the revision the queue listed. No reviewer approves their own comment. |
 | GET | `/v1/moderation/banned-words` | staff `root:comments:moderate` | — | 200 `BannedWord[]` | The banned words and what each does. |
 | POST | `/v1/moderation/banned-words` | staff `root:comments:moderate` | `BannedWordInput[]` | 200 `BannedWord[]` | Bans words, or changes what banned ones do: mask (the default) or reject. |
 | DELETE | `/v1/moderation/banned-words` | staff `root:comments:moderate` | `string[]` | 204 — | Unbans words. |

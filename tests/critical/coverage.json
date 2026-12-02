@@ -3588,6 +3588,18 @@
       ]
     },
     {
+      "id": "CK-J20-S14",
+      "journey": "CK-J20",
+      "behavior": "No moderator releases their own held comment: a channel's owner moderates others' comments, not their own",
+      "status": "verified",
+      "evidence": [
+        "A site moderator holds the channel owner's comment on the channel's post; the owner's release is 403 forbidden and the comment stays out of the thread, while the owner still releases a reader's held comment and the site moderator releases the owner's."
+      ],
+      "cases": [
+        "TestModeratorsDoNotReleaseTheirOwnComments/CK-J20-S14_owner_cannot_release_their_held_comment"
+      ]
+    },
+    {
       "id": "CK-J09-S36",
       "journey": "CK-J09",
       "behavior": "Concurrent manifest writers converge through 412 and re-apply; a retried op writes once; a manifest never names absent bytes",

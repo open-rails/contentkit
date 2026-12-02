@@ -301,7 +301,7 @@ func (c *Client) PostCommentHold(ctx context.Context, cid string) error {
 	return c.call(ctx, http.MethodPost, expand("/v1/comments/{cid}/hold", "{cid}", url.PathEscape(cid)), nil, nil, nil)
 }
 
-// PostCommentRelease is POST /v1/comments/{cid}/release (person). Publishes a held comment, as a reviewer's approval does. For root:comments:moderate holders and, on a user-owned group or its content, the group's comment moderators (its owner, holders of {kind}:comments:moderate in its AuthKit scope).
+// PostCommentRelease is POST /v1/comments/{cid}/release (person). Publishes a held comment, as a reviewer's approval does; never the caller's own. For root:comments:moderate holders and, on a user-owned group or its content, the group's comment moderators (its owner, holders of {kind}:comments:moderate in its AuthKit scope).
 func (c *Client) PostCommentRelease(ctx context.Context, cid string) error {
 	return c.call(ctx, http.MethodPost, expand("/v1/comments/{cid}/release", "{cid}", url.PathEscape(cid)), nil, nil, nil)
 }
@@ -880,7 +880,7 @@ func (c *Client) GetModerationHeld(ctx context.Context, q GetModerationHeldQuery
 	return out, err
 }
 
-// PostModerationResolve is POST /v1/moderation/{kind}/{id}/resolve (staff). Approves (publishes) or rejects a held comment, at the revision the queue listed.
+// PostModerationResolve is POST /v1/moderation/{kind}/{id}/resolve (staff). Approves (publishes) or rejects a held comment, at the revision the queue listed. No reviewer approves their own comment.
 func (c *Client) PostModerationResolve(ctx context.Context, kind string, id string, body content.ResolveInput) (content.ReviewOutcome, error) {
 	var out content.ReviewOutcome
 	err := c.call(ctx, http.MethodPost, expand("/v1/moderation/{kind}/{id}/resolve", "{kind}", url.PathEscape(kind), "{id}", url.PathEscape(id)), nil, body, &out)

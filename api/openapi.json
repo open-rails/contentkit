@@ -1187,7 +1187,7 @@
         "tags": [
           "comments"
         ],
-        "summary": "Publishes a held comment, as a reviewer's approval does. For root:comments:moderate holders and, on a user-owned group or its content, the group's comment moderators (its owner, holders of {kind}:comments:moderate in its AuthKit scope).",
+        "summary": "Publishes a held comment, as a reviewer's approval does; never the caller's own. For root:comments:moderate holders and, on a user-owned group or its content, the group's comment moderators (its owner, holders of {kind}:comments:moderate in its AuthKit scope).",
         "parameters": [
           {
             "name": "cid",
@@ -4205,7 +4205,7 @@
         "tags": [
           "moderation"
         ],
-        "summary": "Approves (publishes) or rejects a held comment, at the revision the queue listed.",
+        "summary": "Approves (publishes) or rejects a held comment, at the revision the queue listed. No reviewer approves their own comment.",
         "parameters": [
           {
             "name": "kind",
@@ -4259,6 +4259,7 @@
         "x-contentkit-permission": "root:moderation:review",
         "x-contentkit-errors": [
           "conflict",
+          "forbidden",
           "not_found"
         ],
         "x-contentkit-error-sets": [
