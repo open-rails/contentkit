@@ -298,7 +298,7 @@ func TestVersionAddressedByItsOwnID(t *testing.T) {
 			}
 		}
 		record := func(external, id, vid string) importer.ContentRecord {
-			return importer.ContentRecord{ExternalID: external, ID: id, Kind: "gallery", State: catalog.StateDraft,
+			return importer.ContentRecord{ExternalID: external, ID: id, Kind: "gallery", State: catalog.StateDraft, Access: &access.Rule{Level: access.Public},
 				Versions: []importer.VersionRecord{{ExternalID: external + "/version", ID: vid, Languages: []string{"en"}, State: catalog.StateDraft,
 					Text: map[string]catalog.VersionText{"en": {Title: "Shared id"}}}}}
 		}
