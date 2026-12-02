@@ -94,12 +94,12 @@ is no channel-sync worker. Incomplete channels remain unavailable for authoring.
 
 ## Media
 
-Media is not part of the batch. Fill each imported version's folder through
+Media is not part of the batch. Fill each imported version's folder, named by the version's id alone, through
 the upload routes, as the host (`Engine.Client()`) or an application holding
 `root:content:write`:
 
 ```go
-out, err := client.IngestMedia(ctx, nil, media.RefBody{Kind: "gallery", ID: contentID, Version: versionID},
+out, err := client.IngestMedia(ctx, nil, media.RefBody{Kind: "gallery", ID: versionID},
 	operationID, []contentkit.MediaFile{{Path: "originals/0001.png", Type: "image/png", Body: f}})
 ```
 
@@ -125,7 +125,7 @@ out, err := client.IngestMedia(ctx, nil, ref, operationID, []contentkit.MediaFil
 The directories are created, or renamed and moved to match, before the files go in. A page is named by its directory and name, so the same name in two directories is two pages, and re-sending the import (a new operation id) replaces each page with itself. The download lays the pages out as `01.png` and `Bonus/01.png`.
 
 Import content and source media first, then write chapter start markers with
-`PUT /v1/contents/{id}/versions/{vid}/segments` (`Client.PutContentVersionSegments`).
+`PUT /v1/versions/{id}/segments` (`Client.PutVersionSegments`).
 Each `start_page` is the source file's virtual manifest path; the chapter runs
 until the next marker in manifest order. Chapters are not part of bulk
 imports: the chapter route holds the source and recovered manifest locks through

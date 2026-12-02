@@ -22,7 +22,7 @@ instruction. There is no source-managed event consumer.
 
 Application facts use `Client.EventReader()` and the existing events HTTP route.
 Types are `media.processing_progressed` and `media.processing_completed`.
-Records include kind, content/version IDs, current state, upload/archive/preset
+Records include the item's kind and id (a content kind's item is a version, named by its id alone), current state, upload/archive/preset
 counts, failure count and playability. Completion may be ready or a settled
 failure. No frame-by-frame encoding updates or delivery credentials
 are appended. The normal media status endpoint still exposes current encoding
@@ -49,12 +49,12 @@ queue: deploy it from the same release when either changes.
 
 ## Live editor status
 
-The existing `GET /v1/media/{kind}/{id}?status=1` and version route support
-`Accept: text/event-stream`. Ordinary JSON and `GetMediaVersion(...Status:true)`
+The existing `GET /v1/media/{kind}/{id}?status=1` (a version's by its id)
+supports `Accept: text/event-stream`. Ordinary JSON and `GetMedia(...Status:true)`
 remain current-state queries. Go `Client.WatchMedia` streams the same snapshots
 through the configured HTTP transport, including the embedded engine client.
 
-Each connection emits an authorized `snapshot`. Item/version-matching retained
+Each connection emits an authorized `snapshot`. Item-matching retained
 facts trigger `progress` snapshots; other owners' facts never leave the handler.
 The engine selects its app log or shared account log from the registered media
 kind. Snapshot payloads contain no signed URLs, cookies or new work.

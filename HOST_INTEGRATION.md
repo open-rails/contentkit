@@ -203,12 +203,12 @@ A host mounting a module alone passes the same Auth: `content.Options.Auth`
 Hosts use the routes and `ck.Client()` (the same surface in process).
 Search, typeahead, activity and discovery run inside the engine.
 
-Ordinary content deletion always addresses versions: `Catalog.DeleteVersions` in
-embedded Go, `Client.DeleteContentVersion` remotely, or
-`DELETE /v1/contents/{id}/versions/{vid}`. Hidden single-version kinds expose their
+Ordinary content deletion always addresses versions, each by its own id: `Catalog.DeleteVersions` in
+embedded Go, `Client.DeleteVersion` remotely, or
+`DELETE /v1/versions/{id}`. Hidden single-version kinds expose their
 sole version in `Content.Versions` and use the same operation. Deleting the final
 undeleted version soft-deletes its parent in the same transaction. Restoring an
-edition with `PutVersions` / `PATCH .../versions/{vid}` and `state: "published"`
+edition with `PutVersions` / `PATCH /v1/versions/{id}` and `state: "published"`
 restores only a parent automatically deleted for having no versions, preserving
 its earlier draft or publication schedule. Moderation and owner deletion remain
 separate embedded lifecycle operations and cannot be bypassed this way. There
@@ -389,7 +389,7 @@ are staff's. `GET /v1/kinds` spells out each kind's effective `locked`.
 
 ## Downloads (`kinds.Kind.Download`, `Deps.Downloads`)
 
-`GET /v1/contents/{id}/versions/{vid}/download` serves what the version's kind
+`GET /v1/versions/{id}/download` serves what the version's kind
 serves to viewers who open the whole version (every segment released;
 editors and staff always), as the host's policy allows, each granted
 download charged once to `media.downloads`:
@@ -411,7 +411,7 @@ media:
 - **Policy** is the host's `Deps.Downloads` (`versions.DownloadPolicy`):
   `Decide(ctx, DownloadRequest) (DownloadDecision, error)` runs after the
   access check, before the quota, for files and zips. The request carries
-  the actor, the tiers it holds, `Editor`, the version, its kind, its
+  the actor, the tiers it holds, `Editor`, the version (`Version`, by its id, and its parent `Content`), its kind, its
   `Language` and `Title` (in that language when it has one there), its
   entities (`{kind, slug, name, attributes}`, its own and its content's, named in its
   language), its effective `access.Rule`, `Released` (when it went live) and
@@ -425,7 +425,7 @@ media:
   expires_at}`; navigate to `url` (contentkit-ui's `useVersionDownload` and
   `VersionDownloadButton` do). It is `archive?for=&mark=&name=&ticket=`
   (`&file=true` for an original), relative to the download route:
-  `GET .../versions/{vid}/archive` streams the masters where they are stored
+  `GET /v1/versions/{id}/archive` streams the masters where they are stored
   (the originals under the identity recipe): a ZIP of the released pages, or
   the video's master. Unmarked, the same revision is byte-identical on every
   request (exact `Content-Length`, `ETag`, ranges), cached privately. A ZIP
@@ -443,10 +443,12 @@ media:
 
 The content module owns comments, reactions, favorites and polls in
 ContentKit's `content_*` interaction tables. They target ContentKit's own
-content items (optionally one version, `?version=`) and entities, stored under
+content items, their versions (each by its own id) and entities, stored under
 the target's kind from `kinds.Config` and its id: `(tenant_id, content_kind,
-content_id, content_version_id)`. Routes are
-`/v1/contents/{id}/comments|like|dislike|reaction|favorite|can-comment`,
+content_id, content_version_id)`, a version's with its parent read from the
+catalog. A work's interactions and each version's stay apart. Routes are
+`/v1/contents/{id}/comments|like|dislike|reaction|favorite|can-comment`, the
+same under `/v1/versions/{id}/` for one version,
 `/v1/entities/{id}/like|dislike|reaction` (entities take reactions only), then `/comments/{cid}/...`,
 `/comments/latest`, `/comments/admin?content_kind=&author=`, `/polls...`,
 `/moderation/...`, `/comment-bans...` and `/global-comment-bans...`. A merged
@@ -497,16 +499,16 @@ server: editors keep Publish disabled until their uploads commit. The SDK's
 their publication going current; headless publishing already waits.
 
 **Content and poll images.** Every file of a content lives in a version,
-`{tenant}/{kind}/{id}/{version}/`: there is no content-level item, and
-versions share no files. A version's cover is one of its uploads with a
+whose item is `{kind}/{version id}/`, named by the version's id alone: there
+is no content-level item, and versions share no files. A version's cover is one of its uploads with a
 public preset (shown while locked). Its body images are its
 `Body` uploads (`Named`, with a private image preset and no public one, of a
 kind that publishes nothing): private files behind the version's item token,
 so a locked version's body images reach nobody else, and its openers, free or
 paid, are signed them as they are pages. A body image taken by `POST
-/contents/{id}/images` belongs only to its selected version. New versions begin
+/versions/{id}/images` belongs only to that version. New versions begin
 empty and receive explicit uploads; no sibling text or images are copied. Poll images
-live in `{tenant}/poll/{poll_id}/`. Each is a `Named` upload (the server
+live in `poll/{poll_id}/`. Each is a `Named` upload (the server
 names it `i-{uuid}`).
 
 **One default-version rule.** A language opens the first live version by
@@ -527,8 +529,8 @@ file; one not rendered yet stays as it is.
 
 | Route | Body | Result |
 |---|---|---|
-| `POST /v1/contents/{id}/images` | `{"image": "i-…", "version": "…"}` | `{"ref", "url"}`: the reference for the body; a URL that shows it now (null until rendered) |
-| `PATCH /v1/contents/{id}/versions/{vid}` | `{"cover": "i-…"}` (`""` returns to its first) | the version, `cover.url` null until it has a public file |
+| `POST /v1/versions/{id}/images` | `{"image": "i-…"}` | `{"ref", "url"}`: the reference for the body; a URL that shows it now (null until rendered) |
+| `PATCH /v1/versions/{id}` | `{"cover": "i-…"}` (`""` returns to its first) | the version, `cover.url` null until it has a public file |
 | `PUT /v1/polls/{id}/image` | same | `{"image_url"}` (same) |
 | `PUT /v1/polls/{id}/options/{oid}/image` | same | `{"image_url"}` (same) |
 
@@ -986,7 +988,7 @@ by kind, likes, dislikes, favorites and all-time viewers, the access decision
 (`allowed`, `sell`, `requires`, `preview`, `releases`), the reader's
 favorite and reaction (signed in) and reading state (progress against the
 version's length, position, outcome, hidden), `published_at` and attributes.
-Content detail (`GET /contents/{id}`, `.../versions/{vid}`) carries the same
+Content detail (`GET /contents/{id}`, `GET /versions/{id}`) carries the same
 `viewer` standing on the item and each version, to resume from. Without a
 signal plane the engine runs on Postgres: `GET /v1/kinds` says
 `"signals": false`, contentkit-ui reports nothing and `POST /v1/activity`
@@ -1021,7 +1023,9 @@ layouts.
   database partitions and refs only. A hosted deployment gives each tenant
   app its own bucket and S3 credentials.
 - **Items.** App media uses `{kind}/{id}/`. For a content kind, `id` is the
-  version ID; a content has no item of its own. Account media uses
+  version ID; a content has no item of its own. Every media ref (`media.RefBody`,
+  a copy's `media.CopyFrom`, `Client.IngestMedia`, `/v1/media/{kind}/{id}`)
+  names the item by that id alone; the folder, not the manifest, names it. Account media uses
   `_accounts/{kind}/{id}/` in the avatar primary's bucket. Top-level names
   starting with `_` and `work/` are reserved: no kind takes them. An item holds
   `manifest.json` (gzip JSON, never served), `private/` (hash-named blobs:
@@ -1037,7 +1041,8 @@ layouts.
   kind's reader (its page segments, a locked version's previews (its rule's,
   else its kind's `preview`) and its playback) is planned by
   `GET /v1/contents/{id}/reader` (id or code; `v` and `language` pick the
-  version as the detail does), which also signs its first page window. Page-archive
+  version as the detail does) or `GET /v1/versions/{id}/reader` (a version by
+  its id), which also sign its first page window. Page-archive
   imports, reader metadata and downloads (a host watermark, download quotas)
   complete it. A reader version with no cover of its own gets its leading
   released page as its cover (an upload marked `auto_cover`); a cover an
@@ -1229,8 +1234,8 @@ server-side instead, so no byte passes through the importer.
 | `rename {path, to}` | Renames an upload within its Upload, and its outputs. |
 | `remove {path, takedown?}` | Removes an upload and its outputs (cancelling its processing). With `takedown` it also removes the frames grabbed from the upload and the zips that bundled it, then deletes at once the blobs the commit dropped, the removed uploads' editor views and staged objects, and the item's unused public files. With an exempt grant (`UploadGrant.Exempt`, staff) it instead deletes every private blob the item no longer references, earlier versions and all editor views included, which costs re-rendering them; sent again on the path already gone, it runs that sweep again. If a takedown's deletes fail it says so: staff complete it with the exempt takedown, otherwise the leftovers go at the grace sweep. For anyone else a takedown of a path already gone is `not_found`. |
 | `attach {path, index?, meta?, dir?}` | Makes an unattached upload part of the item, with `dir` in that directory. |
-| `copy {from: {id, path}, to?, edit?, dir?}` | Copies an upload within the kind, including the current item. Copies within an Upload preserve current private outputs; another Upload or a supplied edit renders its own presets from the original. Blobs copied from another item are reserved like uploads (rate limits, pending quota) before they move. |
-| `frame {path, t \| auto, edit?, from?}` | Fills an upload declaring `Frames` from a frame of that video, the one a player shows `t` seconds in; a new video grabs again. With `from: {kind?, id, version?, path}` the frame is of another item's video upload (`kind` defaults to this item's, in its namespace), which the editor must also be able to write; the worker grabs it once, a still that later changes to that video leave alone. Any other upload takes no frame (400). A frame counts toward the upload's `Max` and is charged to the commit's quota owner: the minimum at commit, the still's size once grabbed (past the quota the frame fails `quota_exceeded`). |
+| `copy {from: {id, path}, to?, edit?, dir?}` | Copies an upload within the kind, including the current item (`id` is the item's own: a version's id for a content kind). Copies within an Upload preserve current private outputs; another Upload or a supplied edit renders its own presets from the original. Blobs copied from another item are reserved like uploads (rate limits, pending quota) before they move. |
+| `frame {path, t \| auto, edit?, from?}` | Fills an upload declaring `Frames` from a frame of that video, the one a player shows `t` seconds in; a new video grabs again. With `from: {kind?, id, path}` the frame is of another item's video upload, named by its own id, (`kind` defaults to this item's, in its namespace), which the editor must also be able to write; the worker grabs it once, a still that later changes to that video leave alone. Any other upload takes no frame (400). A frame counts toward the upload's `Max` and is charged to the commit's quota owner: the minimum at commit, the still's size once grabbed (past the quota the frame fails `quota_exceeded`). |
 | `meta {meta}` | Sets the template values (`{title}` in download names). |
 | `regenerate {preset?, force?}` | Asks the worker to redo stale outputs and retry uploads that failed for their current blob and edit, which any writer of the item may do; `force` redoes every output and needs an exempt grant. |
 | `directory {directory: {id, name, parent?}, index?}` | Creates a version's directory, or renames it, moves it under another `parent` or, with `index`, to another place among its siblings. |
@@ -1663,6 +1668,13 @@ rich body text and aliases; source/original titles and uploaded files also belon
 to the edition. The version's languages determine which edition a language-specific
 feed selects. Shared metadata is combined with that edition's own metadata for
 presentation without mutating siblings.
+
+A version is addressed by its own id everywhere: `/v1/versions/{id}/…`, its
+entitlement key `<tenant>:content:<version id>`, its media item and a
+version's interactions. Its parent links it to its siblings, is read from the
+catalog and is never supplied to find it; routes that act on the parent
+(`/v1/contents/{id}`, adding and ordering versions, shared entities, the page's
+reader plan) stay on the parent.
 
 Hosts create an initial edition with `ContentInput.Versions`, including hidden
 single-edition post kinds, and edit it through the normal version interface.

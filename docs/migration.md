@@ -26,6 +26,10 @@ WHERE app IN ('contentkit', 'contentkit-accounts', 'contentkit-media-worker')
 
 Drop the ClickHouse database too, with its records (`app = 'contentkit_signal' AND database = 'clickhouse' AND schema = '<signal database>'`). Then run the host's migration command (`MigratePostgres`, then `MigrateClickHouse`), start media on a new bucket ([media model](#media-model)) and import the content again.
 
+## A version is addressed by its own id
+
+A version's entitlement key is `<tenant>:content:<version id>` (`access.VersionKey(tenant, version)`). A key in the retired form `<tenant>:content:<content id>/<version id>` opens nothing, and neither does a content's id in that keyspace: re-key each OpenRails product's `entitlements` to the new form before the release serves readers. Its routes move to `/v1/versions/{id}/…` (edit, delete, segments, entities, images, reader plan and metadata, page notices, download, archive), a version's comments, reactions and favorites to the same family, and the `version` query of the content routes is gone. Media refs, copy sources, `Client.IngestMedia` and `/v1/media/{kind}/{id}` name a content kind's item by the version's id alone; `DownloadPolicy.Mark` takes the version id. Migration `0009` (and the account schema's `0002`) re-keys the media cache in place: version ids and bucket folders are unchanged, so nothing is re-imported. Manifests no longer name their item (its folder does); one written earlier keeps reading.
+
 ## Content model configuration
 
 Content model files use `content_kinds` alongside `entity_kinds`. Rename the old
@@ -87,7 +91,7 @@ versions and editorial authority.
 ## Authored content belongs to versions
 
 Write initial text through `ContentInput.versions[].text` and update an edition
-through `PATCH /contents/{id}/versions/{vid}`. The former parent-text routes and
+through `PATCH /versions/{id}`. The former parent-text routes and
 version-fork endpoint are removed. Hidden-version post kinds still create one
 version; callers may supply that initial version explicitly. Additional versions
 start empty. The content reader's title/body/image fields are read-only projections
