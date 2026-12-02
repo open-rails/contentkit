@@ -179,7 +179,7 @@ func TestAccountAnonymizationRecoveryAcrossStores(t *testing.T) {
 	shared, err := a.inbox.Publisher(a.inboxScope, "critical-shared")
 	must(t, err)
 	sharedNotice := uuid.NewString()
-	must(t, shared.Publish(t.Context(), []notify.Publication{{RecipientID: appReset.ID, ID: sharedNotice, Kind: "tenant.shared", CreatedAt: time.Now(), Data: json.RawMessage(`{"message":"Shared account receipt"}`)}}))
+	must(t, shared.Publish(t.Context(), []notify.Publication{{RecipientID: appReset.ID, ID: sharedNotice, Sequence: 1, Kind: "tenant.shared", CreatedAt: time.Now(), Data: json.RawMessage(`{"message":"Shared account receipt"}`)}}))
 	// inboxOf is appReset's inbox in app's view, as the origin IDs it shows.
 	inboxOf := func(t *testing.T, app *application) []string {
 		t.Helper()

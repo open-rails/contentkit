@@ -2349,7 +2349,7 @@
       "behavior": "A notice is current state under its deterministic ID: an update reopens it unread and a withdrawal is a tombstone",
       "status": "verified",
       "evidence": [
-        "Over ContentKit's injected User Intelligence channel, which numbers each version: the same notice again stays read; an update replaces it in place, unread; deleting the reply withdraws it so a delayed older version stays hidden; restoring the reply shows the same notice again, unread.",
+        "Over ContentKit's injected User Intelligence publisher, each change carrying ContentKit's sequence for the notice: the same notice again at a newer sequence stays read; an update replaces it in place, unread; deleting the reply withdraws it at a later sequence, so a delayed older change stays hidden; restoring the reply shows the same notice again, unread, at a sequence past the withdrawal's.",
         "Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
       ],
       "cases": [
