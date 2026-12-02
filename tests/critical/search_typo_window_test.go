@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/access"
 	"github.com/open-rails/contentkit/catalog"
@@ -40,14 +41,16 @@ func TestTypoSearchWindowKeepsNewestVisible(t *testing.T) {
 		t.Fatalf("import: failed=%+v written=%v", res.Failed, res.Written)
 	}
 	older, newest := res.IDs[importer.RecordContent]["open-older"], res.IDs[importer.RecordContent]["open-newest"]
-	awaitDuePublications(t, a)
+	// 1,002 releases take about a minute at CI's pace.
+	awaitDuePublicationsWithin(t, a, 4*time.Minute)
 	public := a.client("")
 	summary := true
-	// Every document is searchable once the literal query finds them all.
-	waitForWithin(t, 90*time.Second, func() bool {
-		page, err := admin.GetSearch(t.Context(), ck.GetSearchQuery{Q: "naruto", Kind: "article", Sort: "newest", Summary: &summary})
-		must(t, err)
-		return page.Summary != nil && page.Summary.Total >= hidden+2
+	// The search sync has written every released work's document.
+	documents := pgx.Identifier{w.schema, "content_search_documents"}.Sanitize()
+	waitForWithin(t, 2*time.Minute, func() bool {
+		var n int
+		must(t, w.pool.QueryRow(t.Context(), `SELECT count(DISTINCT content_id) FROM `+documents+` WHERE tenant_id=$1 AND content_kind='article'`, a.cfg.Scope.AppID.String()).Scan(&n))
+		return n >= hidden+2
 	})
 	t.Run("CK-J07-S69_typo_window_keeps_the_newest_visible_matches", func(t *testing.T) {
 		// Locked works are hidden from a signed-out reader in hide mode: they
