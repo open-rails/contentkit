@@ -87,7 +87,7 @@ try {
     await page.locator('[data-ckui="entity-save"] button').click();
     const answer=await answered;
     assert.equal(answer.status(),409,await answer.text());
-    await page.getByText("This was changed elsewhere.",{exact:false}).waitFor();
+    await page.getByText("changed elsewhere",{exact:false}).first().waitFor();
     const names=await page.evaluate(id=>window.critical.entityNames(id),id);
     assert.ok(names.includes("Elsewhere alias"),"the stale save overwrote the other editor's alias");
     assert.ok(!names.includes("Browser alias"),"the stale save landed");
@@ -194,7 +194,7 @@ try {
     await page.getByRole("button",{name:"Save",exact:true}).first().click();
     const answer=await answered;
     assert.equal(answer.status(),409,await answer.text());
-    await page.getByText("This was changed elsewhere.",{exact:false}).first().waitFor();
+    await page.getByText("changed elsewhere",{exact:false}).first().waitFor();
     const stored=await page.evaluate(fixture=>window.client.contents.getByVersion(fixture.enVersion,"en"),fixture);
     assert.equal(stored.title,"Other editor's title","the stale save overwrote the other editor's text");
   } else throw Error(`unknown browser scenario ${scenario}`);
