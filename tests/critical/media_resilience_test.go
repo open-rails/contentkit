@@ -528,7 +528,7 @@ func TestMediaClientResumption(t *testing.T) {
 			})
 			server := httptest.NewServer(mux)
 			defer server.Close()
-			fixture, err := json.Marshal(map[string]any{"url": server.URL, "token": credential, "ref": ref})
+			fixture, err := json.Marshal(map[string]any{"url": server.URL, "token": credential, "ref": ref, "content": ref.ID})
 			must(t, err)
 			command := exec.CommandContext(t.Context(), "node", "browser/media-resilience.mjs")
 			command.Env = append(os.Environ(), "CONTENTKIT_BROWSER_FIXTURE="+string(fixture))

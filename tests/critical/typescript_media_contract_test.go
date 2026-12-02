@@ -40,7 +40,7 @@ func typeScriptMediaFixture(t *testing.T, w *world, a *application) map[string]a
 	authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(owner.ID), persona.OwnerRole())
 	ref := galleryRef(t, a.client(token), "TypeScript image contracts")
 	data := imageBytes(t)
-	return map[string]any{"base": a.server.URL + "/content", "owner": token, "reader": reader, "ref": ref, "png": base64.StdEncoding.EncodeToString(data), "sha256": digestBytes(data)}
+	return map[string]any{"base": a.server.URL + "/content", "owner": token, "reader": reader, "ref": ref, "content": ref.ID, "png": base64.StdEncoding.EncodeToString(data), "sha256": digestBytes(data)}
 }
 
 func TestTypeScriptMediaContracts(t *testing.T) {
@@ -54,6 +54,7 @@ func TestTypeScriptMediaContracts(t *testing.T) {
 		item, err := a.client(fixture["owner"].(string)).PostContents(t.Context(), catalog.ContentInput{Kind: "article", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Inline image post"}}}}})
 		must(t, err)
 		fixture["inlineRef"] = versionRef{Kind: "article", ID: item.ID, Version: item.Versions[0].ID}
+		fixture["inlineContent"] = item.ID
 		runTypeScriptContract(t, "media_named_inline", fixture, []string{"MediaClient.uploadNamed", "MediaClient.uploadInline", "VersionsClient.download"})
 	})
 	t.Run("media_abort", func(t *testing.T) {

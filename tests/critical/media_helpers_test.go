@@ -50,14 +50,9 @@ type versionRef struct{ Kind, ID, Version string }
 func (g versionRef) Media() media.RefBody { return media.RefBody{Kind: g.Kind, ID: g.Version} }
 
 // MarshalJSON is what a TypeScript fixture reads: the version's media item,
-// {kind, id}, with its content's id beside it.
-func (g versionRef) MarshalJSON() ([]byte, error) {
-	return json.Marshal(struct {
-		Kind    string `json:"kind"`
-		ID      string `json:"id"`
-		Content string `json:"content"`
-	}{g.Kind, g.Version, g.ID})
-}
+// {kind, id}, which the SDK sends as it is. A fixture needing the content's
+// id passes it on its own.
+func (g versionRef) MarshalJSON() ([]byte, error) { return json.Marshal(g.Media()) }
 
 // getVersion reads version vid by its id alone, as GET /v1/versions/{id}
 // answers it: its content with only that version.
