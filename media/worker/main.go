@@ -52,9 +52,6 @@ import (
 //
 // `rebuild` refills the database's item cache from the bucket's manifests
 // (the same environment as the worker).
-//
-// `migrate` brings the bucket's manifests to this release (Migrate), once
-// after upgrading, before the workers (the same environment as the worker).
 func Main(hooks ...media.MasterHook) {
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -66,10 +63,8 @@ func Main(hooks ...media.MasterHook) {
 		err = publishDefaults(ctx, os.Stdout)
 	case "rebuild":
 		err = rebuild(ctx, log)
-	case "migrate":
-		err = migrate(ctx, log)
 	default:
-		err = fmt.Errorf("unknown command %q: run without arguments, publish-defaults, rebuild or migrate", strings.Join(args, " "))
+		err = fmt.Errorf("unknown command %q: run without arguments, publish-defaults or rebuild", strings.Join(args, " "))
 	}
 	stop()
 	if err != nil {
@@ -194,18 +189,6 @@ func rebuild(ctx context.Context, log *slog.Logger) error {
 	cfg.Logger = log
 	n, err := Rebuild(ctx, cfg)
 	log.Info("media-worker: rebuild", "items", n)
-	return err
-}
-
-func migrate(ctx context.Context, log *slog.Logger) error {
-	cfg, err := fromEnv(ctx)
-	if err != nil {
-		return err
-	}
-	defer cfg.Pool.Close()
-	cfg.Logger = log
-	n, err := Migrate(ctx, cfg)
-	log.Info("media-worker: migrate", "manifests", n)
 	return err
 }
 

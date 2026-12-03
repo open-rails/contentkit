@@ -300,9 +300,12 @@ func TestDeletedMediaFence(t *testing.T) {
 		if content != item.ID || version != second {
 			t.Fatalf("before the write the version's media status names %s/%s, want %s/%s", content, version, item.ID, second)
 		}
-		// A write after the purge (a collection, a migrate) records the erased
+		// A write after the purge (a collection, say) records the erased
 		// manifest once more.
-		_, err = manifests.EditWith(t.Context(), ref, mediastore.EditOptions{Existing: true, Lifecycle: true, Persist: true}, func(*mediastore.Manifest) error { return nil })
+		_, err = manifests.EditWith(t.Context(), ref, mediastore.EditOptions{Existing: true, Lifecycle: true}, func(m *mediastore.Manifest) error {
+			m.Meta = map[string]any{"written": "after the purge"}
+			return nil
+		})
 		must(t, err)
 		after, content, version := recorded()
 		if after <= before {
