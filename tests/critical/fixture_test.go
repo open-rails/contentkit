@@ -167,7 +167,7 @@ func newWorldAuth(t *testing.T, configureAuth func(*authkit.Config), configure .
 				configureAuth(c)
 			}
 		}),
-		authtest.WithDeps(func(d *authkit.Deps) { d.Postgres = pool; w.signer = d.KeySource.ActiveSigner() }))
+		authtest.WithDeps(func(d *authkit.Deps) { d.Postgres = pool; w.signer = keys.SignerFor(d.KeySource, "") }))
 	sessionIssuer.Store(w.auth)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)

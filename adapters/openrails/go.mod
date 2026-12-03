@@ -1,12 +1,10 @@
 module github.com/open-rails/contentkit/adapters/openrails
 
-go 1.26.10
-
-toolchain go1.26.11
+go 1.27.4
 
 require (
 	github.com/open-rails/contentkit v0.147.0
-	github.com/open-rails/openrails v0.287.1-0.20261203051302-9657e3636b71
+	github.com/open-rails/openrails v0.287.1-0.20261203092026-df8dd5d68662
 )
 
 require (
@@ -60,10 +58,10 @@ require (
 	github.com/mitchellh/mapstructure v1.5.0 // indirect
 	github.com/mostynb/zstdpool-freelist v0.0.0-20201229113212-927304c0c3b1 // indirect
 	github.com/oasisprotocol/curve25519-voi v0.0.0-20251114093237-2ab5a27a1729 // indirect
-	github.com/open-rails/authkit v1.63.0 // indirect
-	github.com/open-rails/helpers v1.23.1 // indirect
+	github.com/open-rails/authkit v1.64.1-0.20261203091722-1b871004d565 // indirect
+	github.com/open-rails/helpers v1.23.2-0.20261203065523-f4e606decad4 // indirect
 	github.com/open-rails/migratekit v1.13.0 // indirect
-	github.com/open-rails/user-intelligence v0.4.1-0.20261202195647-81e11f4e16c6 // indirect
+	github.com/open-rails/user-intelligence v0.4.1-0.20261203050502-7d5d87fa1d7e // indirect
 	github.com/paulmach/orb v0.14.0 // indirect
 	github.com/pierrec/lz4/v4 v4.1.33 // indirect
 	github.com/redis/go-redis/v9 v9.23.0 // indirect
