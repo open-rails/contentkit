@@ -6,7 +6,7 @@ toolchain go1.26.11
 
 require (
 	github.com/open-rails/contentkit v0.147.0
-	github.com/open-rails/openrails v0.287.1-0.20261203041649-b0acddb99fcb
+	github.com/open-rails/openrails v0.287.1-0.20261203051302-9657e3636b71
 )
 
 require (

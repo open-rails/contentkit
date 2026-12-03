@@ -1364,6 +1364,8 @@ Every item's current public images are cached in Postgres (`content_media_items`
 
 ## Upgrading to 0.148
 
+Every ContentKit module requires AuthKit v1.63.0, the version OpenRails 0.288 takes.
+
 `adapters/openrails` targets OpenRails 0.288's grouped client. `ckopenrails.Billing` takes the merchant's access operations, `ckopenrails.Billing(merchant.Access())`, for an embedded `Engine.Merchant(id)` and a remote `Remote.Merchant(id)` alike. Its port is `ckopenrails.Access`, `Check` alone: account statistics read tenure through it (`CheckEntitlementsParams.Tenure`), so a custom port no longer implements `GetAccessTenure`.
 
 ## Upgrading to 0.147

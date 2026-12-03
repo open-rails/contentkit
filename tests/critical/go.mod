@@ -114,7 +114,7 @@ require (
 	github.com/open-rails/contentkit/server v0.11.0
 	github.com/open-rails/helpers v1.23.1
 	github.com/open-rails/migratekit v1.13.0 // indirect
-	github.com/open-rails/openrails v0.287.1-0.20261203041649-b0acddb99fcb
+	github.com/open-rails/openrails v0.287.1-0.20261203051302-9657e3636b71
 	github.com/paulmach/orb v0.14.0 // indirect
 	github.com/philhofer/fwd v1.2.0 // indirect
 	github.com/pierrec/lz4/v4 v4.1.33 // indirect
