@@ -23,6 +23,9 @@ func validateNames(id entities.EntityID, names []entities.Name) ([]nameRow, erro
 	rows := make([]nameRow, 0, len(names))
 	canonical := map[string]string{}
 	for _, n := range names {
+		if !textValue(n.Name) {
+			return nil, fmt.Errorf("%w: name must be valid UTF-8 without NUL", entities.ErrInvalid)
+		}
 		lang, err := normalizeLanguage(n.Language)
 		if err != nil {
 			return nil, err

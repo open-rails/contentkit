@@ -144,8 +144,8 @@ func (s *Store) prepare(ctx context.Context, q Querier, ms []entities.Membership
 		if row.Role != "" && !slices.Contains(gk.Roles, row.Role) {
 			return nil, f, fmt.Errorf("%w: %s groups have no role %q", entities.ErrInvalid, g.Kind, row.Role)
 		}
-		if row.Position != nil && (!gk.Ordered || *row.Position < 0) {
-			return nil, f, fmt.Errorf("%w: positions belong to ordered groups and are not negative", entities.ErrInvalid)
+		if row.Position != nil && (!gk.Ordered || *row.Position < 0 || *row.Position > math.MaxInt32) {
+			return nil, f, fmt.Errorf("%w: positions belong to ordered groups and are between 0 and %d", entities.ErrInvalid, math.MaxInt32)
 		}
 		switch entities.MembershipState(row.State) {
 		case "":
@@ -208,6 +208,9 @@ func (s *Store) positions(ctx context.Context, q Querier, rows []memberRow, f fa
 		p, ok := existing[k]
 		if !ok {
 			p = max(next[r.EntityID], 1)
+			if p > math.MaxInt32 {
+				return fmt.Errorf("%w: position exceeds %d", entities.ErrInvalid, math.MaxInt32)
+			}
 			next[r.EntityID], existing[k] = p+1, p
 		}
 		r.Position = &p
@@ -278,6 +281,9 @@ func (s *Store) RemoveMemberships(ctx context.Context, ms []entities.Membership)
 		for _, m := range ms {
 			if err := validateID(m.EntityID); err != nil {
 				return err
+			}
+			if !textValue(m.Role) {
+				return fmt.Errorf("%w: role must be valid UTF-8 without NUL", entities.ErrInvalid)
 			}
 			if err := contentref.ValidateID(m.ContentID); err != nil {
 				return fmt.Errorf("%w: content id: %w", entities.ErrInvalid, err)
@@ -621,6 +627,9 @@ func (s *Store) versionMembers(ctx context.Context, q Querier, ms []entities.Mem
 	var vids []string
 	for _, m := range ms {
 		if m.VersionID != "" {
+			if !textValue(m.VersionID) {
+				return nil, fmt.Errorf("%w: version id must be valid UTF-8 without NUL", entities.ErrInvalid)
+			}
 			vids = append(vids, m.VersionID)
 		}
 	}

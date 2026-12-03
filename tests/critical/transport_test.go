@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/netip"
@@ -20,7 +21,9 @@ import (
 	"github.com/open-rails/authkit/iam"
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/catalog"
+	"github.com/open-rails/contentkit/channels"
 	"github.com/open-rails/contentkit/content"
+	"github.com/open-rails/contentkit/entities"
 	"github.com/open-rails/contentkit/kinds"
 	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/server"
@@ -485,13 +488,38 @@ func TestCatalogInputLimits(t *testing.T) {
 }
 
 func TestCatalogBadInputIsNotAServerError(t *testing.T) {
-	w := newWorld(t)
+	w := newWorld(t, func(cfg *ck.Config) {
+		cfg.Content.EntityKinds["tag"] = kinds.EntityKind{Route: "tags", Creatable: true}
+		cfg.Content.EntityKinds["series"] = kinds.EntityKind{Route: "series", Ordered: true}
+		cfg.Content.Channels.Entities = []string{"tag"}
+		k := cfg.Content.Kinds["gallery"]
+		k.Entities = []string{"tag", "series"}
+		cfg.Content.Kinds["gallery"] = k
+	})
 	a := w.apps[0]
 	base := a.server.URL + "/content"
 	secret := staffKey(t, w, a)
-	item, err := a.engine.Client().PostContents(t.Context(), catalog.ContentInput{Kind: "gallery", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Boundary"}}}}})
-	must(t, err)
+	admin := a.engine.Client()
+	gallery := func(title string) catalog.Content {
+		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "gallery", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: title}}}}})
+		must(t, err)
+		return item
+	}
+	item, last := gallery("Boundary"), gallery("After the last position")
 	version := item.Versions[0].ID
+	made, err := admin.PostEntities(t.Context(), []entities.EntityInput{
+		{Kind: "tag", Slug: "boundary", Names: []entities.Name{{Language: "en", Kind: entities.NameCanonical, Name: "Boundary"}}},
+		{Kind: "series", Slug: "boundary", Names: []entities.Name{{Language: "en", Kind: entities.NameCanonical, Name: "Boundary"}}},
+	})
+	must(t, err)
+	tag, series := string(made[0].ID), string(made[1].ID)
+	_, err = admin.PostEntityMembers(t.Context(), series, []entities.Membership{{ContentID: item.ID, Position: new(math.MaxInt32)}})
+	must(t, err)
+	owner := authtest.NewUser(t, a.tenant)
+	owner.TOTP = authtest.EnrollTOTP(t, a.tenant, owner)
+	authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(owner.ID), w.contributor)
+	channel, err := a.client(authtest.SignIn(t, a.tenant, owner).AccessToken).PostChannels(t.Context(), channels.Input{Slug: "boundary", Names: []entities.Name{{Language: "en", Kind: entities.NameCanonical, Name: "Boundary"}}})
+	must(t, err)
 	for _, c := range []struct {
 		name, method, path string
 		staff              bool
@@ -513,6 +541,33 @@ func TestCatalogBadInputIsNotAServerError(t *testing.T) {
 		{"ordinal_above_int32", http.MethodPatch, "/versions/" + version, true, `{"ordinal":2147483648}`, http.StatusBadRequest, "invalid_request"},
 		{"ordinal_below_int32", http.MethodPatch, "/versions/" + version, true, `{"ordinal":-2147483649}`, http.StatusBadRequest, "invalid_request"},
 		{"ordinal_at_int32_max", http.MethodPatch, "/versions/" + version, true, `{"ordinal":2147483647}`, http.StatusOK, ""},
+		{"anonymous_nul_entity_slug", http.MethodGet, "/entities?kind=tag&slug=a%00b", false, "", http.StatusBadRequest, "invalid_request"},
+		{"anonymous_invalid_utf8_entity_language", http.MethodGet, "/entities?kind=tag&language=%FF", false, "", http.StatusBadRequest, "invalid_request"},
+		{"anonymous_nul_entity_id", http.MethodGet, "/entities/%00", false, "", http.StatusNotFound, "not_found"},
+		{"anonymous_invalid_utf8_entity_id", http.MethodGet, "/entities/%FF", false, "", http.StatusNotFound, "not_found"},
+		{"nul_manage_entities_text", http.MethodGet, "/manage/entities?q=%00", true, "", http.StatusBadRequest, "invalid_request"},
+		{"nul_entity_match_name", http.MethodGet, "/manage/entities/match?kind=tag&name=a%00b", true, "", http.StatusBadRequest, "invalid_request"},
+		{"nul_managed_entity_id", http.MethodGet, "/manage/entities/%00", true, "", http.StatusNotFound, "not_found"},
+		{"nul_entity_id_on_edit", http.MethodPatch, "/entities/%00", true, `{}`, http.StatusNotFound, "not_found"},
+		{"nul_entity_slug", http.MethodPost, "/entities", true, `[{"kind":"tag","slug":"a\u0000b","names":[{"language":"en","kind":"name","name":"Slug"}]}]`, http.StatusBadRequest, "invalid_request"},
+		{"nul_entity_name", http.MethodPost, "/entities", true, `[{"kind":"tag","slug":"nul-name","names":[{"language":"en","kind":"name","name":"a\u0000b"}]}]`, http.StatusBadRequest, "invalid_request"},
+		{"nul_entity_language", http.MethodPost, "/entities", true, `[{"kind":"tag","slug":"nul-language","names":[{"language":"e\u0000n","kind":"name","name":"Language"}]}]`, http.StatusBadRequest, "invalid_request"},
+		{"nul_entity_description", http.MethodPatch, "/entities/" + tag, true, `{"text":[{"language":"en","description":"a\u0000b"}]}`, http.StatusBadRequest, "invalid_request"},
+		{"nul_entity_sort_key", http.MethodPatch, "/entities/" + tag, true, `{"text":[{"language":"en","sort_key":"a\u0000b"}]}`, http.StatusBadRequest, "invalid_request"},
+		{"nul_added_entity_name", http.MethodPost, "/entities/" + tag + "/names", true, `[{"language":"en","name":"a\u0000b"}]`, http.StatusBadRequest, "invalid_request"},
+		{"nul_entity_id_on_members", http.MethodPost, "/entities/%00/members", true, `[]`, http.StatusNotFound, "not_found"},
+		{"position_above_int32", http.MethodPost, "/entities/" + series + "/members", true, `[{"content_id":"` + last.ID + `","position":2147483648}]`, http.StatusBadRequest, "invalid_request"},
+		{"append_after_int32_max", http.MethodPost, "/entities/" + series + "/members", true, `[{"content_id":"` + last.ID + `"}]`, http.StatusBadRequest, "invalid_request"},
+		{"nul_content_id_on_entities", http.MethodGet, "/contents/%00/entities", true, "", http.StatusNotFound, "not_found"},
+		{"nul_content_id_on_entity_edit", http.MethodPut, "/contents/%00/entities", true, `{"memberships":[]}`, http.StatusNotFound, "not_found"},
+		{"nul_version_id_on_entity_edit", http.MethodPut, "/versions/%00/entities", true, `{"memberships":[]}`, http.StatusNotFound, "not_found"},
+		{"nul_created_name", http.MethodPut, "/contents/" + item.ID + "/entities", true, `{"memberships":[],"create":[{"kind":"tag","name":"a\u0000b"}]}`, http.StatusBadRequest, "invalid_request"},
+		{"anonymous_nul_channel_slug", http.MethodGet, "/channels?slug=a%00b", false, "", http.StatusBadRequest, "invalid_request"},
+		{"anonymous_nul_channel_text", http.MethodGet, "/channels?q=%00", false, "", http.StatusBadRequest, "invalid_request"},
+		{"anonymous_nul_channel_id", http.MethodGet, "/channels/%00", false, "", http.StatusNotFound, "not_found"},
+		{"anonymous_nul_channel_id_on_metadata", http.MethodGet, "/channels/%00/entities", false, "", http.StatusNotFound, "not_found"},
+		{"nul_channel_id_on_edit", http.MethodPatch, "/channels/%00", true, `{}`, http.StatusNotFound, "not_found"},
+		{"nul_channel_name", http.MethodPatch, "/channels/" + channel.ID, true, `{"names":[{"language":"en","kind":"name","name":"a\u0000b"}]}`, http.StatusBadRequest, "invalid_request"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			header := http.Header{"Content-Type": {"application/json"}}

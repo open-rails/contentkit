@@ -7,10 +7,12 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/open-rails/authkit/auth"
 	"github.com/open-rails/contentkit/access"
 	channels "github.com/open-rails/contentkit/channels"
+	"github.com/open-rails/contentkit/contentref"
 	"github.com/open-rails/contentkit/entities"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	entitystore "github.com/open-rails/contentkit/internal/entitystore"
@@ -24,7 +26,19 @@ func (s *Store) Handler(a auth.Authenticator) (http.Handler, error) {
 	}
 	mux := http.NewServeMux()
 	g := &gate.Gate{Auth: a, Log: slog.Default()}
-	httpapi.Mount(mux, g.Guard, handler{s, a}, routes)
+	httpapi.Mount(mux, func(spec httpapi.Spec, next http.Handler) http.Handler {
+		if strings.HasPrefix(spec.Path, "/channels/{id}") || strings.HasPrefix(spec.Path, "/manage/channels/{id}") {
+			handler := next
+			next = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if contentref.ValidateID(r.PathValue("id")) != nil {
+					reply(w, 0, nil, entitystore.ErrNotFound)
+					return
+				}
+				handler.ServeHTTP(w, r)
+			})
+		}
+		return g.Guard(spec, next)
+	}, handler{s, a}, routes)
 	return mux, nil
 }
 

@@ -51,6 +51,9 @@ func (s *Store) linkNames(ctx context.Context, q pgx.Tx, contentKind string, set
 		return boolRank(s.cfg.EntityKinds[a.Kind].ScopedBy != "") - boolRank(s.cfg.EntityKinds[b.Kind].ScopedBy != "")
 	})
 	for _, ne := range in {
+		if !textValue(ne.Name) {
+			return fmt.Errorf("%w: name must be valid UTF-8 without NUL", entities.ErrInvalid)
+		}
 		name := strings.TrimSpace(ne.Name)
 		gk, ok := s.cfg.EntityKinds[ne.Kind]
 		switch {

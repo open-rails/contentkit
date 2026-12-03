@@ -66,6 +66,9 @@ func validateText(id entities.EntityID, text []entities.Text) ([]textRow, error)
 	rows := make([]textRow, 0, len(text))
 	seen := map[string]bool{}
 	for _, t := range text {
+		if !textValue(t.Description) || !textValue(t.SortKey) {
+			return nil, fmt.Errorf("%w: description and sort_key must be valid UTF-8 without NUL", entities.ErrInvalid)
+		}
 		lang, err := normalizeLanguage(t.Language)
 		if err != nil {
 			return nil, err

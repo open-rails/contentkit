@@ -101,6 +101,11 @@ const sortName = `coalesce(nullif(lower(t.sort_key), ''), nm.normalized, '')`
 
 func (s *Store) compile(opts ListOptions, ids []string, bound readScope) (cardQuery, error) {
 	c := cardQuery{args: pgx.NamedArgs{"tenant": s.tenant, "fallback": s.cfg.Languages}, sort: opts.Sort, limit: opts.Limit}
+	for _, value := range []string{opts.Kind, opts.Query, opts.Slug, opts.Letter, opts.Language, opts.ContentKind, string(opts.Sort), opts.Window, opts.SiteLanguage, opts.Cursor} {
+		if !textValue(value) {
+			return c, fmt.Errorf("%w: list parameters must be valid UTF-8 without NUL", entities.ErrInvalid)
+		}
+	}
 	if c.sort == "" {
 		c.sort = entities.SortName
 	}
@@ -419,6 +424,9 @@ func (s *Store) List(ctx context.Context, opts ListOptions) (entities.EntityPage
 		}
 	}
 	if opts.Sort == entities.SortPopular {
+		if !textValue(opts.Language) || !textValue(opts.SiteLanguage) {
+			return entities.EntityPage{}, fmt.Errorf("%w: language must be valid UTF-8 without NUL", entities.ErrInvalid)
+		}
 		return s.popular(ctx, opts, scope)
 	}
 	c, err := s.compile(opts, nil, scope)

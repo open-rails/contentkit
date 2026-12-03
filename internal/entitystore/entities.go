@@ -237,7 +237,13 @@ func validateID(id entities.EntityID) error {
 	return nil
 }
 
+// textValue is text the database stores: valid UTF-8 without NUL.
+func textValue(s string) bool { return utf8.ValidString(s) && !strings.ContainsRune(s, 0) }
+
 func validateSlug(slug string) (string, error) {
+	if !textValue(slug) {
+		return "", fmt.Errorf("%w: slug must be valid UTF-8 without NUL", entities.ErrInvalid)
+	}
 	slug = strings.TrimSpace(slug)
 	if slug == "" || utf8.RuneCountInString(slug) > 200 || strings.ContainsAny(slug, "/ \t\n") {
 		return "", fmt.Errorf("%w: slug %q must be 1-200 characters without whitespace or '/'", entities.ErrInvalid, slug)
@@ -246,6 +252,9 @@ func validateSlug(slug string) (string, error) {
 }
 
 func normalizeLanguage(l string) (string, error) {
+	if !textValue(l) {
+		return "", fmt.Errorf("%w: language must be valid UTF-8 without NUL", entities.ErrInvalid)
+	}
 	l = strings.ToLower(strings.TrimSpace(l))
 	if l == "" || len(l) > 16 || strings.IndexFunc(l, unicode.IsSpace) >= 0 {
 		return "", fmt.Errorf("%w: language %q", entities.ErrInvalid, l)

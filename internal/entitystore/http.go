@@ -14,6 +14,7 @@ import (
 
 	"github.com/open-rails/authkit/auth"
 	"github.com/open-rails/contentkit/access"
+	"github.com/open-rails/contentkit/contentref"
 	"github.com/open-rails/contentkit/contenturl"
 	entities "github.com/open-rails/contentkit/entities"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
@@ -39,7 +40,19 @@ func (s *Store) Handler(a auth.Authenticator) (http.Handler, error) {
 			next.ServeHTTP(w, r.WithContext(entitlement.WithMemo(r.Context())))
 		})
 	}}
-	httpapi.Mount(mux, g.Guard, handler{s: s, auth: a}, routes)
+	httpapi.Mount(mux, func(spec httpapi.Spec, next http.Handler) http.Handler {
+		if strings.HasPrefix(spec.Path, "/entities/{id}") || strings.HasPrefix(spec.Path, "/manage/entities/{id}") || strings.HasPrefix(spec.Path, "/contents/{id}") || strings.HasPrefix(spec.Path, "/versions/{id}") {
+			handler := next
+			next = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if contentref.ValidateID(r.PathValue("id")) != nil {
+					fail(w, ErrNotFound)
+					return
+				}
+				handler.ServeHTTP(w, r)
+			})
+		}
+		return g.Guard(spec, next)
+	}, handler{s: s, auth: a}, routes)
 	return accessLog(s.log, mux), nil
 }
 
