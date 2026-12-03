@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/open-rails/contentkit/contentref"
 	contenturl "github.com/open-rails/contentkit/contenturl"
 	"github.com/open-rails/contentkit/internal/codes"
 	"github.com/open-rails/contentkit/internal/edition"
@@ -46,19 +45,6 @@ func New(opts Options) (*Store, error) {
 
 func (s *Store) q() codes.Querier { return codes.Pgx(s.pool) }
 
-func (s *Store) ref(r contentref.ContentRef) (codes.Key, error) {
-	if r.TenantID != s.tenant {
-		return codes.Key{}, fmt.Errorf("%w: tenant %q, store is pinned to %q", contenturl.ErrInvalid, r.TenantID, s.tenant)
-	}
-	if err := r.Validate(); err != nil {
-		return codes.Key{}, fmt.Errorf("%w: %w", contenturl.ErrInvalid, err)
-	}
-	if r.ContentVersionID != nil {
-		return codes.Key{}, fmt.Errorf("%w: codes name works, not versions", contenturl.ErrInvalid)
-	}
-	return codes.Key{Kind: r.ContentKind, ID: r.ContentID}, nil
-}
-
 const linkColumns = `t.content_kind, t.content_id, t.code, t.slug, t.slugs::text, coalesce(t.merged_into, '')`
 
 func (s *Store) scanLink(rows codes.Rows, extra ...any) (contenturl.Link, string, error) {
@@ -75,80 +61,6 @@ func (s *Store) scanLink(rows codes.Rows, extra ...any) (contenturl.Link, string
 		l.Slugs = nil
 	}
 	return l, merged, nil
-}
-
-// links returns the resolved link of each registered key. A merged record
-// resolves to its survivor.
-func (s *Store) links(ctx context.Context, keys []codes.Key) (map[codes.Key]contenturl.Link, error) {
-	out := make(map[codes.Key]contenturl.Link, len(keys))
-	if len(keys) == 0 {
-		return out, nil
-	}
-	kinds, ids := make([]string, len(keys)), make([]string, len(keys))
-	for i, k := range keys {
-		kinds[i], ids[i] = k.Kind, k.ID
-	}
-	rows, err := s.q().Query(ctx, fmt.Sprintf(`SELECT %s, c.content_kind, c.content_id
- FROM unnest($2::text[], $3::text[]) AS r(kind, id)
- JOIN %[2]s.content_codes c ON c.tenant_id = $1 AND c.content_kind = r.kind AND c.content_id = r.id
- JOIN %[2]s.content_codes t ON t.tenant_id = $1 AND t.code = coalesce(c.merged_into, c.code)`, linkColumns, s.qs), s.tenant, kinds, ids)
-	if err != nil {
-		return nil, err
-	}
-	further := map[codes.Key]contenturl.Code{}
-	var chained []contenturl.Code
-	for rows.Next() {
-		var k codes.Key
-		l, merged, err := s.scanLink(rows, &k.Kind, &k.ID)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		out[k] = l
-		if merged != "" {
-			further[k] = contenturl.Code(merged)
-			chained = append(chained, contenturl.Code(merged))
-		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil || len(chained) == 0 {
-		return out, err
-	}
-	// Redirects are one hop; follow a longer chain the way Resolve does.
-	survivors, err := s.Resolve(ctx, chained)
-	if err != nil {
-		return nil, err
-	}
-	for k, code := range further {
-		if l, ok := survivors[code]; ok {
-			out[k] = l
-		}
-	}
-	return out, nil
-}
-
-// Links returns the link of each registered reference, keyed by
-// ref.Key(); unregistered references are absent. Use it to render lists.
-func (s *Store) Links(ctx context.Context, refs []contentref.ContentRef) (map[contentref.ContentKey]contenturl.Link, error) {
-	keys := make([]codes.Key, 0, len(refs))
-	for _, r := range refs {
-		k, err := s.ref(r.Content())
-		if err != nil {
-			return nil, err
-		}
-		keys = append(keys, k)
-	}
-	got, err := s.links(ctx, keys)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[contentref.ContentKey]contenturl.Link, len(got))
-	for _, r := range refs {
-		if l, ok := got[codes.Key{Kind: r.ContentKind, ID: r.ContentID}]; ok {
-			out[r.Key()] = l
-		}
-	}
-	return out, nil
 }
 
 const maxHops = 4
