@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/channels"
@@ -93,4 +94,50 @@ func TestRestoreKeepsPublicationState(t *testing.T) {
 			return err == nil && got.Live
 		})
 	})
+}
+
+func TestChannelRestoreSkipsClaimedPost(t *testing.T) {
+	w := newWorld(t)
+	a := w.apps[0]
+	attachMedia(t, w, a)
+	admin := a.engine.Client()
+	_, _, channel := ownedChannel(t, w, a, "Channel with a claimed post")
+	id := string(channel.ID)
+	var posts []catalog.Content
+	for _, title := range []string{"Claimed post", "Restorable post one", "Restorable post two"} {
+		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "article", ChannelID: id,
+			Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: title, Body: "Body of " + title}}}}})
+		must(t, err)
+		posts = append(posts, item)
+	}
+	state := func(t *testing.T, id string) string {
+		t.Helper()
+		got, err := admin.GetManage(t.Context(), ck.GetManageQuery{Ids: []string{id}})
+		must(t, err)
+		if len(got) != 1 {
+			t.Fatalf("management read of %s: %+v", id, got)
+		}
+		return got[0].State
+	}
+	must(t, admin.DeleteChannel(t.Context(), id))
+	for _, item := range posts {
+		if got := state(t, item.ID); got != catalog.StateDeleted {
+			t.Fatalf("deleting the channel left %s %s", item.ID, got)
+		}
+	}
+	_, err := w.pool.Exec(t.Context(), `UPDATE `+pgx.Identifier{w.schema, "content_versions"}.Sanitize()+` SET purge_claimed_at = now() WHERE id = $1`, posts[0].Versions[0].ID)
+	must(t, err)
+	active := entities.StateActive
+	for attempt := range 2 {
+		_, err := admin.PatchChannel(t.Context(), id, channels.Update{State: &active})
+		requireError(t, err, 409, "conflict")
+		if got := state(t, posts[0].ID); got != catalog.StateDeleted {
+			t.Fatalf("attempt %d: claimed post is %s; want deleted", attempt, got)
+		}
+		for _, item := range posts[1:] {
+			if got := state(t, item.ID); got != catalog.StateDraft {
+				t.Fatalf("attempt %d: post %s restored as %s; it was deleted a draft", attempt, item.ID, got)
+			}
+		}
+	}
 }

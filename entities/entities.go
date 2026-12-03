@@ -152,7 +152,8 @@ type OwnedContent interface {
 	DeleteOwned(ctx context.Context, ents []string) error
 	// RestoreOwned restores the content the active ones among entities
 	// deleted when they were, unless it was purged since; content deleted
-	// for another reason stays deleted.
+	// for another reason stays deleted. Content the purge has already claimed
+	// stays deleted, and the call reports a conflict after restoring the rest.
 	RestoreOwned(ctx context.Context, ents []string) error
 }
 
