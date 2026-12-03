@@ -48,8 +48,7 @@ func TestCommerceMediaGrantRevocation(t *testing.T) {
 	awaitEditionPublication(t, a, admin, ref.ID, ref.Version)
 	key, err := access.VersionKey(a.cfg.Scope.AppID.String(), ref.Version)
 	must(t, err)
-	product, err := b.merchant.CreateProduct(t.Context(), billing.CreateProductParams{Key: "paid-gallery", DisplayName: "Paid gallery", Entitlements: []string{key.String()}})
-	must(t, err)
+	product := b.product(t, "paid-gallery", "Paid gallery", key.String())
 	assertDownloadSourceUnserved := func(readerURL string) {
 		config, err := a.cfg.MediaKinds()
 		must(t, err)
@@ -87,10 +86,9 @@ func TestCommerceMediaGrantRevocation(t *testing.T) {
 				user, credential := w.person(t, 0)
 				customer, err := billing.ParseCustomerID(user.ID)
 				must(t, err)
-				_, err = b.merchant.UpdateCustomer(t.Context(), customer, billing.UpdateCustomerParams{})
-				must(t, err)
+				must(t, b.merchant.Customers().Ensure(t.Context(), []billing.CustomerID{customer}))
 				hours := 1
-				grants, err := b.merchant.CreateProductAccess(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: product.ID, Hours: &hours}})
+				grants, err := b.merchant.Access().Grant(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: product.ID, Hours: &hours}})
 				must(t, err)
 				if mode == "expire" {
 					// Issue a still-valid download ticket immediately before the
@@ -135,7 +133,7 @@ func TestCommerceMediaGrantRevocation(t *testing.T) {
 					t.Fatalf("ZIP contains %d files; expected the one authorized page", len(archive.File))
 				}
 				if mode == "revoke" {
-					must(t, b.merchant.RevokeProductAccess(t.Context(), grants[0].ID, billing.RevokeProductAccessParams{Reason: "Revoke gallery"}))
+					must(t, b.merchant.Access().Revoke(t.Context(), grants[0].ID, billing.RevokeProductAccessParams{Reason: "Revoke gallery"}))
 				} else {
 					b.clock.Advance(grants[0].EndsAt.Sub(b.clock.Now()))
 					w.clock.set(*grants[0].EndsAt)
@@ -184,11 +182,9 @@ func TestCommerceMediaGrantRevocation(t *testing.T) {
 		user, credential := w.person(t, 0)
 		customer, err := billing.ParseCustomerID(user.ID)
 		must(t, err)
-		_, err = b.merchant.UpdateCustomer(t.Context(), customer, billing.UpdateCustomerParams{})
-		must(t, err)
-		gold, err := b.merchant.CreateProduct(t.Context(), billing.CreateProductParams{Key: "scheduled-gold", DisplayName: "Early tier", Entitlements: []string{"gold"}})
-		must(t, err)
-		_, err = b.merchant.CreateProductAccess(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: gold.ID}})
+		must(t, b.merchant.Customers().Ensure(t.Context(), []billing.CustomerID{customer}))
+		gold := b.product(t, "scheduled-gold", "Early tier", "gold")
+		_, err = b.merchant.Access().Grant(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: gold.ID}})
 		must(t, err)
 		reader, anonymous := a.client(credential), a.client("")
 		setTime := func(at time.Time) { b.clock.Advance(at.Sub(b.clock.Now())); w.clock.set(at) }
@@ -265,7 +261,7 @@ func TestCommerceMediaGrantRevocation(t *testing.T) {
 		unpaid, _ := w.person(t, 0)
 		unpaidID, err := billing.ParseCustomerID(unpaid.ID)
 		must(t, err)
-		rights, err := b.merchant.CheckEntitlements(t.Context(), billing.CheckEntitlementsParams{CustomerID: unpaidID, Entitlements: []string{"gold"}})
+		rights, err := b.merchant.Access().Check(t.Context(), billing.CheckEntitlementsParams{CustomerID: unpaidID, Entitlements: []string{"gold"}})
 		must(t, err)
 		if rights.Entitlements["gold"] {
 			t.Fatal("public audience release granted a billing tier")

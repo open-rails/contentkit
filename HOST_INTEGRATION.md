@@ -1362,6 +1362,10 @@ Every item's current public images are cached in Postgres (`content_media_items`
 - Configure the S3 adapter's lifecycle policy and allow `x-amz-tagging` in upload CORS. Worker credentials also need `s3:PutObjectTagging` and `s3:DeleteObjectTagging`. `Store.Configure` preserves unrelated lifecycle rules, expires what is left in `tmp/` (staged uploads, a killed encode's video chunks) and aborts multipart uploads after seven days. Use equivalent server settings where multipart lifecycle is unsupported.
 - Soft deletion records the deletion in the manifest and writes the item's gateway fence; restoring removes it. Erasure (`Jobs.Erase`) writes the permanent fence and an empty manifest whose files are all retired and due, then deletes everything else in the item's folder; restoring is refused from the tombstone on.
 
+## Upgrading to 0.148
+
+`adapters/openrails` targets OpenRails 0.288's grouped client. `ckopenrails.Billing` takes the merchant's access operations, `ckopenrails.Billing(merchant.Access())`, for an embedded `Engine.Merchant(id)` and a remote `Remote.Merchant(id)` alike. Its port is `ckopenrails.Access`, `Check` alone: account statistics read tenure through it (`CheckEntitlementsParams.Tenure`), so a custom port no longer implements `GetAccessTenure`.
+
 ## Upgrading to 0.147
 
 Deploy ContentKit 0.147, User Intelligence `v0.4.1-0.20261202195647-81e11f4e16c6` (rc/0.5.0) and OpenRails 0.288 together. Every notice now carries a required producer sequence (`notify.Publication.Sequence`), which OpenRails sends from 0.288, and `notify/river` is gone: ContentKit's comment notices go to an inbox in ContentKit's database (`inbox.Inbox.Publisher` as `Deps.Notifications`).
