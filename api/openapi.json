@@ -5066,19 +5066,6 @@
             }
           },
           {
-            "name": "types",
-            "in": "query",
-            "description": "legacy comma-separated event types; ignored when type is provided",
-            "style": "form",
-            "explode": false,
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          {
             "name": "type",
             "in": "query",
             "description": "exact event types; repeat for multiple values and keep the same selection with a cursor",

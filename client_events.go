@@ -11,7 +11,7 @@ import (
 
 // ListEvents reads a retained page without registering or acknowledging a reader.
 func (c *Client) ListEvents(ctx context.Context, query catalog.EventQuery) (catalog.EventPage, error) {
-	return c.GetEvents(ctx, GetEventsQuery{After: query.After, Limit: query.Limit, Types: query.Types, Type: query.Types})
+	return c.GetEvents(ctx, GetEventsQuery{After: query.After, Limit: query.Limit, Type: query.Types})
 }
 
 // EventReader reads the shared envelope through the client's existing transport

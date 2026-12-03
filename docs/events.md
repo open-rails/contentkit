@@ -44,13 +44,12 @@ parent or scope moved to it. Hosts repair their links from these facts
 
 The reader processes a page and saves `next_cursor` in its own storage after its
 side effects succeed. Retrying the same cursor returns the same retained facts.
-An empty page also supplies a continuation. Optional `types` filters must stay
+An empty page also supplies a continuation. Optional type filters must stay
 the same while using a cursor; a filtered page advances over excluded events.
 Omitting `after` starts at the oldest retained event. Filters are sorted and
 deduplicated; unknown future types are valid. The limit defaults to 100 and
-cannot exceed 500; at most 100 type filters are accepted. HTTP clients can send
-repeated `type` parameters for exact values (including commas); these take
-precedence over the legacy comma-separated `types` parameter.
+cannot exceed 500; at most 100 type filters are accepted. HTTP clients send
+each as a repeated `type` parameter.
 
 The default retention is fourteen days. Applications can set `event_retention`
 (a Go duration, for example `720h`). Reads exclude expired records even before
