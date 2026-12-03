@@ -17,6 +17,10 @@ func LiveActor(ctx context.Context, provider auth.Authenticator, actor access.Ac
 	if actor.Anonymous || actor.Verified == nil {
 		return access.Actor{}, auth.ErrUnauthenticated
 	}
+	p, err := policy(provider)
+	if err != nil {
+		return access.Actor{}, err
+	}
 	verified := actor.Verified
 	if m, ok := verified.(*memo); ok {
 		verified = m.v
@@ -28,23 +32,21 @@ func LiveActor(ctx context.Context, provider auth.Authenticator, actor access.Ac
 	if _, err := Can(ctx, provider, actor, access.ContentWrite.String()); err != nil {
 		return access.Actor{}, err
 	}
-	if scoped, ok := provider.(ScopedAuthorization); ok {
-		id, err := resolveActor(ctx, scoped, verified)
+	id, err := resolveActor(ctx, p, verified)
+	if err != nil {
+		return access.Actor{}, err
+	}
+	if id != actor.ID {
+		return access.Actor{}, auth.ErrForbidden
+	}
+	if accounts, ok := provider.(ScopedAccounts); ok {
+		id, member, err := resolveTenantAccount(ctx, accounts, verified, actor.ID)
 		if err != nil {
 			return access.Actor{}, err
 		}
-		if id != actor.ID {
-			return access.Actor{}, auth.ErrForbidden
-		}
-		if accounts, ok := provider.(ScopedAccounts); ok {
-			id, member, err := resolveTenantAccount(ctx, accounts, verified, actor.ID)
-			if err != nil {
-				return access.Actor{}, err
-			}
-			actor.Account = &access.AccountMembership{}
-			if member {
-				actor.Account.ID = id
-			}
+		actor.Account = &access.AccountMembership{}
+		if member {
+			actor.Account.ID = id
 		}
 	}
 	return actor, nil

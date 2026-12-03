@@ -23,7 +23,6 @@ import (
 // body's images, which only the version's openers read.
 type Media struct {
 	// Registry constructs media references in each kind's effective namespace.
-	// Nil retains the legacy standalone binding to the catalog key.
 	Registry *mediastore.Registry
 	// Reader signs opened versions' body images and gives editors previews.
 	Reader   catalog.Reader
@@ -111,8 +110,8 @@ func (s *Store) validateChapterStarts(ctx context.Context, tx pgx.Tx, version st
 
 // BindMedia attaches media; call it once, before serving.
 func (s *Store) BindMedia(m Media) error {
-	if m.Versions == nil {
-		return errors.New("catalog: Media needs Versions")
+	if m.Registry == nil || m.Versions == nil {
+		return errors.New("catalog: Media needs Registry and Versions")
 	}
 	s.media = &m
 	return nil
@@ -180,7 +179,7 @@ func (s *Store) BodyImage(ctx context.Context, actor access.Actor, vid string, i
 	if err := tx.Commit(ctx); err != nil {
 		return catalog.InlineImage{}, err
 	}
-	ref, err := s.mediaRef(got[contentID].kind, vid)
+	ref, err := s.media.Registry.Ref(got[contentID].kind, vid)
 	if err != nil {
 		return catalog.InlineImage{}, err
 	}
@@ -193,15 +192,6 @@ func (s *Store) BodyImage(ctx context.Context, actor access.Actor, vid string, i
 		out.URL = &url
 	}
 	return out, nil
-}
-
-// mediaRef is the media item of version vid of kind: the media partition's
-// ref, apart from catalog and signal refs.
-func (s *Store) mediaRef(kind, vid string) (contentref.ContentRef, error) {
-	if s.media != nil && s.media.Registry != nil {
-		return s.media.Registry.Ref(kind, vid)
-	}
-	return s.Ref(kind, vid), nil
 }
 
 // previewURL shows an editor an upload of an item now, its editor view once

@@ -3,8 +3,7 @@
 `Config.Scope` fixes one canonical tenant and app. The same tenant UUID owns
 its AuthKit accounts and inbox and ContentKit shared avatars; it is not an
 issuer, schema name or billing merchant ID. Catalogs remain separate per app.
-Scoped engines require `Deps.Authorization`; legacy engines retain their
-existing host authorization contract until explicitly migrated.
+Every engine requires `Deps.Authorization`.
 
 The host supplies `Deps.Auth` to verify the original credential, including
 issuer, audience, signature and live credential checks. `ResolveActor` returns

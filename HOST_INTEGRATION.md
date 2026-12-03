@@ -167,14 +167,7 @@ rbac.Root.Role("moderator", perm[access.CommentsModerate], perm[access.Moderatio
 rbac.Root.Role("editor", perm[access.ContentWrite], perm[access.PollsWrite])
 ```
 
-Staff hold them in the Authenticator's root scope, which it names (AuthKit's
-`auth.Root`, `RootScope(ctx)`, asked per check: unresolved is 503, never a
-grant). There is no scope or permission
-setting: a staff member's permissions are root-wide, and per-item rights are
-the resolver's (`Owner`, `Editor`). The gate asks the `Verified`'s
-`Can(root, perm)`, live. `New` refuses an Authenticator that names no
-root scope, or whose roles lack one of the permissions
-(`auth.PermissionCatalog`).
+The app's `Deps.Authorization` decides them, live, per check ([app authorization](docs/architecture/app-authorization.md)); an error is 503, never a grant. Per-item rights are the resolver's (`Owner`, `Editor`).
 
 | Tier | Admits | Refuses |
 |---|---|---|

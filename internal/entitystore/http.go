@@ -30,7 +30,7 @@ import (
 // down and a sanitized 500 otherwise; the cause always reaches
 // Options.Logger.
 func (s *Store) Handler(a auth.Authenticator) (http.Handler, error) {
-	if err := gate.Check(a, access.EntitiesWrite); err != nil {
+	if err := gate.Check(a); err != nil {
 		return nil, fmt.Errorf("entities: Handler: %w", err)
 	}
 	mux := http.NewServeMux()

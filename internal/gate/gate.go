@@ -35,9 +35,9 @@ type Gate struct {
 	Log  *slog.Logger
 }
 
-// ScopedAuthorization is the fixed app policy installed by a scoped engine.
-// It receives the provider's original verified credential, never an identity
-// reconstructed from request data. Legacy authenticators do not implement it.
+// ScopedAuthorization is the fixed app policy every engine Authenticator
+// carries. It receives the provider's original verified credential, never an
+// identity reconstructed from request data.
 type ScopedAuthorization interface {
 	ResolveActor(context.Context, auth.Verified) (string, error)
 	Authorize(context.Context, auth.Verified, string, string) (bool, error)
@@ -49,39 +49,25 @@ type ScopedAccounts interface {
 	ResolveTenantAccount(context.Context, auth.Verified, string) (string, bool, error)
 }
 
-// Check refuses a missing Authenticator, typed nil pointers included. A
-// module with staff routes passes their permissions: the Authenticator must
-// name its root scope (auth.Root), where they are held, and know each one
-// when it can say (auth.PermissionCatalog), so a host whose roles lack one
-// fails at start instead of refusing every request.
-func Check(a auth.Authenticator, perms ...access.Permission) error {
+// Check refuses a missing Authenticator, typed nil pointers included.
+func Check(a auth.Authenticator) error {
 	if isNil(a) {
 		return errors.New("an auth.Authenticator is required")
-	}
-	if len(perms) == 0 {
-		return nil
-	}
-	if _, scoped := a.(ScopedAuthorization); scoped {
-		return nil
-	}
-	if _, ok := a.(auth.Root); !ok {
-		return fmt.Errorf("%T names no root scope (auth.Root), where staff hold their permissions", a)
-	}
-	if c, ok := a.(auth.PermissionCatalog); ok {
-		for _, p := range perms {
-			if !c.KnownPermission(string(p)) {
-				return fmt.Errorf("the Authenticator does not know %q: declare access.Permissions() in its roles", p)
-			}
-		}
 	}
 	return nil
 }
 
+// policy is a's app authorization; without one nothing is admitted.
+func policy(a auth.Authenticator) (ScopedAuthorization, error) {
+	if p, ok := a.(ScopedAuthorization); ok {
+		return p, nil
+	}
+	return nil, errors.Join(auth.ErrUnavailable, fault(fmt.Sprintf("%T carries no app authorization", a)))
+}
+
 // Can reports whether actor holds perm, an access.Permission's name, as
-// staff: the root:<resource>:<action> permission in the Authenticator's root
-// scope. It is the one place a staff
-// permission is checked; a tenant that corresponded to a group would also
-// admit that group's merchant: form here. An error never grants.
+// staff of the app. It is the one place a staff permission is checked. An
+// error never grants.
 func Can(ctx context.Context, a auth.Authenticator, actor access.Actor, perm string) (bool, error) {
 	if perm == "" || actor.Anonymous {
 		return false, nil
@@ -89,66 +75,30 @@ func Can(ctx context.Context, a auth.Authenticator, actor access.Actor, perm str
 	if _, ok := actor.Verified.(hostVerified); ok {
 		return true, nil
 	}
-	if scoped, ok := a.(ScopedAuthorization); ok {
-		return authorize(ctx, scoped, actor.Verified, "", perm)
-	}
-	root, err := RootScope(ctx, a)
+	p, err := policy(a)
 	if err != nil {
 		return false, err
 	}
-	return actor.Can(ctx, root, perm)
+	return authorize(ctx, p, actor.Verified, "", perm)
 }
 
 // ChannelEditor checks current capabilities in a channel AuthKit group.
 // Owner attribution and a missing group never grant authority. Staff are the
 // caller's to admit. An error never grants.
 func ChannelEditor(ctx context.Context, a auth.Authenticator, actor access.Actor, scope string, perms ...string) (bool, error) {
-	switch {
-	case actor.Anonymous:
-		return false, nil
-	case scope == "":
+	if actor.Anonymous || scope == "" {
 		return false, nil
 	}
-	if scoped, ok := a.(ScopedAuthorization); ok {
-		for _, p := range perms {
-			if ok, err := authorize(ctx, scoped, actor.Verified, scope, p); err != nil || ok {
-				return ok, err
-			}
-		}
-		return false, nil
-	}
-	root, err := RootScope(ctx, a)
+	p, err := policy(a)
 	if err != nil {
 		return false, err
 	}
-	for _, p := range perms {
-		if ok, err := actor.Can(ctx, auth.Scope{Authority: root.Authority, ID: scope}, p); err != nil || ok {
+	for _, perm := range perms {
+		if ok, err := authorize(ctx, p, actor.Verified, scope, perm); err != nil || ok {
 			return ok, err
 		}
 	}
 	return false, nil
-}
-
-// RootScope is where a's root permissions are held, asked per check. An
-// Authenticator without auth.Root, an error or a zero scope is unresolved: an
-// error matching auth.ErrUnavailable, which never grants.
-func RootScope(ctx context.Context, a auth.Authenticator) (s auth.Scope, err error) {
-	r, ok := a.(auth.Root)
-	if !ok {
-		return auth.Scope{}, errors.Join(auth.ErrUnavailable, fault(fmt.Sprintf("%T names no root scope", a)))
-	}
-	defer func() {
-		if p := recover(); p != nil {
-			s, err = auth.Scope{}, errors.Join(auth.ErrUnavailable, fault(fmt.Sprintf("%T.RootScope panicked: %v", a, p)))
-		}
-	}()
-	switch s, err = r.RootScope(ctx); {
-	case err != nil:
-		return auth.Scope{}, errors.Join(auth.ErrUnavailable, err)
-	case s.Authority == "" || s.ID == "":
-		return auth.Scope{}, errors.Join(auth.ErrUnavailable, fault(fmt.Sprintf("%T.RootScope returned a zero scope", a)))
-	}
-	return s, nil
 }
 
 func isNil(v any) bool {
@@ -382,30 +332,31 @@ func (g *Gate) actor(r *http.Request) (access.Actor, error) {
 	case id.SubjectKind != auth.SubjectUser && id.SubjectKind != auth.SubjectApplication:
 		return access.Actor{}, errors.Join(auth.ErrUnavailable, fault(fmt.Sprintf("%T: the Identity's subject kind %q is neither a user nor an application", v, id.SubjectKind)))
 	}
-	a := access.Actor{ID: id.Subject, Kind: id.SubjectKind, IP: clientIP(r), Verified: &memo{v: v}}
-	if scoped, ok := g.Auth.(ScopedAuthorization); ok {
-		if strings.TrimSpace(id.Issuer) == "" {
-			return access.Actor{}, errors.Join(auth.ErrUnavailable, fault("scoped identity names no issuer"))
-		}
-		a.ID, err = resolveActor(r.Context(), scoped, v)
+	p, err := policy(g.Auth)
+	if err != nil {
+		return access.Actor{}, err
+	}
+	if strings.TrimSpace(id.Issuer) == "" {
+		return access.Actor{}, errors.Join(auth.ErrUnavailable, fault("scoped identity names no issuer"))
+	}
+	a := access.Actor{Kind: id.SubjectKind, IP: clientIP(r), Verified: &memo{v: v}}
+	if a.ID, err = resolveActor(r.Context(), p, v); err != nil {
+		return access.Actor{}, err
+	}
+	if strings.TrimSpace(a.ID) == "" {
+		return access.Actor{}, errors.Join(auth.ErrUnavailable, fault("app authorization returned an empty actor ID"))
+	}
+	if accounts, ok := g.Auth.(ScopedAccounts); ok {
+		account, member, err := resolveTenantAccount(r.Context(), accounts, v, a.ID)
 		if err != nil {
 			return access.Actor{}, err
 		}
-		if strings.TrimSpace(a.ID) == "" {
-			return access.Actor{}, errors.Join(auth.ErrUnavailable, fault("app authorization returned an empty actor ID"))
-		}
-		if accounts, ok := g.Auth.(ScopedAccounts); ok {
-			account, member, err := resolveTenantAccount(r.Context(), accounts, v, a.ID)
-			if err != nil {
-				return access.Actor{}, err
+		a.Account = &access.AccountMembership{}
+		if member {
+			if strings.TrimSpace(account) == "" {
+				return access.Actor{}, errors.Join(auth.ErrUnavailable, fault("tenant membership returned an empty account ID"))
 			}
-			a.Account = &access.AccountMembership{}
-			if member {
-				if strings.TrimSpace(account) == "" {
-					return access.Actor{}, errors.Join(auth.ErrUnavailable, fault("tenant membership returned an empty account ID"))
-				}
-				a.Account.ID = account
-			}
+			a.Account.ID = account
 		}
 	}
 	if id.Invoker != (auth.Invoker{}) && !id.SelfInvoked() {
