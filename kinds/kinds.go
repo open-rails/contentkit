@@ -345,12 +345,9 @@ type EntityKind struct {
 	// AuthScope entities name an AuthKit group whose permissions govern their
 	// content (OnlyDemo channels).
 	AuthScope bool `json:"-" yaml:"-"`
-	// MembershipScopes declares where this entity kind can be attached.
-	// Omitted keeps the legacy default: content, or version with VersionLevel.
+	// MembershipScopes declares where this entity kind can be attached;
+	// omitted is content.
 	MembershipScopes []MembershipScope `json:"membership_scopes,omitempty" yaml:"membership_scopes"`
-	// VersionLevel is the legacy version-only editor setting. Prefer
-	// MembershipScopes; it cannot be combined with that explicit setting.
-	VersionLevel bool `json:"version_level,omitempty" yaml:"version_level"`
 	// Creatable lets a content edit create an entity of the kind from a name no
 	// entity carries yet; never user-owned or authorization kinds.
 	Creatable bool `json:"creatable,omitempty" yaml:"creatable"`
@@ -366,16 +363,12 @@ type EntityKind struct {
 // HasAvatar reports whether the kind's entities take an avatar.
 func (k EntityKind) HasAvatar() bool { return k.Owner == "user" || k.Avatar }
 
-// AllowsMembership reports the configured ownership scopes, including the
-// legacy editor default when no explicit scopes were supplied.
+// AllowsMembership reports whether the kind attaches at scope.
 func (k EntityKind) AllowsMembership(scope MembershipScope) bool {
-	if len(k.MembershipScopes) > 0 {
-		return slices.Contains(k.MembershipScopes, scope)
+	if len(k.MembershipScopes) == 0 {
+		return scope == ContentScope
 	}
-	if k.VersionLevel {
-		return scope == VersionScope
-	}
-	return scope == ContentScope
+	return slices.Contains(k.MembershipScopes, scope)
 }
 
 var (
@@ -441,9 +434,6 @@ func (c Config) Validate() error {
 		}
 		if gk.Creatable && (gk.Owner == "user" || gk.AuthScope) {
 			return fmt.Errorf("%w: group kind %q: user-owned and auth_scope kinds are not creatable", ErrInvalid, name)
-		}
-		if len(gk.MembershipScopes) > 0 && gk.VersionLevel {
-			return fmt.Errorf("%w: group kind %s combines membership_scopes with legacy version_level", ErrInvalid, name)
 		}
 		seenScopes := map[MembershipScope]bool{}
 		for _, scope := range gk.MembershipScopes {

@@ -98,13 +98,13 @@ var site = func() kinds.Config {
 			Entities: []string{"tag", "series", "rail"}},
 	},
 		EntityKinds: map[string]kinds.EntityKind{
-			"tag": {Route: "tag", VersionLevel: true},
+			"tag": {Route: "tag", MembershipScopes: []kinds.MembershipScope{kinds.VersionScope}},
 			"artist": {Route: "artists", Roles: []string{"publisher"}, Attributes: map[string]kinds.Attribute{
 				"artist_type": {Type: "enum", Values: []string{"artist", "circle", "company"}},
 				"active":      {Type: "bool"}, "works": {Type: "int"}, "debut": {Type: "time"}, "link": {Type: "string"}}},
 			"series":      {Route: "series", Ordered: true, Parent: "series"},
 			"character":   {Route: "characters", ScopedBy: "series"},
-			"voice_actor": {Route: "voice-actors", VersionLevel: true},
+			"voice_actor": {Route: "voice-actors", MembershipScopes: []kinds.MembershipScope{kinds.VersionScope}},
 			"rail":        {Ordered: true},
 		}}
 }

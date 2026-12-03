@@ -53,3 +53,27 @@ func (f *ContentFilter) UnmarshalYAML(data []byte) error {
 	*f = ContentFilter(next)
 	return nil
 }
+
+// retiredEntityKindKeys are removed entity kind keys and what replaced them.
+var retiredEntityKindKeys = map[string]string{"version_level": "use membership_scopes: [version]"}
+
+// UnmarshalYAML refuses a removed key by name, under this package's decoder
+// and a host's yaml.v3 alike; the decoder's strictness still applies.
+func (k *EntityKind) UnmarshalYAML(unmarshal func(any) error) error {
+	var keys map[string]any
+	if err := unmarshal(&keys); err != nil {
+		return err
+	}
+	for key, hint := range retiredEntityKindKeys {
+		if _, ok := keys[key]; ok {
+			return fmt.Errorf("%w: entity kind key %s was removed: %s", ErrInvalid, key, hint)
+		}
+	}
+	type plain EntityKind
+	var next plain
+	if err := unmarshal(&next); err != nil {
+		return err
+	}
+	*k = EntityKind(next)
+	return nil
+}

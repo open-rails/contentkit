@@ -15972,9 +15972,6 @@
               ]
             }
           },
-          "version_level": {
-            "type": "boolean"
-          },
           "creatable": {
             "type": "boolean"
           },
