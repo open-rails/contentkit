@@ -5,12 +5,12 @@ go 1.27.4
 require (
 	github.com/goccy/go-yaml v1.19.2
 	github.com/jackc/pgx/v5 v5.11.0
-	github.com/open-rails/authkit v1.64.1-0.20261203091722-1b871004d565
+	github.com/open-rails/authkit v1.64.1-0.20261203101403-bc3a70c78a98
 	github.com/open-rails/contentkit v0.135.0
 	github.com/open-rails/contentkit/adapters/authkit v0.14.0
 	github.com/open-rails/contentkit/adapters/openrails v0.11.0
-	github.com/open-rails/helpers v1.23.2-0.20261203065523-f4e606decad4
-	github.com/open-rails/openrails v0.287.1-0.20261203092026-df8dd5d68662
+	github.com/open-rails/helpers v1.25.0
+	github.com/open-rails/openrails v0.287.1-0.20261203101251-dbad7fa09c21
 	github.com/redis/go-redis/v9 v9.23.0
 )
 
@@ -93,7 +93,6 @@ require (
 	github.com/nyaruka/phonenumbers v1.8.1 // indirect
 	github.com/oasisprotocol/curve25519-voi v0.0.0-20251114093237-2ab5a27a1729 // indirect
 	github.com/open-rails/migratekit v1.13.0 // indirect
-	github.com/open-rails/user-intelligence v0.4.1-0.20261203050502-7d5d87fa1d7e // indirect
 	github.com/oschwald/geoip2-golang v1.13.0 // indirect
 	github.com/oschwald/maxminddb-golang v1.13.0 // indirect
 	github.com/paulmach/orb v0.14.0 // indirect

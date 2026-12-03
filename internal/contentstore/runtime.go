@@ -23,7 +23,7 @@ import (
 	"github.com/open-rails/contentkit/internal/ratelimit"
 	"github.com/open-rails/contentkit/internal/resolve"
 	"github.com/open-rails/contentkit/kinds"
-	"github.com/open-rails/user-intelligence/notify"
+	"github.com/open-rails/helpers/notify"
 )
 
 // Options configures a Runtime. Pool, Schema, Tenant, Auth and Resolver are
