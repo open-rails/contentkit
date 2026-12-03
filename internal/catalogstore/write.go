@@ -99,7 +99,7 @@ func (s *Store) syncFences(ctx context.Context, targets []versions.Target) {
 		return
 	}
 	if err := s.media.Versions.SyncFences(ctx, targets); err != nil {
-		s.log.ErrorContext(ctx, "catalog: media fence sync failed; the publication job retries it", "err", err)
+		s.log.ErrorContext(ctx, "catalog: media fence sync failed; a released or published version's publication job retries it, a draft's next publish, delete or restore does", "err", err)
 	}
 }
 

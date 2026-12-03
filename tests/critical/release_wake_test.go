@@ -12,11 +12,63 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/catalog"
+	versionstore "github.com/open-rails/contentkit/internal/versionstore"
 	"github.com/open-rails/contentkit/kinds"
 	"github.com/open-rails/contentkit/media"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivertype"
 )
+
+type followUpArgs struct {
+	Version string `json:"version"`
+	After   int64  `json:"after"`
+}
+
+func (followUpArgs) Kind() string { return "contentkit_publication" }
+
+func TestReleaseFollowUpLeavesOneJob(t *testing.T) {
+	w := newWorld(t)
+	a := w.apps[0]
+	startPublicationRuntime(t, a)
+	admin := a.engine.Client()
+	ctx := t.Context()
+	item, err := admin.PostContents(ctx, catalog.ContentInput{Kind: "article", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Scheduled article", Body: "Scheduled body"}}}}})
+	must(t, err)
+	later := w.clock.now().Add(time.Hour)
+	_, err = admin.PostContentPublish(ctx, item.ID, catalog.PublishInput{PublishAt: &later})
+	must(t, err)
+	awaitDuePublications(t, a)
+	version := item.Versions[0].ID
+	plain := currentPublicationJob(t, a, version)
+	if plain.ID == 0 || plain.State != "scheduled" {
+		t.Fatalf("publication job did not snooze until its deadline: %+v", plain)
+	}
+	producer, err := river.NewClient(riverpgxv5.New(w.pool), &river.Config{Schema: publicationRiverSchema(a)})
+	must(t, err)
+	followUp, err := producer.Insert(ctx, followUpArgs{Version: version, After: plain.ID}, &river.InsertOpts{Queue: versionstore.QueueFor(publicationTenant(a)), MaxAttempts: 25})
+	must(t, err)
+	waitFor(t, func() bool {
+		job, err := producer.JobGet(ctx, followUp.Job.ID)
+		must(t, err)
+		if job.State == rivertype.JobStateDiscarded {
+			t.Fatalf("publication follow-up was discarded: %+v", job.Errors)
+		}
+		return job.State != rivertype.JobStateAvailable && job.State != rivertype.JobStateRunning
+	})
+	var pending int
+	must(t, w.pool.QueryRow(ctx, `SELECT count(*) FROM `+pgx.Identifier{publicationRiverSchema(a), "river_job"}.Sanitize()+`
+ WHERE kind='contentkit_publication' AND args->>'version'=$1 AND state NOT IN ('completed','cancelled','discarded')`, version).Scan(&pending))
+	if pending != 1 {
+		t.Fatalf("version has %d unfinished publication jobs, want 1", pending)
+	}
+	if current := currentPublicationJob(t, a, version); current.ID != plain.ID {
+		t.Fatalf("follow-up replaced the version's own job: got %d, want %d", current.ID, plain.ID)
+	}
+}
 
 // A release is all or nothing: a published gallery and a video whose media
 // still processes serve nothing, and every manifest write wakes the release,

@@ -108,7 +108,13 @@ func (w *releaseWorker) Work(ctx context.Context, job *river.Job[releaseArgs]) e
 	case next.IsZero():
 		return nil
 	}
-	return river.JobSnooze(max(time.Second, next.Sub(w.s.o.Now())))
+	wait := max(time.Second, next.Sub(w.s.o.Now()))
+	if job.Args.After != 0 {
+		// A follow-up hands its next deadline to the version's own job
+		// so one job per version stays pending.
+		return mediastore.Wake(ctx, river.ClientFromContext[pgx.Tx](ctx), nil, releaseArgs{Version: job.Args.Version}, river.InsertOpts{Queue: QueueFor(w.s.o.Tenant), MaxAttempts: 25}, time.Now().Add(wait))
+	}
+	return river.JobSnooze(wait)
 }
 
 // SchedulePublicationTx wakes the release of each target, a version by its
