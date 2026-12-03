@@ -43,8 +43,10 @@ func standaloneAuth(t *testing.T, w *world) authkit.Config {
 // test ends; it returns the server's base URL.
 func serveStandalone(t *testing.T, w *world, a *application, configure func(*server.Config)) string {
 	t.Helper()
+	// A test that ends right after boot stops River while its run-on-start
+	// passes still run; a graceful stop waits for them.
 	cfg := server.Config{Engine: a.cfg, Auth: standaloneAuth(t, w), Authorization: &server.AuthorizationConfig{Issuer: authtest.Issuer, AppGroupID: a.cfg.Scope.AppID.String()},
-		Prefix: "/content", DrainDelay: time.Millisecond, ShutdownTimeout: 5 * time.Second}
+		Prefix: "/content", DrainDelay: time.Millisecond, ShutdownTimeout: 15 * time.Second}
 	cfg.Engine.Database.SkipMigrations = true
 	if configure != nil {
 		configure(&cfg)
@@ -64,7 +66,7 @@ func serveStandalone(t *testing.T, w *world, a *application, configure func(*ser
 			if err != nil {
 				t.Errorf("standalone shutdown: %v", err)
 			}
-		case <-time.After(15 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Error("standalone did not stop")
 		}
 		must(t, standalone.Close(context.Background()))

@@ -18,8 +18,9 @@ check("imageRefs", () => {
 check("allowsEntityScope", () => {
   assert.equal(sdk.allowsEntityScope(undefined, "content"), true);
   assert.equal(sdk.allowsEntityScope(undefined, "version"), false);
-  assert.equal(sdk.allowsEntityScope({ version_level: true }, "version"), true);
-  assert.equal(sdk.allowsEntityScope({ membership_scopes: ["content"], version_level: true }, "version"), false);
+  assert.equal(sdk.allowsEntityScope({}, "version"), false);
+  assert.equal(sdk.allowsEntityScope({ membership_scopes: ["content"] }, "version"), false);
+  assert.equal(sdk.allowsEntityScope({ membership_scopes: ["version"] }, "content"), false);
   assert.equal(sdk.allowsEntityScope({ membership_scopes: ["content", "version"] }, "version"), true);
 });
 check("isContentKitError", () => {
