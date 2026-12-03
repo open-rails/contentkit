@@ -1883,14 +1883,14 @@ func (c *Client) GetManageEntity(ctx context.Context, id string, q GetManageEnti
 	return out, err
 }
 
-// PostEntities is POST /v1/entities (editor). Creates entities with their names and text; an auth_scope kind's gets its AuthKit scope. Staff holding root:entities:write write any entity; a signed-in person creates entities of user-owned kinds, as their owner and within the kind's max_per_owner, and the owner and holders of {kind}:settings:manage in its AuthKit scope edit names, text, attributes, cover, avatar and state.
+// PostEntities is POST /v1/entities (editor). Creates entities with their names and text; an auth_scope kind's gets its AuthKit scope. At most 100 entities per create and 100 names per entity. Staff holding root:entities:write write any entity; a signed-in person creates entities of user-owned kinds, as their owner and within the kind's max_per_owner, and the owner and holders of {kind}:settings:manage in its AuthKit scope edit names, text, attributes, cover, avatar and state.
 func (c *Client) PostEntities(ctx context.Context, body []entities.EntityInput) ([]entities.Entity, error) {
 	var out []entities.Entity
 	err := c.call(ctx, http.MethodPost, "/v1/entities", nil, body, &out)
 	return out, err
 }
 
-// PatchEntity is PATCH /v1/entities/{id} (editor). Updates a entity's given fields; state restores or deletes it. Staff holding root:entities:write write any entity; a signed-in person creates entities of user-owned kinds, as their owner and within the kind's max_per_owner, and the owner and holders of {kind}:settings:manage in its AuthKit scope edit names, text, attributes, cover, avatar and state.
+// PatchEntity is PATCH /v1/entities/{id} (editor). Updates a entity's given fields; state restores or deletes it. At most 100 names. Staff holding root:entities:write write any entity; a signed-in person creates entities of user-owned kinds, as their owner and within the kind's max_per_owner, and the owner and holders of {kind}:settings:manage in its AuthKit scope edit names, text, attributes, cover, avatar and state.
 func (c *Client) PatchEntity(ctx context.Context, id string, body entities.EntityUpdate) (entities.Entity, error) {
 	var out entities.Entity
 	err := c.call(ctx, http.MethodPatch, expand("/v1/entities/{id}", "{id}", url.PathEscape(id)), nil, body, &out)
@@ -1904,21 +1904,21 @@ func (c *Client) DeleteEntity(ctx context.Context, id string) (entities.Entity, 
 	return out, err
 }
 
-// PutEntityNames is PUT /v1/entities/{id}/names (staff). Replaces a entity's names and aliases.
+// PutEntityNames is PUT /v1/entities/{id}/names (staff). Replaces a entity's names and aliases. At most 100 names.
 func (c *Client) PutEntityNames(ctx context.Context, id string, body []entities.Name) ([]entities.Name, error) {
 	var out []entities.Name
 	err := c.call(ctx, http.MethodPut, expand("/v1/entities/{id}/names", "{id}", url.PathEscape(id)), nil, body, &out)
 	return out, err
 }
 
-// PostEntityNames is POST /v1/entities/{id}/names (staff). Adds names and aliases to a entity; a new canonical name demotes the old one to an alias.
+// PostEntityNames is POST /v1/entities/{id}/names (staff). Adds names and aliases to a entity; a new canonical name demotes the old one to an alias. At most 100 names.
 func (c *Client) PostEntityNames(ctx context.Context, id string, body []entities.Name) ([]entities.Name, error) {
 	var out []entities.Name
 	err := c.call(ctx, http.MethodPost, expand("/v1/entities/{id}/names", "{id}", url.PathEscape(id)), nil, body, &out)
 	return out, err
 }
 
-// DeleteEntityNames is DELETE /v1/entities/{id}/names (staff). Removes names and aliases from a entity.
+// DeleteEntityNames is DELETE /v1/entities/{id}/names (staff). Removes names and aliases from a entity. At most 100 names.
 func (c *Client) DeleteEntityNames(ctx context.Context, id string, body []entities.Name) ([]entities.Name, error) {
 	var out []entities.Name
 	err := c.call(ctx, http.MethodDelete, expand("/v1/entities/{id}/names", "{id}", url.PathEscape(id)), nil, body, &out)
@@ -1958,21 +1958,21 @@ func (c *Client) GetEntityMembers(ctx context.Context, id string, q GetEntityMem
 	return out, err
 }
 
-// PostEntityMembers is POST /v1/entities/{id}/members (staff). Adds contents or versions to a entity, or updates their position and state.
+// PostEntityMembers is POST /v1/entities/{id}/members (staff). Adds contents or versions to a entity, or updates their position and state. At most 1,000 memberships per request.
 func (c *Client) PostEntityMembers(ctx context.Context, id string, body []entities.Membership) (entities.Written, error) {
 	var out entities.Written
 	err := c.call(ctx, http.MethodPost, expand("/v1/entities/{id}/members", "{id}", url.PathEscape(id)), nil, body, &out)
 	return out, err
 }
 
-// DeleteEntityMembers is DELETE /v1/entities/{id}/members (staff). Removes contents or versions from a entity.
+// DeleteEntityMembers is DELETE /v1/entities/{id}/members (staff). Removes contents or versions from a entity. At most 1,000 memberships per request.
 func (c *Client) DeleteEntityMembers(ctx context.Context, id string, body []entities.Membership) (entities.Written, error) {
 	var out entities.Written
 	err := c.call(ctx, http.MethodDelete, expand("/v1/entities/{id}/members", "{id}", url.PathEscape(id)), nil, body, &out)
 	return out, err
 }
 
-// PutEntityMembersOrder is PUT /v1/entities/{id}/members/order (staff). Orders an ordered entity: the listed members first, in list order.
+// PutEntityMembersOrder is PUT /v1/entities/{id}/members/order (staff). Orders an ordered entity: the listed members first, in list order. At most 1,000 members per order.
 func (c *Client) PutEntityMembersOrder(ctx context.Context, id string, body entities.Order) (entities.Written, error) {
 	var out entities.Written
 	err := c.call(ctx, http.MethodPut, expand("/v1/entities/{id}/members/order", "{id}", url.PathEscape(id)), nil, body, &out)
@@ -2014,7 +2014,7 @@ func (q PutContentEntitiesQuery) values() url.Values {
 	return v
 }
 
-// PutContentEntities is PUT /v1/contents/{id}/entities (staff). Replaces a content's memberships, its versions' included, in the entity kinds named (every kind its kind joins by default).
+// PutContentEntities is PUT /v1/contents/{id}/entities (staff). Replaces a content's memberships, its versions' included, in the entity kinds named (every kind its kind joins by default). At most 1,000 memberships per request; at most 50 names in create.
 func (c *Client) PutContentEntities(ctx context.Context, id string, body entities.ContentEntities, q PutContentEntitiesQuery) (entities.ContentMemberships, error) {
 	var out entities.ContentMemberships
 	err := c.call(ctx, http.MethodPut, expand("/v1/contents/{id}/entities", "{id}", url.PathEscape(id)), q.values(), body, &out)
@@ -2035,7 +2035,7 @@ func (q PutContentEntitiesSharedQuery) values() url.Values {
 	return v
 }
 
-// PutContentEntitiesShared is PUT /v1/contents/{id}/entities/shared (staff). Replaces only shared content memberships in the named entity kinds, preserving every version's memberships. Entity kinds must allow the content membership scope; omitted kinds select all such kinds. New names attach to the shared content.
+// PutContentEntitiesShared is PUT /v1/contents/{id}/entities/shared (staff). Replaces only shared content memberships in the named entity kinds, preserving every version's memberships. Entity kinds must allow the content membership scope; omitted kinds select all such kinds. New names attach to the shared content. At most 1,000 memberships per request; at most 50 names in create.
 func (c *Client) PutContentEntitiesShared(ctx context.Context, id string, body entities.ContentEntities, q PutContentEntitiesSharedQuery) (entities.ContentMemberships, error) {
 	var out entities.ContentMemberships
 	err := c.call(ctx, http.MethodPut, expand("/v1/contents/{id}/entities/shared", "{id}", url.PathEscape(id)), q.values(), body, &out)
@@ -2056,7 +2056,7 @@ func (q PutVersionEntitiesQuery) values() url.Values {
 	return v
 }
 
-// PutVersionEntities is PUT /v1/versions/{id}/entities (staff). Replaces only this version's memberships in the named entity kinds, preserving shared and sibling-version memberships, and answers its content's memberships. Entity kinds must allow the version membership scope; omitted kinds select all such kinds. New names attach to this version. The version must not be deleted.
+// PutVersionEntities is PUT /v1/versions/{id}/entities (staff). Replaces only this version's memberships in the named entity kinds, preserving shared and sibling-version memberships, and answers its content's memberships. Entity kinds must allow the version membership scope; omitted kinds select all such kinds. New names attach to this version. The version must not be deleted. At most 1,000 memberships per request; at most 50 names in create.
 func (c *Client) PutVersionEntities(ctx context.Context, id string, body entities.ContentEntities, q PutVersionEntitiesQuery) (entities.ContentMemberships, error) {
 	var out entities.ContentMemberships
 	err := c.call(ctx, http.MethodPut, expand("/v1/versions/{id}/entities", "{id}", url.PathEscape(id)), q.values(), body, &out)
@@ -2248,14 +2248,14 @@ func (c *Client) GetMeChannels(ctx context.Context, q GetMeChannelsQuery) (chann
 	return out, err
 }
 
-// PostChannels is POST /v1/channels (editor). Creates a channel under the configured staff or user creation policy.
+// PostChannels is POST /v1/channels (editor). Creates a channel under the configured staff or user creation policy. At most 100 names.
 func (c *Client) PostChannels(ctx context.Context, body channels.Input) (channels.Channel, error) {
 	var out channels.Channel
 	err := c.call(ctx, http.MethodPost, "/v1/channels", nil, body, &out)
 	return out, err
 }
 
-// PatchChannel is PATCH /v1/channels/{id} (editor). Edits channel identity as staff or a current channel manager.
+// PatchChannel is PATCH /v1/channels/{id} (editor). Edits channel identity as staff or a current channel manager. At most 100 names.
 func (c *Client) PatchChannel(ctx context.Context, id string, body channels.Update) (channels.Channel, error) {
 	var out channels.Channel
 	err := c.call(ctx, http.MethodPatch, expand("/v1/channels/{id}", "{id}", url.PathEscape(id)), nil, body, &out)
@@ -2288,7 +2288,7 @@ func (c *Client) GetChannelEntities(ctx context.Context, id string, q GetChannel
 	return out, err
 }
 
-// PutChannelEntities is PUT /v1/channels/{id}/entities (editor). Replaces channel metadata with the given entity IDs, as a channel manager.
+// PutChannelEntities is PUT /v1/channels/{id}/entities (editor). Replaces channel metadata with the given entity IDs, as a channel manager. At most 100 entities per channel.
 func (c *Client) PutChannelEntities(ctx context.Context, id string, body []string) error {
 	return c.call(ctx, http.MethodPut, expand("/v1/channels/{id}/entities", "{id}", url.PathEscape(id)), nil, body, nil)
 }

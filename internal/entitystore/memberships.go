@@ -248,6 +248,9 @@ func contentIDsOf(rows []memberRow) []string {
 // AddMemberships adds memberships, or updates the position and state
 // of existing ones (same entity, content, version and role).
 func (s *Store) AddMemberships(ctx context.Context, ms []entities.Membership) error {
+	if len(ms) > maxMemberships {
+		return fmt.Errorf("%w: memberships: at most %d per request", entities.ErrInvalid, maxMemberships)
+	}
 	if len(ms) == 0 {
 		return nil
 	}
@@ -269,6 +272,9 @@ func (s *Store) AddMemberships(ctx context.Context, ms []entities.Membership) er
 // RemoveMemberships deletes memberships matched by entity, content, version
 // and role; unknown ones are ignored.
 func (s *Store) RemoveMemberships(ctx context.Context, ms []entities.Membership) error {
+	if len(ms) > maxMemberships {
+		return fmt.Errorf("%w: memberships: at most %d per request", entities.ErrInvalid, maxMemberships)
+	}
 	if len(ms) == 0 {
 		return nil
 	}
@@ -312,6 +318,14 @@ func (s *Store) RemoveMemberships(ctx context.Context, ms []entities.Membership)
 // memberships in the entity kinds the set names; memberships in other kinds
 // are untouched. Positions omitted for existing memberships are kept.
 func (s *Store) SetContentEntities(ctx context.Context, sets []entities.ContentEntities) error {
+	for _, set := range sets {
+		if len(set.Create) > maxLinkedNames {
+			return fmt.Errorf("%w: create: at most %d names per request", entities.ErrInvalid, maxLinkedNames)
+		}
+		if len(set.Memberships) > maxMemberships {
+			return fmt.Errorf("%w: memberships: at most %d per request", entities.ErrInvalid, maxMemberships)
+		}
+	}
 	if len(sets) == 0 {
 		return nil
 	}
@@ -663,6 +677,11 @@ func (s *Store) versionMembers(ctx context.Context, q Querier, ms []entities.Mem
 }
 
 func (s *Store) Reorder(ctx context.Context, orders []entities.Order) error {
+	for _, o := range orders {
+		if len(o.Members) > maxMemberships {
+			return fmt.Errorf("%w: members: at most %d per order", entities.ErrInvalid, maxMemberships)
+		}
+	}
 	if len(orders) == 0 {
 		return nil
 	}

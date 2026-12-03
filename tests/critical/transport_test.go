@@ -23,6 +23,7 @@ import (
 	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/channels"
 	"github.com/open-rails/contentkit/content"
+	"github.com/open-rails/contentkit/contentref"
 	"github.com/open-rails/contentkit/entities"
 	"github.com/open-rails/contentkit/kinds"
 	"github.com/open-rails/contentkit/media"
@@ -362,8 +363,12 @@ func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f
 
 func TestCatalogInputLimits(t *testing.T) {
 	w := newWorld(t, func(cfg *ck.Config) {
+		cfg.Content.EntityKinds["tag"] = kinds.EntityKind{Route: "tags", Creatable: true}
+		cfg.Content.EntityKinds["series"] = kinds.EntityKind{Route: "series", Ordered: true}
+		cfg.Content.Channels.Entities = []string{"tag"}
 		k := cfg.Content.Kinds["gallery"]
 		k.Attributes = map[string]kinds.Attribute{"note": {Type: "string"}}
+		k.Entities = []string{"tag", "series"}
 		cfg.Content.Kinds["gallery"] = k
 	})
 	a := w.apps[0]
@@ -392,7 +397,8 @@ func TestCatalogInputLimits(t *testing.T) {
 		tx, err := w.pool.Begin(t.Context())
 		must(t, err)
 		defer tx.Rollback(context.Background())
-		tables := []string{"content_items", "content_versions", "content_creators", "content_version_text", "content_segments"}
+		tables := []string{"content_items", "content_versions", "content_creators", "content_version_text", "content_segments",
+			"content_entities", "content_entity_names", "content_entity_text", "content_memberships", "content_channel_entities"}
 		for i, table := range tables {
 			tables[i] = pgx.Identifier{w.schema, table}.Sanitize()
 		}
@@ -484,6 +490,126 @@ func TestCatalogInputLimits(t *testing.T) {
 			_, err := admin.PutVersionSegments(ctx, item.Versions[0].ID, catalog.SegmentsInput{Segments: segments})
 			return err
 		})
+	})
+	names := func(n int) []entities.Name {
+		out := []entities.Name{{Language: "en", Kind: entities.NameCanonical, Name: "Limited"}}
+		for i := 1; i < n; i++ {
+			out = append(out, entities.Name{Language: "en", Kind: entities.NameAlias, Name: fmt.Sprintf("Alias %d", i)})
+		}
+		return out
+	}
+	tags := func(prefix string, n int) []entities.EntityInput {
+		out := make([]entities.EntityInput, n)
+		for i := range out {
+			out[i] = entities.EntityInput{Kind: "tag", Slug: fmt.Sprintf("%s-%d", prefix, i), Names: []entities.Name{{Language: "en", Kind: entities.NameCanonical, Name: fmt.Sprintf("%s %d", prefix, i)}}}
+		}
+		return out
+	}
+	memberships := func(n int) []entities.Membership {
+		out := make([]entities.Membership, n)
+		for i := range out {
+			out[i] = entities.Membership{EntityID: entities.EntityID(contentref.NewID())}
+		}
+		return out
+	}
+	t.Run("names_at_most_100_per_entity", func(t *testing.T) {
+		refused(t, "names", func(ctx context.Context) error {
+			_, err := admin.PostEntities(ctx, []entities.EntityInput{{Kind: "tag", Slug: "too-many-names", Names: names(101)}})
+			return err
+		})
+		made, err := admin.PostEntities(t.Context(), []entities.EntityInput{{Kind: "tag", Slug: "most-names", Names: names(100)}})
+		must(t, err)
+		id := string(made[0].ID)
+		refused(t, "names", func(ctx context.Context) error {
+			_, err := admin.PutEntityNames(ctx, id, names(101))
+			return err
+		})
+		refused(t, "names", func(ctx context.Context) error {
+			_, err := admin.PostEntityNames(ctx, id, names(101))
+			return err
+		})
+		refused(t, "names", func(ctx context.Context) error {
+			_, err := admin.PatchEntity(ctx, id, entities.EntityUpdate{Names: names(101)})
+			return err
+		})
+	})
+	t.Run("entities_at_most_100_per_create", func(t *testing.T) {
+		refused(t, "entities", func(ctx context.Context) error {
+			_, err := admin.PostEntities(ctx, tags("over", 101))
+			return err
+		})
+		made, err := admin.PostEntities(t.Context(), tags("full", 100))
+		must(t, err)
+		if len(made) != 100 {
+			t.Fatalf("got %d entities; want 100", len(made))
+		}
+	})
+	t.Run("created_names_at_most_50_per_request", func(t *testing.T) {
+		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "gallery", Versions: versions(1)})
+		must(t, err)
+		create := func(n int) []entities.NewEntity {
+			out := make([]entities.NewEntity, n)
+			for i := range out {
+				out[i] = entities.NewEntity{Kind: "tag", Name: fmt.Sprintf("Linked %d", i)}
+			}
+			return out
+		}
+		refused(t, "create", func(ctx context.Context) error {
+			_, err := admin.PutContentEntities(ctx, item.ID, entities.ContentEntities{Memberships: []entities.Membership{}, Create: create(51)}, ck.PutContentEntitiesQuery{})
+			return err
+		})
+		linked, err := admin.PutContentEntities(t.Context(), item.ID, entities.ContentEntities{Memberships: []entities.Membership{}, Create: create(50)}, ck.PutContentEntitiesQuery{})
+		must(t, err)
+		if len(linked.Memberships) != 50 {
+			t.Fatalf("got %d memberships; want 50", len(linked.Memberships))
+		}
+	})
+	t.Run("memberships_at_most_1000_per_request", func(t *testing.T) {
+		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "gallery", Versions: versions(1)})
+		must(t, err)
+		made, err := admin.PostEntities(t.Context(), []entities.EntityInput{{Kind: "series", Slug: "limited", Names: names(1)}})
+		must(t, err)
+		series := string(made[0].ID)
+		refused(t, "memberships", func(ctx context.Context) error {
+			_, err := admin.PutContentEntities(ctx, item.ID, entities.ContentEntities{Memberships: memberships(1001)}, ck.PutContentEntitiesQuery{})
+			return err
+		})
+		members := make([]entities.Membership, 1001)
+		refs := make([]entities.MemberRef, 1001)
+		for i := range members {
+			members[i] = entities.Membership{ContentID: contentref.NewID()}
+			refs[i] = entities.MemberRef{ContentID: members[i].ContentID}
+		}
+		refused(t, "memberships", func(ctx context.Context) error {
+			_, err := admin.PostEntityMembers(ctx, series, members)
+			return err
+		})
+		refused(t, "memberships", func(ctx context.Context) error {
+			_, err := admin.DeleteEntityMembers(ctx, series, members)
+			return err
+		})
+		refused(t, "members", func(ctx context.Context) error {
+			_, err := admin.PutEntityMembersOrder(ctx, series, entities.Order{Members: refs})
+			return err
+		})
+	})
+	t.Run("channel_entities_at_most_100", func(t *testing.T) {
+		owner := authtest.NewUser(t, a.tenant)
+		owner.TOTP = authtest.EnrollTOTP(t, a.tenant, owner)
+		authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(owner.ID), w.contributor)
+		client := a.client(authtest.SignIn(t, a.tenant, owner).AccessToken)
+		channel, err := client.PostChannels(t.Context(), channels.Input{Slug: "limited", Names: names(1)})
+		must(t, err)
+		made, err := admin.PostEntities(t.Context(), tags("described", 100))
+		must(t, err)
+		ids := make([]string, 0, 101)
+		for _, e := range made {
+			ids = append(ids, string(e.ID))
+		}
+		refused(t, "", func(ctx context.Context) error {
+			return client.PutChannelEntities(ctx, channel.ID, append(ids, contentref.NewID()))
+		})
+		must(t, client.PutChannelEntities(t.Context(), channel.ID, ids))
 	})
 }
 
