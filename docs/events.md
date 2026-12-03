@@ -49,7 +49,8 @@ the same while using a cursor; a filtered page advances over excluded events.
 Omitting `after` starts at the oldest retained event. Filters are sorted and
 deduplicated; unknown future types are valid. The limit defaults to 100 and
 cannot exceed 500; at most 100 type filters are accepted. HTTP clients send
-each as a repeated `type` parameter.
+each as a repeated `type` parameter; the removed `types` parameter is refused
+(400 `invalid_request`).
 
 The default retention is fourteen days. Applications can set `event_retention`
 (a Go duration, for example `720h`). Reads exclude expired records even before
