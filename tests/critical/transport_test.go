@@ -481,3 +481,46 @@ func TestCatalogInputLimits(t *testing.T) {
 		})
 	})
 }
+
+func TestCatalogBadInputIsNotAServerError(t *testing.T) {
+	w := newWorld(t)
+	a := w.apps[0]
+	base := a.server.URL + "/content"
+	secret := staffKey(t, w, a)
+	item, err := a.engine.Client().PostContents(t.Context(), catalog.ContentInput{Kind: "gallery", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Boundary"}}}}})
+	must(t, err)
+	version := item.Versions[0].ID
+	for _, c := range []struct {
+		name, method, path string
+		staff              bool
+		body               string
+		status             int
+		code               string
+	}{
+		{"anonymous_nul_content_id", http.MethodGet, "/contents/%00", false, "", http.StatusNotFound, "not_found"},
+		{"anonymous_invalid_utf8_content_id", http.MethodGet, "/contents/%FF", false, "", http.StatusNotFound, "not_found"},
+		{"nul_content_id_on_edit", http.MethodPatch, "/contents/%00zz", true, `{}`, http.StatusNotFound, "not_found"},
+		{"nul_version_id_on_edit", http.MethodPatch, "/versions/%00", true, `{}`, http.StatusNotFound, "not_found"},
+		{"nul_manage_text", http.MethodGet, "/manage?q=%00", true, "", http.StatusBadRequest, "invalid_request"},
+		{"invalid_utf8_manage_channel", http.MethodGet, "/manage?channel_id=%FF", true, "", http.StatusBadRequest, "invalid_request"},
+		{"nul_manage_channel", http.MethodGet, "/manage?channel_id=%00", true, "", http.StatusBadRequest, "invalid_request"},
+		{"nul_manage_count_text", http.MethodGet, "/manage/gallery/count?q=%00", true, "", http.StatusBadRequest, "invalid_request"},
+		{"nul_title", http.MethodPost, "/contents", true, `{"kind":"gallery","versions":[{"languages":["en"],"text":{"en":{"title":"a\u0000b"}}}]}`, http.StatusBadRequest, "invalid_request"},
+		{"nul_creator", http.MethodPost, "/contents", true, `{"kind":"gallery","creators":[{"user_id":"a\u0000b","role":"author"}]}`, http.StatusBadRequest, "invalid_request"},
+		{"nul_label", http.MethodPatch, "/versions/" + version, true, `{"label":"a\u0000b"}`, http.StatusBadRequest, "invalid_request"},
+		{"ordinal_above_int32", http.MethodPatch, "/versions/" + version, true, `{"ordinal":2147483648}`, http.StatusBadRequest, "invalid_request"},
+		{"ordinal_below_int32", http.MethodPatch, "/versions/" + version, true, `{"ordinal":-2147483649}`, http.StatusBadRequest, "invalid_request"},
+		{"ordinal_at_int32_max", http.MethodPatch, "/versions/" + version, true, `{"ordinal":2147483647}`, http.StatusOK, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			header := http.Header{"Content-Type": {"application/json"}}
+			if c.staff {
+				header.Set("Authorization", "Bearer "+secret)
+			}
+			status, code, _ := answer(t, c.method, base+"/v1"+c.path, header, []byte(c.body))
+			if status != c.status || status >= 400 && code != c.code {
+				t.Fatalf("got %d %q; want %d %q", status, code, c.status, c.code)
+			}
+		})
+	}
+}

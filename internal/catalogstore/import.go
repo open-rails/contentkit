@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -666,8 +667,14 @@ func (s *Store) checkImportVersion(ctx context.Context, kind string, parentDelet
 	if v.Traits, err = s.checkTraits(k, kind, v.Traits); err != nil {
 		return err
 	}
+	if !textValue(v.Label) {
+		return invalid("label must be valid UTF-8 without NUL")
+	}
 	if v.Label = strings.TrimSpace(v.Label); utf8.RuneCountInString(v.Label) > maxLabel {
 		return invalid("label too long")
+	}
+	if v.Ordinal != nil && (*v.Ordinal < math.MinInt32 || *v.Ordinal > math.MaxInt32) {
+		return invalid("ordinal must be between %d and %d", math.MinInt32, math.MaxInt32)
 	}
 	if v.Access != nil {
 		r, err := s.checkRule(*v.Access)

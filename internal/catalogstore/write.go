@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -927,6 +928,9 @@ func (s *Store) versionRow(k kinds.Kind, kind string, v catalog.VersionInput, cu
 		}
 	}
 	if v.Label != nil {
+		if !textValue(*v.Label) {
+			return r, invalid("label must be valid UTF-8 without NUL")
+		}
 		if r.label = strings.TrimSpace(*v.Label); len([]rune(r.label)) > maxLabel {
 			return r, invalid("label too long")
 		}
@@ -971,6 +975,9 @@ func (s *Store) versionRow(k kinds.Kind, kind string, v catalog.VersionInput, cu
 		r.attributes, _ = json.Marshal(a)
 	}
 	if v.Ordinal != nil {
+		if *v.Ordinal < math.MinInt32 || *v.Ordinal > math.MaxInt32 {
+			return r, invalid("ordinal must be between %d and %d", math.MinInt32, math.MaxInt32)
+		}
 		r.ordinal = v.Ordinal
 	}
 	switch {

@@ -139,7 +139,19 @@ var routes = []httpapi.Route[*Store]{
 // prefix stripped.
 func (s *Store) Handler() http.Handler {
 	mux := http.NewServeMux()
-	httpapi.Mount(mux, s.guard.Guard, s, routes)
+	httpapi.Mount(mux, func(spec httpapi.Spec, next http.Handler) http.Handler {
+		if strings.HasPrefix(spec.Path, "/contents/{id}") || strings.HasPrefix(spec.Path, "/versions/{id}") {
+			handler := next
+			next = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if contentref.ValidateID(r.PathValue("id")) != nil {
+					writeErr(w, ErrNotFound)
+					return
+				}
+				handler.ServeHTTP(w, r)
+			})
+		}
+		return s.guard.Guard(spec, next)
+	}, s, routes)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		start := time.Now()
@@ -694,6 +706,12 @@ func (s *Store) Manage(ctx context.Context, actor access.Actor, q catalog.Manage
 
 // manageSelection keeps listing and counting on the same authorization and filters.
 func (s *Store) manageSelection(ctx context.Context, actor access.Actor, q catalog.ManageQuery) (string, []any, error) {
+	if !textValue(q.Text) {
+		return "", nil, invalid("q must be valid UTF-8 without NUL")
+	}
+	if !textValue(q.Channel) {
+		return "", nil, invalid("channel_id must be valid UTF-8 without NUL")
+	}
 	rights, err := s.staffRights(ctx, actor)
 	if err != nil {
 		return "", nil, err

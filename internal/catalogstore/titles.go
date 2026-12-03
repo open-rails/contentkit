@@ -11,6 +11,9 @@ import (
 )
 
 func cleanOriginalTitle(title, sourceLanguage string) (string, string, error) {
+	if !textValue(title) {
+		return "", "", invalid("original title must be valid UTF-8 without NUL")
+	}
 	title, sourceLanguage = strings.TrimSpace(title), strings.TrimSpace(sourceLanguage)
 	if utf8.RuneCountInString(title) > maxTitle {
 		return "", "", invalid("original title exceeds %d characters", maxTitle)
