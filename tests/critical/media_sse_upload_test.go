@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -105,7 +104,7 @@ func TestMediaSSEUpload(t *testing.T) {
 			out.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		short, err := mediaShortCredential(r.Context(), m.world, token, 5*time.Second)
+		short, err := m.world.resign(r.Context(), token, func(c map[string]any) { c["exp"] = time.Now().Add(5 * time.Second).Unix() })
 		if err != nil {
 			http.Error(out, "sign test credential", http.StatusInternalServerError)
 			return
@@ -312,7 +311,7 @@ func TestMediaSSEUpload(t *testing.T) {
 		}
 	})
 	t.Run("SSE_protocol_expired_credential_ends_an_open_stream", func(t *testing.T) {
-		short, err := mediaShortCredential(t.Context(), m.world, token, 5*time.Second)
+		short, err := m.world.resign(t.Context(), token, func(c map[string]any) { c["exp"] = time.Now().Add(5 * time.Second).Unix() })
 		must(t, err)
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		defer cancel()
@@ -409,32 +408,4 @@ func mediaSSEArchive(t *testing.T) []byte {
 	}
 	must(t, archive.Close())
 	return body.Bytes()
-}
-
-// This is an actual token for the same real session, signed by the fixture's
-// registered AuthKit key. Only its bounded expiry changes.
-func mediaShortCredential(ctx context.Context, world *world, token string, ttl time.Duration) (string, error) {
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 {
-		return "", errors.New("fixture access token is not a JWT")
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return "", err
-	}
-	var claims map[string]any
-	if err = json.Unmarshal(payload, &claims); err != nil {
-		return "", err
-	}
-	claims["exp"] = time.Now().Add(ttl).Unix()
-	payload, err = json.Marshal(claims)
-	if err != nil {
-		return "", err
-	}
-	unsigned := parts[0] + "." + base64.RawURLEncoding.EncodeToString(payload)
-	signature, err := world.signer.Sign(ctx, []byte(unsigned))
-	if err != nil {
-		return "", err
-	}
-	return unsigned + "." + base64.RawURLEncoding.EncodeToString(signature), nil
 }

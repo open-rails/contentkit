@@ -1,27 +1,17 @@
 module github.com/open-rails/contentkit/server
 
-go 1.26.10
-
-toolchain go1.26.11
+go 1.27.4
 
 require (
 	github.com/goccy/go-yaml v1.19.2
 	github.com/jackc/pgx/v5 v5.11.0
-	github.com/open-rails/authkit v1.63.0
+	github.com/open-rails/authkit v1.64.1-0.20261203091722-1b871004d565
 	github.com/open-rails/contentkit v0.135.0
+	github.com/open-rails/contentkit/adapters/authkit v0.14.0
 	github.com/open-rails/contentkit/adapters/openrails v0.11.0
-	github.com/open-rails/helpers v1.23.1
-	github.com/open-rails/openrails v0.287.1-0.20261203051302-9657e3636b71
+	github.com/open-rails/helpers v1.23.2-0.20261203065523-f4e606decad4
+	github.com/open-rails/openrails v0.287.1-0.20261203092026-df8dd5d68662
 	github.com/redis/go-redis/v9 v9.23.0
-)
-
-require (
-	github.com/google/uuid v1.6.0 // indirect
-	github.com/open-rails/user-intelligence v0.4.1-0.20261202195647-81e11f4e16c6 // indirect
-	github.com/oschwald/geoip2-golang v1.13.0 // indirect
-	github.com/oschwald/maxminddb-golang v1.13.0 // indirect
-	github.com/riverqueue/river v0.49.0 // indirect
-	go.opentelemetry.io/otel/log v1.47.0 // indirect
 )
 
 require (
@@ -66,6 +56,7 @@ require (
 	github.com/goccy/go-json v0.10.6 // indirect
 	github.com/golang-jwt/jwt/v5 v5.3.1 // indirect
 	github.com/google/go-tpm v0.9.8 // indirect
+	github.com/google/uuid v1.6.0 // indirect
 	github.com/gorilla/securecookie v1.1.2 // indirect
 	github.com/hashicorp/errwrap v1.1.0 // indirect
 	github.com/hashicorp/go-cleanhttp v0.5.2 // indirect
@@ -101,11 +92,14 @@ require (
 	github.com/muhlemmer/gu v0.3.1 // indirect
 	github.com/nyaruka/phonenumbers v1.8.1 // indirect
 	github.com/oasisprotocol/curve25519-voi v0.0.0-20251114093237-2ab5a27a1729 // indirect
-	github.com/open-rails/contentkit/adapters/authkit v0.14.0
 	github.com/open-rails/migratekit v1.13.0 // indirect
+	github.com/open-rails/user-intelligence v0.4.1-0.20261203050502-7d5d87fa1d7e // indirect
+	github.com/oschwald/geoip2-golang v1.13.0 // indirect
+	github.com/oschwald/maxminddb-golang v1.13.0 // indirect
 	github.com/paulmach/orb v0.14.0 // indirect
 	github.com/philhofer/fwd v1.2.0 // indirect
 	github.com/pierrec/lz4/v4 v4.1.33 // indirect
+	github.com/riverqueue/river v0.49.0 // indirect
 	github.com/riverqueue/river/riverdriver v0.49.0 // indirect
 	github.com/riverqueue/river/riverdriver/riverpgxv5 v0.49.0 // indirect
 	github.com/riverqueue/river/rivershared v0.49.0 // indirect
@@ -126,6 +120,7 @@ require (
 	go.mongodb.org/mongo-driver/v2 v2.5.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/otel v1.47.0 // indirect
+	go.opentelemetry.io/otel/log v1.47.0 // indirect
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.uber.org/atomic v1.12.0 // indirect

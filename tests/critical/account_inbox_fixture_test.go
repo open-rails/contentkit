@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -93,6 +94,33 @@ func tokenClaims(t testing.TB, token string) sessionClaims {
 		t.Fatal("fixture access token names no account session")
 	}
 	return claims
+}
+
+// resign is a real session's token with change applied to its claims,
+// signed by the issuer's own key.
+func (w *world) resign(ctx context.Context, token string, change func(map[string]any)) (string, error) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return "", errors.New("fixture access token is not a JWT")
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return "", err
+	}
+	var claims map[string]any
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return "", err
+	}
+	change(claims)
+	if payload, err = json.Marshal(claims); err != nil {
+		return "", err
+	}
+	input := parts[0] + "." + base64.RawURLEncoding.EncodeToString(payload)
+	signature, err := w.signer.Sign(ctx, []byte(input))
+	if err != nil {
+		return "", err
+	}
+	return input + "." + base64.RawURLEncoding.EncodeToString(signature), nil
 }
 
 func (c *accountInboxClient) call(ctx context.Context, method, path string, out any) error {
