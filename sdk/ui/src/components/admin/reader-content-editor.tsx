@@ -32,6 +32,7 @@ import { EntityChips } from "../entities/entity-chips.js";
 import { labelOf } from "../entities/parts.js";
 import { ImageCropDialog } from "../image-crop-dialog.js";
 import { MediaFolderEditor } from "../media-folder-editor.js";
+import { useRevisionBase } from "../../react/revision-base.js";
 import { useDraft } from "../../react/use-draft.js";
 import { RuleFields, cleanRule, complete, VersionEditor, VersionStatus, SegmentsEditor, AddVersion, versionLabel, defaultAccessRule } from "../content/editors.js";
 import { contentAccess, saveContentAccess, selectedEdition } from "../../client/edition-access.js";
@@ -154,6 +155,9 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
   const sharedKinds = useMemo(() => entityKinds.filter((kind) => allowsEntityScope(model.entity_kinds[kind], "content")), [entityKinds, model.entity_kinds]);
   const versionKinds = useMemo(() => entityKinds.filter((kind) => allowsEntityScope(model.entity_kinds[kind], "version")), [entityKinds, model.entity_kinds]);
   const texts = useDraft(useMemo(() => Object.fromEntries(languageKey.split("|").map((l) => [l, editableText(version, l)])), [version, languageKey]));
+  // A text save sends the edition revision its edits were made against (409
+  // once another editor changed it); a setting this page saves now moves it.
+  const textBase = useRevisionBase(client, version ? { kind: "version", id: version.id } : undefined, version?.revision, texts.dirty.length > 0);
   const editionLanguage = stagedLanguage && stagedLanguage.version === version?.id ? stagedLanguage.language : version?.languages[0] ?? language;
   const versionID = version?.id;
   const onVersionLanguagesChange = useCallback((languages: readonly string[]) => {
@@ -249,7 +253,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
       });
     return creating.current;
   };
-  const ref = useMemo(() => (item && version ? { kind: p.kind, id: item.id, version: version.id } : null), [p.kind, item, version]);
+  const ref = useMemo(() => (item && version ? { kind: p.kind, id: version.id } : null), [p.kind, item, version]);
   const cover = useAction("content.save", p.onError);
   const addVersion = useAction("content.save", p.onError);
   const actions = useAction("content.save", p.onError);
@@ -270,11 +274,11 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
     setAddingVersion(false);
     showVersion(v);
   };
-  const notices = usePageNotices(item?.id, version?.id, { client });
+  const notices = usePageNotices(version?.id, { client });
   const reloadNotices = notices.reload;
   // A ZIP's pages appear after its commit. Media updates alone do not
   // refresh the notices when extraction changes the manifest.
-  const mediaKey = ref && folder.read.read ? JSON.stringify([ref.id, ref.version,
+  const mediaKey = ref && folder.read.read ? JSON.stringify([ref.id,
     files.filter((file) => file.upload).map((file) => [file.path, file.size, file.staged, file.pending, file.failed]),
   ]) : null;
   useEffect(() => {
@@ -373,16 +377,17 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
         const targetVersion = version ? content.versions.find((v) => v.id === version.id) : content.versions[0];
         if (!targetVersion) throw new ValidationError(t("readerEditor.versionMissing"));
         if (changedText.length || changedDetails.includes("originalTitle")) {
-          const fresh = await client.contents.version(content.id, targetVersion.id, state.editionLanguage);
+          const fresh = await client.contents.version(targetVersion.id, state.editionLanguage);
           const merged = { ...fresh.text };
           for (const key of changedText) {
             const l = String(key), next = snapshotTexts[l];
             if (!next?.title.trim()) throw new ValidationError(t("contentManager.titleRequired"));
             merged[l] = textOf(next);
           }
-          await client.contents.updateVersion(content.id, targetVersion.id, {
+          await client.contents.updateVersion(targetVersion.id, {
             ...(changedText.length ? { text: merged } : {}),
             ...(changedDetails.includes("originalTitle") ? { original_title: snapshotDetails.originalTitle } : {}),
+            revision: version?.id === targetVersion.id ? textBase.current : targetVersion.revision,
           });
           if (!current()) return;
         }
@@ -415,7 +420,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
         if (state.versionAssociations.dirty.length) {
           const targetVersion = version ? content.versions.find((v) => v.id === version.id) : content.versions[0];
           if (!targetVersion) throw new ValidationError(t("readerEditor.versionMissing"));
-          const saved = await client.entities.setOfVersion(content.id, targetVersion.id, { kinds: [...versionKinds], memberships: snapshotVersionAssociations, create: snapshotVersionCreate.filter((c) => !waiting(c)) }, language);
+          const saved = await client.entities.setOfVersion(targetVersion.id, { kinds: [...versionKinds], memberships: snapshotVersionAssociations, create: snapshotVersionCreate.filter((c) => !waiting(c)) }, language);
           remember(saved);
           cleanAssociations = settleVersionAssociations({
             memberships: saved.memberships.filter((a) => a.version_id === targetVersion.id && versionKinds.includes(saved.entities.find((g) => g.id === a.group_id)?.kind ?? "")),
@@ -452,11 +457,11 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
         const fresh = sourceFolderRef.current;
         if (!ref || fresh.busy || fresh.error || fresh.queue.items.some((q) => q.status === "failed"))
           throw new ValidationError(t("readerEditor.filesNotReady"));
-        const edition = version ? await client.contents.version(content.id, version.id, language) : null;
+        const edition = version ? await client.contents.version(version.id, language) : null;
         if (!edition) throw new ValidationError(t("readerEditor.versionMissing"));
         // The same action also retries an unfinished publication of an
         // already-live edition; it never withdraws its active reader snapshot.
-        await client.contents.updateVersion(content.id, edition.id, { state: "published" });
+        await client.contents.updateVersion(edition.id, { state: "published" });
         if (!current()) return;
         const settlePublication = publication.checkpoint();
         if (!content.live) {
@@ -482,19 +487,19 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
     const content = await ensure(file.name);
     const v = version ? content.versions.find((v) => v.id === version.id) : content.versions[0];
     if (!v || !current()) return;
-    const target = { kind: p.kind, id: content.id, version: v.id };
+    const target = { kind: p.kind, id: v.id };
     const up = await client.media.uploadNamed(target, file, { path: await client.media.presetPath(p.kind, "cover", file) });
-    if (current()) await client.contents.setCover(content.id, v.id, up.name);
+    if (current()) await client.contents.setCover(v.id, up.name);
   };
   // The thumbnail is the version's cover: a copy of the chosen page, then cropped.
   // Cover uploads are server-named, so the copy takes a fresh i-{uuid} name.
   const setThumbnail = async (file: FileInfo) => {
-    if (!ref || !item || !version) return;
+    if (!ref || !version) return;
     const ext = /\.[^./]+$/.exec(file.path)?.[0] ?? "";
     const path = await client.media.presetPath(p.kind, "cover", new File([], `i-${uuidv4()}${ext}`, { type: file.type }));
-    await client.media.commit(ref, [{ op: "copy", from: { id: item.id, version: version.id, path: file.path }, to: path }]);
+    await client.media.commit(ref, [{ op: "copy", from: { id: version.id, path: file.path }, to: path }]);
     if (!current()) return;
-    await client.contents.setCover(item.id, version.id, stem(path).split("/").at(-1)!);
+    await client.contents.setCover(version.id, stem(path).split("/").at(-1)!);
     if (current()) editThumbnail(path);
   };
   const { confirm, dialog } = useConfirm();
@@ -695,7 +700,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
                   {mediaFailed ? t("readerEditor.filesFailed") : filesPending ? t("readerEditor.processing") : t("readerEditor.addPages")}
                 </p>
               )}
-              {item && version && <PageNotices content={item.id} version={version.id} client={client} onError={p.onError} />}
+              {item && version && <PageNotices version={version.id} client={client} onError={p.onError} />}
             </Panel>
             {item && version && spec.segments && (
               <Panel title={t("contentEditor.segments")}>
@@ -704,10 +709,10 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
             )}
             {item && version && uploadRules(folder.read.read).some(isAudioRule) && (
               <Panel title={t("readerManifest.title")}>
-                <ReaderManifestEditor key={`${version.id}:${draftGeneration}`} kind={item.kind} content={item.id} version={version.id} client={client} onError={p.onError} heading={false} />
+                <ReaderManifestEditor key={`${version.id}:${draftGeneration}`} kind={item.kind} version={version.id} client={client} onError={p.onError} heading={false} />
               </Panel>
             )}
-            {item && version && spec.versions.traits?.includes("manhwa_style") && (
+            {item && version && !!p.layoutTrait && spec.versions.traits?.includes(p.layoutTrait) && (
               <details className="rounded-xl border border-border bg-muted/30 p-4" onToggle={(e) => setToolsExpanded(e.currentTarget.open)}>
                 <summary className="cursor-pointer font-medium">{t("readerEditor.readerTools")}</summary>
                 <div hidden={!toolsExpanded} className="mt-4 grid gap-4">
@@ -724,7 +729,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
             </Panel>
             {item && version && (
               <Panel title={t("readerEditor.versionDetails")}>
-                <VersionEditor key={`${version.id}:${draftGeneration}`} content={item} version={version} client={client} labels={p.labels} onError={p.onError} media={false} chapters={false} showTraits={false} actionsTarget={versionActionsTarget} readerToolsTarget={versionReaderTarget} restoreTarget={versionRestoreTarget} onRestored={() => { history.clear(); ed.reload(); }}
+                <VersionEditor key={`${version.id}:${draftGeneration}`} content={item} version={version} client={client} labels={p.labels} onError={p.onError} media={false} chapters={false} showTraits={false} actionsTarget={versionActionsTarget} readerToolsTarget={versionReaderTarget} layoutTrait={p.layoutTrait} restoreTarget={versionRestoreTarget} onRestored={() => { history.clear(); ed.reload(); }}
                   scheduleTarget={versionScheduleTarget} onScheduleChange={setVersionSchedule} onLanguagesChange={onVersionLanguagesChange} scheduleDisabled={saving}
                   beforeDelete={async () => {
                     if (!current()) return false;
@@ -798,7 +803,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
                 {version?.state === "published" && item?.state === "published" && (
                   <Button variant="outline" disabled={actions.pending} onClick={() => void actions.run(async () => {
                     if (!(await confirm({ title: t("contentManager.unpublish"), description: t(versions.some((v) => v.id !== version.id && v.state === "published") ? (unsaved ? "readerEditor.discardBeforeUnpublish" : "readerEditor.confirmUnpublish") : (unsaved ? "readerEditor.discardBeforeUnpublishLast" : "readerEditor.confirmUnpublishLast")), confirm: t("contentManager.unpublish") }))) return false;
-                    await client.contents.updateVersion(item!.id, version.id, { state: "draft" });
+                    await client.contents.updateVersion(version.id, { state: "draft" });
                     if (current()) { discardLocalEdits(); ed.reload(); }
                     return true;
                   })}>

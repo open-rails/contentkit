@@ -125,7 +125,7 @@ func galleryManifestKey(t *testing.T, a *application, ref media.RefBody) string 
 	must(t, err)
 	reg, err := mediastore.NewRegistry(config, mediastore.Hooks{})
 	must(t, err)
-	cref, err := reg.VersionRef(ref.Kind, ref.ID, ref.Version)
+	cref, err := reg.Ref(ref.Kind, ref.ID)
 	must(t, err)
 	item, err := reg.Item(cref)
 	must(t, err)
@@ -174,20 +174,20 @@ func TestPurgeLeavesNoAccountID(t *testing.T) {
 	must(t, err)
 	awaitEditionPublication(t, a, client, item.ID, item.Versions[0].ID)
 	postComment(t, client, item.ID, "Swept discussion")
-	_, err = client.PostContentFavorite(ctx, item.ID, ck.PostContentFavoriteQuery{})
+	_, err = client.PostContentFavorite(ctx, item.ID)
 	must(t, err)
-	_, err = client.PostContentLike(ctx, item.ID, ck.PostContentLikeQuery{})
+	_, err = client.PostContentLike(ctx, item.ID)
 	must(t, err)
 	ref := galleryRef(t, client, "Swept gallery")
 	page := imageBytes(t)
-	_, err = client.IngestMedia(ctx, nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(page)},
+	_, err = client.IngestMedia(ctx, nil, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(page)},
 		{Path: "pages/two.png", Type: "image/png", Body: bytes.NewReader(page)}})
 	must(t, err)
-	awaitMediaReady(t, client, ref)
+	awaitMediaReady(t, client, ref.Media())
 	// The duplicate is removed automatically; the account restores it.
 	var removed string
 	waitForWithin(t, 45*time.Second, func() bool {
-		notices, err := client.GetContentVersionPageNotices(ctx, ref.ID, ref.Version)
+		notices, err := client.GetVersionPageNotices(ctx, ref.Version)
 		must(t, err)
 		for _, n := range notices.Notices {
 			if n.Kind == "removed" {
@@ -196,9 +196,9 @@ func TestPurgeLeavesNoAccountID(t *testing.T) {
 		}
 		return removed != ""
 	})
-	_, err = client.PostContentVersionPageNoticeRestore(ctx, ref.ID, ref.Version, removed)
+	_, err = client.PostVersionPageNoticeRestore(ctx, ref.Version, removed)
 	must(t, err)
-	manifestKey, restored := galleryManifest(t, a, storage.store, ref)
+	manifestKey, restored := galleryManifest(t, a, storage.store, ref.Media())
 	if !slices.ContainsFunc(restored.Files, func(f media.File) bool {
 		page, _ := f.Meta["page"].(map[string]any)
 		return page["mode"] == "include"
@@ -315,12 +315,12 @@ func TestUploadRacingErasureStoresNoAccountID(t *testing.T) {
 	authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(user.ID), w.contributor)
 	client := a.client(token)
 	ref := galleryRef(t, client, "Racing gallery")
-	op := stageFile(t, client, ref, "pages/one.png", imageBytes(t))
-	key := galleryManifestKey(t, a, ref)
+	op := stageFile(t, client, ref.Media(), "pages/one.png", imageBytes(t))
+	key := galleryManifestKey(t, a, ref.Media())
 	held.key.Store(&key)
 	committed := make(chan error, 1)
 	go func() {
-		_, err := client.PostMediaUploadCommit(ctx, media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{op}})
+		_, err := client.PostMediaUploadCommit(ctx, media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{op}})
 		committed <- err
 	}()
 	select {
@@ -341,7 +341,7 @@ func TestUploadRacingErasureStoresNoAccountID(t *testing.T) {
 	t.Run("CK-J24-S12_an_upload_racing_the_purge_stores_no_id", func(t *testing.T) {
 		// Landing after the scrub or refused on a retry, it stores no id.
 		if err == nil {
-			awaitMediaReady(t, a.engine.Client(), ref)
+			awaitMediaReady(t, a.engine.Client(), ref.Media())
 		} else {
 			requireError(t, err, 403, "forbidden")
 		}

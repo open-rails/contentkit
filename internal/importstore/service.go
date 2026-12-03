@@ -201,7 +201,7 @@ func (s *Service) runChunk(ctx context.Context, run *batchRun, sec section, from
 			run.res.Unmapped = append(run.res.Unmapped, importer.UnmappedDelete{Index: i, Entity: d.entity, ExternalID: external})
 			continue
 		}
-		if g, ok := in.(entities.ImportEntity); ok && r.entityMerged[string(g.ID)] != "" {
+		if r.mergedEntity(in) {
 			if run.res.Merged == nil {
 				run.res.Merged = map[string]int{}
 			}
@@ -543,8 +543,28 @@ func (r *resolver) own(entity, external, given string, createdAt *time.Time) (st
 	return id, nil
 }
 
-// ref is the id a reference names.
+// mergedEntity: in writes or deletes a merged entity, which stays as it is.
+func (r *resolver) mergedEntity(in any) bool {
+	switch v := in.(type) {
+	case entities.ImportEntity:
+		return r.entityMerged[string(v.ID)] != ""
+	case deletion:
+		return v.entity == importer.RecordEntity && r.entityMerged[v.id] != ""
+	}
+	return false
+}
+
+// ref is the id a reference names; a merged entity's is its survivor's.
 func (r *resolver) ref(entity string, ref importer.Ref) (string, error) {
+	id, err := r.mapped(entity, ref)
+	if err == nil && entity == importer.RecordEntity && r.entityMerged[id] != "" {
+		id = r.entityMerged[id]
+	}
+	return id, err
+}
+
+// mapped is the id a reference names, a merged entity's own.
+func (r *resolver) mapped(entity string, ref importer.Ref) (string, error) {
 	id := ref.ID
 	switch {
 	case ref.ID != "" && ref.ExternalID != "":
@@ -570,9 +590,6 @@ func (r *resolver) ref(entity string, ref importer.Ref) (string, error) {
 		}
 	default:
 		return "", fmt.Errorf("%w: a %s reference names an id or an external_id", errInvalid, entity)
-	}
-	if entity == importer.RecordEntity && r.entityMerged[id] != "" {
-		id = r.entityMerged[id]
 	}
 	return id, nil
 }

@@ -28,18 +28,18 @@ func TestVersionDeletionDerivesParent(t *testing.T) {
 		}
 		_, err = a.client("").GetVersion(t.Context(), item.Versions[0].ID, ck.GetVersionQuery{})
 		must(t, err)
-		must(t, admin.DeleteContentVersion(t.Context(), item.ID, item.Versions[0].ID))
+		must(t, admin.DeleteVersion(t.Context(), item.Versions[0].ID))
 		got, err := admin.GetContent(t.Context(), item.ID, ck.GetContentQuery{})
 		must(t, err)
 		if got.State == "deleted" {
 			t.Fatal("deleting one edition deleted its parent")
 		}
-		sibling, err := admin.GetContentVersion(t.Context(), item.ID, item.Versions[1].ID, ck.GetContentVersionQuery{})
+		sibling, err := getVersion(t.Context(), admin, item.Versions[1].ID)
 		must(t, err)
 		if sibling.State == "deleted" || sibling.ID != item.Versions[1].ID {
 			t.Fatal("sibling edition was deleted or replaced")
 		}
-		deleted, err := admin.GetContentVersion(t.Context(), item.ID, item.Versions[0].ID, ck.GetContentVersionQuery{})
+		deleted, err := getVersion(t.Context(), admin, item.Versions[0].ID)
 		must(t, err)
 		if deleted.State != "deleted" {
 			t.Fatal("requested edition was not actually soft-deleted")
@@ -54,7 +54,7 @@ func TestVersionDeletionDerivesParent(t *testing.T) {
 		if len(item.Versions) != 1 {
 			t.Fatal("hidden-version fixture is not one edition")
 		}
-		must(t, admin.DeleteContentVersion(t.Context(), item.ID, item.Versions[0].ID))
+		must(t, admin.DeleteVersion(t.Context(), item.Versions[0].ID))
 		_, err := a.client("").GetContent(t.Context(), item.ID, ck.GetContentQuery{})
 		requireError(t, err, 404, "not_found")
 		deleted, err := admin.GetManage(t.Context(), ck.GetManageQuery{State: "deleted", Ids: []string{item.ID}})
@@ -66,8 +66,8 @@ func TestVersionDeletionDerivesParent(t *testing.T) {
 	t.Run("CK-J08-S03_restore_version_recovers_only_derived_parent", func(t *testing.T) {
 		item := publishedArticle(t, a, "restore last edition")
 		version := item.Versions[0].ID
-		must(t, admin.DeleteContentVersion(t.Context(), item.ID, version))
-		_, err := admin.PatchContentVersion(t.Context(), item.ID, version, catalog.VersionInput{State: "published"})
+		must(t, admin.DeleteVersion(t.Context(), version))
+		_, err := admin.PatchVersion(t.Context(), version, catalog.VersionInput{State: "published"})
 		must(t, err)
 		awaitEditionPublication(t, a, admin, item.ID, version)
 		got, err := a.client("").GetContent(t.Context(), item.ID, ck.GetContentQuery{})
@@ -102,7 +102,7 @@ func TestVersionDeletionDerivesParent(t *testing.T) {
 			t.Fatalf("parent restore lost public content: %+v", visible)
 		}
 		derived := publishedArticle(t, a, "Last edition requires edition restore")
-		must(t, admin.DeleteContentVersion(t.Context(), derived.ID, derived.Versions[0].ID))
+		must(t, admin.DeleteVersion(t.Context(), derived.Versions[0].ID))
 		_, err = admin.PostContentRestore(t.Context(), derived.ID)
 		requireError(t, err, 409, "conflict")
 		_, err = a.client("").GetContent(t.Context(), derived.ID, ck.GetContentQuery{})

@@ -51,13 +51,13 @@ func TestDeletedEditionClosedUntilRestore(t *testing.T) {
 				Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Bought edition", Body: "Released text"}}}, {Languages: []string{"de"}, Text: map[string]catalog.VersionText{"en": {Title: "Bought edition", Body: "Released text"}}}},
 			})
 			must(t, err)
-			ref := media.RefBody{Kind: kind, ID: item.ID, Version: item.Versions[0].ID}
+			ref := versionRef{Kind: kind, ID: item.ID, Version: item.Versions[0].ID}
 			if kind == "gallery" {
-				_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{
+				_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{
 					{Path: "pages/01.png", Type: "image/png", Body: bytes.NewReader(chapterImage(t, 17))},
 				})
 				must(t, err)
-				awaitMediaReady(t, admin, ref)
+				awaitMediaReady(t, admin, ref.Media())
 			}
 			_, err = admin.PostContentPublish(t.Context(), item.ID, catalog.PublishInput{})
 			must(t, err)
@@ -80,8 +80,8 @@ func TestDeletedEditionClosedUntilRestore(t *testing.T) {
 				must(t, err)
 				return holder{a.client(credential), customer, key.String()}
 			}
-			exact := grant(access.VersionKey(a.cfg.Scope.AppID.String(), ref.ID, ref.Version))
-			parent := grant(access.ContentKey(a.cfg.Scope.AppID.String(), ref.ID))
+			exact := grant(access.VersionKey(a.cfg.Scope.AppID.String(), ref.Version))
+			parent := grant(access.ParseKey(access.ContentPrefix(a.cfg.Scope.AppID.String()) + ref.ID)) // names no version
 			status := func(address string) int {
 				t.Helper()
 				response, err := http.Get(address)
@@ -99,7 +99,7 @@ func TestDeletedEditionClosedUntilRestore(t *testing.T) {
 				if kind != "gallery" {
 					return ""
 				}
-				files, err := h.client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+				files, err := h.client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 				must(t, err)
 				if len(files.Files) != 1 || files.Files[0].Path != "reader/01.webp" || files.Files[0].URL == "" {
 					t.Fatalf("buyer lacks the released page: %+v", files)
@@ -110,7 +110,7 @@ func TestDeletedEditionClosedUntilRestore(t *testing.T) {
 				return files.Files[0].URL
 			}
 			page := read(exact)
-			must(t, admin.DeleteContentVersion(t.Context(), ref.ID, ref.Version))
+			must(t, admin.DeleteVersion(t.Context(), ref.Version))
 			closed := func() {
 				t.Helper()
 				for _, reader := range []*ck.Client{exact.client, parent.client, a.client("")} {
@@ -118,7 +118,7 @@ func TestDeletedEditionClosedUntilRestore(t *testing.T) {
 					requireError(t, err, 404, "not_found")
 				}
 				if kind == "gallery" {
-					_, err := exact.client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+					_, err := exact.client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 					requireError(t, err, 404, "not_found")
 					if code := status(page); code != http.StatusNotFound {
 						t.Fatalf("deleted edition's page URL returned HTTP %d to its buyer", code)
@@ -136,7 +136,7 @@ func TestDeletedEditionClosedUntilRestore(t *testing.T) {
 					t.Fatalf("deletion revoked a purchase: %s", h.key)
 				}
 			}
-			_, err = admin.PatchContentVersion(t.Context(), ref.ID, ref.Version, catalog.VersionInput{State: "published"})
+			_, err = admin.PatchVersion(t.Context(), ref.Version, catalog.VersionInput{State: "published"})
 			must(t, err)
 			awaitEditionPublication(t, a, admin, ref.ID, ref.Version)
 			read(exact)
@@ -159,17 +159,17 @@ func TestDeletedHLSClosedUntilRestore(t *testing.T) {
 		}
 	}
 	checkURL(f.SegmentURL, http.StatusOK)
-	must(t, admin.DeleteContentVersion(t.Context(), f.Ref.ID, f.Ref.Version))
+	must(t, admin.DeleteVersion(t.Context(), f.Ref.Version))
 	checkURL(f.SegmentURL, http.StatusNotFound)
 	awaitPublicationJobsIdle(t, f.world, f.app)
 	checkURL(f.SegmentURL, http.StatusNotFound)
-	_, err := f.Reader.GetMediaVersionHls(t.Context(), f.Ref.Kind, f.Ref.ID, f.Ref.Version, f.ChildPath, ck.GetMediaVersionHlsQuery{})
+	_, err := f.Reader.GetMediaHls(t.Context(), f.Ref.Kind, f.Ref.Version, f.ChildPath, ck.GetMediaHlsQuery{})
 	requireError(t, err, 404, "not_found")
-	_, err = admin.PatchContentVersion(t.Context(), f.Ref.ID, f.Ref.Version, catalog.VersionInput{State: "published"})
+	_, err = admin.PatchVersion(t.Context(), f.Ref.Version, catalog.VersionInput{State: "published"})
 	must(t, err)
 	checkURL(f.SegmentURL, http.StatusOK)
 	awaitPublicationJobsIdle(t, f.world, f.app)
-	child, err := f.Reader.GetMediaVersionHls(t.Context(), f.Ref.Kind, f.Ref.ID, f.Ref.Version, f.ChildPath, ck.GetMediaVersionHlsQuery{})
+	child, err := f.Reader.GetMediaHls(t.Context(), f.Ref.Kind, f.Ref.Version, f.ChildPath, ck.GetMediaHlsQuery{})
 	must(t, err)
 	if restored := playlistURIForTest(t, child.Body); restored != f.SegmentURL {
 		t.Fatalf("restore moved the served segment: %s, was %s", restored, f.SegmentURL)

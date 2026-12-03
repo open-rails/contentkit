@@ -22,8 +22,8 @@ func (s *Store) recordReleases(ctx context.Context, tx pgx.Tx, ids []string) (in
  JOIN `+s.t.versions+` v ON v.tenant_id=f.tenant_id AND v.id=f.version_id
  CROSS JOIN LATERAL jsonb_array_elements(f.access_releases) release
  LEFT JOIN LATERAL (SELECT h.occurred_at AS reopened FROM `+s.qs+`.content_access_history h
- WHERE h.tenant_id=f.tenant_id AND h.content_id=f.content_id AND h.version_id=f.version_id AND h.id>(
- SELECT max(prior.id) FROM `+s.qs+`.content_access_history prior WHERE prior.tenant_id=f.tenant_id AND prior.content_id=f.content_id AND prior.version_id=f.version_id
+ WHERE h.tenant_id=f.tenant_id AND h.version_id=f.version_id AND h.id>(
+ SELECT max(prior.id) FROM `+s.qs+`.content_access_history prior WHERE prior.tenant_id=f.tenant_id AND prior.version_id=f.version_id
  AND (coalesce((prior.snapshot->>'deleted')::boolean,false) OR NOT coalesce((prior.snapshot->>'released')::boolean,false)
  OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(prior.snapshot->'releases','[]'::jsonb)) previous_release
  WHERE `+s.qs+`.content_release_key(previous_release)=`+s.qs+`.content_release_key(release))))

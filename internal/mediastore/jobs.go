@@ -592,7 +592,7 @@ func (j *Jobs) Items(ctx context.Context, k *RegisteredKind) iter.Seq2[ItemManif
 			var out ItemManifest
 			if err == nil {
 				out = ItemManifest{Manifest: m, ETag: etag}
-				out.Ref, err = j.reg.RefOf(m.Item)
+				out.Ref, err = j.reg.Ref(k.Name, key.ID) // the folder names its item
 			}
 			if err != nil {
 				err = fmt.Errorf("media: %s: %w", folder, err)
@@ -674,7 +674,7 @@ func (j *Jobs) Regenerate(ctx context.Context, r media.Regeneration) (int, error
 		if err != nil {
 			return n, err
 		}
-		if len(r.IDs) > 0 && !slices.Contains(r.IDs, it.Ref.ContentID) && !slices.Contains(r.IDs, it.Ref.Version()) ||
+		if len(r.IDs) > 0 && !slices.Contains(r.IDs, it.Ref.ContentID) ||
 			r.Filter != nil && !r.Filter(it.Ref) {
 			continue
 		}

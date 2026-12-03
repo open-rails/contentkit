@@ -13,6 +13,7 @@ import type { Translator } from "../../i18n/messages.js";
 import { useAdminLocation, useFlowClient, useStaffAccess, type AdminLocation, type FlowClientOptions, type StaffAccess } from "../../react/admin.js";
 import { useErrorReporter, type ContentKitErrorHandler } from "../../react/context.js";
 import { useContent } from "../../react/contents.js";
+import { useRevisionBase } from "../../react/revision-base.js";
 import { useKinds } from "../../react/entities.js";
 import { keyOf, useContentScope, usePaged, useResource } from "../../react/use-resource.js";
 import { Button, buttonVariants } from "#ckui/ui/button";
@@ -71,6 +72,8 @@ export interface ContentManagerProps extends AdminFlowProps, AdminRouteProps {
   selectable?: boolean;
   /** The kind's name, localized by the host and as it reads mid-sentence (e.g. gallery, galleries): the list heading, New button and empty state. */
   noun?: { one: string; other: string };
+  /** The version trait that marks continuous vertical reading; with it a reader's tools offer paged or continuous layout. */
+  layoutTrait?: string;
 }
 
 /** Whether the caller manages content: root:content:write holders, creators and channel editors. */
@@ -346,11 +349,11 @@ function List({ loc, open, client, kind, languages: offered, contentHref, labels
   const removeVersion = (c: Content) => {
     const version = c.versions.find((v) => v.state !== "deleted");
     if (!version) throw new Error("contentkit-ui: the item has no undeleted version");
-    return client.contents.removeVersion(c.id, version.id);
+    return client.contents.removeVersion(version.id);
   };
   const restore = async (c: Content) => {
     const version = c.versions.find((v) => v.state === "deleted");
-    if (version) await client.contents.updateVersion(c.id, version.id, { state: "published" });
+    if (version) await client.contents.updateVersion(version.id, { state: "published" });
     else await client.contents.restore(c.id);
   };
   const remove = async (c: Content) => {
@@ -733,6 +736,8 @@ export interface ContentEditorProps {
   onError?: ContentKitErrorHandler;
   /** The kind's name, localized by the host (e.g. video, videos). */
   noun?: { one: string; other: string };
+  /** The version trait that marks continuous vertical reading; with it a reader's tools offer paged or continuous layout. */
+  layoutTrait?: string;
 }
 
 /**
@@ -809,6 +814,11 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
     }),
     [form?.body, imageSrc],
   );
+  // A text save sends the version revision its edits were made against (409
+  // once another editor changed it); a panel this page saves first moves it.
+  const loaded = ed.version?.text?.[language];
+  const textBase = useRevisionBase(client, ed.version ? { kind: "version", id: ed.version.id } : undefined, ed.version?.revision,
+    !!form && (form.title.trim() !== (loaded?.title ?? "") || form.description.trim() !== (loaded?.description ?? "") || form.body !== (loaded?.body ?? "")));
   if (id && !form) {
     if (ed.error) return <LoadFailed error={ed.error} message={t("contentManager.loadFailed")} retry={ed.reload} />;
     return (
@@ -854,7 +864,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
       // text save would advance underneath them.
       const blocked = await coordinator.save(() => true);
       if (blocked) return setError(t("contentManager.sectionNotSaved", { section: blocked }));
-      synced(await ed.saveText(text()));
+      synced(await ed.saveText(text(), textBase.current));
       setNotice(t("pollEditor.saved"));
     } catch (e) {
       fail(e);
@@ -870,7 +880,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
         const blocked = await coordinator.save(() => true);
         if (blocked) return setError(t("readerEditor.fixSection", { section: blocked }));
       }
-      if (live && dirty) synced(await ed.saveText(text()));
+      if (live && dirty) synced(await ed.saveText(text(), textBase.current));
       if (live) await ed.publish(f.publishAt ? new Date(f.publishAt).toISOString() : undefined);
       else await ed.unpublish();
       setNotice(t(live ? "contentManager.publishedNotice" : "contentManager.unpublishedNotice"));

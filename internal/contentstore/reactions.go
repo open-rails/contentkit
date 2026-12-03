@@ -256,7 +256,7 @@ func reactionRoutes() []httpapi.Route[*reactions] {
 			reaction(typ, httpapi.DELETE, "reaction", "Clears the caller's reaction to "+noun+".", 0),
 			httpapi.Route[*reactions]{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/" + string(typ) + "/{id}/reaction", Resource: "reactions", Auth: httpapi.Public,
 				Doc: "The like and dislike counts of " + noun + lockedNote(typ, "them") + " and the caller's own reaction.", Query: targetQuery(typ),
-				Responses: []httpapi.Reply{httpapi.OK(content.ReactionCounts{})}, Errors: []string{content.CodeNotFound}},
+				Responses: []httpapi.Reply{httpapi.OK(content.ReactionCounts{})}, Errors: targetErrors(typ, content.CodeNotFound)},
 				Serve: func(r *reactions) http.HandlerFunc { return r.rt.targetHandler(typ, r.handleGet) }})
 	}
 	return out
@@ -272,7 +272,7 @@ func reaction(typ content.TargetType, method, verb, doc string, value int16) htt
 // lockedNote says in route docs that a content target's counts follow its
 // kind's locked view.
 func lockedNote(typ content.TargetType, them string) string {
-	if typ != content.TargetContent {
+	if !isContent(typ) {
 		return ""
 	}
 	return " (absent where its kind's locked view hides " + them + ")"
@@ -280,13 +280,15 @@ func lockedNote(typ content.TargetType, them string) string {
 
 // targetNoun names a target type in route docs.
 func targetNoun(typ content.TargetType) string {
-	if typ == content.TargetChannel {
+	switch typ {
+	case content.TargetChannel:
 		return "a channel"
+	case content.TargetVersion:
+		return "a version"
+	case content.TargetContent:
+		return "a content item"
 	}
-	if typ != content.TargetContent {
-		return "an entity"
-	}
-	return "a content item or one of its versions"
+	return "an entity"
 }
 
 func (r *reactions) handleSet(typ content.TargetType, value int16) http.HandlerFunc {

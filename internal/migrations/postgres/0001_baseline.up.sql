@@ -102,6 +102,29 @@ BEGIN
 END;
 $$;
 
+-- A deletion is a fact even when an import does not know its time.
+-- deletion_recorded_at is when ContentKit recorded it, by the native delete or
+-- an import that brings it; retention counts from deleted_at, else from it.
+-- deleted_at stays NULL when unknown.
+CREATE FUNCTION contentkit_deletion_recorded() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NEW.state <> 'deleted' THEN
+        NEW.deletion_recorded_at := NULL;
+    ELSIF TG_OP = 'INSERT' THEN
+        NEW.deletion_recorded_at := coalesce(NEW.deletion_recorded_at, clock_timestamp());
+    ELSIF OLD.state <> 'deleted' THEN
+        NEW.deletion_recorded_at := clock_timestamp();
+    ELSE
+        NEW.deletion_recorded_at := OLD.deletion_recorded_at;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+-- An entity's deletion time is its delete's own (UpdateEntities stamps it);
+-- an imported deletion of unknown time stays unknown.
 CREATE FUNCTION contentkit_entity_deleted() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -109,8 +132,6 @@ BEGIN
     IF NEW.state <> 'deleted' THEN
         NEW.deleted_at := NULL;
         NEW.media_purged_at := NULL;
-    ELSIF TG_OP = 'INSERT' OR OLD.state <> 'deleted' THEN
-        NEW.deleted_at := coalesce(NEW.deleted_at, now());
     END IF;
     RETURN NEW;
 END;
@@ -142,9 +163,9 @@ $ckdo$;
 DO $ckdo$
 BEGIN
     EXECUTE replace($ckfn$
-CREATE FUNCTION "__contentkit_schema__".contentkit_search_terms(title text, aliases text[], keywords text[], legacy text) RETURNS text[]
+CREATE FUNCTION "__contentkit_schema__".contentkit_search_terms(title text, aliases text[], keywords text[]) RETURNS text[]
     LANGUAGE sql IMMUTABLE PARALLEL SAFE
-    RETURN (SELECT COALESCE(array_agg("__contentkit_schema__".contentkit_search_normalize(input.term) ORDER BY input.ordinal), '{}'::text[]) AS "coalesce" FROM unnest(((ARRAY[COALESCE(NULLIF(contentkit_search_terms.title, ''::text), contentkit_search_terms.legacy, ''::text)] || COALESCE(contentkit_search_terms.aliases, '{}'::text[])) || COALESCE(contentkit_search_terms.keywords, '{}'::text[]))) WITH ORDINALITY input(term, ordinal))
+    RETURN (SELECT COALESCE(array_agg("__contentkit_schema__".contentkit_search_normalize(input.term) ORDER BY input.ordinal), '{}'::text[]) AS "coalesce" FROM unnest(((ARRAY[COALESCE(contentkit_search_terms.title, ''::text)] || COALESCE(contentkit_search_terms.aliases, '{}'::text[])) || COALESCE(contentkit_search_terms.keywords, '{}'::text[]))) WITH ORDINALITY input(term, ordinal))
 $ckfn$, '"__contentkit_schema__"', quote_ident(current_schema()));
 END
 $ckdo$;
@@ -154,7 +175,7 @@ BEGIN
     EXECUTE replace($ckfn$
 CREATE FUNCTION "__contentkit_schema__".contentkit_search_names(title text, aliases text[]) RETURNS text
     LANGUAGE sql IMMUTABLE PARALLEL SAFE
-    RETURN array_to_string("__contentkit_schema__".contentkit_search_terms(title, aliases, '{}'::text[], ''::text), '
+    RETURN array_to_string("__contentkit_schema__".contentkit_search_terms(title, aliases, '{}'::text[]), '
 '::text)
 $ckfn$, '"__contentkit_schema__"', quote_ident(current_schema()));
 END
@@ -163,9 +184,9 @@ $ckdo$;
 DO $ckdo$
 BEGIN
     EXECUTE replace($ckfn$
-CREATE FUNCTION "__contentkit_schema__".contentkit_search_text(title text, aliases text[], keywords text[], legacy text) RETURNS text
+CREATE FUNCTION "__contentkit_schema__".contentkit_search_text(title text, aliases text[], keywords text[]) RETURNS text
     LANGUAGE sql IMMUTABLE PARALLEL SAFE
-    RETURN "__contentkit_schema__".contentkit_search_normalize(concat_ws(' '::text, COALESCE(NULLIF(title, ''::text), legacy, ''::text), array_to_string(aliases, ' '::text), array_to_string(keywords, ' '::text)))
+    RETURN "__contentkit_schema__".contentkit_search_normalize(concat_ws(' '::text, COALESCE(title, ''::text), array_to_string(aliases, ' '::text), array_to_string(keywords, ' '::text)))
 $ckfn$, '"__contentkit_schema__"', quote_ident(current_schema()));
 END
 $ckdo$;
@@ -327,12 +348,9 @@ INSERT INTO eventlog_migrations (version) VALUES (1);
 CREATE TABLE content_app_bindings (
     tenant_id uuid NOT NULL,
     app_id uuid NOT NULL,
-    catalog_key text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT content_app_bindings_app_id_check CHECK ((app_id <> '00000000-0000-0000-0000-000000000000'::uuid)),
-    CONSTRAINT content_app_bindings_catalog_key_check CHECK ((catalog_key ~ '^[a-z0-9_-]{1,64}$'::text)),
     CONSTRAINT content_app_bindings_tenant_id_check CHECK ((tenant_id <> '00000000-0000-0000-0000-000000000000'::uuid)),
-    CONSTRAINT content_app_bindings_catalog_key_key UNIQUE (catalog_key),
     CONSTRAINT content_app_bindings_pkey PRIMARY KEY (app_id)
 );
 CREATE INDEX content_app_bindings_tenant_idx ON content_app_bindings USING btree (tenant_id, app_id);
@@ -362,15 +380,17 @@ CREATE TABLE content_entities (
     owner_user_id text,
     auth_scope text,
     access jsonb,
-    created_at timestamp with time zone DEFAULT now() CONSTRAINT content_groups_created_at_not_null NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() CONSTRAINT content_groups_updated_at_not_null NOT NULL,
+    created_at timestamp with time zone DEFAULT now(),
+    updated_at timestamp with time zone DEFAULT now(),
     revision bigint DEFAULT 1 CONSTRAINT content_groups_revision_not_null NOT NULL,
     avatar text,
     deleted_at timestamp with time zone,
     media_purged_at timestamp with time zone,
     internal boolean DEFAULT false CONSTRAINT content_groups_internal_not_null NOT NULL,
+    deletion_recorded_at timestamp with time zone,
     CONSTRAINT content_entities_attributes_check CHECK ((jsonb_typeof(attributes) = 'object'::text)),
     CONSTRAINT content_entities_auth_scope_is_id CHECK (((auth_scope IS NULL) OR (auth_scope = id))),
+    CONSTRAINT content_entities_deletion_recorded_check CHECK (((state = 'deleted'::text) = (deletion_recorded_at IS NOT NULL))),
     CONSTRAINT content_entities_ids_check CHECK (((tenant_id <> ''::text) AND (id <> ''::text) AND (kind <> ''::text) AND (slug <> ''::text))),
     CONSTRAINT content_entities_state_check CHECK ((state = ANY (ARRAY['active'::text, 'merged'::text, 'deleted'::text]))),
     CONSTRAINT content_entities_pkey PRIMARY KEY (tenant_id, id)
@@ -378,9 +398,10 @@ CREATE TABLE content_entities (
 CREATE INDEX content_entities_kind_idx ON content_entities USING btree (tenant_id, kind, state, id);
 CREATE INDEX content_entities_owner_idx ON content_entities USING btree (tenant_id, owner_user_id) WHERE (owner_user_id IS NOT NULL);
 CREATE INDEX content_entities_parent_idx ON content_entities USING btree (tenant_id, parent_id) WHERE (parent_id IS NOT NULL);
-CREATE INDEX content_entities_purge_idx ON content_entities USING btree (tenant_id, deleted_at) WHERE ((state = 'deleted'::text) AND (media_purged_at IS NULL));
+CREATE INDEX content_entities_purge_idx ON content_entities USING btree (tenant_id, COALESCE(deleted_at, deletion_recorded_at)) WHERE ((state = 'deleted'::text) AND (media_purged_at IS NULL));
 CREATE UNIQUE INDEX content_entities_slug_idx ON content_entities USING btree (tenant_id, kind, scope_id, slug) WHERE (state = 'active'::text);
 CREATE TRIGGER content_entities_deleted BEFORE INSERT OR UPDATE OF state ON content_entities FOR EACH ROW EXECUTE FUNCTION contentkit_entity_deleted();
+CREATE TRIGGER content_entities_deletion_recorded BEFORE INSERT OR UPDATE OF state ON content_entities FOR EACH ROW EXECUTE FUNCTION contentkit_deletion_recorded();
 
 CREATE TABLE content_entity_names (
     tenant_id text CONSTRAINT content_group_names_tenant_id_not_null NOT NULL,
@@ -398,7 +419,7 @@ CREATE TABLE content_entity_names (
 CREATE INDEX content_entity_name_lookup_idx ON content_entity_names USING btree (tenant_id, language, regexp_replace(normalized, '[[:space:]_‐‑‒–—―-]+'::text, ''::text, 'g'::text));
 CREATE UNIQUE INDEX content_entity_names_canonical_idx ON content_entity_names USING btree (tenant_id, entity_id, language) WHERE (kind = 'name'::text);
 CREATE INDEX content_entity_names_lookup_idx ON content_entity_names USING btree (tenant_id, language, normalized);
-CREATE INDEX content_entity_names_management_prefix ON content_entity_names USING pgroonga (contentkit_search_terms(name, '{}'::text[], '{}'::text[], ''::text) public.pgroonga_text_array_term_search_ops_v2);
+CREATE INDEX content_entity_names_management_prefix ON content_entity_names USING pgroonga (contentkit_search_terms(name, '{}'::text[], '{}'::text[]) public.pgroonga_text_array_term_search_ops_v2);
 CREATE INDEX content_entity_names_management_substring ON content_entity_names USING pgroonga (contentkit_search_names(name, '{}'::text[]) public.pgroonga_text_regexp_ops_v2);
 
 CREATE TABLE content_entity_text (
@@ -426,17 +447,26 @@ CREATE TABLE content_items (
     attributes jsonb DEFAULT '{}'::jsonb NOT NULL,
     owner_entity_id text,
     created_by text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_at timestamp with time zone DEFAULT now(),
+    updated_at timestamp with time zone DEFAULT now(),
     revision bigint DEFAULT 1 NOT NULL,
     comments text DEFAULT 'open'::text NOT NULL,
     first_published_at timestamp with time zone,
     deleted_with_entity text,
     deleted_without_versions boolean DEFAULT false NOT NULL,
+    -- Whether it was ever published, apart from when: published_at is NULL
+    -- both before the first publication and when an import does not know it.
+    published boolean DEFAULT false NOT NULL,
+    deletion_recorded_at timestamp with time zone,
+    -- A restore brings an item back in the state it was deleted from.
+    state_before_deletion text,
     CONSTRAINT content_items_access_check CHECK ((jsonb_typeof(access) = 'object'::text)),
     CONSTRAINT content_items_attributes_check CHECK ((jsonb_typeof(attributes) = 'object'::text)),
     CONSTRAINT content_items_comments_check CHECK ((comments = ANY (ARRAY['open'::text, 'closed'::text, 'hidden'::text]))),
+    CONSTRAINT content_items_deletion_recorded_check CHECK (((state = 'deleted'::text) = (deletion_recorded_at IS NOT NULL))),
     CONSTRAINT content_items_ids_check CHECK (((tenant_id <> ''::text) AND (id <> ''::text) AND (kind <> ''::text))),
+    CONSTRAINT content_items_published_check CHECK ((published OR (published_at IS NULL))),
+    CONSTRAINT content_items_state_before_deletion_check CHECK ((((state = 'deleted'::text) = (state_before_deletion IS NOT NULL)) AND (state_before_deletion = ANY (ARRAY['draft'::text, 'published'::text])))),
     CONSTRAINT content_items_state_check CHECK ((state = ANY (ARRAY['draft'::text, 'published'::text, 'deleted'::text]))),
     CONSTRAINT content_items_pkey PRIMARY KEY (tenant_id, id)
 );
@@ -444,8 +474,9 @@ CREATE INDEX content_items_deleted_with_entity_idx ON content_items USING btree 
 CREATE INDEX content_items_drafts_idx ON content_items USING btree (tenant_id, kind, created_at) WHERE ((state = 'draft'::text) AND (first_published_at IS NULL));
 CREATE INDEX content_items_due_idx ON content_items USING btree (publish_at) WHERE ((state = 'published'::text) AND (published_at IS NULL));
 CREATE INDEX content_items_kind_published_idx ON content_items USING btree (tenant_id, kind, published_at DESC, id DESC) WHERE (state = 'published'::text);
-CREATE INDEX content_items_management_order_idx ON content_items USING btree (tenant_id, kind, created_at DESC, id DESC);
+CREATE INDEX content_items_management_order_idx ON content_items USING btree (tenant_id, kind, created_at DESC NULLS LAST, id DESC);
 CREATE INDEX content_items_owner_entity_idx ON content_items USING btree (tenant_id, owner_entity_id) WHERE (owner_entity_id IS NOT NULL);
+CREATE TRIGGER content_items_deletion_recorded BEFORE INSERT OR UPDATE OF state ON content_items FOR EACH ROW EXECUTE FUNCTION contentkit_deletion_recorded();
 CREATE TRIGGER content_items_first_published BEFORE INSERT OR UPDATE OF published_at ON content_items FOR EACH ROW EXECUTE FUNCTION contentkit_first_published();
 
 CREATE TABLE content_versions (
@@ -470,8 +501,8 @@ CREATE TABLE content_versions (
     has_audio boolean DEFAULT false NOT NULL,
     ordinal integer,
     cover jsonb,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_at timestamp with time zone DEFAULT now(),
+    updated_at timestamp with time zone DEFAULT now(),
     revision bigint DEFAULT 1 NOT NULL,
     pages_added_at timestamp with time zone,
     released boolean DEFAULT false NOT NULL,
@@ -481,23 +512,28 @@ CREATE TABLE content_versions (
     -- A purge claims the version's erasure here, under its row lock, before any
     -- storage call: a restore refuses a claimed version.
     purge_claimed_at timestamp with time zone,
+    published boolean DEFAULT false NOT NULL,
+    deletion_recorded_at timestamp with time zone,
     CONSTRAINT content_versions_access_check CHECK (((access IS NULL) OR (jsonb_typeof(access) = 'object'::text))),
     CONSTRAINT content_versions_code_check CHECK (((code ~ '^[0-9A-HJKMNP-TV-Z]{4}$'::text) AND (code ~ '[A-Z]'::text))),
     CONSTRAINT content_versions_cover_check CHECK (((cover IS NULL) OR (jsonb_typeof(cover) = 'object'::text))),
+    CONSTRAINT content_versions_deletion_recorded_check CHECK (((state = 'deleted'::text) = (deletion_recorded_at IS NOT NULL))),
     CONSTRAINT content_versions_languages_check CHECK ((cardinality(languages) > 0)),
     CONSTRAINT content_versions_original_language_length CHECK ((char_length(original_language) <= 128)),
     CONSTRAINT content_versions_original_title_length CHECK ((char_length(original_title) <= 512)),
+    CONSTRAINT content_versions_published_check CHECK ((published OR (published_at IS NULL))),
     CONSTRAINT content_versions_released_access_check CHECK (((NOT released) OR (released_access IS NOT NULL))),
     CONSTRAINT content_versions_state_check CHECK ((state = ANY (ARRAY['draft'::text, 'published'::text, 'deleted'::text]))),
     CONSTRAINT content_versions_code_key UNIQUE (tenant_id, content_id, code),
     CONSTRAINT content_versions_pkey PRIMARY KEY (tenant_id, id),
     CONSTRAINT content_versions_tenant_id_content_id_fkey FOREIGN KEY (tenant_id, content_id) REFERENCES content_items(tenant_id, id) ON DELETE CASCADE
 );
-CREATE INDEX content_version_original_title_management_prefix ON content_versions USING pgroonga (contentkit_search_terms(original_title, '{}'::text[], '{}'::text[], ''::text) public.pgroonga_text_array_term_search_ops_v2);
+CREATE INDEX content_version_original_title_management_prefix ON content_versions USING pgroonga (contentkit_search_terms(original_title, '{}'::text[], '{}'::text[]) public.pgroonga_text_array_term_search_ops_v2);
 CREATE INDEX content_version_original_title_management_substring ON content_versions USING pgroonga (contentkit_search_names(original_title, '{}'::text[]) public.pgroonga_text_regexp_ops_v2);
 CREATE INDEX content_versions_content_idx ON content_versions USING btree (tenant_id, content_id, "position");
 CREATE INDEX content_versions_due_idx ON content_versions USING btree (publish_at) WHERE ((state = 'published'::text) AND (published_at IS NULL));
 CREATE TRIGGER content_versions_code BEFORE INSERT ON content_versions FOR EACH ROW EXECUTE FUNCTION contentkit_version_code();
+CREATE TRIGGER content_versions_deletion_recorded BEFORE INSERT OR UPDATE OF state ON content_versions FOR EACH ROW EXECUTE FUNCTION contentkit_deletion_recorded();
 
 CREATE TABLE content_version_text (
     tenant_id text NOT NULL,
@@ -514,7 +550,7 @@ CREATE TABLE content_version_text (
     CONSTRAINT content_version_text_pkey PRIMARY KEY (tenant_id, version_id, language),
     CONSTRAINT content_version_text_tenant_id_version_id_fkey FOREIGN KEY (tenant_id, version_id) REFERENCES content_versions(tenant_id, id) ON DELETE CASCADE
 );
-CREATE INDEX content_version_text_management_prefix ON content_version_text USING pgroonga (contentkit_search_terms(title, aliases, '{}'::text[], ''::text) public.pgroonga_text_array_term_search_ops_v2);
+CREATE INDEX content_version_text_management_prefix ON content_version_text USING pgroonga (contentkit_search_terms(title, aliases, '{}'::text[]) public.pgroonga_text_array_term_search_ops_v2);
 CREATE INDEX content_version_text_management_substring ON content_version_text USING pgroonga (contentkit_search_names(title, aliases) public.pgroonga_text_regexp_ops_v2);
 
 CREATE TABLE content_segments (
@@ -599,6 +635,9 @@ CREATE TABLE content_facets (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     access_releases jsonb DEFAULT '[]'::jsonb NOT NULL,
     next_release_at timestamp with time zone,
+    -- A released version opens from live_from, the latest of its known times;
+    -- NULL is open since an unknown time.
+    released boolean DEFAULT false NOT NULL,
     CONSTRAINT content_facets_access_releases_check CHECK ((jsonb_typeof(access_releases) = 'array'::text)),
     CONSTRAINT content_facets_pkey PRIMARY KEY (tenant_id, version_id),
     CONSTRAINT content_facets_tenant_id_version_id_fkey FOREIGN KEY (tenant_id, version_id) REFERENCES content_versions(tenant_id, id) ON DELETE CASCADE
@@ -607,6 +646,9 @@ CREATE INDEX content_facets_content_idx ON content_facets USING btree (tenant_id
 CREATE INDEX content_facets_entities_idx ON content_facets USING gin (entity_ids);
 CREATE INDEX content_facets_languages_idx ON content_facets USING gin (languages);
 CREATE INDEX content_facets_list_idx ON content_facets USING btree (tenant_id, kind, published_at DESC, content_id DESC) WHERE (NOT deleted);
+-- Oldest-first lists put an unknown publication time last, as newest-first
+-- lists do.
+CREATE INDEX content_facets_oldest_order_idx ON content_facets USING btree (tenant_id, kind, COALESCE(published_at, '9999-12-31 23:59:59.999999+00'::timestamp with time zone), content_id);
 CREATE INDEX content_facets_next_release_idx ON content_facets USING btree (tenant_id, next_release_at) WHERE (next_release_at IS NOT NULL);
 CREATE INDEX content_facets_owner_idx ON content_facets USING btree (tenant_id, owner_entity_id, published_at DESC) WHERE (owner_entity_id IS NOT NULL);
 CREATE INDEX content_facets_published_order_idx ON content_facets USING btree (tenant_id, kind, COALESCE(published_at, '1970-01-01 00:00:00+00'::timestamp with time zone) DESC, content_id DESC);
@@ -651,9 +693,11 @@ CREATE TABLE content_release_receipts (
     content_id text NOT NULL,
     version_id text NOT NULL,
     release_key text NOT NULL,
-    live_from timestamp with time zone NOT NULL,
+    -- A receipt belongs to its version's first release, whose time may be
+    -- unknown.
+    live_from timestamp with time zone,
     occurred_at timestamp with time zone NOT NULL,
-    CONSTRAINT content_release_receipts_pkey PRIMARY KEY (tenant_id, version_id, release_key, live_from),
+    CONSTRAINT content_release_receipts_key UNIQUE NULLS NOT DISTINCT (tenant_id, version_id, release_key, live_from),
     CONSTRAINT content_release_receipts_tenant_id_content_id_fkey FOREIGN KEY (tenant_id, content_id) REFERENCES content_items(tenant_id, id) ON DELETE CASCADE
 );
 
@@ -675,7 +719,7 @@ CREATE TABLE content_access_history (
     snapshot jsonb NOT NULL,
     CONSTRAINT content_access_history_pkey PRIMARY KEY (tenant_id, id)
 );
-CREATE INDEX content_access_history_version_time ON content_access_history USING btree (tenant_id, content_id, version_id, occurred_at, id);
+CREATE INDEX content_access_history_by_version ON content_access_history USING btree (tenant_id, version_id, occurred_at, id);
 
 CREATE TABLE content_access_history_start (
     tenant_id text NOT NULL,
@@ -756,14 +800,14 @@ CREATE TABLE content_search_documents (
     keywords text[] DEFAULT '{}'::text[] NOT NULL,
     tenant_id text NOT NULL,
     content_version_id text,
-    terms text[] GENERATED ALWAYS AS (contentkit_search_terms(title, aliases, keywords, ''::text)) STORED,
-    body text GENERATED ALWAYS AS (contentkit_search_text(title, aliases, keywords, ''::text)) STORED,
+    terms text[] GENERATED ALWAYS AS (contentkit_search_terms(title, aliases, keywords)) STORED,
+    body text GENERATED ALWAYS AS (contentkit_search_text(title, aliases, keywords)) STORED,
     CONSTRAINT content_search_documents_version_check CHECK ((content_version_id <> ''::text)),
     CONSTRAINT content_search_documents_key UNIQUE NULLS NOT DISTINCT (tenant_id, content_kind, content_id, content_version_id, language)
 );
 CREATE INDEX content_search_documents_body_substring ON content_search_documents USING pgroonga (body public.pgroonga_text_regexp_ops_v2);
 CREATE INDEX content_search_documents_kind_language ON content_search_documents USING btree (tenant_id, content_kind, language);
-CREATE INDEX content_search_documents_names_prefix ON content_search_documents USING pgroonga (contentkit_search_terms(title, aliases, '{}'::text[], ''::text) public.pgroonga_text_array_term_search_ops_v2);
+CREATE INDEX content_search_documents_names_prefix ON content_search_documents USING pgroonga (contentkit_search_terms(title, aliases, '{}'::text[]) public.pgroonga_text_array_term_search_ops_v2);
 CREATE INDEX content_search_documents_names_substring ON content_search_documents USING pgroonga (contentkit_search_names(title, aliases) public.pgroonga_text_regexp_ops_v2);
 CREATE INDEX content_search_documents_terms ON content_search_documents USING gin (terms);
 CREATE INDEX content_search_documents_terms_native ON content_search_documents USING pgroonga (terms);
@@ -837,16 +881,19 @@ CREATE TABLE content_searches (
 CREATE INDEX content_searches_age_idx ON content_searches USING btree (tenant_id, searched_at);
 CREATE INDEX content_searches_recent_idx ON content_searches USING btree (tenant_id, subject, searched_at DESC);
 
--- Reactions, favorites and their counts. A signed-out reaction keeps the
--- browser's anonymous id beside its address, so signing in re-keys it.
+-- Reactions, favorites and their counts. A reaction's person is exactly one of
+-- an account (user_id), a signed-out browser (anonymous_subject, the anonymous
+-- subject every other signed-out row uses, never the client's address), or one
+-- no longer known (anonymous_actor_id: an erased account, an expired or folded
+-- browser, or an imported signed-out reactor by a hash of its source key).
+-- One reaction per item and person; every row counts.
 CREATE TABLE content_reactions (
     content_kind text NOT NULL,
     content_id text NOT NULL,
     user_id text,
-    ip text,
     value smallint NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_at timestamp with time zone DEFAULT now(),
+    updated_at timestamp with time zone DEFAULT now(),
     tenant_id text NOT NULL,
     content_version_id text,
     anonymous_actor_id uuid,
@@ -854,20 +901,20 @@ CREATE TABLE content_reactions (
     -- NULL is unknown history; '' marks native writes; nonempty values name import sources.
     import_source text,
     anonymous_subject uuid,
-    CONSTRAINT content_reactions_actor_ck CHECK ((((anonymous_actor_id IS NOT NULL) AND (user_id IS NULL) AND (ip IS NULL)) OR ((anonymous_actor_id IS NULL) AND ((user_id IS NOT NULL) OR (ip IS NOT NULL))))),
+    CONSTRAINT content_reactions_actor_ck CHECK ((num_nonnulls(user_id, anonymous_subject, anonymous_actor_id) = 1)),
     CONSTRAINT content_reactions_content_id_ck CHECK ((content_id = lower(content_id))),
     CONSTRAINT content_reactions_value_ck CHECK ((value = ANY (ARRAY['-1'::integer, 0, 1]))),
     CONSTRAINT content_reactions_version_check CHECK ((content_version_id <> ''::text))
 );
-CREATE INDEX content_reactions_anonymous_idx ON content_reactions USING btree (tenant_id, anonymous_subject) WHERE (anonymous_subject IS NOT NULL);
+CREATE UNIQUE INDEX content_reactions_actor_uq ON content_reactions USING btree (tenant_id, content_kind, content_id, content_version_id, anonymous_actor_id) NULLS NOT DISTINCT WHERE (anonymous_actor_id IS NOT NULL);
+CREATE UNIQUE INDEX content_reactions_anonymous_uq ON content_reactions USING btree (tenant_id, anonymous_subject, content_kind, content_id, content_version_id) NULLS NOT DISTINCT WHERE (anonymous_subject IS NOT NULL);
 CREATE INDEX content_reactions_content_idx ON content_reactions USING btree (tenant_id, content_kind, content_id, content_version_id);
-CREATE UNIQUE INDEX content_reactions_ip_uq ON content_reactions USING btree (tenant_id, content_kind, content_id, content_version_id, ip) NULLS NOT DISTINCT WHERE ((user_id IS NULL) AND (ip IS NOT NULL));
 CREATE INDEX content_reactions_user_idx ON content_reactions USING btree (tenant_id, user_id) WHERE (user_id IS NOT NULL);
 CREATE UNIQUE INDEX content_reactions_user_uq ON content_reactions USING btree (tenant_id, content_kind, content_id, content_version_id, user_id) NULLS NOT DISTINCT WHERE (user_id IS NOT NULL);
 
 CREATE TABLE content_favorites (
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_at timestamp with time zone DEFAULT now(),
+    updated_at timestamp with time zone DEFAULT now(),
     app_id uuid NOT NULL,
     user_id uuid,
     anonymous_actor_id uuid,
@@ -881,7 +928,7 @@ CREATE TABLE content_favorites (
     CONSTRAINT content_favorites_value_ck CHECK ((value = ANY (ARRAY[0, 1])))
 );
 CREATE INDEX content_favorites_content_idx ON content_favorites USING btree (app_id, content_kind, content_id, content_version_id);
-CREATE INDEX content_favorites_user_created_idx ON content_favorites USING btree (app_id, user_id, created_at DESC) WHERE (value = 1);
+CREATE INDEX content_favorites_user_created_idx ON content_favorites USING btree (app_id, user_id, created_at DESC NULLS LAST) WHERE (value = 1);
 CREATE UNIQUE INDEX content_favorites_user_key ON content_favorites USING btree (app_id, user_id, content_kind, content_id, content_version_id) NULLS NOT DISTINCT WHERE (user_id IS NOT NULL);
 
 CREATE TABLE content_interaction_counts (
@@ -909,13 +956,13 @@ CREATE INDEX content_interaction_counts_likes_idx ON content_interaction_counts 
 
 -- A feedback prompt offered after a like, favorite or dislike: one row per
 -- person and content item, completed when answered. The person is the account
--- (user_id) or a signed-out browser (anonymous_actor_id, its anonymous
--- subject). Account erasure and anonymous expiry delete the rows; text never
+-- (user_id) or a signed-out browser (anonymous_subject, as on reactions).
+-- Account erasure and anonymous expiry delete the rows; text never
 -- leaves this table.
 CREATE TABLE content_reaction_feedback (
     app_id uuid NOT NULL,
     user_id uuid,
-    anonymous_actor_id uuid,
+    anonymous_subject uuid,
     content_id uuid NOT NULL,
     reaction text NOT NULL,
     offered_at timestamp with time zone NOT NULL,
@@ -938,10 +985,10 @@ END),
     CONSTRAINT content_reaction_feedback_hide_ck CHECK (((hide_taken IS NULL) OR (hide_entity_id IS NOT NULL))),
     CONSTRAINT content_reaction_feedback_reaction_ck CHECK ((reaction = ANY (ARRAY['like'::text, 'favorite'::text, 'dislike'::text]))),
     CONSTRAINT content_reaction_feedback_reason_ck CHECK (((reason IS NULL) OR ((reaction = 'dislike'::text) AND (reason = ANY (ARRAY['bad_art'::text, 'bad_story'::text, 'not_into'::text, 'misleading'::text, 'other'::text]))) OR ((reaction <> 'dislike'::text) AND (reason = ANY (ARRAY['artwork'::text, 'artist'::text, 'story'::text, 'series'::text, 'tag'::text, 'other'::text]))))),
-    CONSTRAINT content_reaction_feedback_subject_ck CHECK (((user_id IS NULL) <> (anonymous_actor_id IS NULL))),
+    CONSTRAINT content_reaction_feedback_subject_ck CHECK (((user_id IS NULL) <> (anonymous_subject IS NULL))),
     CONSTRAINT content_reaction_feedback_text_ck CHECK (((text IS NULL) OR ((reason = 'other'::text) AND ((char_length(text) >= 1) AND (char_length(text) <= 280)))))
 );
-CREATE UNIQUE INDEX content_reaction_feedback_anonymous_key ON content_reaction_feedback USING btree (app_id, anonymous_actor_id, content_id) WHERE (anonymous_actor_id IS NOT NULL);
+CREATE UNIQUE INDEX content_reaction_feedback_anonymous_key ON content_reaction_feedback USING btree (app_id, anonymous_subject, content_id) WHERE (anonymous_subject IS NOT NULL);
 CREATE INDEX content_reaction_feedback_content_idx ON content_reaction_feedback USING btree (app_id, content_id);
 CREATE UNIQUE INDEX content_reaction_feedback_user_key ON content_reaction_feedback USING btree (app_id, user_id, content_id) WHERE (user_id IS NOT NULL);
 
@@ -958,8 +1005,8 @@ CREATE TABLE content_comments (
     dislikes integer DEFAULT 0 NOT NULL,
     reply_count integer DEFAULT 0 NOT NULL,
     deleted_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_at timestamp with time zone DEFAULT now(),
+    updated_at timestamp with time zone DEFAULT now(),
     tenant_id text NOT NULL,
     content_version_id text,
     moderation text DEFAULT 'approved'::text NOT NULL,
@@ -978,14 +1025,17 @@ CREATE TABLE content_comments (
     CONSTRAINT content_comments_pkey PRIMARY KEY (tenant_id, id),
     CONSTRAINT content_comments_reply_to_id_fkey FOREIGN KEY (tenant_id, reply_to_id) REFERENCES content_comments(tenant_id, id) ON DELETE CASCADE
 );
-CREATE INDEX content_comments_admin_idx ON content_comments USING btree (tenant_id, created_at DESC, id DESC);
-CREATE INDEX content_comments_author_idx ON content_comments USING btree (tenant_id, user_id, created_at DESC, id DESC) WHERE (user_id IS NOT NULL);
+CREATE INDEX content_comments_admin_idx ON content_comments USING btree (tenant_id, created_at DESC NULLS LAST, id DESC);
+CREATE INDEX content_comments_author_idx ON content_comments USING btree (tenant_id, user_id, created_at DESC NULLS LAST, id DESC) WHERE (user_id IS NOT NULL);
 CREATE INDEX content_comments_author_published_idx ON content_comments USING btree (tenant_id, user_id) INCLUDE (likes, dislikes) WHERE ((deleted_at IS NULL) AND (moderation = 'approved'::text) AND (user_id IS NOT NULL));
 CREATE INDEX content_comments_content_idx ON content_comments USING btree (tenant_id, content_kind, content_id, content_version_id);
 CREATE INDEX content_comments_held_idx ON content_comments USING btree (tenant_id, created_at, id) WHERE (moderation = 'held'::text);
-CREATE INDEX content_comments_latest_idx ON content_comments USING btree (tenant_id, created_at DESC) WHERE (deleted_at IS NULL);
+-- The latest comments feed pages by keyset over the comments it may show, in
+-- every language or one.
+CREATE INDEX content_comments_latest_idx ON content_comments USING btree (tenant_id, created_at DESC NULLS LAST, id DESC) WHERE ((deleted_at IS NULL) AND (moderation = 'approved'::text) AND (NOT author_hidden));
+CREATE INDEX content_comments_latest_language_idx ON content_comments USING btree (tenant_id, language, created_at DESC NULLS LAST, id DESC) WHERE ((deleted_at IS NULL) AND (moderation = 'approved'::text) AND (NOT author_hidden));
 CREATE INDEX content_comments_reply_idx ON content_comments USING btree (tenant_id, reply_to_id, created_at) WHERE (reply_to_id IS NOT NULL);
-CREATE INDEX content_comments_toplevel_idx ON content_comments USING btree (tenant_id, content_kind, content_id, content_version_id, language, created_at DESC) WHERE (reply_to_id IS NULL);
+CREATE INDEX content_comments_toplevel_idx ON content_comments USING btree (tenant_id, content_kind, content_id, content_version_id, language, created_at DESC NULLS LAST) WHERE (reply_to_id IS NULL);
 
 CREATE TABLE content_comment_notifications (
     tenant_id text NOT NULL,
@@ -993,10 +1043,12 @@ CREATE TABLE content_comment_notifications (
     recipient text NOT NULL,
     source_id text NOT NULL,
     kind text NOT NULL,
-    revision bigint DEFAULT 1 NOT NULL,
     withdrawn boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone NOT NULL,
-    CONSTRAINT content_comment_notifications_revision_check CHECK ((revision > 0)),
+    -- Orders a notice's publications and withdrawals for the inbox: each change
+    -- stamps greatest(sequence + 1, the clock in microseconds).
+    sequence bigint NOT NULL,
+    CONSTRAINT content_comment_notifications_sequence_check CHECK ((sequence > 0)),
     CONSTRAINT content_comment_notifications_pkey PRIMARY KEY (tenant_id, recipient, source_id),
     CONSTRAINT content_comment_notifications_tenant_id_comment_id_fkey FOREIGN KEY (tenant_id, comment_id) REFERENCES content_comments(tenant_id, id) ON DELETE CASCADE
 );
@@ -1009,11 +1061,12 @@ CREATE TABLE content_comment_bans (
     reason text DEFAULT ''::text NOT NULL,
     until timestamp with time zone,
     banned_by text NOT NULL,
-    banned_at timestamp with time zone DEFAULT now() NOT NULL,
+    -- NULL when an imported ban's source did not record its start.
+    banned_at timestamp with time zone DEFAULT now(),
     CONSTRAINT content_comment_bans_scope_ck CHECK (((scope = 'global'::text) OR ((scope ~~ 'owner:%'::text) AND (length(scope) > 6)) OR ((scope ~~ 'group:%'::text) AND (length(scope) > 6)))),
     CONSTRAINT content_comment_bans_pkey PRIMARY KEY (tenant_id, user_id, scope)
 );
-CREATE INDEX content_comment_bans_scope_idx ON content_comment_bans USING btree (tenant_id, scope, banned_at DESC, user_id);
+CREATE INDEX content_comment_bans_scope_idx ON content_comment_bans USING btree (tenant_id, scope, banned_at DESC NULLS LAST, user_id);
 
 CREATE TABLE content_banned_words (
     tenant_id text NOT NULL,
@@ -1049,15 +1102,15 @@ CREATE TABLE content_poll_questions (
     language text DEFAULT ''::text NOT NULL,
     is_active boolean DEFAULT true NOT NULL,
     image_name text,
-    live_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    live_at timestamp with time zone DEFAULT now(),
+    created_at timestamp with time zone DEFAULT now(),
+    updated_at timestamp with time zone DEFAULT now(),
     deleted_at timestamp with time zone,
     tenant_id text NOT NULL,
     closes_at timestamp with time zone,
     CONSTRAINT content_poll_questions_pkey PRIMARY KEY (tenant_id, id)
 );
-CREATE INDEX content_poll_questions_live_idx ON content_poll_questions USING btree (tenant_id, language, live_at DESC) WHERE ((deleted_at IS NULL) AND is_active);
+CREATE INDEX content_poll_questions_live_idx ON content_poll_questions USING btree (tenant_id, language, live_at DESC NULLS LAST) WHERE ((deleted_at IS NULL) AND is_active);
 
 CREATE TABLE content_poll_options (
     id uuid DEFAULT uuidv7() NOT NULL,
@@ -1078,15 +1131,22 @@ CREATE TABLE content_poll_votes (
     option_id uuid NOT NULL,
     user_id text,
     ip text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_at timestamp with time zone DEFAULT now(),
     tenant_id text NOT NULL,
     anonymous_actor_id uuid,
-    CONSTRAINT content_poll_votes_actor_ck CHECK ((((anonymous_actor_id IS NOT NULL) AND (user_id IS NULL) AND (ip IS NULL)) OR ((anonymous_actor_id IS NULL) AND ((user_id IS NOT NULL) OR (ip IS NOT NULL))))),
+    -- An imported vote may carry its source's id for it, so a source that
+    -- counted every vote keeps its tally: a keyed vote is one per poll and key,
+    -- names no account, and keeps its address so a live vote from it has
+    -- already voted. An unkeyed vote is one per account, or address, per poll.
+    import_key text,
+    CONSTRAINT content_poll_votes_actor_ck CHECK ((((import_key IS NOT NULL) AND (user_id IS NULL) AND (anonymous_actor_id IS NULL)) OR ((import_key IS NULL) AND (anonymous_actor_id IS NOT NULL) AND (user_id IS NULL) AND (ip IS NULL)) OR ((import_key IS NULL) AND (anonymous_actor_id IS NULL) AND ((user_id IS NOT NULL) OR (ip IS NOT NULL))))),
+    CONSTRAINT content_poll_votes_import_key_check CHECK ((import_key <> ''::text)),
     CONSTRAINT content_poll_votes_pkey PRIMARY KEY (tenant_id, id),
     CONSTRAINT content_poll_votes_option_id_fkey FOREIGN KEY (tenant_id, option_id) REFERENCES content_poll_options(tenant_id, id) ON DELETE CASCADE,
     CONSTRAINT content_poll_votes_question_id_fkey FOREIGN KEY (tenant_id, question_id) REFERENCES content_poll_questions(tenant_id, id) ON DELETE CASCADE
 );
-CREATE UNIQUE INDEX content_poll_votes_ip_uq ON content_poll_votes USING btree (tenant_id, question_id, ip) WHERE ((user_id IS NULL) AND (ip IS NOT NULL));
+CREATE UNIQUE INDEX content_poll_votes_import_key_uq ON content_poll_votes USING btree (tenant_id, question_id, import_key) WHERE (import_key IS NOT NULL);
+CREATE UNIQUE INDEX content_poll_votes_ip_uq ON content_poll_votes USING btree (tenant_id, question_id, ip, import_key) NULLS NOT DISTINCT WHERE ((user_id IS NULL) AND (ip IS NOT NULL));
 CREATE INDEX content_poll_votes_option_idx ON content_poll_votes USING btree (tenant_id, option_id);
 CREATE UNIQUE INDEX content_poll_votes_user_uq ON content_poll_votes USING btree (tenant_id, question_id, user_id) WHERE (user_id IS NOT NULL);
 
@@ -1190,7 +1250,7 @@ CREATE TABLE reading_state (
     "position" integer,
     hidden boolean DEFAULT false NOT NULL,
     CONSTRAINT reading_state_kept_check CHECK ((hidden OR (last_seen_at IS NOT NULL))),
-    CONSTRAINT reading_state_opened_check CHECK (((first_day IS NULL) = (last_seen_at IS NULL))),
+    CONSTRAINT reading_state_first_day_check CHECK (((first_day IS NULL) OR (last_seen_at IS NOT NULL))),
     CONSTRAINT reading_state_outcome_check CHECK (((best_outcome >= 0) AND (best_outcome <= 4))),
     CONSTRAINT reading_state_points_check CHECK (((furthest >= 0) AND ("position" >= 0))),
     CONSTRAINT reading_state_pkey PRIMARY KEY (app_id, subject, content_id)
@@ -1198,7 +1258,8 @@ CREATE TABLE reading_state (
 CREATE INDEX reading_state_content_idx ON reading_state USING btree (app_id, content_id);
 CREATE INDEX reading_state_recent_idx ON reading_state USING btree (app_id, subject, last_seen_at DESC) WHERE (last_seen_at IS NOT NULL);
 
--- One row per person and UTC day: the day's actions in time order, packed.
+-- A person's interaction history: opens, searches and follows. One row per
+-- person and UTC day: the day's actions in time order, packed.
 -- A version byte (2), then per action: a header byte (kind in bits 0-1:
 -- 0 gallery, 1 search, 2 follow; bit 2 marks a session start), the UTC offset
 -- in 15-minute steps (int8), the uvarint minute of the UTC day, then for a
@@ -1209,13 +1270,13 @@ CREATE INDEX reading_state_recent_idx ON reading_state USING btree (app_id, subj
 -- 3 popular, 4 similar, 5 search, 6 entity, 7 recommended, 8 continue or
 -- history, 9 favorites, 15 other); for a search a uvarint length and the
 -- UTF-8 query; for a follow the 16-byte entity id.
-CREATE TABLE reading_history (
+CREATE TABLE interaction_history (
     app_id uuid NOT NULL,
     subject uuid NOT NULL,
     day date NOT NULL,
     actions bytea NOT NULL,
-    CONSTRAINT reading_history_actions_check CHECK ((octet_length(actions) > 1)),
-    CONSTRAINT reading_history_pkey PRIMARY KEY (app_id, subject, day)
+    CONSTRAINT interaction_history_actions_check CHECK ((octet_length(actions) > 1)),
+    CONSTRAINT interaction_history_pkey PRIMARY KEY (app_id, subject, day)
 );
 
 -- An anonymous id signed in as this account, sent once by the browser at
@@ -1299,7 +1360,6 @@ CREATE TABLE content_media_items (
     tenant_id text NOT NULL,
     content_kind text NOT NULL,
     content_id text NOT NULL,
-    content_version_id text DEFAULT ''::text NOT NULL,
     rev bigint NOT NULL,
     etag text NOT NULL,
     state text NOT NULL,
@@ -1310,7 +1370,7 @@ CREATE TABLE content_media_items (
     CONSTRAINT content_media_items_check CHECK (((tenant_id <> ''::text) AND (content_kind <> ''::text) AND (content_id <> ''::text) AND (rev > 0) AND (etag <> ''::text))),
     CONSTRAINT content_media_items_images_check CHECK ((jsonb_typeof(images) = 'array'::text)),
     CONSTRAINT content_media_items_status_check CHECK ((jsonb_typeof(status) = 'object'::text)),
-    CONSTRAINT content_media_items_pkey PRIMARY KEY (tenant_id, content_kind, content_id, content_version_id)
+    CONSTRAINT content_media_items_pkey PRIMARY KEY (tenant_id, content_kind, content_id)
 );
 
 -- Management search reads names through these views.

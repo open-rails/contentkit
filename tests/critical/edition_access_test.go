@@ -1,6 +1,7 @@
 package critical_test
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
@@ -42,17 +43,26 @@ func TestEditionEntitlementIsolation(t *testing.T) {
 		return item
 	}
 	one, other := create("Edition grant"), create("Other edition")
+	app := a.cfg.Scope.AppID.String()
 	key := func(k access.Key, err error) string { must(t, err); return k.String() }
-	parent := key(access.ContentKey(a.cfg.Scope.AppID.String(), one.ID))
-	first := key(access.VersionKey(a.cfg.Scope.AppID.String(), one.ID, one.Versions[0].ID))
-	second := key(access.VersionKey(a.cfg.Scope.AppID.String(), one.ID, one.Versions[1].ID))
-	wrongParent := key(access.VersionKey(a.cfg.Scope.AppID.String(), other.ID, one.Versions[1].ID))
-	foreign := key(access.VersionKey(w.apps[1].cfg.Scope.AppID.String(), one.ID, one.Versions[1].ID))
+	// A key names one version by its id alone. The parent's id in the same
+	// keyspace names no version, and the retired two-part form is no key.
+	parent := access.ContentPrefix(app) + one.ID
+	twoPart := access.ContentPrefix(app) + one.ID + "/" + one.Versions[0].ID
+	first := key(access.VersionKey(app, one.Versions[0].ID))
+	second := key(access.VersionKey(app, one.Versions[1].ID))
+	foreign := key(access.VersionKey(w.apps[1].cfg.Scope.AppID.String(), one.Versions[1].ID))
+	if first != access.ContentPrefix(app)+one.Versions[0].ID {
+		t.Fatalf("version key %q does not name the version by its id alone", first)
+	}
+	if _, err := access.ParseKey(twoPart); !errors.Is(err, access.ErrNotContentKey) {
+		t.Fatalf("two-part key %q parsed: %v", twoPart, err)
+	}
 	items := []access.Item{
-		{Content: one.ID, Version: one.Versions[0].ID, Rule: access.Rule{Level: access.PPV}},
-		{Content: one.ID, Version: one.Versions[1].ID, Rule: access.Rule{Level: access.PPV}},
-		{Content: other.ID, Version: other.Versions[0].ID, Rule: access.Rule{Level: access.PPV}},
-		{Content: other.ID, Version: other.Versions[1].ID, Rule: access.Rule{Level: access.PPV}},
+		{Version: one.Versions[0].ID, Rule: access.Rule{Level: access.PPV}},
+		{Version: one.Versions[1].ID, Rule: access.Rule{Level: access.PPV}},
+		{Version: other.Versions[0].ID, Rule: access.Rule{Level: access.PPV}},
+		{Version: other.Versions[1].ID, Rule: access.Rule{Level: access.PPV}},
 	}
 	for _, test := range []struct {
 		name   string
@@ -60,8 +70,9 @@ func TestEditionEntitlementIsolation(t *testing.T) {
 		open   []string
 	}{
 		{"parent_is_not_an_audience_grant", []string{parent}, nil},
+		{"two_part_key_opens_nothing", []string{twoPart}, nil},
 		{"one_edition_never_opens_its_sibling", []string{first}, []string{one.Versions[0].ID}},
-		{"wrong_parent_and_foreign_app_are_not_edition_grants", []string{first, wrongParent, foreign}, []string{one.Versions[0].ID}},
+		{"foreign_app_is_not_an_edition_grant", []string{first, foreign}, []string{one.Versions[0].ID}},
 		{"two_explicit_grants_remain_independent", []string{first, second}, []string{one.Versions[0].ID, one.Versions[1].ID}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -95,7 +106,7 @@ func TestEditionEntitlementIsolation(t *testing.T) {
 						t.Fatalf("memo=%v version=%s decision=%+v want=%v", useFilter, item.Version, decisions[i], want)
 					}
 					for _, offered := range decisions[i].Sell {
-						if offered.Kind() == access.KeyContent || offered.Kind() == access.KeyVersion && (offered.Content() != item.Content || offered.Version() != item.Version) {
+						if offered.Kind() == access.KeyVersion && offered.String() != access.ContentPrefix(app)+item.Version {
 							t.Fatalf("version %s offered another item's right: %s", item.Version, offered.String())
 						}
 					}
@@ -106,9 +117,9 @@ func TestEditionEntitlementIsolation(t *testing.T) {
 				}
 				foreignKey, err := access.ParseKey(foreign)
 				must(t, err)
-				legacyKey, err := access.ParseKey(parent)
+				parentKey, err := access.ParseKey(parent)
 				must(t, err)
-				held, err := g.Holds(decideCtx, actor, []access.Key{foreignKey, legacyKey})
+				held, err := g.Holds(decideCtx, actor, []access.Key{foreignKey, parentKey})
 				must(t, err)
 				if held[0] || held[1] != slices.Contains(test.grants, parent) {
 					t.Fatalf("memo=%v scoped/audit key reads=%v", useFilter, held)
@@ -148,7 +159,7 @@ func TestEditionEntitlementIsolation(t *testing.T) {
 				t.Fatalf("library=%+v, want editions %v", library, want)
 			}
 			// A missing edition ID cannot turn the gallery into an access unit.
-			decisions, err := g.Decide(ctx, actor, []access.Item{{Content: one.ID, Rule: access.Rule{Level: access.PPV}}})
+			decisions, err := g.Decide(ctx, actor, []access.Item{{Rule: access.Rule{Level: access.PPV}}})
 			must(t, err)
 			if decisions[0].Allowed || len(decisions[0].Sell) != 0 {
 				t.Fatalf("gallery-only request gained access: %+v", decisions[0])

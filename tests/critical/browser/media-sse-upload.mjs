@@ -79,8 +79,8 @@ try {
   await expect(editor.locator('[data-stage="archive-pages"]')).toContainText("8/25");
   assert.equal((await page.request.post(`${fixture.url}/fixture/release`)).status(), 204);
   await expect(editor.getByRole("list", { name: "Images", exact: true }).locator("img")).toHaveCount(25, { timeout: 60000 });
-  await expect.poll(() => page.evaluate(ref => window.mediaClient.media.read(ref, { status: true }).then(read => read.status?.state), ref), { timeout: 60000 }).toBe("ready");
-  const status = await page.evaluate(ref => window.mediaClient.media.read(ref, { status: true }).then(read => read.status), ref);
+  await expect.poll(() => page.evaluate(ref => window.mediaClient.media.read({ kind: ref.kind, id: ref.version }, { status: true }).then(read => read.status?.state), ref), { timeout: 60000 }).toBe("ready");
+  const status = await page.evaluate(ref => window.mediaClient.media.read({ kind: ref.kind, id: ref.version }, { status: true }).then(read => read.status), ref);
   assert.equal(status.archives.pages.completed, 25); assert.equal(status.archives.pages.total, 25);
   assert.equal(status.presets.find(p => p.name === "thumb").completed, 25);
   assert.equal(await page.evaluate(id => window.mediaClient.contents.get(id).then(item => item.state), ref.id), "draft");
@@ -92,7 +92,7 @@ try {
 } catch (error) {
   console.error(JSON.stringify(mediaResponses));
   if (page && ref) console.error(JSON.stringify(await page.evaluate(async ref => {
-    const read = await window.mediaClient.media.read(ref, { editor: true });
+    const read = await window.mediaClient.media.read({ kind: ref.kind, id: ref.version }, { editor: true });
     return read.files.map(file => ({path: file.path, from: file.from, upload: file.upload, type: file.type, url: !!file.url}));
   }, ref).catch(() => [])));
   if (page) { await page.screenshot({ path: path.join(fixture.results, "failure.png"), fullPage: true }).catch(() => {}); console.error((await page.locator("body").innerText().catch(() => "")).slice(0, 6000)); }

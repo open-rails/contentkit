@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -41,14 +42,39 @@ func mountEngine(t *testing.T, engine *ck.Engine) *httptest.Server {
 	return server
 }
 
-func galleryRef(t *testing.T, client *ck.Client, title string) media.RefBody {
+// versionRef is a test's content item of one version: its kind, content id (ID)
+// and version id. Its media item is the version's (Media).
+type versionRef struct{ Kind, ID, Version string }
+
+// Media is the version's media item, named by the version's id alone.
+func (g versionRef) Media() media.RefBody { return media.RefBody{Kind: g.Kind, ID: g.Version} }
+
+// MarshalJSON is what a TypeScript fixture reads: the version's media item,
+// {kind, id}, which the SDK sends as it is. A fixture needing the content's
+// id passes it on its own.
+func (g versionRef) MarshalJSON() ([]byte, error) { return json.Marshal(g.Media()) }
+
+// getVersion reads version vid by its id alone, as GET /v1/versions/{id}
+// answers it: its content with only that version.
+func getVersion(ctx context.Context, client *ck.Client, vid string) (catalog.Version, error) {
+	c, err := client.GetVersion(ctx, vid, ck.GetVersionQuery{})
+	if err != nil {
+		return catalog.Version{}, err
+	}
+	if len(c.Versions) != 1 {
+		return catalog.Version{}, fmt.Errorf("version %s answered %d versions", vid, len(c.Versions))
+	}
+	return c.Versions[0], nil
+}
+
+func galleryRef(t *testing.T, client *ck.Client, title string) versionRef {
 	t.Helper()
 	item, err := client.PostContents(t.Context(), catalog.ContentInput{Kind: "gallery", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: title}}}}})
 	must(t, err)
 	if len(item.Versions) != 1 {
 		t.Fatal("new gallery must have its initial edition")
 	}
-	return media.RefBody{Kind: "gallery", ID: item.ID, Version: item.Versions[0].ID}
+	return versionRef{Kind: "gallery", ID: item.ID, Version: item.Versions[0].ID}
 }
 
 func awaitMediaReady(t *testing.T, client *ck.Client, ref media.RefBody) media.ReadResult {
@@ -72,7 +98,7 @@ func awaitMediaReady(t *testing.T, client *ck.Client, ref media.RefBody) media.R
 	if !errors.Is(err, readySignal) {
 		t.Fatalf("await durable media state: %v", err)
 	}
-	ready, err := client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true})
+	ready, err := client.GetMedia(t.Context(), ref.Kind, ref.ID, ck.GetMediaQuery{Editor: true})
 	must(t, err)
 	for _, file := range ready.Files {
 		if file.Staged || len(file.Pending) != 0 {

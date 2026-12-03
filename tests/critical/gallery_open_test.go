@@ -32,15 +32,15 @@ func TestGalleryOpensInOneRead(t *testing.T) {
 		k.Publish = &media.Publish{Pages: "pages/{name}", Renditions: []string{"reader"}}
 	})
 	admin, anonymous := a.engine.Client(), a.client("")
-	pages := func(ref media.RefBody, n int, seed uint8) {
+	pages := func(ref versionRef, n int, seed uint8) {
 		t.Helper()
 		var files []ck.MediaFile
 		for i := range n {
 			files = append(files, ck.MediaFile{Path: fmt.Sprintf("pages/%02d.png", i+1), Type: "image/png", Body: bytes.NewReader(chapterImage(t, seed+uint8(i*13)))})
 		}
-		_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), files)
+		_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), files)
 		must(t, err)
-		awaitMediaReady(t, admin, ref)
+		awaitMediaReady(t, admin, ref.Media())
 	}
 	english := galleryRef(t, admin, "Gallery in English")
 	pages(english, 3, 40)
@@ -49,9 +49,9 @@ func TestGalleryOpensInOneRead(t *testing.T) {
 	awaitEditionPublication(t, a, admin, english.ID, english.Version)
 	german, err := admin.PostContentVersions(t.Context(), english.ID, catalog.VersionInput{Languages: []string{"de"}, Text: map[string]catalog.VersionText{"de": {Title: "Galerie auf Deutsch"}}})
 	must(t, err)
-	deRef := media.RefBody{Kind: english.Kind, ID: english.ID, Version: german.ID}
+	deRef := versionRef{Kind: english.Kind, ID: english.ID, Version: german.ID}
 	pages(deRef, 2, 90)
-	_, err = admin.PatchContentVersion(t.Context(), english.ID, german.ID, catalog.VersionInput{State: "published"})
+	_, err = admin.PatchVersion(t.Context(), german.ID, catalog.VersionInput{State: "published"})
 	must(t, err)
 	awaitEditionPublication(t, a, admin, english.ID, german.ID)
 	draft, err := admin.PostContentVersions(t.Context(), english.ID, catalog.VersionInput{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Unpublished edition"}}})
@@ -128,9 +128,9 @@ func TestGalleryOpensInOneRead(t *testing.T) {
 		old, err := http.Get(a.server.URL + "/content/v1/contents/" + english.ID + "/versions/" + english.Version + "/reader")
 		must(t, err)
 		old.Body.Close()
-		// The GET is gone; the path keeps the reader-metadata PUT.
-		if old.StatusCode != http.StatusMethodNotAllowed {
-			t.Fatalf("GET on the version-keyed plan route answers %d, want 405 (removed; PUT remains)", old.StatusCode)
+		// A version is addressed by its own id: no route nests it under its parent.
+		if old.StatusCode != http.StatusNotFound {
+			t.Fatalf("the reader route under its parent answers %d, want 404", old.StatusCode)
 		}
 	})
 
@@ -184,13 +184,13 @@ func TestVideoCardsCarrySeriesCovers(t *testing.T) {
 	made, err = admin.PostEntities(t.Context(), []entities.EntityInput{{Kind: "season", Slug: "saga-one", ParentID: series.ID, Names: []entities.Name{{Language: "en", Kind: "name", Name: "Saga One"}}}})
 	must(t, err)
 	season := made[0]
-	video := func(title string, cover bool, in ...entities.EntityID) media.RefBody {
+	video := func(title string, cover bool, in ...entities.EntityID) versionRef {
 		t.Helper()
 		ref := galleryRef(t, admin, title)
 		if cover {
-			_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{{Path: "cover", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
+			_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "cover", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
 			must(t, err)
-			awaitMediaReady(t, admin, ref)
+			awaitMediaReady(t, admin, ref.Media())
 		}
 		links := []entities.Membership{}
 		for _, id := range in {

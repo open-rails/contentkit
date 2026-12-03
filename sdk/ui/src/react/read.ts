@@ -107,7 +107,7 @@ export function useMediaRead(ref: RefBody, o: MediaReadOptions = {}): UseMediaRe
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [offsets.join(","), window ? chunk : limit, selection, paths === undefined],
   );
-  const keys = useMemo(() => windows.map((w) => scope + readKey(ref, { prefix, download, editor, status, ...w })), [scope, windows, ref.kind, ref.id, ref.version, prefix, download, editor, status]); // eslint-disable-line react-hooks/exhaustive-deps
+  const keys = useMemo(() => windows.map((w) => scope + readKey(ref, { prefix, download, editor, status, ...w })), [scope, windows, ref.kind, ref.id, prefix, download, editor, status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A supplied read is shown until reload() asks the server or set() replaces it.
   const [requested, setRequested] = useState<{ base: string; given?: ReadResult | null } | null>(null);

@@ -59,7 +59,7 @@ func TestCommentBansByPermission(t *testing.T) {
 				if ban.Scope != content.ScopeGlobal || ban.UserID != writer.ID || ban.Reason != "Converged ban" || ban.BannedBy != by.by {
 					t.Fatalf("wrong global ban by %s: %+v", by.name, ban)
 				}
-				_, err = a.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "blocked globally"}, ck.PostContentCommentsQuery{})
+				_, err = a.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "blocked globally"})
 				requireError(t, err, 403, "comment_banned")
 				got, err := by.client.GetGlobalCommentBan(t.Context(), writer.ID)
 				must(t, err)
@@ -95,7 +95,7 @@ func TestCommentBansByPermission(t *testing.T) {
 		}
 		got, err := staffClient.GetGlobalCommentBan(t.Context(), writer.ID)
 		must(t, err)
-		if got.Reason != ban.Reason || got.BannedBy != staff.ID || !got.BannedAt.Equal(ban.BannedAt) {
+		if got.Reason != ban.Reason || got.BannedBy != staff.ID || got.BannedAt == nil || !got.BannedAt.Equal(*ban.BannedAt) {
 			t.Fatalf("a refused actor changed the ban: %+v, was %+v", got, ban)
 		}
 		must(t, staffClient.DeleteGlobalCommentBan(t.Context(), writer.ID))
@@ -116,7 +116,7 @@ func TestCommentBansByPermission(t *testing.T) {
 				if ban.Scope != contentstore.ChannelScope(id) || ban.UserID != writer.ID || ban.BannedBy != by.by {
 					t.Fatalf("wrong channel ban by %s: %+v", by.name, ban)
 				}
-				_, err = a.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "blocked in channel"}, ck.PostContentCommentsQuery{})
+				_, err = a.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "blocked in channel"})
 				requireError(t, err, 403, "comment_banned")
 				bans, err := by.client.GetChannelCommentBans(t.Context(), id, ck.GetChannelCommentBansQuery{})
 				must(t, err)
@@ -145,7 +145,7 @@ func TestCommentBansByPermission(t *testing.T) {
 		}
 		bans, err := staffClient.GetChannelCommentBans(t.Context(), id, ck.GetChannelCommentBansQuery{})
 		must(t, err)
-		if len(bans) != 1 || bans[0].Reason != ban.Reason || bans[0].BannedBy != staff.ID || !bans[0].BannedAt.Equal(ban.BannedAt) {
+		if len(bans) != 1 || bans[0].Reason != ban.Reason || bans[0].BannedBy != staff.ID || bans[0].BannedAt == nil || !bans[0].BannedAt.Equal(*ban.BannedAt) {
 			t.Fatalf("a refused actor changed the channel ban: %+v, was %+v", bans, ban)
 		}
 	})

@@ -57,6 +57,9 @@ type VersionInput struct {
 	Text        map[string]VersionText `json:"text,omitempty"`       // replaces all
 	Segments    *[]SegmentInput        `json:"segments,omitempty"`   // replaces all
 	Ordinal     *int                   `json:"ordinal,omitempty"`
+	// Revision, when set, refuses an edit (409) unless it is the version's
+	// current one (Version.Revision).
+	Revision *int64 `json:"revision,omitempty"`
 	// Cover selects one of the version's cover uploads by name (i-{uuid});
 	// "" returns to its first.
 	Cover            *string `json:"cover,omitempty"`
@@ -77,12 +80,10 @@ type Publish struct {
 	At        *time.Time
 }
 
-// VersionPut creates (VersionID "") or edits a version.
+// VersionPut creates a version of ContentID, or edits VersionID: a version
+// is named by its own id alone, so an edit names no content.
 type VersionPut struct {
 	ContentID string
 	VersionID string
 	VersionInput
 }
-
-// VersionKey names one version.
-type VersionKey struct{ ContentID, VersionID string }

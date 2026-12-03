@@ -36,8 +36,6 @@ func (c *Client) GetConfig(ctx context.Context) (content.Config, error) {
 
 // GetContentCommentsQuery is the query of GetContentComments.
 type GetContentCommentsQuery struct {
-	// one version of the content item; the item itself by default
-	Version string
 	// only this language's comments; every language by default
 	Language string
 	// likes (most liked), best (Wilson lower bound) or newest (the default)
@@ -50,9 +48,6 @@ type GetContentCommentsQuery struct {
 
 func (q GetContentCommentsQuery) values() url.Values {
 	v := url.Values{}
-	if q.Version != "" {
-		v.Set("version", q.Version)
-	}
 	if q.Language != "" {
 		v.Set("language", q.Language)
 	}
@@ -68,31 +63,60 @@ func (q GetContentCommentsQuery) values() url.Values {
 	return v
 }
 
-// GetContentComments is GET /v1/contents/{id}/comments (public). The top-level comments on a content item or one of its versions with reply counts; the caller also sees its own held and rejected ones. Withheld (empty) where the caller can't open the content; the standing says so.
+// GetContentComments is GET /v1/contents/{id}/comments (public). The top-level comments on a content item with reply counts; the caller also sees its own held and rejected ones. Withheld (empty) where the caller can't open the content; the standing says so.
 func (c *Client) GetContentComments(ctx context.Context, id string, q GetContentCommentsQuery) ([]content.Comment, error) {
 	var out []content.Comment
 	err := c.call(ctx, http.MethodGet, expand("/v1/contents/{id}/comments", "{id}", url.PathEscape(id)), q.values(), nil, &out)
 	return out, err
 }
 
-// PostContentCommentsQuery is the query of PostContentComments.
-type PostContentCommentsQuery struct {
-	// one version of the content item; the item itself by default
-	Version string
+// PostContentComments is POST /v1/contents/{id}/comments (public). Comments on a content item in a language's thread, or replies to a top-level comment; a signed-out caller gives anon_name, where Config.anonymous.comments allows it. 202 when the moderator holds it.
+func (c *Client) PostContentComments(ctx context.Context, id string, body content.CommentInput) (content.Comment, error) {
+	var out content.Comment
+	err := c.call(ctx, http.MethodPost, expand("/v1/contents/{id}/comments", "{id}", url.PathEscape(id)), nil, body, &out)
+	return out, err
 }
 
-func (q PostContentCommentsQuery) values() url.Values {
+// GetVersionCommentsQuery is the query of GetVersionComments.
+type GetVersionCommentsQuery struct {
+	// only this language's comments; every language by default
+	Language string
+	// likes (most liked), best (Wilson lower bound) or newest (the default)
+	Sort string
+	// page size: 20 by default, at most 100
+	Limit int
+	// items to skip
+	Offset int
+}
+
+func (q GetVersionCommentsQuery) values() url.Values {
 	v := url.Values{}
-	if q.Version != "" {
-		v.Set("version", q.Version)
+	if q.Language != "" {
+		v.Set("language", q.Language)
+	}
+	if q.Sort != "" {
+		v.Set("sort", q.Sort)
+	}
+	if q.Limit != 0 {
+		v.Set("limit", fmt.Sprint(q.Limit))
+	}
+	if q.Offset != 0 {
+		v.Set("offset", fmt.Sprint(q.Offset))
 	}
 	return v
 }
 
-// PostContentComments is POST /v1/contents/{id}/comments (public). Comments on a content item or one of its versions in a language's thread, or replies to a top-level comment; a signed-out caller gives anon_name, where Config.anonymous.comments allows it. 202 when the moderator holds it.
-func (c *Client) PostContentComments(ctx context.Context, id string, body content.CommentInput, q PostContentCommentsQuery) (content.Comment, error) {
+// GetVersionComments is GET /v1/versions/{id}/comments (public). The top-level comments on a version with reply counts; the caller also sees its own held and rejected ones. Withheld (empty) where the caller can't open the content; the standing says so.
+func (c *Client) GetVersionComments(ctx context.Context, id string, q GetVersionCommentsQuery) ([]content.Comment, error) {
+	var out []content.Comment
+	err := c.call(ctx, http.MethodGet, expand("/v1/versions/{id}/comments", "{id}", url.PathEscape(id)), q.values(), nil, &out)
+	return out, err
+}
+
+// PostVersionComments is POST /v1/versions/{id}/comments (public). Comments on a version in a language's thread, or replies to a top-level comment; a signed-out caller gives anon_name, where Config.anonymous.comments allows it. 202 when the moderator holds it.
+func (c *Client) PostVersionComments(ctx context.Context, id string, body content.CommentInput) (content.Comment, error) {
 	var out content.Comment
-	err := c.call(ctx, http.MethodPost, expand("/v1/contents/{id}/comments", "{id}", url.PathEscape(id)), q.values(), body, &out)
+	err := c.call(ctx, http.MethodPost, expand("/v1/versions/{id}/comments", "{id}", url.PathEscape(id)), nil, body, &out)
 	return out, err
 }
 
@@ -143,10 +167,10 @@ func (c *Client) PostChannelComments(ctx context.Context, id string, body conten
 type GetCommentsLatestQuery struct {
 	// only this language's comments; every language by default
 	Language string
-	// page size: 20 by default, at most 100
+	// the previous page's next
+	Cursor string
+	// comments read: 20 by default, at most 100
 	Limit int
-	// items to skip
-	Offset int
 }
 
 func (q GetCommentsLatestQuery) values() url.Values {
@@ -154,18 +178,18 @@ func (q GetCommentsLatestQuery) values() url.Values {
 	if q.Language != "" {
 		v.Set("language", q.Language)
 	}
+	if q.Cursor != "" {
+		v.Set("cursor", q.Cursor)
+	}
 	if q.Limit != 0 {
 		v.Set("limit", fmt.Sprint(q.Limit))
-	}
-	if q.Offset != 0 {
-		v.Set("offset", fmt.Sprint(q.Offset))
 	}
 	return v
 }
 
-// GetCommentsLatest is GET /v1/comments/latest (public). The newest published comments across the tenant, with their targets; a page may under-fill.
-func (c *Client) GetCommentsLatest(ctx context.Context, q GetCommentsLatestQuery) ([]content.FeedItem, error) {
-	var out []content.FeedItem
+// GetCommentsLatest is GET /v1/comments/latest (public). The newest published comments across the tenant, with their targets: dated ones newest first, then those of unknown time. A page holds only the comments the caller may see of the limit it read, so it may be short or empty while next continues; next is absent at the end.
+func (c *Client) GetCommentsLatest(ctx context.Context, q GetCommentsLatestQuery) (content.FeedPage, error) {
+	var out content.FeedPage
 	err := c.call(ctx, http.MethodGet, "/v1/comments/latest", q.values(), nil, &out)
 	return out, err
 }
@@ -277,92 +301,64 @@ func (c *Client) PostCommentHold(ctx context.Context, cid string) error {
 	return c.call(ctx, http.MethodPost, expand("/v1/comments/{cid}/hold", "{cid}", url.PathEscape(cid)), nil, nil, nil)
 }
 
-// PostCommentRelease is POST /v1/comments/{cid}/release (person). Publishes a held comment, as a reviewer's approval does. For root:comments:moderate holders and, on a user-owned group or its content, the group's comment moderators (its owner, holders of {kind}:comments:moderate in its AuthKit scope).
+// PostCommentRelease is POST /v1/comments/{cid}/release (person). Publishes a held comment, as a reviewer's approval does; never the caller's own. For root:comments:moderate holders and, on a user-owned group or its content, the group's comment moderators (its owner, holders of {kind}:comments:moderate in its AuthKit scope).
 func (c *Client) PostCommentRelease(ctx context.Context, cid string) error {
 	return c.call(ctx, http.MethodPost, expand("/v1/comments/{cid}/release", "{cid}", url.PathEscape(cid)), nil, nil, nil)
 }
 
-// PostContentLikeQuery is the query of PostContentLike.
-type PostContentLikeQuery struct {
-	// one version of the content item; the item itself by default
-	Version string
-}
-
-func (q PostContentLikeQuery) values() url.Values {
-	v := url.Values{}
-	if q.Version != "" {
-		v.Set("version", q.Version)
-	}
-	return v
-}
-
-// PostContentLike is POST /v1/contents/{id}/like (public). Likes a content item or one of its versions.
-func (c *Client) PostContentLike(ctx context.Context, id string, q PostContentLikeQuery) (content.ReactionCounts, error) {
+// PostContentLike is POST /v1/contents/{id}/like (public). Likes a content item.
+func (c *Client) PostContentLike(ctx context.Context, id string) (content.ReactionCounts, error) {
 	var out content.ReactionCounts
-	err := c.call(ctx, http.MethodPost, expand("/v1/contents/{id}/like", "{id}", url.PathEscape(id)), q.values(), nil, &out)
+	err := c.call(ctx, http.MethodPost, expand("/v1/contents/{id}/like", "{id}", url.PathEscape(id)), nil, nil, &out)
 	return out, err
 }
 
-// PostContentDislikeQuery is the query of PostContentDislike.
-type PostContentDislikeQuery struct {
-	// one version of the content item; the item itself by default
-	Version string
-}
-
-func (q PostContentDislikeQuery) values() url.Values {
-	v := url.Values{}
-	if q.Version != "" {
-		v.Set("version", q.Version)
-	}
-	return v
-}
-
-// PostContentDislike is POST /v1/contents/{id}/dislike (public). Dislikes a content item or one of its versions.
-func (c *Client) PostContentDislike(ctx context.Context, id string, q PostContentDislikeQuery) (content.ReactionCounts, error) {
+// PostContentDislike is POST /v1/contents/{id}/dislike (public). Dislikes a content item.
+func (c *Client) PostContentDislike(ctx context.Context, id string) (content.ReactionCounts, error) {
 	var out content.ReactionCounts
-	err := c.call(ctx, http.MethodPost, expand("/v1/contents/{id}/dislike", "{id}", url.PathEscape(id)), q.values(), nil, &out)
+	err := c.call(ctx, http.MethodPost, expand("/v1/contents/{id}/dislike", "{id}", url.PathEscape(id)), nil, nil, &out)
 	return out, err
 }
 
-// DeleteContentReactionQuery is the query of DeleteContentReaction.
-type DeleteContentReactionQuery struct {
-	// one version of the content item; the item itself by default
-	Version string
-}
-
-func (q DeleteContentReactionQuery) values() url.Values {
-	v := url.Values{}
-	if q.Version != "" {
-		v.Set("version", q.Version)
-	}
-	return v
-}
-
-// DeleteContentReaction is DELETE /v1/contents/{id}/reaction (public). Clears the caller's reaction to a content item or one of its versions.
-func (c *Client) DeleteContentReaction(ctx context.Context, id string, q DeleteContentReactionQuery) (content.ReactionCounts, error) {
+// DeleteContentReaction is DELETE /v1/contents/{id}/reaction (public). Clears the caller's reaction to a content item.
+func (c *Client) DeleteContentReaction(ctx context.Context, id string) (content.ReactionCounts, error) {
 	var out content.ReactionCounts
-	err := c.call(ctx, http.MethodDelete, expand("/v1/contents/{id}/reaction", "{id}", url.PathEscape(id)), q.values(), nil, &out)
+	err := c.call(ctx, http.MethodDelete, expand("/v1/contents/{id}/reaction", "{id}", url.PathEscape(id)), nil, nil, &out)
 	return out, err
 }
 
-// GetContentReactionQuery is the query of GetContentReaction.
-type GetContentReactionQuery struct {
-	// one version of the content item; the item itself by default
-	Version string
-}
-
-func (q GetContentReactionQuery) values() url.Values {
-	v := url.Values{}
-	if q.Version != "" {
-		v.Set("version", q.Version)
-	}
-	return v
-}
-
-// GetContentReaction is GET /v1/contents/{id}/reaction (public). The like and dislike counts of a content item or one of its versions (absent where its kind's locked view hides them) and the caller's own reaction.
-func (c *Client) GetContentReaction(ctx context.Context, id string, q GetContentReactionQuery) (content.ReactionCounts, error) {
+// GetContentReaction is GET /v1/contents/{id}/reaction (public). The like and dislike counts of a content item (absent where its kind's locked view hides them) and the caller's own reaction.
+func (c *Client) GetContentReaction(ctx context.Context, id string) (content.ReactionCounts, error) {
 	var out content.ReactionCounts
-	err := c.call(ctx, http.MethodGet, expand("/v1/contents/{id}/reaction", "{id}", url.PathEscape(id)), q.values(), nil, &out)
+	err := c.call(ctx, http.MethodGet, expand("/v1/contents/{id}/reaction", "{id}", url.PathEscape(id)), nil, nil, &out)
+	return out, err
+}
+
+// PostVersionLike is POST /v1/versions/{id}/like (public). Likes a version.
+func (c *Client) PostVersionLike(ctx context.Context, id string) (content.ReactionCounts, error) {
+	var out content.ReactionCounts
+	err := c.call(ctx, http.MethodPost, expand("/v1/versions/{id}/like", "{id}", url.PathEscape(id)), nil, nil, &out)
+	return out, err
+}
+
+// PostVersionDislike is POST /v1/versions/{id}/dislike (public). Dislikes a version.
+func (c *Client) PostVersionDislike(ctx context.Context, id string) (content.ReactionCounts, error) {
+	var out content.ReactionCounts
+	err := c.call(ctx, http.MethodPost, expand("/v1/versions/{id}/dislike", "{id}", url.PathEscape(id)), nil, nil, &out)
+	return out, err
+}
+
+// DeleteVersionReaction is DELETE /v1/versions/{id}/reaction (public). Clears the caller's reaction to a version.
+func (c *Client) DeleteVersionReaction(ctx context.Context, id string) (content.ReactionCounts, error) {
+	var out content.ReactionCounts
+	err := c.call(ctx, http.MethodDelete, expand("/v1/versions/{id}/reaction", "{id}", url.PathEscape(id)), nil, nil, &out)
+	return out, err
+}
+
+// GetVersionReaction is GET /v1/versions/{id}/reaction (public). The like and dislike counts of a version (absent where its kind's locked view hides them) and the caller's own reaction.
+func (c *Client) GetVersionReaction(ctx context.Context, id string) (content.ReactionCounts, error) {
+	var out content.ReactionCounts
+	err := c.call(ctx, http.MethodGet, expand("/v1/versions/{id}/reaction", "{id}", url.PathEscape(id)), nil, nil, &out)
 	return out, err
 }
 
@@ -422,66 +418,45 @@ func (c *Client) GetChannelReaction(ctx context.Context, id string) (content.Rea
 	return out, err
 }
 
-// PostContentFavoriteQuery is the query of PostContentFavorite.
-type PostContentFavoriteQuery struct {
-	// one version of the content item; the item itself by default
-	Version string
-}
-
-func (q PostContentFavoriteQuery) values() url.Values {
-	v := url.Values{}
-	if q.Version != "" {
-		v.Set("version", q.Version)
-	}
-	return v
-}
-
-// PostContentFavorite is POST /v1/contents/{id}/favorite (user). Favorites a content item or one of its versions the caller sees; favoriting again is a no-op. Answers the state with its favorite count.
-func (c *Client) PostContentFavorite(ctx context.Context, id string, q PostContentFavoriteQuery) (content.FavoriteState, error) {
+// PostContentFavorite is POST /v1/contents/{id}/favorite (user). Favorites a content item the caller sees; favoriting again is a no-op. Answers the state with its favorite count.
+func (c *Client) PostContentFavorite(ctx context.Context, id string) (content.FavoriteState, error) {
 	var out content.FavoriteState
-	err := c.call(ctx, http.MethodPost, expand("/v1/contents/{id}/favorite", "{id}", url.PathEscape(id)), q.values(), nil, &out)
+	err := c.call(ctx, http.MethodPost, expand("/v1/contents/{id}/favorite", "{id}", url.PathEscape(id)), nil, nil, &out)
 	return out, err
 }
 
-// DeleteContentFavoriteQuery is the query of DeleteContentFavorite.
-type DeleteContentFavoriteQuery struct {
-	// one version of the content item; the item itself by default
-	Version string
-}
-
-func (q DeleteContentFavoriteQuery) values() url.Values {
-	v := url.Values{}
-	if q.Version != "" {
-		v.Set("version", q.Version)
-	}
-	return v
-}
-
-// DeleteContentFavorite is DELETE /v1/contents/{id}/favorite (user). Unfavorites a content item or one of its versions, also one no longer visible. Answers the state with its favorite count.
-func (c *Client) DeleteContentFavorite(ctx context.Context, id string, q DeleteContentFavoriteQuery) (content.FavoriteState, error) {
+// DeleteContentFavorite is DELETE /v1/contents/{id}/favorite (user). Unfavorites a content item, also one no longer visible. Answers the state with its favorite count.
+func (c *Client) DeleteContentFavorite(ctx context.Context, id string) (content.FavoriteState, error) {
 	var out content.FavoriteState
-	err := c.call(ctx, http.MethodDelete, expand("/v1/contents/{id}/favorite", "{id}", url.PathEscape(id)), q.values(), nil, &out)
+	err := c.call(ctx, http.MethodDelete, expand("/v1/contents/{id}/favorite", "{id}", url.PathEscape(id)), nil, nil, &out)
 	return out, err
 }
 
-// GetContentFavoriteQuery is the query of GetContentFavorite.
-type GetContentFavoriteQuery struct {
-	// one version of the content item; the item itself by default
-	Version string
-}
-
-func (q GetContentFavoriteQuery) values() url.Values {
-	v := url.Values{}
-	if q.Version != "" {
-		v.Set("version", q.Version)
-	}
-	return v
-}
-
-// GetContentFavorite is GET /v1/contents/{id}/favorite (public). The favorite count of a content item or one of its versions (absent where its kind's locked view hides it) and whether the caller favorited it (never, signed out: then it must be visible).
-func (c *Client) GetContentFavorite(ctx context.Context, id string, q GetContentFavoriteQuery) (content.FavoriteState, error) {
+// GetContentFavorite is GET /v1/contents/{id}/favorite (public). The favorite count of a content item (absent where its kind's locked view hides it) and whether the caller favorited it (never, signed out: then it must be visible).
+func (c *Client) GetContentFavorite(ctx context.Context, id string) (content.FavoriteState, error) {
 	var out content.FavoriteState
-	err := c.call(ctx, http.MethodGet, expand("/v1/contents/{id}/favorite", "{id}", url.PathEscape(id)), q.values(), nil, &out)
+	err := c.call(ctx, http.MethodGet, expand("/v1/contents/{id}/favorite", "{id}", url.PathEscape(id)), nil, nil, &out)
+	return out, err
+}
+
+// PostVersionFavorite is POST /v1/versions/{id}/favorite (user). Favorites a version the caller sees; favoriting again is a no-op. Answers the state with its favorite count.
+func (c *Client) PostVersionFavorite(ctx context.Context, id string) (content.FavoriteState, error) {
+	var out content.FavoriteState
+	err := c.call(ctx, http.MethodPost, expand("/v1/versions/{id}/favorite", "{id}", url.PathEscape(id)), nil, nil, &out)
+	return out, err
+}
+
+// DeleteVersionFavorite is DELETE /v1/versions/{id}/favorite (user). Unfavorites a version, also one no longer visible. Answers the state with its favorite count.
+func (c *Client) DeleteVersionFavorite(ctx context.Context, id string) (content.FavoriteState, error) {
+	var out content.FavoriteState
+	err := c.call(ctx, http.MethodDelete, expand("/v1/versions/{id}/favorite", "{id}", url.PathEscape(id)), nil, nil, &out)
+	return out, err
+}
+
+// GetVersionFavorite is GET /v1/versions/{id}/favorite (public). The favorite count of a version (absent where its kind's locked view hides it) and whether the caller favorited it (never, signed out: then it must be visible).
+func (c *Client) GetVersionFavorite(ctx context.Context, id string) (content.FavoriteState, error) {
+	var out content.FavoriteState
+	err := c.call(ctx, http.MethodGet, expand("/v1/versions/{id}/favorite", "{id}", url.PathEscape(id)), nil, nil, &out)
 	return out, err
 }
 
@@ -683,14 +658,14 @@ func (q GetCommentBansQuery) values() url.Values {
 	return v
 }
 
-// GetCommentBans is GET /v1/comment-bans (user). The bans the caller placed on commenters of its own content, newest first, expired ones included.
+// GetCommentBans is GET /v1/comment-bans (user). The bans the caller placed on commenters of its own content, newest first (an unknown start last), expired ones included.
 func (c *Client) GetCommentBans(ctx context.Context, q GetCommentBansQuery) ([]content.CommentBan, error) {
 	var out []content.CommentBan
 	err := c.call(ctx, http.MethodGet, "/v1/comment-bans", q.values(), nil, &out)
 	return out, err
 }
 
-// PutCommentBan is PUT /v1/comment-bans/{user} (user). Bans a user from commenting on the caller's content, or replaces the ban; no body bans without reason or end.
+// PutCommentBan is PUT /v1/comment-bans/{user} (user). Bans a user from commenting on the caller's content, or replaces the ban; no body bans without reason or end. A root:import:write holder recording an imported ban keeps its start (at) or states it unknown (start_unknown).
 func (c *Client) PutCommentBan(ctx context.Context, user string, body content.BanInput) (content.CommentBan, error) {
 	var out content.CommentBan
 	err := c.call(ctx, http.MethodPut, expand("/v1/comment-bans/{user}", "{user}", url.PathEscape(user)), nil, body, &out)
@@ -721,7 +696,7 @@ func (q GetGlobalCommentBansQuery) values() url.Values {
 	return v
 }
 
-// GetGlobalCommentBans is GET /v1/global-comment-bans (staff). The tenant-wide comment bans, newest first, expired ones included.
+// GetGlobalCommentBans is GET /v1/global-comment-bans (staff). The tenant-wide comment bans, newest first (an unknown start last), expired ones included.
 func (c *Client) GetGlobalCommentBans(ctx context.Context, q GetGlobalCommentBansQuery) ([]content.CommentBan, error) {
 	var out []content.CommentBan
 	err := c.call(ctx, http.MethodGet, "/v1/global-comment-bans", q.values(), nil, &out)
@@ -735,7 +710,7 @@ func (c *Client) GetGlobalCommentBan(ctx context.Context, user string) (content.
 	return out, err
 }
 
-// PutGlobalCommentBan is PUT /v1/global-comment-bans/{user} (staff). Bans a user from commenting anywhere in the tenant, or replaces the ban.
+// PutGlobalCommentBan is PUT /v1/global-comment-bans/{user} (staff). Bans a user from commenting anywhere in the tenant, or replaces the ban. A root:import:write holder recording an imported ban keeps its start (at) or states it unknown (start_unknown).
 func (c *Client) PutGlobalCommentBan(ctx context.Context, user string, body content.BanInput) (content.CommentBan, error) {
 	var out content.CommentBan
 	err := c.call(ctx, http.MethodPut, expand("/v1/global-comment-bans/{user}", "{user}", url.PathEscape(user)), nil, body, &out)
@@ -792,14 +767,14 @@ func (q GetChannelCommentBansQuery) values() url.Values {
 	return v
 }
 
-// GetChannelCommentBans is GET /v1/channels/{id}/comment-bans (editor). The bans on commenting on a user-owned group and the content it owns, newest first, expired ones included: for root:comments:ban holders and the group's comment moderators.
+// GetChannelCommentBans is GET /v1/channels/{id}/comment-bans (editor). The bans on commenting on a user-owned group and the content it owns, newest first (an unknown start last), expired ones included: for root:comments:ban holders and the group's comment moderators.
 func (c *Client) GetChannelCommentBans(ctx context.Context, id string, q GetChannelCommentBansQuery) ([]content.CommentBan, error) {
 	var out []content.CommentBan
 	err := c.call(ctx, http.MethodGet, expand("/v1/channels/{id}/comment-bans", "{id}", url.PathEscape(id)), q.values(), nil, &out)
 	return out, err
 }
 
-// PutChannelCommentBan is PUT /v1/channels/{id}/comment-bans/{user} (editor). Bans a user from commenting on a user-owned group and the content it owns, or replaces the ban: for root:comments:ban holders and the group's comment moderators.
+// PutChannelCommentBan is PUT /v1/channels/{id}/comment-bans/{user} (editor). Bans a user from commenting on a user-owned group and the content it owns, or replaces the ban: for root:comments:ban holders and the group's comment moderators. A root:import:write holder recording an imported ban keeps its start (at) or states it unknown (start_unknown).
 func (c *Client) PutChannelCommentBan(ctx context.Context, id string, user string, body content.BanInput) (content.CommentBan, error) {
 	var out content.CommentBan
 	err := c.call(ctx, http.MethodPut, expand("/v1/channels/{id}/comment-bans/{user}", "{id}", url.PathEscape(id), "{user}", url.PathEscape(user)), nil, body, &out)
@@ -813,27 +788,43 @@ func (c *Client) DeleteChannelCommentBan(ctx context.Context, id string, user st
 
 // GetContentCanCommentQuery is the query of GetContentCanComment.
 type GetContentCanCommentQuery struct {
-	// one version of the content item; the item itself by default
-	Version string
 	// only this language's thread; all languages by default
 	Language string
 }
 
 func (q GetContentCanCommentQuery) values() url.Values {
 	v := url.Values{}
-	if q.Version != "" {
-		v.Set("version", q.Version)
-	}
 	if q.Language != "" {
 		v.Set("language", q.Language)
 	}
 	return v
 }
 
-// GetContentCanComment is GET /v1/contents/{id}/can-comment (public). Whether the caller may comment on a content item or one of its versions, the ban that stops it, and the authoritative visible top-level comment count. Counts include tombstones and the author's held/rejected rows; omitted when comments are hidden or locked.
+// GetContentCanComment is GET /v1/contents/{id}/can-comment (public). Whether the caller may comment on a content item, the ban that stops it, and the authoritative visible top-level comment count. Counts include tombstones and the author's held/rejected rows; omitted when comments are hidden or locked.
 func (c *Client) GetContentCanComment(ctx context.Context, id string, q GetContentCanCommentQuery) (content.CommentStanding, error) {
 	var out content.CommentStanding
 	err := c.call(ctx, http.MethodGet, expand("/v1/contents/{id}/can-comment", "{id}", url.PathEscape(id)), q.values(), nil, &out)
+	return out, err
+}
+
+// GetVersionCanCommentQuery is the query of GetVersionCanComment.
+type GetVersionCanCommentQuery struct {
+	// only this language's thread; all languages by default
+	Language string
+}
+
+func (q GetVersionCanCommentQuery) values() url.Values {
+	v := url.Values{}
+	if q.Language != "" {
+		v.Set("language", q.Language)
+	}
+	return v
+}
+
+// GetVersionCanComment is GET /v1/versions/{id}/can-comment (public). Whether the caller may comment on a version, the ban that stops it, and the authoritative visible top-level comment count. Counts include tombstones and the author's held/rejected rows; omitted when comments are hidden or locked.
+func (c *Client) GetVersionCanComment(ctx context.Context, id string, q GetVersionCanCommentQuery) (content.CommentStanding, error) {
+	var out content.CommentStanding
+	err := c.call(ctx, http.MethodGet, expand("/v1/versions/{id}/can-comment", "{id}", url.PathEscape(id)), q.values(), nil, &out)
 	return out, err
 }
 
@@ -889,7 +880,7 @@ func (c *Client) GetModerationHeld(ctx context.Context, q GetModerationHeldQuery
 	return out, err
 }
 
-// PostModerationResolve is POST /v1/moderation/{kind}/{id}/resolve (staff). Approves (publishes) or rejects a held comment, at the revision the queue listed.
+// PostModerationResolve is POST /v1/moderation/{kind}/{id}/resolve (staff). Approves (publishes) or rejects a held comment, at the revision the queue listed. No reviewer approves their own comment.
 func (c *Client) PostModerationResolve(ctx context.Context, kind string, id string, body content.ResolveInput) (content.ReviewOutcome, error) {
 	var out content.ReviewOutcome
 	err := c.call(ctx, http.MethodPost, expand("/v1/moderation/{kind}/{id}/resolve", "{kind}", url.PathEscape(kind), "{id}", url.PathEscape(id)), nil, body, &out)
@@ -1192,31 +1183,10 @@ func (q GetVersionQuery) values() url.Values {
 	return v
 }
 
-// GetVersion is GET /v1/versions/{vid} (public). A version by its globally generated id: returns its parent content detail with only this edition selected, including shared and version-specific entities. The same visibility and access rules apply as on the parent's page; hidden versions never fall back to a sibling.
-func (c *Client) GetVersion(ctx context.Context, vid string, q GetVersionQuery) (catalog.Content, error) {
+// GetVersion is GET /v1/versions/{id} (public). A version by its id: its parent content's detail with only this version selected, including shared and version-specific entities. The same visibility and access rules apply as on the parent's page; a hidden version never falls back to a sibling.
+func (c *Client) GetVersion(ctx context.Context, id string, q GetVersionQuery) (catalog.Content, error) {
 	var out catalog.Content
-	err := c.call(ctx, http.MethodGet, expand("/v1/versions/{vid}", "{vid}", url.PathEscape(vid)), q.values(), nil, &out)
-	return out, err
-}
-
-// GetContentVersionQuery is the query of GetContentVersion.
-type GetContentVersionQuery struct {
-	// the language to show text in; the site's first language, then any, when it has none
-	Language string
-}
-
-func (q GetContentVersionQuery) values() url.Values {
-	v := url.Values{}
-	if q.Language != "" {
-		v.Set("language", q.Language)
-	}
-	return v
-}
-
-// GetContentVersion is GET /v1/contents/{id}/versions/{vid} (public). One version of a content item as the viewer sees it, with its segments and access decision; vid is its id or code.
-func (c *Client) GetContentVersion(ctx context.Context, id string, vid string, q GetContentVersionQuery) (catalog.Version, error) {
-	var out catalog.Version
-	err := c.call(ctx, http.MethodGet, expand("/v1/contents/{id}/versions/{vid}", "{id}", url.PathEscape(id), "{vid}", url.PathEscape(vid)), q.values(), nil, &out)
+	err := c.call(ctx, http.MethodGet, expand("/v1/versions/{id}", "{id}", url.PathEscape(id)), q.values(), nil, &out)
 	return out, err
 }
 
@@ -1435,10 +1405,10 @@ func (c *Client) PutContentCreators(ctx context.Context, id string, body catalog
 	return out, err
 }
 
-// PostContentImages is POST /v1/contents/{id}/images (public). Returns a reference and editor preview for an inline image uploaded to the selected version. No sibling version is changed. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
-func (c *Client) PostContentImages(ctx context.Context, id string, body catalog.BodyImageInput) (catalog.InlineImage, error) {
+// PostVersionImages is POST /v1/versions/{id}/images (public). Returns a reference and editor preview for an inline image uploaded to the version. No sibling version is changed. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
+func (c *Client) PostVersionImages(ctx context.Context, id string, body catalog.BodyImageInput) (catalog.InlineImage, error) {
 	var out catalog.InlineImage
-	err := c.call(ctx, http.MethodPost, expand("/v1/contents/{id}/images", "{id}", url.PathEscape(id)), nil, body, &out)
+	err := c.call(ctx, http.MethodPost, expand("/v1/versions/{id}/images", "{id}", url.PathEscape(id)), nil, body, &out)
 	return out, err
 }
 
@@ -1456,22 +1426,22 @@ func (c *Client) PutContentVersionsOrder(ctx context.Context, id string, body ca
 	return out, err
 }
 
-// PatchContentVersion is PATCH /v1/contents/{id}/versions/{vid} (public). Edits a version: languages, traits, label, state and schedule, access, attributes, text, segments and cover; a hidden version takes its cover, own access policy or state=published to restore it. Publication is durably accepted and remains pending while its media is processing. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
-func (c *Client) PatchContentVersion(ctx context.Context, id string, vid string, body catalog.VersionInput) (catalog.Version, error) {
+// PatchVersion is PATCH /v1/versions/{id} (public). Edits a version: languages, traits, label, state and schedule, access, attributes, text, segments and cover; a hidden version takes its cover, own access policy or state=published to restore it. Publication is durably accepted and remains pending while its media is processing. With revision, an edit of a version changed since is 409 conflict. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
+func (c *Client) PatchVersion(ctx context.Context, id string, body catalog.VersionInput) (catalog.Version, error) {
 	var out catalog.Version
-	err := c.call(ctx, http.MethodPatch, expand("/v1/contents/{id}/versions/{vid}", "{id}", url.PathEscape(id), "{vid}", url.PathEscape(vid)), nil, body, &out)
+	err := c.call(ctx, http.MethodPatch, expand("/v1/versions/{id}", "{id}", url.PathEscape(id)), nil, body, &out)
 	return out, err
 }
 
-// DeleteContentVersion is DELETE /v1/contents/{id}/versions/{vid} (public). Soft-deletes a version, including a kind's single hidden version. Deleting the last undeleted version also soft-deletes its parent. Restoring a version restores an automatically deleted parent. Deleted content and its media are unavailable to everyone, buyers included, until restored; restoring reopens it to the same purchases. Purge erases its media after the deletion retention. Billing products and purchase history remain. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
-func (c *Client) DeleteContentVersion(ctx context.Context, id string, vid string) error {
-	return c.call(ctx, http.MethodDelete, expand("/v1/contents/{id}/versions/{vid}", "{id}", url.PathEscape(id), "{vid}", url.PathEscape(vid)), nil, nil, nil)
+// DeleteVersion is DELETE /v1/versions/{id} (public). Soft-deletes a version, including a kind's single hidden version. Deleting the last undeleted version also soft-deletes its parent. Restoring a version restores an automatically deleted parent. Deleted content and its media are unavailable to everyone, buyers included, until restored; restoring reopens it to the same purchases. Purge erases its media after the deletion retention. Billing products and purchase history remain. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
+func (c *Client) DeleteVersion(ctx context.Context, id string) error {
+	return c.call(ctx, http.MethodDelete, expand("/v1/versions/{id}", "{id}", url.PathEscape(id)), nil, nil, nil)
 }
 
-// PutContentVersionSegments is PUT /v1/contents/{id}/versions/{vid}/segments (public). Replaces a version's chapters: ordered start markers naming virtual manifest files, with optional publication schedules. A chapter becomes released only after its durable publication completes. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
-func (c *Client) PutContentVersionSegments(ctx context.Context, id string, vid string, body catalog.SegmentsInput) (catalog.Version, error) {
+// PutVersionSegments is PUT /v1/versions/{id}/segments (public). Replaces a version's chapters: ordered start markers naming virtual manifest files, with optional publication schedules. A chapter becomes released only after its durable publication completes. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
+func (c *Client) PutVersionSegments(ctx context.Context, id string, body catalog.SegmentsInput) (catalog.Version, error) {
 	var out catalog.Version
-	err := c.call(ctx, http.MethodPut, expand("/v1/contents/{id}/versions/{vid}/segments", "{id}", url.PathEscape(id), "{vid}", url.PathEscape(vid)), nil, body, &out)
+	err := c.call(ctx, http.MethodPut, expand("/v1/versions/{id}/segments", "{id}", url.PathEscape(id)), nil, body, &out)
 	return out, err
 }
 
@@ -1590,7 +1560,7 @@ func (q GetMediaQuery) values() url.Values {
 	return v
 }
 
-// GetMedia is GET /v1/media/{kind}/{id} (public). Released files under a prefix in manifest order. Offset/limit or repeated path selects which get URLs. Version access covers its private folder. Explicit editor reads can inspect unserved source/prepared files through short-lived storage URLs. Unreadable files are omitted.
+// GetMedia is GET /v1/media/{kind}/{id} (public). Released files of an item, named by its own id (a content kind's item is a version), under a prefix in manifest order. Offset/limit or repeated path selects which get URLs. Version access covers its private folder. Explicit editor reads can inspect unserved source/prepared files through short-lived storage URLs. Unreadable files are omitted.
 func (c *Client) GetMedia(ctx context.Context, kind string, id string, q GetMediaQuery) (media.ReadResult, error) {
 	var out media.ReadResult
 	err := c.call(ctx, http.MethodGet, expand("/v1/media/{kind}/{id}", "{kind}", url.PathEscape(kind), "{id}", url.PathEscape(id)), q.values(), nil, &out)
@@ -1624,91 +1594,6 @@ func (q GetMediaHlsQuery) values() url.Values {
 // GetMediaHls is GET /v1/media/{kind}/{id}/hls/{path...} (public). HLS: {dir}master.m3u8 (a ladder of the read's hls), {path}.m3u8 (a track) or {dir}sprite.vtt (the seek sprite).
 func (c *Client) GetMediaHls(ctx context.Context, kind string, id string, path string, q GetMediaHlsQuery) (*Reply, error) {
 	return c.raw(ctx, http.MethodGet, expand("/v1/media/{kind}/{id}/hls/{path...}", "{kind}", url.PathEscape(kind), "{id}", url.PathEscape(id), "{path...}", escapePath(path)), q.values(), nil)
-}
-
-// GetMediaVersionQuery is the query of GetMediaVersion.
-type GetMediaVersionQuery struct {
-	// only files under this path prefix, e.g. low-res/
-	Prefix string
-	// at most 64 exact paths to sign, without offset or limit; all authorized metadata remains listed
-	Path []string
-	// files to skip before the URLs start
-	Offset int
-	// files that get URLs
-	Limit int
-	// URLs carry their download names
-	Download bool
-	// editors: uploads with edits, failures, progress and editor views
-	Editor bool
-	// editors: whole-item processing counts only, without URLs, media grants or editor-view work; Accept: text/event-stream observes retained progress
-	Status bool
-	// SSE reconnect cursor; Last-Event-ID is also accepted. Retention expiry sends a resync snapshot
-	After string
-}
-
-func (q GetMediaVersionQuery) values() url.Values {
-	v := url.Values{}
-	if q.Prefix != "" {
-		v.Set("prefix", q.Prefix)
-	}
-	for _, s := range q.Path {
-		v.Add("path", s)
-	}
-	if q.Offset != 0 {
-		v.Set("offset", fmt.Sprint(q.Offset))
-	}
-	if q.Limit != 0 {
-		v.Set("limit", fmt.Sprint(q.Limit))
-	}
-	if q.Download {
-		v.Set("download", "")
-	}
-	if q.Editor {
-		v.Set("editor", "")
-	}
-	if q.Status {
-		v.Set("status", "")
-	}
-	if q.After != "" {
-		v.Set("after", q.After)
-	}
-	return v
-}
-
-// GetMediaVersion is GET /v1/media/{kind}/{id}/versions/{version} (public). A content version's item, read as GET /{kind}/{id} reads any other kind's item.
-func (c *Client) GetMediaVersion(ctx context.Context, kind string, id string, version string, q GetMediaVersionQuery) (media.ReadResult, error) {
-	var out media.ReadResult
-	err := c.call(ctx, http.MethodGet, expand("/v1/media/{kind}/{id}/versions/{version}", "{kind}", url.PathEscape(kind), "{id}", url.PathEscape(id), "{version}", url.PathEscape(version)), q.values(), nil, &out)
-	return out, err
-}
-
-// GetMediaVersionHlsQuery is the query of GetMediaVersionHls.
-type GetMediaVersionHlsQuery struct {
-	// audio languages the master playlist keeps; empty keeps none
-	Audio []string
-	// subtitle languages the master playlist keeps; empty keeps none
-	Subs []string
-	// explicit administrative inspection; current authority is rechecked
-	Editor bool
-}
-
-func (q GetMediaVersionHlsQuery) values() url.Values {
-	v := url.Values{}
-	if len(q.Audio) > 0 {
-		v.Set("audio", strings.Join(q.Audio, ","))
-	}
-	if len(q.Subs) > 0 {
-		v.Set("subs", strings.Join(q.Subs, ","))
-	}
-	if q.Editor {
-		v.Set("editor", "")
-	}
-	return v
-}
-
-// GetMediaVersionHls is GET /v1/media/{kind}/{id}/versions/{version}/hls/{path...} (public). A version's HLS playlists, as GET /{kind}/{id}/hls/{path...} serves an item's.
-func (c *Client) GetMediaVersionHls(ctx context.Context, kind string, id string, version string, path string, q GetMediaVersionHlsQuery) (*Reply, error) {
-	return c.raw(ctx, http.MethodGet, expand("/v1/media/{kind}/{id}/versions/{version}/hls/{path...}", "{kind}", url.PathEscape(kind), "{id}", url.PathEscape(id), "{version}", url.PathEscape(version), "{path...}", escapePath(path)), q.values(), nil)
 }
 
 // GetCodeQuery is the query of GetCode.
@@ -2162,13 +2047,13 @@ func (c *Client) PutContentEntitiesShared(ctx context.Context, id string, body e
 	return out, err
 }
 
-// PutContentVersionEntitiesQuery is the query of PutContentVersionEntities.
-type PutContentVersionEntitiesQuery struct {
+// PutVersionEntitiesQuery is the query of PutVersionEntities.
+type PutVersionEntitiesQuery struct {
 	// the language names, text and slugs resolve in, counts are scoped to and paths are prefixed with
 	Language string
 }
 
-func (q PutContentVersionEntitiesQuery) values() url.Values {
+func (q PutVersionEntitiesQuery) values() url.Values {
 	v := url.Values{}
 	if q.Language != "" {
 		v.Set("language", q.Language)
@@ -2176,10 +2061,10 @@ func (q PutContentVersionEntitiesQuery) values() url.Values {
 	return v
 }
 
-// PutContentVersionEntities is PUT /v1/contents/{id}/versions/{vid}/entities (staff). Replaces only this version's memberships in the named entity kinds, preserving shared and sibling-version memberships. Entity kinds must allow the version membership scope; omitted kinds select all such kinds. New names attach to this version. The version must belong to the content and not be deleted.
-func (c *Client) PutContentVersionEntities(ctx context.Context, id string, vid string, body entities.ContentEntities, q PutContentVersionEntitiesQuery) (entities.ContentMemberships, error) {
+// PutVersionEntities is PUT /v1/versions/{id}/entities (staff). Replaces only this version's memberships in the named entity kinds, preserving shared and sibling-version memberships, and answers its content's memberships. Entity kinds must allow the version membership scope; omitted kinds select all such kinds. New names attach to this version. The version must not be deleted.
+func (c *Client) PutVersionEntities(ctx context.Context, id string, body entities.ContentEntities, q PutVersionEntitiesQuery) (entities.ContentMemberships, error) {
 	var out entities.ContentMemberships
-	err := c.call(ctx, http.MethodPut, expand("/v1/contents/{id}/versions/{vid}/entities", "{id}", url.PathEscape(id), "{vid}", url.PathEscape(vid)), q.values(), body, &out)
+	err := c.call(ctx, http.MethodPut, expand("/v1/versions/{id}/entities", "{id}", url.PathEscape(id)), q.values(), body, &out)
 	return out, err
 }
 
@@ -2413,22 +2298,22 @@ func (c *Client) PutChannelEntities(ctx context.Context, id string, body []strin
 	return c.call(ctx, http.MethodPut, expand("/v1/channels/{id}/entities", "{id}", url.PathEscape(id)), nil, body, nil)
 }
 
-// GetContentVersionPageNotices is GET /v1/contents/{id}/versions/{version}/page-notices (editor). Editors: the version's undismissed notes about automatic page changes: pages removed as blank, duplicate or covered by a two-page spread, and archives reordered into natural name order. They never block saving or publishing.
-func (c *Client) GetContentVersionPageNotices(ctx context.Context, id string, version string) (versions.PageNotices, error) {
+// GetVersionPageNotices is GET /v1/versions/{id}/page-notices (editor). Editors: the version's undismissed notes about automatic page changes: pages removed as blank, duplicate or covered by a two-page spread, and archives reordered into natural name order. They never block saving or publishing.
+func (c *Client) GetVersionPageNotices(ctx context.Context, id string) (versions.PageNotices, error) {
 	var out versions.PageNotices
-	err := c.call(ctx, http.MethodGet, expand("/v1/contents/{id}/versions/{version}/page-notices", "{id}", url.PathEscape(id), "{version}", url.PathEscape(version)), nil, nil, &out)
+	err := c.call(ctx, http.MethodGet, expand("/v1/versions/{id}/page-notices", "{id}", url.PathEscape(id)), nil, nil, &out)
 	return out, err
 }
 
-// PostContentVersionPageNoticeDismiss is POST /v1/contents/{id}/versions/{version}/page-notices/{notice}/dismiss (editor). Editors: hides a current page notice; repeating it changes nothing.
-func (c *Client) PostContentVersionPageNoticeDismiss(ctx context.Context, id string, version string, notice string) error {
-	return c.call(ctx, http.MethodPost, expand("/v1/contents/{id}/versions/{version}/page-notices/{notice}/dismiss", "{id}", url.PathEscape(id), "{version}", url.PathEscape(version), "{notice}", url.PathEscape(notice)), nil, nil, nil)
+// PostVersionPageNoticeDismiss is POST /v1/versions/{id}/page-notices/{notice}/dismiss (editor). Editors: hides a current page notice; repeating it changes nothing.
+func (c *Client) PostVersionPageNoticeDismiss(ctx context.Context, id string, notice string) error {
+	return c.call(ctx, http.MethodPost, expand("/v1/versions/{id}/page-notices/{notice}/dismiss", "{id}", url.PathEscape(id), "{notice}", url.PathEscape(notice)), nil, nil, nil)
 }
 
-// PostContentVersionPageNoticeRestore is POST /v1/contents/{id}/versions/{version}/page-notices/{notice}/restore (editor). Editors: puts a removed-pages notice's pages back in their original positions and clears the notice.
-func (c *Client) PostContentVersionPageNoticeRestore(ctx context.Context, id string, version string, notice string) (versions.PageNotices, error) {
+// PostVersionPageNoticeRestore is POST /v1/versions/{id}/page-notices/{notice}/restore (editor). Editors: puts a removed-pages notice's pages back in their original positions and clears the notice.
+func (c *Client) PostVersionPageNoticeRestore(ctx context.Context, id string, notice string) (versions.PageNotices, error) {
 	var out versions.PageNotices
-	err := c.call(ctx, http.MethodPost, expand("/v1/contents/{id}/versions/{version}/page-notices/{notice}/restore", "{id}", url.PathEscape(id), "{version}", url.PathEscape(version), "{notice}", url.PathEscape(notice)), nil, nil, &out)
+	err := c.call(ctx, http.MethodPost, expand("/v1/versions/{id}/page-notices/{notice}/restore", "{id}", url.PathEscape(id), "{notice}", url.PathEscape(notice)), nil, nil, &out)
 	return out, err
 }
 
@@ -2456,18 +2341,23 @@ func (c *Client) GetContentReader(ctx context.Context, id string, q GetContentRe
 	return c.raw(ctx, http.MethodGet, expand("/v1/contents/{id}/reader", "{id}", url.PathEscape(id)), q.values(), nil)
 }
 
-// PutContentVersionReader is PUT /v1/contents/{id}/versions/{version}/reader (editor). Sets a version's reader metadata (editors and staff): anchors and audio cues on its pages and audio uploads.
-func (c *Client) PutContentVersionReader(ctx context.Context, id string, version string, body versions.ReaderMeta) error {
-	return c.call(ctx, http.MethodPut, expand("/v1/contents/{id}/versions/{version}/reader", "{id}", url.PathEscape(id), "{version}", url.PathEscape(version)), nil, body, nil)
+// GetVersionReader is GET /v1/versions/{id}/reader (public). The reader plan of a version, named by its id, as GET /contents/{id}/reader serves the version a content opens: its segments with their release state, its previews, playback and reader metadata, and the signed read of its first page window. 202 while it has no current publication; 404 for a version the viewer does not see.
+func (c *Client) GetVersionReader(ctx context.Context, id string) (*Reply, error) {
+	return c.raw(ctx, http.MethodGet, expand("/v1/versions/{id}/reader", "{id}", url.PathEscape(id)), nil, nil)
 }
 
-// GetContentVersionDownload is GET /v1/contents/{id}/versions/{version}/download (public). Grants a version's download, what its kind's download serves (its pages' masters as a ZIP, or its downloadable upload's master, the original under the identity recipe), as the host's download policy allows and names, charged to the viewer's download quota: a FileDownload whose short-lived URL, the archive transfer route relative to this one, streams it as an attachment. Includes only the released, download-authorized pages in manifest order. 202 while it is prepared; 404 for a version deleted or hidden from the viewer; 403 download_unavailable with the policy's reason and available_at; 409 no_download when the version has nothing to serve.
-func (c *Client) GetContentVersionDownload(ctx context.Context, id string, version string) (*Reply, error) {
-	return c.raw(ctx, http.MethodGet, expand("/v1/contents/{id}/versions/{version}/download", "{id}", url.PathEscape(id), "{version}", url.PathEscape(version)), nil, nil)
+// PutVersionReader is PUT /v1/versions/{id}/reader (editor). Sets a version's reader metadata (editors and staff): anchors and audio cues on its pages and audio uploads.
+func (c *Client) PutVersionReader(ctx context.Context, id string, body versions.ReaderMeta) error {
+	return c.call(ctx, http.MethodPut, expand("/v1/versions/{id}/reader", "{id}", url.PathEscape(id)), nil, body, nil)
 }
 
-// GetContentVersionArchiveQuery is the query of GetContentVersionArchive.
-type GetContentVersionArchiveQuery struct {
+// GetVersionDownload is GET /v1/versions/{id}/download (public). Grants a version's download, what its kind's download serves (its pages' masters as a ZIP, or its downloadable upload's master, the original under the identity recipe), as the host's download policy allows and names, charged to the viewer's download quota: a FileDownload whose short-lived URL, the archive transfer route relative to this one, streams it as an attachment. Includes only the released, download-authorized pages in manifest order. 202 while it is prepared; 404 for a version deleted or hidden from the viewer; 403 download_unavailable with the policy's reason and available_at; 409 no_download when the version has nothing to serve.
+func (c *Client) GetVersionDownload(ctx context.Context, id string) (*Reply, error) {
+	return c.raw(ctx, http.MethodGet, expand("/v1/versions/{id}/download", "{id}", url.PathEscape(id)), nil, nil)
+}
+
+// GetVersionArchiveQuery is the query of GetVersionArchive.
+type GetVersionArchiveQuery struct {
 	// the viewer the ticket is for
 	For string
 	// the bound account in this tenant
@@ -2494,7 +2384,7 @@ type GetContentVersionArchiveQuery struct {
 	Ticket string
 }
 
-func (q GetContentVersionArchiveQuery) values() url.Values {
+func (q GetVersionArchiveQuery) values() url.Values {
 	v := url.Values{}
 	if q.For != "" {
 		v.Set("for", q.For)
@@ -2535,9 +2425,9 @@ func (q GetContentVersionArchiveQuery) values() url.Values {
 	return v
 }
 
-// GetContentVersionArchive is GET /v1/contents/{id}/versions/{version}/archive (public). Streams the ZIP or exact configured single file a download granted after repeating access, publication, chapter and policy checks, reading masters where they are stored: internal originals and HostOnly renditions never gain a gateway URL. An unwatermarked download is the same bytes for its revision (Content-Length, ETag, ranges) and cached privately; a watermarked ZIP is marked and zipped anew for each request and never cached (private, no-store). Signed editor authority and token-tier claims delegate only this transfer until ticket expiry, like a private media URL. 404 for an expired, stale or foreign ticket, and at once for a version deleted or hidden from its viewer, never 202.
-func (c *Client) GetContentVersionArchive(ctx context.Context, id string, version string, q GetContentVersionArchiveQuery) (*Reply, error) {
-	return c.raw(ctx, http.MethodGet, expand("/v1/contents/{id}/versions/{version}/archive", "{id}", url.PathEscape(id), "{version}", url.PathEscape(version)), q.values(), nil)
+// GetVersionArchive is GET /v1/versions/{id}/archive (public). Streams the ZIP or exact configured single file a download granted after repeating access, publication, chapter and policy checks, reading masters where they are stored: internal originals and HostOnly renditions never gain a gateway URL. An unwatermarked download is the same bytes for its revision (Content-Length, ETag, ranges) and cached privately; a watermarked ZIP is marked and zipped anew for each request and never cached (private, no-store). Signed editor authority and token-tier claims delegate only this transfer until ticket expiry, like a private media URL. 404 for an expired, stale or foreign ticket, and at once for a version deleted or hidden from its viewer, never 202.
+func (c *Client) GetVersionArchive(ctx context.Context, id string, q GetVersionArchiveQuery) (*Reply, error) {
+	return c.raw(ctx, http.MethodGet, expand("/v1/versions/{id}/archive", "{id}", url.PathEscape(id)), q.values(), nil)
 }
 
 // GetChannelContentsQuery is the query of GetChannelContents.
@@ -3480,24 +3370,19 @@ func (c *Client) PostMeContentFiltersMerge(ctx context.Context, body discovery.C
 
 // PostContentFeedbackQuery is the query of PostContentFeedback.
 type PostContentFeedbackQuery struct {
-	// the version the reaction is on
-	Version string
 	// the language of entity names
 	Language string
 }
 
 func (q PostContentFeedbackQuery) values() url.Values {
 	v := url.Values{}
-	if q.Version != "" {
-		v.Set("version", q.Version)
-	}
 	if q.Language != "" {
 		v.Set("language", q.Language)
 	}
 	return v
 }
 
-// PostContentFeedback is POST /v1/contents/{id}/feedback (public). Offers a feedback prompt after the reader's own like, favorite or dislike of the content: a share of each reaction is asked about, one person is offered about one prompt a day and never two for one item. The prompt is recorded as offered; prompt is null when there is none.
+// PostContentFeedback is POST /v1/contents/{id}/feedback (public). Offers a feedback prompt after the reader's own like, favorite or dislike of the content or one of its versions: feedback is about the whole item. A share of each reaction is asked about, one person is offered about one prompt a day and never two for one item. The prompt is recorded as offered; prompt is null when there is none.
 func (c *Client) PostContentFeedback(ctx context.Context, id string, body discovery.FeedbackRequest, q PostContentFeedbackQuery) (discovery.FeedbackOffer, error) {
 	var out discovery.FeedbackOffer
 	err := c.call(ctx, http.MethodPost, expand("/v1/contents/{id}/feedback", "{id}", url.PathEscape(id)), q.values(), body, &out)

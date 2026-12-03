@@ -248,6 +248,8 @@ type EditOptions struct {
 	// Reserve is what the manifest may still grow by (Kind.Unwritten): an
 	// edit that grows the projected size past MaxManifestBytes is refused.
 	Reserve func(*Manifest) int64
+	// Paths, which fn sets on each attempt, are recorded with Sum's receipt.
+	Paths *PathChanges
 }
 
 // Edit applies fn to ref's manifest (empty if none) and writes it. fn may
@@ -366,12 +368,16 @@ func (m *Manifests) try(ctx context.Context, item Item, o EditOptions, fn func(*
 	}
 	next.Rev, next.Op, next.WrittenAt = cur.Rev+1, o.Op, now
 	if o.Sum != "" {
-		next.Ops = append(next.Ops, OpReceipt{ID: o.Op, Sum: o.Sum})
+		receipt := OpReceipt{ID: o.Op, Sum: o.Sum}
+		if o.Paths != nil && (o.Paths.changed() || o.Paths.CancelsPending) {
+			paths := *o.Paths
+			receipt.Paths = &paths
+		}
+		next.Ops = append(next.Ops, receipt)
 		if n := len(next.Ops); n > maxReceipts {
 			next.Ops = next.Ops[n-maxReceipts:]
 		}
 	}
-	next.Item = item.identity()
 	body, err := encodeManifest(next)
 	if err != nil {
 		return nil, "", false, err
@@ -590,22 +596,6 @@ func (m *Manifests) get(ctx context.Context, key string) (*Manifest, string, err
 	}
 	m.cache.put(key, obj.ETag, man)
 	return man, obj.ETag, nil
-}
-
-// identity names item in its manifest.
-func (i Item) identity() *ItemIdentity {
-	return &ItemIdentity{Kind: i.ref.ContentKind, Content: i.ref.ContentID, Version: i.ref.Version()}
-}
-
-// Ref rebuilds the reference a manifest names, in the registry's namespace.
-func (r *Registry) RefOf(id *ItemIdentity) (contentref.ContentRef, error) {
-	if id == nil {
-		return contentref.ContentRef{}, errors.New("media: manifest names no item")
-	}
-	if id.Version != "" {
-		return r.VersionRef(id.Kind, id.Content, id.Version)
-	}
-	return r.Ref(id.Kind, id.Content)
 }
 
 // keyOf is a blob's object key in item.

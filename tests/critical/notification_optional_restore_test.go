@@ -16,11 +16,11 @@ func TestOptionalInboxRestoreErasure(t *testing.T) {
 	user, token := w.person(t, 0)
 	item := publishedArticle(t, a, "Optional inbox erasure restore")
 	comment := postComment(t, a.client(token), item.ID, "Keep the discussion")
-	_, err := a.client(token).PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+	_, err := a.client(token).PostContentFavorite(t.Context(), item.ID)
 	must(t, err)
 	sibling := newOptionalInboxApplication(t, w, w.apps[1])
 	siblingItemID := publishedArticle(t, sibling, "Sibling keeps its activity").ID
-	_, err = sibling.client(token).PostContentFavorite(t.Context(), siblingItemID, ck.PostContentFavoriteQuery{})
+	_, err = sibling.client(token).PostContentFavorite(t.Context(), siblingItemID)
 	must(t, err)
 	qs := pgx.Identifier{cfg.Database.Schema}.Sanitize()
 	tables := []string{"content_favorites", "content_interaction_counts", "content_erased_subjects", "content_account_lifecycle"}
@@ -34,7 +34,7 @@ func TestOptionalInboxRestoreErasure(t *testing.T) {
 	if got.UserID != "" || got.AnonName != "<Deleted>" || got.Body != comment.Body {
 		t.Fatalf("anonymization changed retained discussion: %+v", got)
 	}
-	state, err := a.client(token).GetContentFavorite(t.Context(), item.ID, ck.GetContentFavoriteQuery{})
+	state, err := a.client(token).GetContentFavorite(t.Context(), item.ID)
 	must(t, err)
 	if state.Favorited || state.Count == nil || *state.Count != 1 {
 		t.Fatal("account deletion kept favorite attribution")
@@ -83,14 +83,14 @@ func TestOptionalInboxRestoreErasure(t *testing.T) {
 	a.engine, err = ck.New(t.Context(), cfg, deps)
 	must(t, err)
 	a.server = mountEngine(t, a.engine)
-	state, err = a.client(token).GetContentFavorite(t.Context(), item.ID, ck.GetContentFavoriteQuery{})
+	state, err = a.client(token).GetContentFavorite(t.Context(), item.ID)
 	must(t, err)
 	if state.Favorited || state.Count == nil || *state.Count != 1 {
 		t.Fatalf("replay kept restored attribution or lost the contribution: %+v", state)
 	}
-	_, err = a.client(token).PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+	_, err = a.client(token).PostContentFavorite(t.Context(), item.ID)
 	requireError(t, err, 403, "forbidden")
-	state, err = sibling.client(token).GetContentFavorite(t.Context(), siblingItemID, ck.GetContentFavoriteQuery{})
+	state, err = sibling.client(token).GetContentFavorite(t.Context(), siblingItemID)
 	must(t, err)
 	if !state.Favorited || state.Count == nil || *state.Count != 1 {
 		t.Fatalf("app intent erased sibling activity: %+v", state)
@@ -101,7 +101,7 @@ func TestOptionalInboxFailedErasure(t *testing.T) {
 	w, a := newOptionalInboxWorld(t)
 	user, token := w.person(t, 0)
 	item := publishedArticle(t, a, "Failed erasure retains intent")
-	_, err := a.client(token).PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+	_, err := a.client(token).PostContentFavorite(t.Context(), item.ID)
 	must(t, err)
 	qs := pgx.Identifier{a.cfg.Database.Schema}.Sanitize()
 	_, err = w.pool.Exec(t.Context(), `CREATE FUNCTION `+qs+`.fail_erasure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'owned cleanup failure'; END $$;
@@ -131,9 +131,9 @@ CREATE TRIGGER fail_erasure BEFORE UPDATE ON `+qs+`.content_favorites FOR EACH R
 	a.engine, err = ck.New(t.Context(), a.cfg, a.deps)
 	must(t, err)
 	a.server = mountEngine(t, a.engine)
-	_, err = a.client(token).PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+	_, err = a.client(token).PostContentFavorite(t.Context(), item.ID)
 	requireError(t, err, 403, "forbidden")
-	state, err := a.client("").GetContentFavorite(t.Context(), item.ID, ck.GetContentFavoriteQuery{})
+	state, err := a.client("").GetContentFavorite(t.Context(), item.ID)
 	must(t, err)
 	if state.Count == nil || *state.Count != 1 {
 		t.Fatalf("retried deletion lost the anonymous contribution: %+v", state)

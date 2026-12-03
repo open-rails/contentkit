@@ -21,7 +21,6 @@ import (
 	"github.com/open-rails/contentkit/internal/httpapi"
 	"github.com/open-rails/contentkit/internal/pglock"
 	"github.com/open-rails/contentkit/internal/resolve"
-	urlstore "github.com/open-rails/contentkit/internal/urlstore"
 	versionstore "github.com/open-rails/contentkit/internal/versionstore"
 )
 
@@ -53,14 +52,10 @@ var routes = []httpapi.Route[*Store]{
 		Doc:   "Editions' catalog status by version id, for hosts that keep references to them: content, kind, languages, deletion, live, released and live_from, in ids' order. A purged edition is absent. No event fires when live_from passes: a released edition is open from live_from, or always when it is absent.",
 		Query: []httpapi.Param{httpapi.List("ids", "required: 1-100 version ids")}, Responses: []httpapi.Reply{httpapi.OK([]catalog.VersionStatus{})}},
 		Serve: httpapi.H((*Store).handleVersionStatuses)},
-	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/versions/{vid}", Resource: "contents", Auth: httpapi.Public,
-		Doc:   "A version by its globally generated id: returns its parent content detail with only this edition selected, including shared and version-specific entities. The same visibility and access rules apply as on the parent's page; hidden versions never fall back to a sibling.",
+	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/versions/{id}", Resource: "contents", Auth: httpapi.Public,
+		Doc:   "A version by its id: its parent content's detail with only this version selected, including shared and version-specific entities. The same visibility and access rules apply as on the parent's page; a hidden version never falls back to a sibling.",
 		Query: []httpapi.Param{languageParam}, Responses: []httpapi.Reply{httpapi.OK(catalog.Content{})}, Errors: []string{httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handleLookupVersion)},
-	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/contents/{id}/versions/{vid}", Resource: "contents", Auth: httpapi.Public,
-		Doc:   "One version of a content item as the viewer sees it, with its segments and access decision; vid is its id or code.",
-		Query: []httpapi.Param{languageParam}, Responses: []httpapi.Reply{httpapi.OK(catalog.Version{})}, Errors: []string{httpapi.CodeNotFound}},
-		Serve: httpapi.H((*Store).handleGetVersion)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/manage", Resource: "contents", Auth: httpapi.Public,
 		Doc: "Content items to manage, newest first: drafts, scheduled, held and live ones; deleted ones on their own. App content:write holders see all; others see their own posts with current edit-own permission, or a channel's original posts when they currently edit that channel.",
 		Query: append([]httpapi.Param{httpapi.Text("state", "draft, scheduled, published (live) or deleted; every state but deleted by default"),
@@ -112,8 +107,8 @@ var routes = []httpapi.Route[*Store]{
 		Doc:     "Replaces a content item's creators." + editorsDoc,
 		Request: catalog.CreatorsInput{}, Responses: []httpapi.Reply{httpapi.OK(catalog.Content{})}, Errors: []string{httpapi.CodeForbidden, httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handlePutCreators)},
-	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/contents/{id}/images", Resource: "contents", Auth: httpapi.Public,
-		Doc:     "Returns a reference and editor preview for an inline image uploaded to the selected version. No sibling version is changed." + editorsDoc,
+	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/versions/{id}/images", Resource: "contents", Auth: httpapi.Public,
+		Doc:     "Returns a reference and editor preview for an inline image uploaded to the version. No sibling version is changed." + editorsDoc,
 		Request: catalog.BodyImageInput{}, Responses: []httpapi.Reply{httpapi.OK(catalog.InlineImage{})}, Errors: []string{httpapi.CodeForbidden, httpapi.CodeNotFound, "not_configured"}},
 		Serve: httpapi.H((*Store).handleImage)},
 	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/contents/{id}/versions", Resource: "contents", Auth: httpapi.Public,
@@ -124,15 +119,15 @@ var routes = []httpapi.Route[*Store]{
 		Doc:     "Orders a content item's versions: ids lists each version that is not deleted, first first." + editorsDoc,
 		Request: catalog.OrderInput{}, Responses: []httpapi.Reply{httpapi.OK(catalog.Content{})}, Errors: []string{httpapi.CodeForbidden, httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handleOrderVersions)},
-	{Spec: httpapi.Spec{Method: httpapi.PATCH, Path: "/contents/{id}/versions/{vid}", Resource: "contents", Auth: httpapi.Public,
-		Doc:     "Edits a version: languages, traits, label, state and schedule, access, attributes, text, segments and cover; a hidden version takes its cover, own access policy or state=published to restore it. Publication is durably accepted and remains pending while its media is processing." + editorsDoc,
-		Request: catalog.VersionInput{}, Responses: []httpapi.Reply{httpapi.OK(catalog.Version{})}, Errors: []string{httpapi.CodeForbidden, httpapi.CodeNotFound}},
+	{Spec: httpapi.Spec{Method: httpapi.PATCH, Path: "/versions/{id}", Resource: "contents", Auth: httpapi.Public,
+		Doc:     "Edits a version: languages, traits, label, state and schedule, access, attributes, text, segments and cover; a hidden version takes its cover, own access policy or state=published to restore it. Publication is durably accepted and remains pending while its media is processing. With revision, an edit of a version changed since is 409 conflict." + editorsDoc,
+		Request: catalog.VersionInput{}, Responses: []httpapi.Reply{httpapi.OK(catalog.Version{})}, Errors: []string{httpapi.CodeConflict, httpapi.CodeForbidden, httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handleUpdateVersion)},
-	{Spec: httpapi.Spec{Method: httpapi.DELETE, Path: "/contents/{id}/versions/{vid}", Resource: "contents", Auth: httpapi.Public,
+	{Spec: httpapi.Spec{Method: httpapi.DELETE, Path: "/versions/{id}", Resource: "contents", Auth: httpapi.Public,
 		Doc:       "Soft-deletes a version, including a kind's single hidden version. Deleting the last undeleted version also soft-deletes its parent. Restoring a version restores an automatically deleted parent. Deleted content and its media are unavailable to everyone, buyers included, until restored; restoring reopens it to the same purchases. Purge erases its media after the deletion retention. Billing products and purchase history remain." + editorsDoc,
 		Responses: []httpapi.Reply{httpapi.NoContent}, Errors: []string{httpapi.CodeConflict, httpapi.CodeForbidden, httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handleDeleteVersion)},
-	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/contents/{id}/versions/{vid}/segments", Resource: "contents", Auth: httpapi.Public,
+	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/versions/{id}/segments", Resource: "contents", Auth: httpapi.Public,
 		Doc:     "Replaces a version's chapters: ordered start markers naming virtual manifest files, with optional publication schedules. A chapter becomes released only after its durable publication completes." + editorsDoc,
 		Request: catalog.SegmentsInput{}, Responses: []httpapi.Reply{httpapi.OK(catalog.Version{})}, Errors: []string{httpapi.CodeForbidden, httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handlePutSegments)},
@@ -376,7 +371,7 @@ func (s *Store) handleLookupVersion(w http.ResponseWriter, r *http.Request) {
 	viewer, err := s.viewer(r, catalog.ViewerOptions{})
 	var item *catalog.Content
 	if err == nil {
-		item, err = s.LookupVersion(r.Context(), viewer, r.PathValue("vid"))
+		item, err = s.LookupVersion(r.Context(), viewer, r.PathValue("id"))
 	}
 	if err == nil {
 		err = s.fillStanding(r.Context(), viewer.actor, []*catalog.Content{item})
@@ -401,37 +396,6 @@ func (s *Store) handleVersionStatuses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
-}
-
-func (s *Store) handleGetVersion(w http.ResponseWriter, r *http.Request) {
-	v, err := s.viewer(r, catalog.ViewerOptions{})
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	vid := r.PathValue("vid")
-	got, err := s.contents(r.Context(), v, []string{r.PathValue("id")}, vid)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	if c := got[0]; c != nil {
-		code, _ := urlstore.ParseVersionCode(vid)
-		i := slices.IndexFunc(c.Versions, func(v catalog.Version) bool { return v.ID == vid })
-		if i < 0 && code != "" {
-			i = slices.IndexFunc(c.Versions, func(v catalog.Version) bool { return v.Code == string(code) })
-		}
-		if i >= 0 {
-			c.Versions = c.Versions[i : i+1]
-			if err := s.fillStanding(r.Context(), v.actor, got); err != nil {
-				writeErr(w, err)
-				return
-			}
-			writeJSON(w, http.StatusOK, c.Versions[0])
-			return
-		}
-	}
-	writeErr(w, ErrNotFound)
 }
 
 func (s *Store) handleCreate(w http.ResponseWriter, r *http.Request) {
@@ -565,13 +529,13 @@ func (s *Store) handleUpdateVersion(w http.ResponseWriter, r *http.Request) {
 		err = decode(r, &in)
 	}
 	if err == nil {
-		_, err = s.PutVersions(r.Context(), actor, []catalog.VersionPut{{ContentID: r.PathValue("id"), VersionID: r.PathValue("vid"), VersionInput: in}})
+		_, err = s.PutVersions(r.Context(), actor, []catalog.VersionPut{{VersionID: r.PathValue("id"), VersionInput: in}})
 	}
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	s.respondVersion(w, r, http.StatusOK, r.PathValue("vid"))
+	s.respondVersion(w, r, http.StatusOK, r.PathValue("id"))
 }
 
 func (s *Store) handlePutSegments(w http.ResponseWriter, r *http.Request) {
@@ -582,13 +546,13 @@ func (s *Store) handlePutSegments(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil {
 		segs := orEmpty(in.Segments)
-		_, err = s.PutVersions(r.Context(), actor, []catalog.VersionPut{{ContentID: r.PathValue("id"), VersionID: r.PathValue("vid"), VersionInput: catalog.VersionInput{Segments: &segs}}})
+		_, err = s.PutVersions(r.Context(), actor, []catalog.VersionPut{{VersionID: r.PathValue("id"), VersionInput: catalog.VersionInput{Segments: &segs}}})
 	}
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	s.respondVersion(w, r, http.StatusOK, r.PathValue("vid"))
+	s.respondVersion(w, r, http.StatusOK, r.PathValue("id"))
 }
 
 func (s *Store) respondVersion(w http.ResponseWriter, r *http.Request, status int, vid string) {
@@ -598,7 +562,12 @@ func (s *Store) respondVersion(w http.ResponseWriter, r *http.Request, status in
 		return
 	}
 	v.management = true
-	got, err := s.Contents(r.Context(), v, []string{r.PathValue("id")})
+	parents, err := s.versionParents(r.Context(), []string{vid})
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	got, err := s.Contents(r.Context(), v, []string{parents[vid]})
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -617,7 +586,7 @@ func (s *Store) respondVersion(w http.ResponseWriter, r *http.Request, status in
 func (s *Store) handleDeleteVersion(w http.ResponseWriter, r *http.Request) {
 	actor, err := writer(r.Context())
 	if err == nil {
-		err = s.DeleteVersions(r.Context(), actor, []catalog.VersionKey{{ContentID: r.PathValue("id"), VersionID: r.PathValue("vid")}})
+		err = s.DeleteVersions(r.Context(), actor, []string{r.PathValue("id")})
 	}
 	if err != nil {
 		writeErr(w, err)

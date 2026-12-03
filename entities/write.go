@@ -49,6 +49,9 @@ type EntityUpdate struct {
 	Names []Name `json:"names,omitempty"`
 	// Text replaces the text of every language.
 	Text []Text `json:"text,omitempty"`
+	// Revision, when set, refuses the update (ErrConflict, 409) unless it
+	// is the entity's current one.
+	Revision *int64 `json:"revision,omitempty"`
 }
 
 type textRow struct {

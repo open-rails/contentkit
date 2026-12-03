@@ -131,11 +131,11 @@ func TestImageShapePresets(t *testing.T) {
 		for _, p := range pages {
 			files = append(files, ck.MediaFile{Path: "pages/" + p.name + ".png", Type: "image/png", Body: bytes.NewReader(shapePage(t, p.w, p.h))})
 		}
-		_, err = client.IngestMedia(t.Context(), nil, ref, uuid.NewString(), files)
+		_, err = client.IngestMedia(t.Context(), nil, ref.Media(), uuid.NewString(), files)
 		must(t, err)
 		queue := m.queue(t)
 		waitForWithin(t, 45*time.Second, func() bool {
-			read, err := client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Status: true})
+			read, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Status: true})
 			must(t, err)
 			if read.Status != nil && read.Status.FailureCount > 0 {
 				t.Fatalf("shaped pages failed: %+v", read.Status.Failures)
@@ -164,7 +164,7 @@ func TestImageShapePresets(t *testing.T) {
 			t.Fatalf("worker wrote %d WebP renditions for %d pages", writes, len(pages))
 		}
 
-		logical, err := registry.VersionRef(ref.Kind, ref.ID, ref.Version)
+		logical, err := registry.Ref(ref.Kind, ref.Version)
 		must(t, err)
 		item, err := registry.Item(logical)
 		must(t, err)

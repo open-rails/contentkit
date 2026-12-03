@@ -349,7 +349,8 @@ func (run *batchRun) deletion(r *resolver, i int) (any, string, error) {
 	if d.ExternalID == "" {
 		return nil, "", fmt.Errorf("%w: a delete names an external_id", errInvalid)
 	}
-	id, err := r.ref(d.Entity, importer.Ref{ExternalID: d.ExternalID})
+	// A delete names the record itself: a merged entity's never reaches its survivor.
+	id, err := r.mapped(d.Entity, importer.Ref{ExternalID: d.ExternalID})
 	// Only an absent import mapping makes this delete unmapped: reported, with
 	// nothing to delete. Store errors still fail the record normally.
 	if errors.Is(err, errNotFound) {

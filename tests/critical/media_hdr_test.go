@@ -77,7 +77,7 @@ func TestMediaHDRVideo(t *testing.T) {
 	mux.Handle("/", http.FileServer(http.Dir(".browser-dist")))
 	admin := m.app.engine.Client()
 	dir := t.TempDir()
-	var pq media.RefBody
+	var pq versionRef
 	// The SDR picture every sample is made from, its first frame, its frame at
 	// 0.5 s and its seek sprite as the worker tiles one (2 s: a tile each 20 ms).
 	const picture = "testsrc2=s=256x144:r=12:d=2"
@@ -93,34 +93,34 @@ func TestMediaHDRVideo(t *testing.T) {
 	firstFrame, posterFrame := reference("first.png"), reference("poster.png", "select=eq(n\\,6)")
 	spriteSheet := reference("sprite.png", "fps=50,scale=160:90:flags=lanczos,tile=10x10")
 
-	upload := func(t *testing.T, name string, source string) (media.RefBody, map[string]media.FileInfo, map[string]map[string]string) {
+	upload := func(t *testing.T, name string, source string) (versionRef, map[string]media.FileInfo, map[string]map[string]string) {
 		t.Helper()
 		data, err := os.ReadFile(source)
 		must(t, err)
 		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "clip", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: name}}}}})
 		must(t, err)
-		ref := media.RefBody{Kind: "clip", ID: item.ID, Version: item.Versions[0].ID}
-		_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{{Path: "source.mp4", Type: "video/mp4", Body: bytes.NewReader(data)}})
+		ref := versionRef{Kind: "clip", ID: item.ID, Version: item.Versions[0].ID}
+		_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "source.mp4", Type: "video/mp4", Body: bytes.NewReader(data)}})
 		must(t, err)
 		waitForWithin(t, 2*time.Minute, func() bool {
 			time.Sleep(50 * time.Millisecond)
-			read := editorRead(t, admin, ref)
+			read := editorRead(t, admin, ref.Media())
 			if read.Status != nil && read.Status.FailureCount != 0 {
 				t.Fatalf("%s processing failed: %+v", name, read.Status.Failures)
 			}
 			return read.State == media.StateReady && len(read.HLS) == 1
 		})
 		half := 0.5
-		_, err = admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpFrame, Path: "poster", T: &half}}})
+		_, err = admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpFrame, Path: "poster", T: &half}}})
 		must(t, err)
-		poster := awaitPoster(t, admin, ref)
+		poster := awaitPoster(t, admin, ref.Media())
 		files := map[string]media.FileInfo{"poster": poster}
-		for _, f := range editorRead(t, admin, ref).Files {
+		for _, f := range editorRead(t, admin, ref.Media()).Files {
 			if !f.Upload {
 				files[f.Path] = f
 			}
 		}
-		master, err := admin.GetMediaVersionHls(t.Context(), ref.Kind, ref.ID, ref.Version, "streams/master.m3u8", ck.GetMediaVersionHlsQuery{Editor: true})
+		master, err := admin.GetMediaHls(t.Context(), ref.Kind, ref.Version, "streams/master.m3u8", ck.GetMediaHlsQuery{Editor: true})
 		must(t, err)
 		if master.Status != http.StatusOK {
 			t.Fatalf("%s master: %d %s", name, master.Status, master.Body)

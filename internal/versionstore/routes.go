@@ -33,11 +33,11 @@ type errorReply struct {
 }
 
 var routes = []httpapi.Route[handler]{
-	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/contents/{id}/versions/{version}/page-notices", Resource: "reader", Auth: httpapi.Editor, Perm: string(access.ContentWrite),
+	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/versions/{id}/page-notices", Resource: "reader", Auth: httpapi.Editor, Perm: string(access.ContentWrite),
 		Doc: "Editors: the version's undismissed notes about automatic page changes: pages removed as blank, duplicate or covered by a two-page spread, and archives reordered into natural name order. They never block saving or publishing.", Responses: []httpapi.Reply{httpapi.OK(versions.PageNotices{})}, Errors: []string{httpapi.CodeNotFound, httpapi.CodeForbidden}}, Serve: httpapi.H(handler.notices)},
-	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/contents/{id}/versions/{version}/page-notices/{notice}/dismiss", Resource: "reader", Auth: httpapi.Editor, Perm: string(access.ContentWrite),
+	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/versions/{id}/page-notices/{notice}/dismiss", Resource: "reader", Auth: httpapi.Editor, Perm: string(access.ContentWrite),
 		Doc: "Editors: hides a current page notice; repeating it changes nothing.", Responses: []httpapi.Reply{httpapi.NoContent}, Errors: []string{httpapi.CodeNotFound, httpapi.CodeForbidden}}, Serve: httpapi.H(handler.dismissNotice)},
-	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/contents/{id}/versions/{version}/page-notices/{notice}/restore", Resource: "reader", Auth: httpapi.Editor, Perm: string(access.ContentWrite),
+	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/versions/{id}/page-notices/{notice}/restore", Resource: "reader", Auth: httpapi.Editor, Perm: string(access.ContentWrite),
 		Doc: "Editors: puts a removed-pages notice's pages back in their original positions and clears the notice.", Responses: []httpapi.Reply{httpapi.OK(versions.PageNotices{})}, Errors: []string{httpapi.CodeInvalidRequest, httpapi.CodeNotFound, httpapi.CodeForbidden}}, Serve: httpapi.H(handler.restoreNotice)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/contents/{id}/reader", Resource: "reader", Auth: httpapi.Public,
 		Doc: "The reader plan of the version a content item (id is its id or code) opens for the viewer, the one GET /contents/{id} with the same v and language selects: its segments with their release state, the canonical version item for released spans, the public preview pages of a locked version, playback and reader metadata, and the signed read of its first page window. 202 while that version has no current publication; 404 for content the viewer does not see.",
@@ -45,17 +45,21 @@ var routes = []httpapi.Route[handler]{
 			httpapi.Text("language", "the language whose default version opens; the site's first language, then any, when it has none")},
 		Responses: []httpapi.Reply{httpapi.OK(versions.ReaderPlan{}), httpapi.Accepted(versions.Pending{})}, Errors: []string{httpapi.CodeNotFound}},
 		Serve: httpapi.H(handler.plan)},
-	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/contents/{id}/versions/{version}/reader", Resource: "reader", Auth: httpapi.Editor, Perm: string(access.ContentWrite),
+	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/versions/{id}/reader", Resource: "reader", Auth: httpapi.Public,
+		Doc:       "The reader plan of a version, named by its id, as GET /contents/{id}/reader serves the version a content opens: its segments with their release state, its previews, playback and reader metadata, and the signed read of its first page window. 202 while it has no current publication; 404 for a version the viewer does not see.",
+		Responses: []httpapi.Reply{httpapi.OK(versions.ReaderPlan{}), httpapi.Accepted(versions.Pending{})}, Errors: []string{httpapi.CodeNotFound}},
+		Serve: httpapi.H(handler.versionPlan)},
+	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/versions/{id}/reader", Resource: "reader", Auth: httpapi.Editor, Perm: string(access.ContentWrite),
 		Doc:       "Sets a version's reader metadata (editors and staff): anchors and audio cues on its pages and audio uploads.",
 		Request:   versions.ReaderMeta{},
 		Responses: []httpapi.Reply{httpapi.NoContent}},
 		Serve: httpapi.H(handler.setMeta)},
-	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/contents/{id}/versions/{version}/download", Resource: "reader", Auth: httpapi.Public,
+	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/versions/{id}/download", Resource: "reader", Auth: httpapi.Public,
 		Doc:       "Grants a version's download, what its kind's download serves (its pages' masters as a ZIP, or its downloadable upload's master, the original under the identity recipe), as the host's download policy allows and names, charged to the viewer's download quota: a FileDownload whose short-lived URL, the archive transfer route relative to this one, streams it as an attachment. Includes only the released, download-authorized pages in manifest order. 202 while it is prepared; 404 for a version deleted or hidden from the viewer; 403 download_unavailable with the policy's reason and available_at; 409 no_download when the version has nothing to serve.",
 		Responses: []httpapi.Reply{httpapi.OK(versions.FileDownload{}), httpapi.Accepted(versions.Pending{})},
 		Errors:    []string{httpapi.CodeForbidden, versions.CodeDownloadUnavailable, httpapi.CodeRateLimited, versions.CodeNoDownload}},
 		Serve: httpapi.H(handler.download)},
-	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/contents/{id}/versions/{version}/archive", Resource: "reader", Auth: httpapi.Public,
+	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/versions/{id}/archive", Resource: "reader", Auth: httpapi.Public,
 		Doc:       "Streams the ZIP or exact configured single file a download granted after repeating access, publication, chapter and policy checks, reading masters where they are stored: internal originals and HostOnly renditions never gain a gateway URL. An unwatermarked download is the same bytes for its revision (Content-Length, ETag, ranges) and cached privately; a watermarked ZIP is marked and zipped anew for each request and never cached (private, no-store). Signed editor authority and token-tier claims delegate only this transfer until ticket expiry, like a private media URL. 404 for an expired, stale or foreign ticket, and at once for a version deleted or hidden from its viewer, never 202.",
 		Query:     []httpapi.Param{httpapi.Text("for", "the viewer the ticket is for"), httpapi.Text("account", "the bound account in this tenant"), httpapi.Text("account_set", "signed tenant membership presence: true or false"), httpapi.Text("kind", "the viewer subject kind"), httpapi.Text("editor", "signed exact-transfer editor capability: true or false"), httpapi.Text("claims", "signed configured token-tier claims as a JSON string array"), httpapi.Text("mark", "the pages to mark, from 1: 3,5,7"), httpapi.Text("name", "the attachment file name"), httpapi.Text("file", "true for a signed exact single-file transfer"), httpapi.Text("revision", "the exact ordered source revision"), httpapi.Text("pages", "the exact authorized ZIP page count"), httpapi.Text("ticket", "the download's ticket")},
 		Responses: []httpapi.Reply{httpapi.OK(httpapi.Stream{ContentType: "application/zip"}), httpapi.OK(httpapi.Stream{ContentType: "application/octet-stream"}), httpapi.Accepted(versions.Pending{})},
@@ -83,16 +87,26 @@ type handler struct {
 	log *slog.Logger
 }
 
-func target(r *http.Request) versions.Target {
-	return versions.Target{Content: r.PathValue("id"), Version: r.PathValue("version")}
+// target is the version the route's id names, with its parent.
+func (h handler) target(r *http.Request) (versions.Target, error) {
+	return h.s.targetOf(r.Context(), h.s.o.Pool, r.PathValue("id"))
 }
 
 func (h handler) plan(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "private, no-store")
 	t, found, err := h.s.o.Editions.Edition(r, r.PathValue("id"), r.URL.Query().Get("v"))
 	if err == nil && !found {
 		err = ErrNotFound
 	}
+	h.servePlan(w, r, t, err)
+}
+
+func (h handler) versionPlan(w http.ResponseWriter, r *http.Request) {
+	t, err := h.target(r)
+	h.servePlan(w, r, t, err)
+}
+
+func (h handler) servePlan(w http.ResponseWriter, r *http.Request, t versions.Target, err error) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	var plan *versions.ReaderPlan
 	if err == nil {
 		plan, err = h.s.Plan(r.Context(), gate.Actor(r.Context()), t)
@@ -114,7 +128,11 @@ func (h handler) setMeta(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	if err := h.s.SetReaderMeta(r.Context(), gate.Actor(r.Context()), target(r), rm); err != nil {
+	t, err := h.target(r)
+	if err == nil {
+		err = h.s.SetReaderMeta(r.Context(), gate.Actor(r.Context()), t, rm)
+	}
+	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
@@ -123,12 +141,20 @@ func (h handler) setMeta(w http.ResponseWriter, r *http.Request) {
 
 func (h handler) notices(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
-	out, err := h.s.PageNotices(r.Context(), gate.Actor(r.Context()), target(r))
+	var out versions.PageNotices
+	t, err := h.target(r)
+	if err == nil {
+		out, err = h.s.PageNotices(r.Context(), gate.Actor(r.Context()), t)
+	}
 	h.replyNotices(w, r, out, err)
 }
 
 func (h handler) dismissNotice(w http.ResponseWriter, r *http.Request) {
-	if err := h.s.DismissPageNotice(r.Context(), gate.Actor(r.Context()), target(r), r.PathValue("notice")); err != nil {
+	t, err := h.target(r)
+	if err == nil {
+		err = h.s.DismissPageNotice(r.Context(), gate.Actor(r.Context()), t, r.PathValue("notice"))
+	}
+	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
@@ -137,7 +163,11 @@ func (h handler) dismissNotice(w http.ResponseWriter, r *http.Request) {
 
 func (h handler) restoreNotice(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
-	out, err := h.s.RestorePageNotice(r.Context(), gate.Actor(r.Context()), target(r), r.PathValue("notice"))
+	var out versions.PageNotices
+	t, err := h.target(r)
+	if err == nil {
+		out, err = h.s.RestorePageNotice(r.Context(), gate.Actor(r.Context()), t, r.PathValue("notice"))
+	}
 	h.replyNotices(w, r, out, err)
 }
 
@@ -154,7 +184,11 @@ func (h handler) replyNotices(w http.ResponseWriter, r *http.Request, out versio
 
 func (h handler) download(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
-	d, err := h.s.Download(r.Context(), gate.Actor(r.Context()), target(r))
+	var d *versions.FileDownload
+	t, err := h.target(r)
+	if err == nil {
+		d, err = h.s.Download(r.Context(), gate.Actor(r.Context()), t)
+	}
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -181,7 +215,7 @@ func (h handler) archive(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, ErrNotFound)
 		return
 	}
-	a, err := h.s.Archive(r.Context(), versions.ArchiveRequest{Target: target(r), Viewer: q.Get("for"), Account: q.Get("account"), AccountSet: q.Get("account_set") == "true", Kind: auth.SubjectKind(q.Get("kind")), Editor: q.Get("editor") == "true", Claims: claims, Mark: q.Get("mark"), Name: q.Get("name"), Revision: q.Get("revision"), Pages: pages, File: q.Get("file") == "true", Ticket: q.Get("ticket")})
+	a, err := h.s.Archive(r.Context(), versions.ArchiveRequest{Version: r.PathValue("id"), Viewer: q.Get("for"), Account: q.Get("account"), AccountSet: q.Get("account_set") == "true", Kind: auth.SubjectKind(q.Get("kind")), Editor: q.Get("editor") == "true", Claims: claims, Mark: q.Get("mark"), Name: q.Get("name"), Revision: q.Get("revision"), Pages: pages, File: q.Get("file") == "true", Ticket: q.Get("ticket")})
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -219,7 +253,7 @@ func (h handler) archive(w http.ResponseWriter, r *http.Request) {
 			hdr.Set("Content-Length", strconv.FormatInt(end-start+1, 10))
 			w.WriteHeader(http.StatusPartialContent)
 			if _, err := a.WriteRange(w, start, end); err != nil && r.Context().Err() == nil {
-				h.log.ErrorContext(r.Context(), "versions: archive range failed", "version", target(r).Version, "error", err)
+				h.log.ErrorContext(r.Context(), "versions: archive range failed", "version", r.PathValue("id"), "error", err)
 				panic(http.ErrAbortHandler)
 			}
 			return
@@ -229,7 +263,7 @@ func (h handler) archive(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := a.WriteTo(w); err != nil {
 		if r.Context().Err() == nil {
-			h.log.ErrorContext(r.Context(), "versions: archive stream failed", "version", target(r).Version, "error", err)
+			h.log.ErrorContext(r.Context(), "versions: archive stream failed", "version", r.PathValue("id"), "error", err)
 		}
 		// Headers may already be sent. Terminate the transport so clients see
 		// an incomplete transfer instead of a successful truncated ZIP.

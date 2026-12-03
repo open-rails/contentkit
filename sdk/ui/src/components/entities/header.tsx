@@ -1,4 +1,4 @@
-import { entityDisplayName } from "../../client/entity-fields.js";
+import { useEntityName } from "../../react/context.js";
 import { cn } from "cn";
 import type { ReactNode } from "react";
 import type { ContentKitUiAppearance } from "../../appearance.js";
@@ -41,6 +41,7 @@ export function formatAttribute(m: Translator, spec: Attribute | undefined, valu
 
 /** A entity page's header: cover, name, other names, description, attributes, parent, scope, sub-entities and count. */
 export function EntityHeader(p: EntityHeaderProps) {
+  const entityDisplayName = useEntityName();
   const m = useMessages();
   const { t } = m;
   const languageName = useLanguageName();

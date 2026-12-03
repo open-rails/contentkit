@@ -52,7 +52,7 @@ func TestAccountNotificationsOptional(t *testing.T) {
 		_, writerToken := w.person(t, 0)
 		item := publishedArticle(t, a, "Content without an inbox")
 		parent := postComment(t, a.client(token), item.ID, "A normal comment")
-		_, err := a.client(writerToken).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Reply without notification storage", ReplyToID: parent.ID}, ck.PostContentCommentsQuery{})
+		_, err := a.client(writerToken).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Reply without notification storage", ReplyToID: parent.ID})
 		must(t, err)
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, a.server.URL+"/content/v1/notifications/inbox", nil)
 		must(t, err)

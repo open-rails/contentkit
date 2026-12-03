@@ -38,8 +38,11 @@ export interface UseContent {
   /** Creates the item as a draft; the hook then edits it. */
   create: (input: ContentInput) => Promise<Content>;
   update: (patch: ContentPatch) => Promise<Content>;
-  /** Sets the text in the hook's language; a body from the editor is stored with image references (storedBody). */
-  saveText: (text: VersionText) => Promise<Version>;
+  /**
+   * Sets the text in the hook's language; a body from the editor is stored with image references (storedBody).
+   * revision is the version's the edit was made against (default the loaded one's): a stale one is 409 conflict.
+   */
+  saveText: (text: VersionText, revision?: number) => Promise<Version>;
   /** Publishes now, or schedules for at. */
   publish: (at?: string) => Promise<Content>;
   unpublish: () => Promise<Content>;
@@ -150,7 +153,7 @@ export function useContent(
   const coverPending = !!cover?.image && !cover.url && !previews.has(cover.image) && !published.has(cover.image);
   const bodyPending = useMemo(() => refNames(body).filter((n) => !previews.has(n) && !published.has(n)), [body, previews, published]);
   const pending = useMemo(() => (coverPending ? [...bodyPending, cover!.image!] : bodyPending), [coverPending, bodyPending, cover]);
-  const folder = useMemo(() => ({ kind, id: cid ?? "none", version: vid }), [kind, cid, vid]);
+  const folder = useMemo(() => ({ kind, id: vid ?? "none" }), [kind, vid]);
   const folderRead = useMediaRead(folder, { editor: true, read: pending.length && vid ? undefined : null, client });
   const files = useMemo(() => folderRead.read?.files ?? [], [folderRead.read]);
   const views = useMemo(() => {
@@ -223,41 +226,42 @@ export function useContent(
   );
   const update = useCallback((patch: ContentPatch) => run(() => client.contents.update(need(), patch)), [client, run, need]);
   const saveText = useCallback(
-    (text: VersionText) => run(() => client.contents.updateVersion(need(), needVersion(), {
+    (text: VersionText, revision?: number) => run(() => client.contents.updateVersion(needVersion(), {
       text: { ...version?.text, [language]: text.body === undefined ? text : { ...text, body: storedBody(text.body) } },
+      revision: revision ?? version?.revision,
     })),
-    [client, run, need, needVersion, version?.text, language, storedBody],
+    [client, run, needVersion, version?.text, version?.revision, language, storedBody],
   );
   const publish = useCallback((at?: string) => run(() => client.contents.publish(need(), at)), [client, run, need]);
   const unpublish = useCallback(() => run(() => client.contents.unpublish(need())), [client, run, need]);
-  const removeVersion = useCallback(() => run(() => client.contents.removeVersion(need(), needVersion())), [client, run, need, needVersion]);
-  const restoreVersion = useCallback(() => run(() => client.contents.updateVersion(need(), needVersion(), { state: "published" })), [client, run, need, needVersion]);
+  const removeVersion = useCallback(() => run(() => client.contents.removeVersion(needVersion())), [client, run, needVersion]);
+  const restoreVersion = useCallback(() => run(() => client.contents.updateVersion(needVersion(), { state: "published" })), [client, run, needVersion]);
   const restore = useCallback(() => run(() => client.contents.restore(need())), [client, run, need]);
   const setCover = useCallback(
     (file: Blob | null) =>
       run(async () => {
         if (!file) {
-          await client.contents.setCover(need(), needVersion(), null);
+          await client.contents.setCover(needVersion(), null);
           return null;
         }
-        const ref = { kind, id: need(), version: needVersion() };
+        const ref = { kind, id: needVersion() };
         const up = await client.media.uploadNamed(ref, file, { path: await client.media.presetPath(kind, "cover", file) });
-        const saved = await client.contents.setCover(ref.id, ref.version, up.name);
+        const saved = await client.contents.setCover(ref.id, up.name);
         const url = preview(up.name, file) ?? saved.cover?.url ?? null;
         if (url) shown.urls.set(url, up.name);
         return url;
       }),
-    [client, run, need, needVersion, kind, preview, shown],
+    [client, run, needVersion, kind, preview, shown],
   );
   const uploadImage = useCallback(
     (file: Blob) =>
       run(async () => {
-        const up = await client.media.uploadInline({ kind, id: need(), version: needVersion() }, file);
+        const up = await client.media.uploadInline({ kind, id: needVersion() }, file);
         const url = preview(up.name, file) ?? up.url ?? up.ref;
         shown.urls.set(url, up.name);
         return url;
       }),
-    [client, run, need, needVersion, kind, preview, shown],
+    [client, run, needVersion, kind, preview, shown],
   );
   return {
     content,

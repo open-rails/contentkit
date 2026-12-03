@@ -72,7 +72,7 @@ func TestAnalyticsAnonymousExpiry(t *testing.T) {
 		for _, id := range []string{idleID, activeID, linkedID} {
 			must(t, x.reader(t, "", id).PostActivity(t.Context(), discovery.Activity{Events: []discovery.ActivityEvent{open(read.ID), progress(read.ID, 10*time.Second, 4, 4, 4)}}))
 		}
-		_, err := x.reader(t, "", idleID).PostContentLike(t.Context(), liked.ID, ck.PostContentLikeQuery{})
+		_, err := x.reader(t, "", idleID).PostContentLike(t.Context(), liked.ID)
 		must(t, err)
 		x.answers(t, idleID, liked.ID, discovery.FeedbackLike)
 		_, err = x.reader(t, "", idleID).GetSearch(t.Context(), ck.GetSearchQuery{Q: "Expiring", Kind: "article"})
@@ -143,10 +143,10 @@ func TestAnalyticsAnonymousExpiryWithoutClickHouse(t *testing.T) {
 			_, err := browser.GetSearch(t.Context(), ck.GetSearchQuery{Q: "Unlogged", Kind: "article"})
 			must(t, err)
 		}
-		_, err := x.reader(t, "", idleID).PostContentLike(t.Context(), liked.ID, ck.PostContentLikeQuery{})
+		_, err := x.reader(t, "", idleID).PostContentLike(t.Context(), liked.ID)
 		must(t, err)
 		x.answers(t, idleID, liked.ID, discovery.FeedbackLike)
-		_, err = x.reader(t, "", activeID).PostContentDislike(t.Context(), hidden.ID, ck.PostContentDislikeQuery{})
+		_, err = x.reader(t, "", activeID).PostContentDislike(t.Context(), hidden.ID)
 		must(t, err)
 		offer, err := x.reader(t, "", activeID).PostContentFeedback(t.Context(), hidden.ID, discovery.FeedbackRequest{Reaction: discovery.FeedbackDislike}, ck.PostContentFeedbackQuery{})
 		must(t, err)

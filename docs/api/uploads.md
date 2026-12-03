@@ -96,17 +96,17 @@ If automatic cleanup would leave no pages, one source remains included. The norm
 Each automatic change is a quiet, dismissible notice for editors:
 
 ```http
-GET  /v1/contents/{content-id}/versions/{version-id}/page-notices
-POST /v1/contents/{content-id}/versions/{version-id}/page-notices/{notice}/dismiss
-POST /v1/contents/{content-id}/versions/{version-id}/page-notices/{notice}/restore
+GET  /v1/versions/{version-id}/page-notices
+POST /v1/versions/{version-id}/page-notices/{notice}/dismiss
+POST /v1/versions/{version-id}/page-notices/{notice}/restore
 ```
 
 A `removed` notice lists the removed pages and why (`blank`, `duplicate`,
 `spread`); restoring puts them back where they were. A `reordered` notice gives
 each page's archive position (`from`) and applied position (`to`); reorder by
 moving pages instead. Neither ever blocks saving or publishing. The Go client
-exposes `GetContentVersionPageNotices`, `PostContentVersionPageNoticeDismiss`
-and `PostContentVersionPageNoticeRestore`; the browser client uses
+exposes `GetVersionPageNotices`, `PostVersionPageNoticeDismiss`
+and `PostVersionPageNoticeRestore`; the browser client uses
 `versions.pageNotices`, `dismissPageNotice` and `restorePageNotice`.
 
 Versions with explicit chapter/segment ranges preserve their existing selection

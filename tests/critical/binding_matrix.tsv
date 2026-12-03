@@ -26,7 +26,7 @@ go:Client.PostModerationIpBans	go	Go generated Client route	Client.PostModeratio
 go:Client.DeleteModerationIpBans	go	Go generated Client route	Client.DeleteModerationIpBans	client_gen.go	included-critical
 go:Client.GetEvents	go	Go generated Client route	Client.GetEvents	client_gen.go	included-critical
 go:Client.GetCatalogTotals	go	Go generated Client route	Client.GetCatalogTotals	client_gen.go	included-critical
-go:Client.DeleteContentVersion	go	Go generated Client route	Client.DeleteContentVersion	client_gen.go	included-critical
+go:Client.DeleteVersion	go	Go generated Client route	Client.DeleteVersion	client_gen.go	included-critical
 go:Client.GetContents	go	Go generated Client route	Client.GetContents	client_gen.go	included-critical
 go:Client.PostContentRestore	go	Go generated Client route	Client.PostContentRestore	client_gen.go	included-critical
 go:Client.PostContentPublish	go	Go generated Client route	Client.PostContentPublish	client_gen.go	included-critical
@@ -40,16 +40,14 @@ go:Client.PostMediaUploadCommit	go	Go generated Client route	Client.PostMediaUpl
 go:Client.GetMediaPresets	go	Go generated Client route	Client.GetMediaPresets	client_gen.go	included-critical
 go:Client.GetMedia	go	Go generated Client route	Client.GetMedia	client_gen.go	included-critical
 go:Client.GetMediaHls	go	Go generated Client route	Client.GetMediaHls	client_gen.go	included-critical
-go:Client.GetMediaVersion	go	Go generated Client route	Client.GetMediaVersion	client_gen.go	included-critical
-go:Client.GetMediaVersionHls	go	Go generated Client route	Client.GetMediaVersionHls	client_gen.go	included-critical
 go:Client.PostEntities	go	Go generated Client route	Client.PostEntities	client_gen.go	included-critical
 go:Client.PatchEntity	go	Go generated Client route	Client.PatchEntity	client_gen.go	included-critical
 go:Client.DeleteEntity	go	Go generated Client route	Client.DeleteEntity	client_gen.go	included-critical
 go:Client.GetManageEntities	go	Go generated Client route	Client.GetManageEntities	client_gen.go	included-critical
 go:Client.GetManageEntity	go	Go generated Client route	Client.GetManageEntity	client_gen.go	included-critical
 go:Client.GetMeChannels	go	Go generated Client route	Client.GetMeChannels	client_gen.go	included-critical
-go:Client.GetContentVersionDownload	go	Go generated Client route	Client.GetContentVersionDownload	client_gen.go	included-critical
-go:Client.GetContentVersionArchive	go	Go generated Client route	Client.GetContentVersionArchive	client_gen.go	included-critical
+go:Client.GetVersionDownload	go	Go generated Client route	Client.GetVersionDownload	client_gen.go	included-critical
+go:Client.GetVersionArchive	go	Go generated Client route	Client.GetVersionArchive	client_gen.go	included-critical
 go:Client.GetMeLibrary	go	Go generated Client route	Client.GetMeLibrary	client_gen.go	included-critical
 go:Client.GetReleases	go	Go generated Client route	Client.GetReleases	client_gen.go	included-critical
 go:Client.GetContentCards	go	Go generated Client route	Client.GetContentCards	client_gen.go	included-critical

@@ -77,7 +77,7 @@
         "tags": [
           "comments"
         ],
-        "summary": "The top-level comments on a content item or one of its versions with reply counts; the caller also sees its own held and rejected ones. Withheld (empty) where the caller can't open the content; the standing says so.",
+        "summary": "The top-level comments on a content item with reply counts; the caller also sees its own held and rejected ones. Withheld (empty) where the caller can't open the content; the standing says so.",
         "parameters": [
           {
             "name": "id",
@@ -88,9 +88,173 @@
             }
           },
           {
-            "name": "version",
+            "name": "language",
             "in": "query",
-            "description": "one version of the content item; the item itself by default",
+            "description": "only this language's comments; every language by default",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "likes (most liked), best (Wilson lower bound) or newest (the default)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "page size: 20 by default, at most 100",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "items to skip",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "ContentKit-Reader-Preferences",
+            "in": "header",
+            "required": false,
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "schema": {
+              "type": "string",
+              "maxLength": 8192
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Comment"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {},
+          {
+            "host": []
+          }
+        ],
+        "x-contentkit-module": "content",
+        "x-contentkit-auth": "public",
+        "x-contentkit-errors": [
+          "invalid_request",
+          "not_found"
+        ],
+        "x-contentkit-error-sets": [
+          "module:content",
+          "auth",
+          "request"
+        ]
+      },
+      "post": {
+        "tags": [
+          "comments"
+        ],
+        "summary": "Comments on a content item in a language's thread, or replies to a top-level comment; a signed-out caller gives anon_name, where Config.anonymous.comments allows it. 202 when the moderator holds it.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Comment"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Comment"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {},
+          {
+            "host": []
+          }
+        ],
+        "x-contentkit-module": "content",
+        "x-contentkit-auth": "public",
+        "x-contentkit-errors": [
+          "comment_banned",
+          "comment_too_long",
+          "comments_closed",
+          "comments_locked",
+          "duplicate_comment",
+          "forbidden",
+          "invalid_request",
+          "moderation_rejected",
+          "not_found",
+          "rate_limited",
+          "unauthorized"
+        ],
+        "x-contentkit-error-sets": [
+          "module:content",
+          "auth",
+          "request"
+        ]
+      }
+    },
+    "/v1/versions/{id}/comments": {
+      "get": {
+        "tags": [
+          "comments"
+        ],
+        "summary": "The top-level comments on a version with reply counts; the caller also sees its own held and rejected ones. Withheld (empty) where the caller can't open the content; the standing says so.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
             "schema": {
               "type": "string"
             }
@@ -177,20 +341,12 @@
         "tags": [
           "comments"
         ],
-        "summary": "Comments on a content item or one of its versions in a language's thread, or replies to a top-level comment; a signed-out caller gives anon_name, where Config.anonymous.comments allows it. 202 when the moderator holds it.",
+        "summary": "Comments on a version in a language's thread, or replies to a top-level comment; a signed-out caller gives anon_name, where Config.anonymous.comments allows it. 202 when the moderator holds it.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "version",
-            "in": "query",
-            "description": "one version of the content item; the item itself by default",
             "schema": {
               "type": "string"
             }
@@ -433,7 +589,7 @@
         "tags": [
           "comments"
         ],
-        "summary": "The newest published comments across the tenant, with their targets; a page may under-fill.",
+        "summary": "The newest published comments across the tenant, with their targets: dated ones newest first, then those of unknown time. A page holds only the comments the caller may see of the limit it read, so it may be short or empty while next continues; next is absent at the end.",
         "parameters": [
           {
             "name": "language",
@@ -444,17 +600,17 @@
             }
           },
           {
-            "name": "limit",
+            "name": "cursor",
             "in": "query",
-            "description": "page size: 20 by default, at most 100",
+            "description": "the previous page's next",
             "schema": {
-              "type": "integer"
+              "type": "string"
             }
           },
           {
-            "name": "offset",
+            "name": "limit",
             "in": "query",
-            "description": "items to skip",
+            "description": "comments read: 20 by default, at most 100",
             "schema": {
               "type": "integer"
             }
@@ -476,10 +632,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/FeedItem"
-                  }
+                  "$ref": "#/components/schemas/FeedPage"
                 }
               }
             }
@@ -1034,7 +1187,7 @@
         "tags": [
           "comments"
         ],
-        "summary": "Publishes a held comment, as a reviewer's approval does. For root:comments:moderate holders and, on a user-owned group or its content, the group's comment moderators (its owner, holders of {kind}:comments:moderate in its AuthKit scope).",
+        "summary": "Publishes a held comment, as a reviewer's approval does; never the caller's own. For root:comments:moderate holders and, on a user-owned group or its content, the group's comment moderators (its owner, holders of {kind}:comments:moderate in its AuthKit scope).",
         "parameters": [
           {
             "name": "cid",
@@ -1076,20 +1229,12 @@
         "tags": [
           "reactions"
         ],
-        "summary": "Likes a content item or one of its versions.",
+        "summary": "Likes a content item.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "version",
-            "in": "query",
-            "description": "one version of the content item; the item itself by default",
             "schema": {
               "type": "string"
             }
@@ -1137,20 +1282,12 @@
         "tags": [
           "reactions"
         ],
-        "summary": "Dislikes a content item or one of its versions.",
+        "summary": "Dislikes a content item.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "version",
-            "in": "query",
-            "description": "one version of the content item; the item itself by default",
             "schema": {
               "type": "string"
             }
@@ -1198,20 +1335,12 @@
         "tags": [
           "reactions"
         ],
-        "summary": "Clears the caller's reaction to a content item or one of its versions.",
+        "summary": "Clears the caller's reaction to a content item.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "version",
-            "in": "query",
-            "description": "one version of the content item; the item itself by default",
             "schema": {
               "type": "string"
             }
@@ -1257,7 +1386,7 @@
         "tags": [
           "reactions"
         ],
-        "summary": "The like and dislike counts of a content item or one of its versions (absent where its kind's locked view hides them) and the caller's own reaction.",
+        "summary": "The like and dislike counts of a content item (absent where its kind's locked view hides them) and the caller's own reaction.",
         "parameters": [
           {
             "name": "id",
@@ -1268,9 +1397,218 @@
             }
           },
           {
-            "name": "version",
-            "in": "query",
-            "description": "one version of the content item; the item itself by default",
+            "name": "ContentKit-Reader-Preferences",
+            "in": "header",
+            "required": false,
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "schema": {
+              "type": "string",
+              "maxLength": 8192
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReactionCounts"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {},
+          {
+            "host": []
+          }
+        ],
+        "x-contentkit-module": "content",
+        "x-contentkit-auth": "public",
+        "x-contentkit-errors": [
+          "invalid_request",
+          "not_found"
+        ],
+        "x-contentkit-error-sets": [
+          "module:content",
+          "auth",
+          "request"
+        ]
+      }
+    },
+    "/v1/versions/{id}/like": {
+      "post": {
+        "tags": [
+          "reactions"
+        ],
+        "summary": "Likes a version.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReactionCounts"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {},
+          {
+            "host": []
+          }
+        ],
+        "x-contentkit-module": "content",
+        "x-contentkit-auth": "public",
+        "x-contentkit-errors": [
+          "forbidden",
+          "invalid_request",
+          "not_found",
+          "rate_limited",
+          "unauthorized"
+        ],
+        "x-contentkit-error-sets": [
+          "module:content",
+          "auth",
+          "request"
+        ]
+      }
+    },
+    "/v1/versions/{id}/dislike": {
+      "post": {
+        "tags": [
+          "reactions"
+        ],
+        "summary": "Dislikes a version.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReactionCounts"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {},
+          {
+            "host": []
+          }
+        ],
+        "x-contentkit-module": "content",
+        "x-contentkit-auth": "public",
+        "x-contentkit-errors": [
+          "forbidden",
+          "invalid_request",
+          "not_found",
+          "rate_limited",
+          "unauthorized"
+        ],
+        "x-contentkit-error-sets": [
+          "module:content",
+          "auth",
+          "request"
+        ]
+      }
+    },
+    "/v1/versions/{id}/reaction": {
+      "delete": {
+        "tags": [
+          "reactions"
+        ],
+        "summary": "Clears the caller's reaction to a version.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReactionCounts"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {},
+          {
+            "host": []
+          }
+        ],
+        "x-contentkit-module": "content",
+        "x-contentkit-auth": "public",
+        "x-contentkit-errors": [
+          "forbidden",
+          "invalid_request",
+          "not_found",
+          "rate_limited",
+          "unauthorized"
+        ],
+        "x-contentkit-error-sets": [
+          "module:content",
+          "auth",
+          "request"
+        ]
+      },
+      "get": {
+        "tags": [
+          "reactions"
+        ],
+        "summary": "The like and dislike counts of a version (absent where its kind's locked view hides them) and the caller's own reaction.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
             "schema": {
               "type": "string"
             }
@@ -1756,20 +2094,12 @@
         "tags": [
           "favorites"
         ],
-        "summary": "Favorites a content item or one of its versions the caller sees; favoriting again is a no-op. Answers the state with its favorite count.",
+        "summary": "Favorites a content item the caller sees; favoriting again is a no-op. Answers the state with its favorite count.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "version",
-            "in": "query",
-            "description": "one version of the content item; the item itself by default",
             "schema": {
               "type": "string"
             }
@@ -1799,6 +2129,7 @@
         "x-contentkit-auth": "user",
         "x-contentkit-errors": [
           "forbidden",
+          "invalid_request",
           "not_found",
           "rate_limited"
         ],
@@ -1812,20 +2143,12 @@
         "tags": [
           "favorites"
         ],
-        "summary": "Unfavorites a content item or one of its versions, also one no longer visible. Answers the state with its favorite count.",
+        "summary": "Unfavorites a content item, also one no longer visible. Answers the state with its favorite count.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "version",
-            "in": "query",
-            "description": "one version of the content item; the item itself by default",
             "schema": {
               "type": "string"
             }
@@ -1869,7 +2192,7 @@
         "tags": [
           "favorites"
         ],
-        "summary": "The favorite count of a content item or one of its versions (absent where its kind's locked view hides it) and whether the caller favorited it (never, signed out: then it must be visible).",
+        "summary": "The favorite count of a content item (absent where its kind's locked view hides it) and whether the caller favorited it (never, signed out: then it must be visible).",
         "parameters": [
           {
             "name": "id",
@@ -1880,9 +2203,158 @@
             }
           },
           {
-            "name": "version",
-            "in": "query",
-            "description": "one version of the content item; the item itself by default",
+            "name": "ContentKit-Reader-Preferences",
+            "in": "header",
+            "required": false,
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "schema": {
+              "type": "string",
+              "maxLength": 8192
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FavoriteState"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {},
+          {
+            "host": []
+          }
+        ],
+        "x-contentkit-module": "content",
+        "x-contentkit-auth": "public",
+        "x-contentkit-errors": [
+          "invalid_request",
+          "not_found"
+        ],
+        "x-contentkit-error-sets": [
+          "module:content",
+          "auth",
+          "request"
+        ]
+      }
+    },
+    "/v1/versions/{id}/favorite": {
+      "post": {
+        "tags": [
+          "favorites"
+        ],
+        "summary": "Favorites a version the caller sees; favoriting again is a no-op. Answers the state with its favorite count.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FavoriteState"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "host": []
+          }
+        ],
+        "x-contentkit-module": "content",
+        "x-contentkit-auth": "user",
+        "x-contentkit-errors": [
+          "forbidden",
+          "not_found",
+          "rate_limited"
+        ],
+        "x-contentkit-error-sets": [
+          "module:content",
+          "auth",
+          "request"
+        ]
+      },
+      "delete": {
+        "tags": [
+          "favorites"
+        ],
+        "summary": "Unfavorites a version, also one no longer visible. Answers the state with its favorite count.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FavoriteState"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "host": []
+          }
+        ],
+        "x-contentkit-module": "content",
+        "x-contentkit-auth": "user",
+        "x-contentkit-errors": [
+          "forbidden",
+          "invalid_request",
+          "not_found",
+          "rate_limited"
+        ],
+        "x-contentkit-error-sets": [
+          "module:content",
+          "auth",
+          "request"
+        ]
+      },
+      "get": {
+        "tags": [
+          "favorites"
+        ],
+        "summary": "The favorite count of a version (absent where its kind's locked view hides it) and whether the caller favorited it (never, signed out: then it must be visible).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
             "schema": {
               "type": "string"
             }
@@ -2860,7 +3332,7 @@
         "tags": [
           "bans"
         ],
-        "summary": "The bans the caller placed on commenters of its own content, newest first, expired ones included.",
+        "summary": "The bans the caller placed on commenters of its own content, newest first (an unknown start last), expired ones included.",
         "parameters": [
           {
             "name": "limit",
@@ -2917,7 +3389,7 @@
         "tags": [
           "bans"
         ],
-        "summary": "Bans a user from commenting on the caller's content, or replaces the ban; no body bans without reason or end.",
+        "summary": "Bans a user from commenting on the caller's content, or replaces the ban; no body bans without reason or end. A root:import:write holder recording an imported ban keeps its start (at) or states it unknown (start_unknown).",
         "parameters": [
           {
             "name": "user",
@@ -3010,7 +3482,7 @@
         "tags": [
           "bans"
         ],
-        "summary": "The tenant-wide comment bans, newest first, expired ones included.",
+        "summary": "The tenant-wide comment bans, newest first (an unknown start last), expired ones included.",
         "parameters": [
           {
             "name": "limit",
@@ -3118,7 +3590,7 @@
         "tags": [
           "bans"
         ],
-        "summary": "Bans a user from commenting anywhere in the tenant, or replaces the ban.",
+        "summary": "Bans a user from commenting anywhere in the tenant, or replaces the ban. A root:import:write holder recording an imported ban keeps its start (at) or states it unknown (start_unknown).",
         "parameters": [
           {
             "name": "user",
@@ -3282,7 +3754,7 @@
         "tags": [
           "bans"
         ],
-        "summary": "The bans on commenting on a user-owned group and the content it owns, newest first, expired ones included: for root:comments:ban holders and the group's comment moderators.",
+        "summary": "The bans on commenting on a user-owned group and the content it owns, newest first (an unknown start last), expired ones included: for root:comments:ban holders and the group's comment moderators.",
         "parameters": [
           {
             "name": "id",
@@ -3351,7 +3823,7 @@
         "tags": [
           "bans"
         ],
-        "summary": "Bans a user from commenting on a user-owned group and the content it owns, or replaces the ban: for root:comments:ban holders and the group's comment moderators.",
+        "summary": "Bans a user from commenting on a user-owned group and the content it owns, or replaces the ban: for root:comments:ban holders and the group's comment moderators. A root:import:write holder recording an imported ban keeps its start (at) or states it unknown (start_unknown).",
         "parameters": [
           {
             "name": "id",
@@ -3468,7 +3940,7 @@
         "tags": [
           "bans"
         ],
-        "summary": "Whether the caller may comment on a content item or one of its versions, the ban that stops it, and the authoritative visible top-level comment count. Counts include tombstones and the author's held/rejected rows; omitted when comments are hidden or locked.",
+        "summary": "Whether the caller may comment on a content item, the ban that stops it, and the authoritative visible top-level comment count. Counts include tombstones and the author's held/rejected rows; omitted when comments are hidden or locked.",
         "parameters": [
           {
             "name": "id",
@@ -3479,9 +3951,69 @@
             }
           },
           {
-            "name": "version",
+            "name": "language",
             "in": "query",
-            "description": "one version of the content item; the item itself by default",
+            "description": "only this language's thread; all languages by default",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ContentKit-Reader-Preferences",
+            "in": "header",
+            "required": false,
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "schema": {
+              "type": "string",
+              "maxLength": 8192
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentStanding"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {},
+          {
+            "host": []
+          }
+        ],
+        "x-contentkit-module": "content",
+        "x-contentkit-auth": "public",
+        "x-contentkit-errors": [
+          "invalid_request",
+          "not_found"
+        ],
+        "x-contentkit-error-sets": [
+          "module:content",
+          "auth",
+          "request"
+        ]
+      }
+    },
+    "/v1/versions/{id}/can-comment": {
+      "get": {
+        "tags": [
+          "bans"
+        ],
+        "summary": "Whether the caller may comment on a version, the ban that stops it, and the authoritative visible top-level comment count. Counts include tombstones and the author's held/rejected rows; omitted when comments are hidden or locked.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
             "schema": {
               "type": "string"
             }
@@ -3673,7 +4205,7 @@
         "tags": [
           "moderation"
         ],
-        "summary": "Approves (publishes) or rejects a held comment, at the revision the queue listed.",
+        "summary": "Approves (publishes) or rejects a held comment, at the revision the queue listed. No reviewer approves their own comment.",
         "parameters": [
           {
             "name": "kind",
@@ -3727,6 +4259,7 @@
         "x-contentkit-permission": "root:moderation:review",
         "x-contentkit-errors": [
           "conflict",
+          "forbidden",
           "not_found"
         ],
         "x-contentkit-error-sets": [
@@ -4847,15 +5380,15 @@
         ]
       }
     },
-    "/v1/versions/{vid}": {
+    "/v1/versions/{id}": {
       "get": {
         "tags": [
           "contents"
         ],
-        "summary": "A version by its globally generated id: returns its parent content detail with only this edition selected, including shared and version-specific entities. The same visibility and access rules apply as on the parent's page; hidden versions never fall back to a sibling.",
+        "summary": "A version by its id: its parent content's detail with only this version selected, including shared and version-specific entities. The same visibility and access rules apply as on the parent's page; a hidden version never falls back to a sibling.",
         "parameters": [
           {
-            "name": "vid",
+            "name": "id",
             "in": "path",
             "required": true,
             "schema": {
@@ -4912,98 +5445,15 @@
           "auth",
           "request"
         ]
-      }
-    },
-    "/v1/contents/{id}/versions/{vid}": {
-      "get": {
-        "tags": [
-          "contents"
-        ],
-        "summary": "One version of a content item as the viewer sees it, with its segments and access decision; vid is its id or code.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "vid",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "language",
-            "in": "query",
-            "description": "the language to show text in; the site's first language, then any, when it has none",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "ContentKit-Reader-Preferences",
-            "in": "header",
-            "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
-            "schema": {
-              "type": "string",
-              "maxLength": 8192
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Version"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {},
-          {
-            "host": []
-          }
-        ],
-        "x-contentkit-module": "contents",
-        "x-contentkit-auth": "public",
-        "x-contentkit-errors": [
-          "not_found"
-        ],
-        "x-contentkit-error-sets": [
-          "module:contents",
-          "auth",
-          "request"
-        ]
       },
       "patch": {
         "tags": [
           "contents"
         ],
-        "summary": "Edits a version: languages, traits, label, state and schedule, access, attributes, text, segments and cover; a hidden version takes its cover, own access policy or state=published to restore it. Publication is durably accepted and remains pending while its media is processing. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.",
+        "summary": "Edits a version: languages, traits, label, state and schedule, access, attributes, text, segments and cover; a hidden version takes its cover, own access policy or state=published to restore it. Publication is durably accepted and remains pending while its media is processing. With revision, an edit of a version changed since is 409 conflict. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.",
         "parameters": [
           {
             "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "vid",
             "in": "path",
             "required": true,
             "schema": {
@@ -5045,6 +5495,7 @@
         "x-contentkit-module": "contents",
         "x-contentkit-auth": "public",
         "x-contentkit-errors": [
+          "conflict",
           "forbidden",
           "not_found"
         ],
@@ -5062,14 +5513,6 @@
         "parameters": [
           {
             "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "vid",
             "in": "path",
             "required": true,
             "schema": {
@@ -6030,12 +6473,12 @@
         ]
       }
     },
-    "/v1/contents/{id}/images": {
+    "/v1/versions/{id}/images": {
       "post": {
         "tags": [
           "contents"
         ],
-        "summary": "Returns a reference and editor preview for an inline image uploaded to the selected version. No sibling version is changed. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.",
+        "summary": "Returns a reference and editor preview for an inline image uploaded to the version. No sibling version is changed. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.",
         "parameters": [
           {
             "name": "id",
@@ -6211,7 +6654,7 @@
         ]
       }
     },
-    "/v1/contents/{id}/versions/{vid}/segments": {
+    "/v1/versions/{id}/segments": {
       "put": {
         "tags": [
           "contents"
@@ -6220,14 +6663,6 @@
         "parameters": [
           {
             "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "vid",
             "in": "path",
             "required": true,
             "schema": {
@@ -6789,7 +7224,7 @@
         "tags": [
           "media"
         ],
-        "summary": "Released files under a prefix in manifest order. Offset/limit or repeated path selects which get URLs. Version access covers its private folder. Explicit editor reads can inspect unserved source/prepared files through short-lived storage URLs. Unreadable files are omitted.",
+        "summary": "Released files of an item, named by its own id (a content kind's item is a version), under a prefix in manifest order. Offset/limit or repeated path selects which get URLs. Version access covers its private folder. Explicit editor reads can inspect unserved source/prepared files through short-lived storage URLs. Unreadable files are omitted.",
         "parameters": [
           {
             "name": "kind",
@@ -6938,274 +7373,6 @@
           },
           {
             "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "path",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "the rest of the path; may contain /",
-            "allowReserved": true
-          },
-          {
-            "name": "audio",
-            "in": "query",
-            "description": "audio languages the master playlist keeps; empty keeps none",
-            "style": "form",
-            "explode": false,
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          {
-            "name": "subs",
-            "in": "query",
-            "description": "subtitle languages the master playlist keeps; empty keeps none",
-            "style": "form",
-            "explode": false,
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          {
-            "name": "editor",
-            "in": "query",
-            "description": "explicit administrative inspection; current authority is rechecked",
-            "allowEmptyValue": true,
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "name": "ContentKit-Reader-Preferences",
-            "in": "header",
-            "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
-            "schema": {
-              "type": "string",
-              "maxLength": 8192
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/vnd.apple.mpegurl": {
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "text/vtt; charset=utf-8": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {},
-          {
-            "host": []
-          }
-        ],
-        "x-contentkit-module": "media",
-        "x-contentkit-auth": "public",
-        "x-contentkit-errors": [],
-        "x-contentkit-error-sets": [
-          "module:media",
-          "auth",
-          "request"
-        ]
-      }
-    },
-    "/v1/media/{kind}/{id}/versions/{version}": {
-      "get": {
-        "tags": [
-          "media"
-        ],
-        "summary": "A content version's item, read as GET /{kind}/{id} reads any other kind's item.",
-        "parameters": [
-          {
-            "name": "kind",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "version",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "prefix",
-            "in": "query",
-            "description": "only files under this path prefix, e.g. low-res/",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "path",
-            "in": "query",
-            "description": "at most 64 exact paths to sign, without offset or limit; all authorized metadata remains listed",
-            "style": "form",
-            "explode": true,
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "description": "files to skip before the URLs start",
-            "schema": {
-              "type": "integer"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "files that get URLs",
-            "schema": {
-              "type": "integer"
-            }
-          },
-          {
-            "name": "download",
-            "in": "query",
-            "description": "URLs carry their download names",
-            "allowEmptyValue": true,
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "name": "editor",
-            "in": "query",
-            "description": "editors: uploads with edits, failures, progress and editor views",
-            "allowEmptyValue": true,
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "description": "editors: whole-item processing counts only, without URLs, media grants or editor-view work; Accept: text/event-stream observes retained progress",
-            "allowEmptyValue": true,
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "name": "after",
-            "in": "query",
-            "description": "SSE reconnect cursor; Last-Event-ID is also accepted. Retention expiry sends a resync snapshot",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "ContentKit-Reader-Preferences",
-            "in": "header",
-            "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
-            "schema": {
-              "type": "string",
-              "maxLength": 8192
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReadResult"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {},
-          {
-            "host": []
-          }
-        ],
-        "x-contentkit-module": "media",
-        "x-contentkit-auth": "public",
-        "x-contentkit-errors": [],
-        "x-contentkit-error-sets": [
-          "module:media",
-          "auth",
-          "request"
-        ]
-      }
-    },
-    "/v1/media/{kind}/{id}/versions/{version}/hls/{path}": {
-      "get": {
-        "tags": [
-          "media"
-        ],
-        "summary": "A version's HLS playlists, as GET /{kind}/{id}/hls/{path...} serves an item's.",
-        "parameters": [
-          {
-            "name": "kind",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "version",
             "in": "path",
             "required": true,
             "schema": {
@@ -8792,23 +8959,15 @@
         ]
       }
     },
-    "/v1/contents/{id}/versions/{vid}/entities": {
+    "/v1/versions/{id}/entities": {
       "put": {
         "tags": [
           "entities"
         ],
-        "summary": "Replaces only this version's memberships in the named entity kinds, preserving shared and sibling-version memberships. Entity kinds must allow the version membership scope; omitted kinds select all such kinds. New names attach to this version. The version must belong to the content and not be deleted.",
+        "summary": "Replaces only this version's memberships in the named entity kinds, preserving shared and sibling-version memberships, and answers its content's memberships. Entity kinds must allow the version membership scope; omitted kinds select all such kinds. New names attach to this version. The version must not be deleted.",
         "parameters": [
           {
             "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "vid",
             "in": "path",
             "required": true,
             "schema": {
@@ -9540,7 +9699,7 @@
         ]
       }
     },
-    "/v1/contents/{id}/versions/{version}/page-notices": {
+    "/v1/versions/{id}/page-notices": {
       "get": {
         "tags": [
           "reader"
@@ -9549,14 +9708,6 @@
         "parameters": [
           {
             "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "version",
             "in": "path",
             "required": true,
             "schema": {
@@ -9598,7 +9749,7 @@
         ]
       }
     },
-    "/v1/contents/{id}/versions/{version}/page-notices/{notice}/dismiss": {
+    "/v1/versions/{id}/page-notices/{notice}/dismiss": {
       "post": {
         "tags": [
           "reader"
@@ -9607,14 +9758,6 @@
         "parameters": [
           {
             "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "version",
             "in": "path",
             "required": true,
             "schema": {
@@ -9657,7 +9800,7 @@
         ]
       }
     },
-    "/v1/contents/{id}/versions/{version}/page-notices/{notice}/restore": {
+    "/v1/versions/{id}/page-notices/{notice}/restore": {
       "post": {
         "tags": [
           "reader"
@@ -9666,14 +9809,6 @@
         "parameters": [
           {
             "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "version",
             "in": "path",
             "required": true,
             "schema": {
@@ -9809,12 +9944,12 @@
         ]
       }
     },
-    "/v1/contents/{id}/versions/{version}/reader": {
-      "put": {
+    "/v1/versions/{id}/reader": {
+      "get": {
         "tags": [
           "reader"
         ],
-        "summary": "Sets a version's reader metadata (editors and staff): anchors and audio cues on its pages and audio uploads.",
+        "summary": "The reader plan of a version, named by its id, as GET /contents/{id}/reader serves the version a content opens: its segments with their release state, its previews, playback and reader metadata, and the signed read of its first page window. 202 while it has no current publication; 404 for a version the viewer does not see.",
         "parameters": [
           {
             "name": "id",
@@ -9825,7 +9960,66 @@
             }
           },
           {
-            "name": "version",
+            "name": "ContentKit-Reader-Preferences",
+            "in": "header",
+            "required": false,
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "schema": {
+              "type": "string",
+              "maxLength": 8192
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReaderPlan"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pending"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {},
+          {
+            "host": []
+          }
+        ],
+        "x-contentkit-module": "versions",
+        "x-contentkit-auth": "public",
+        "x-contentkit-errors": [
+          "not_found"
+        ],
+        "x-contentkit-error-sets": [
+          "module:versions",
+          "auth",
+          "request"
+        ]
+      },
+      "put": {
+        "tags": [
+          "reader"
+        ],
+        "summary": "Sets a version's reader metadata (editors and staff): anchors and audio cues on its pages and audio uploads.",
+        "parameters": [
+          {
+            "name": "id",
             "in": "path",
             "required": true,
             "schema": {
@@ -9867,7 +10061,7 @@
         ]
       }
     },
-    "/v1/contents/{id}/versions/{version}/download": {
+    "/v1/versions/{id}/download": {
       "get": {
         "tags": [
           "reader"
@@ -9876,14 +10070,6 @@
         "parameters": [
           {
             "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "version",
             "in": "path",
             "required": true,
             "schema": {
@@ -9947,7 +10133,7 @@
         ]
       }
     },
-    "/v1/contents/{id}/versions/{version}/archive": {
+    "/v1/versions/{id}/archive": {
       "get": {
         "tags": [
           "reader"
@@ -9956,14 +10142,6 @@
         "parameters": [
           {
             "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "version",
             "in": "path",
             "required": true,
             "schema": {
@@ -12083,20 +12261,12 @@
         "tags": [
           "discovery"
         ],
-        "summary": "Offers a feedback prompt after the reader's own like, favorite or dislike of the content: a share of each reaction is asked about, one person is offered about one prompt a day and never two for one item. The prompt is recorded as offered; prompt is null when there is none.",
+        "summary": "Offers a feedback prompt after the reader's own like, favorite or dislike of the content or one of its versions: feedback is about the whole item. A share of each reaction is asked about, one person is offered about one prompt a day and never two for one item. The prompt is recorded as offered; prompt is null when there is none.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "version",
-            "in": "query",
-            "description": "the version the reaction is on",
             "schema": {
               "type": "string"
             }
@@ -13583,6 +13753,13 @@
                 "type": "null"
               }
             ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "start_unknown": {
+            "type": "boolean"
           }
         }
       },
@@ -13745,9 +13922,6 @@
                 "type": "null"
               }
             ]
-          },
-          "version": {
-            "type": "string"
           }
         }
       },
@@ -14405,7 +14579,6 @@
           "user_id",
           "scope",
           "banned_by",
-          "banned_at",
           "expired"
         ]
       },
@@ -15126,9 +15299,6 @@
             "type": "string"
           },
           "id": {
-            "type": "string"
-          },
-          "version": {
             "type": "string"
           },
           "path": {
@@ -16017,6 +16187,9 @@
             "items": {
               "$ref": "#/components/schemas/EntitiesText"
             }
+          },
+          "revision": {
+            "type": "integer"
           }
         }
       },
@@ -16414,6 +16587,23 @@
           "tenant_id",
           "content_kind",
           "content_id"
+        ]
+      },
+      "FeedPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeedItem"
+            }
+          },
+          "next": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
         ]
       },
       "FeedbackAnswer": {
@@ -17421,13 +17611,17 @@
           },
           "name": {
             "type": "string"
+          },
+          "deleted": {
+            "type": "boolean"
           }
         },
         "required": [
           "id",
           "kind",
           "title",
-          "name"
+          "name",
+          "deleted"
         ]
       },
       "LocationRuleUpdate": {
@@ -19339,9 +19533,6 @@
           },
           "id": {
             "type": "string"
-          },
-          "version": {
-            "type": "string"
           }
         },
         "required": [
@@ -20142,6 +20333,9 @@
               "$ref": "#/components/schemas/VersionText"
             }
           },
+          "revision": {
+            "type": "integer"
+          },
           "viewer": {
             "$ref": "#/components/schemas/ViewerState"
           }
@@ -20208,6 +20402,9 @@
             }
           },
           "ordinal": {
+            "type": "integer"
+          },
+          "revision": {
             "type": "integer"
           },
           "cover": {

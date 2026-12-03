@@ -174,10 +174,10 @@ func TestMediaFailureRecovery(t *testing.T) {
 				m := newResilientMedia(t)
 				client := m.app.engine.Client()
 				ref := galleryRef(t, client, name)
-				op := stageFile(t, client, ref, "pages/one.png", imageBytes(t))
-				_, err := client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{op}})
+				op := stageFile(t, client, ref.Media(), "pages/one.png", imageBytes(t))
+				_, err := client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{op}})
 				must(t, err)
-				logical, err := m.registry.VersionRef(ref.Kind, ref.ID, ref.Version)
+				logical, err := m.registry.Ref(ref.Kind, ref.Version)
 				must(t, err)
 				manifests, err := mediastore.NewManifests(m.storage.store, m.registry, mediastore.ManifestOptions{})
 				must(t, err)
@@ -201,7 +201,7 @@ func TestMediaFailureRecovery(t *testing.T) {
 				if file.Blob != "" || file.Staged != op.Blob || file.Fail() == nil || missing && file.Fail().Code != media.CodeNotUploaded {
 					t.Fatalf("expected a current failure before placement: %+v", file)
 				}
-				_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpRegenerate}}})
+				_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpRegenerate}}})
 				must(t, err)
 				retried, _, err := manifests.Get(t.Context(), logical)
 				must(t, err)
@@ -212,12 +212,12 @@ func TestMediaFailureRecovery(t *testing.T) {
 				m.start(t)
 				if missing {
 					waitFor(t, func() bool {
-						read, err := client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Status: true})
+						read, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Status: true})
 						must(t, err)
 						return read.Status != nil && read.Status.State == media.StateFailed && len(read.Status.Failures) == 1 && read.Status.Failures[0].Code == media.CodeNotUploaded
 					})
 				} else {
-					ready := awaitMediaReady(t, client, ref)
+					ready := awaitMediaReady(t, client, ref.Media())
 					requireMediaPaths(t, ready, op.Path, "reader/one.webp")
 					after, _, err := manifests.Get(t.Context(), logical)
 					must(t, err)
@@ -233,7 +233,7 @@ func TestMediaFailureRecovery(t *testing.T) {
 				m := newResilientMedia(t)
 				client := m.app.engine.Client()
 				ref := galleryRef(t, client, "Recoverable media settlement")
-				batch := media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{stageFile(t, client, ref, "pages/one.png", imageBytes(t))}}
+				batch := media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{stageFile(t, client, ref.Media(), "pages/one.png", imageBytes(t))}}
 				restore := func() {}
 				if profile == "storage-refusal" {
 					m.wire.mu.Lock()
@@ -245,7 +245,7 @@ func TestMediaFailureRecovery(t *testing.T) {
 					// manifest: the write lands, its record does not.
 					function := pgx.Identifier{m.schema, "critical_media_settlement_refusal"}.Sanitize()
 					table := pgx.Identifier{m.schema, "content_media_items"}.Sanitize()
-					_, err := m.pool.Exec(t.Context(), "CREATE FUNCTION "+function+"() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.content_version_id='"+ref.Version+"' THEN RAISE EXCEPTION 'owned media settlement refusal'; END IF; RETURN NEW; END $$; CREATE TRIGGER critical_media_settlement_refusal BEFORE INSERT OR UPDATE ON "+table+" FOR EACH ROW EXECUTE FUNCTION "+function+"()")
+					_, err := m.pool.Exec(t.Context(), "CREATE FUNCTION "+function+"() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.content_id='"+ref.Version+"' THEN RAISE EXCEPTION 'owned media settlement refusal'; END IF; RETURN NEW; END $$; CREATE TRIGGER critical_media_settlement_refusal BEFORE INSERT OR UPDATE ON "+table+" FOR EACH ROW EXECUTE FUNCTION "+function+"()")
 					must(t, err)
 					restore = func() {
 						_, err := m.pool.Exec(context.Background(), "DROP TRIGGER IF EXISTS critical_media_settlement_refusal ON "+table+"; DROP FUNCTION IF EXISTS "+function+"()")
@@ -278,11 +278,11 @@ func TestMediaFailureRecovery(t *testing.T) {
 				_, err = client.PostMediaUploadCommit(t.Context(), batch)
 				must(t, err)
 				m.start(t)
-				ready := awaitMediaReady(t, client, ref)
+				ready := awaitMediaReady(t, client, ref.Media())
 				requireMediaPaths(t, ready, "pages/one.png", "reader/one.webp")
 				_, err = client.PostMediaUploadCommit(t.Context(), batch)
 				must(t, err)
-				after := awaitMediaReady(t, client, ref)
+				after := awaitMediaReady(t, client, ref.Media())
 				requireMediaPaths(t, after, "pages/one.png", "reader/one.webp")
 				for _, file := range after.Files {
 					if file.Path == "reader/one.webp" {
@@ -296,12 +296,12 @@ func TestMediaFailureRecovery(t *testing.T) {
 			client := m.app.engine.Client()
 			ref := galleryRef(t, client, "Image resource refusal")
 			child := m.start(t, func(c *mediaChildConfig) { c.MaxPixels = 64 })
-			_, err := client.IngestMedia(t.Context(), nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
+			_, err := client.IngestMedia(t.Context(), nil, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
 			must(t, err)
 			var status media.ReadResult
 			waitFor(t, func() bool {
 				var err error
-				status, err = client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Status: true})
+				status, err = client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Status: true})
 				must(t, err)
 				return status.Status != nil && status.Status.FailureCount == 1
 			})
@@ -327,9 +327,9 @@ func TestMediaFailureRecovery(t *testing.T) {
 			})
 			child.kill(t)
 			m.start(t)
-			_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpRegenerate}}})
+			_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpRegenerate}}})
 			must(t, err)
-			ready := awaitMediaReady(t, client, ref)
+			ready := awaitMediaReady(t, client, ref.Media())
 			requireMediaPaths(t, ready, "pages/one.png", "reader/one.webp")
 			if ready.Status == nil || ready.Status.FailureCount != 0 {
 				t.Fatalf("successful regeneration retained a failure: %+v", ready.Status)
@@ -457,7 +457,7 @@ func TestMediaClientResumption(t *testing.T) {
 			uncertain := ck.NewClient(wire.URL+"/content", &http.Client{Transport: bearerTransport{test: t, auth: m.auth, token: credential, base: http.DefaultTransport}})
 			operation := uuid.NewString()
 			meta := map[string]any{"caption": "original", "nested": map[string]any{"label": "retained"}}
-			_, err = uncertain.IngestMedia(t.Context(), nil, ref, operation, []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t)), Meta: meta}})
+			_, err = uncertain.IngestMedia(t.Context(), nil, ref.Media(), operation, []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t)), Meta: meta}})
 			var unconfirmed *ck.MediaCommitError
 			if !errors.As(err, &unconfirmed) || !lost.Load() {
 				t.Fatalf("actual accepted commit uncertainty not retained: %v", err)
@@ -469,7 +469,7 @@ func TestMediaClientResumption(t *testing.T) {
 			if !strings.Contains(unconfirmed.Error(), "media commit was not confirmed") || !strings.Contains(unconfirmed.Error(), cause.Error()) {
 				t.Fatal("uncertain ingest error lost its actionable message or original cause")
 			}
-			if unconfirmed.Commit.OperationID != operation || unconfirmed.Commit.Ref != ref || len(unconfirmed.Commit.Ops) != 1 {
+			if unconfirmed.Commit.OperationID != operation || unconfirmed.Commit.Ref != ref.Media() || len(unconfirmed.Commit.Ops) != 1 {
 				t.Fatalf("retry identity changed: %+v", unconfirmed.Commit)
 			}
 			meta["caption"] = "changed-after-error"
@@ -480,7 +480,7 @@ func TestMediaClientResumption(t *testing.T) {
 			_, err = client.PostMediaUploadCommit(t.Context(), unconfirmed.Commit)
 			must(t, err)
 			m.start(t)
-			ready := awaitMediaReady(t, client, ref)
+			ready := awaitMediaReady(t, client, ref.Media())
 			requireMediaPaths(t, ready, "pages/one.png", "reader/one.webp")
 			for _, file := range ready.Files {
 				if file.Path == "pages/one.png" && file.Meta["caption"] != "original" {
@@ -528,7 +528,7 @@ func TestMediaClientResumption(t *testing.T) {
 			})
 			server := httptest.NewServer(mux)
 			defer server.Close()
-			fixture, err := json.Marshal(map[string]any{"url": server.URL, "token": credential, "ref": ref})
+			fixture, err := json.Marshal(map[string]any{"url": server.URL, "token": credential, "ref": ref, "content": ref.ID})
 			must(t, err)
 			command := exec.CommandContext(t.Context(), "node", "browser/media-resilience.mjs")
 			command.Env = append(os.Environ(), "CONTENTKIT_BROWSER_FIXTURE="+string(fixture))
@@ -554,7 +554,7 @@ func TestMediaClientResumption(t *testing.T) {
 					if receipt.Status != "passed" || len(receipt.Bindings) != 11 {
 						t.Fatalf("browser did not execute queue contract: %s", output.String())
 					}
-					ready := awaitMediaReady(t, m.app.engine.Client(), ref)
+					ready := awaitMediaReady(t, m.app.engine.Client(), ref.Media())
 					requireMediaPaths(t, ready, "pages/two.png", "pages/renamed.png", "attachments/book.txt", "cover.png", "reader/two.webp", "reader/renamed.webp")
 					for _, file := range ready.Files {
 						if file.Path != "attachments/book.txt" {
@@ -584,7 +584,7 @@ func TestMediaConcurrentRevision(t *testing.T) {
 		m := newResilientMedia(t)
 		client := m.app.engine.Client()
 		ref := galleryRef(t, client, "Concurrent media revision")
-		_, err := client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpMeta, Meta: map[string]any{"revision": "initial"}}}})
+		_, err := client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpMeta, Meta: map[string]any{"revision": "initial"}}}})
 		must(t, err)
 		hold := m.wire.pause(t, func(r *http.Request) bool {
 			return r.Method == http.MethodPut && strings.Contains(r.URL.Path, "manifest.json")
@@ -593,7 +593,7 @@ func TestMediaConcurrentRevision(t *testing.T) {
 		defer cancel()
 		done := make(chan error, 1)
 		go func() {
-			_, err := client.PostMediaUploadCommit(ctx, media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpMeta, Meta: map[string]any{"revision": "stale"}}}})
+			_, err := client.PostMediaUploadCommit(ctx, media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpMeta, Meta: map[string]any{"revision": "stale"}}}})
 			done <- err
 		}()
 		var delayed heldMediaRequest
@@ -619,10 +619,10 @@ func TestMediaConcurrentRevision(t *testing.T) {
 		case <-time.After(10 * time.Second):
 			t.Fatal("abandoned storage request stayed live")
 		}
-		_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpMeta, Meta: map[string]any{"revision": "winner"}}}})
+		_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpMeta, Meta: map[string]any{"revision": "winner"}}}})
 		must(t, err)
 		m.wire.deliver(t, delayed)
-		read, err := client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true})
+		read, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
 		must(t, err)
 		if read.Meta["revision"] != "winner" {
 			t.Fatalf("stale write replaced winner: %+v", read.Meta)
@@ -793,18 +793,18 @@ func replayMediaJob(t *testing.T, queue *river.Client[pgx.Tx], original *riverty
 func settledPreparedOutputs(t *testing.T, m *resilientMedia, client *ck.Client, ref media.RefBody) map[string]string {
 	t.Helper()
 	waitFor(t, func() bool {
-		read, err := client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Status: true})
+		read, err := client.GetMedia(t.Context(), ref.Kind, ref.ID, ck.GetMediaQuery{Status: true})
 		must(t, err)
 		return read.Status != nil && read.Status.State == media.StateReady && read.Status.FailureCount == 0
 	})
-	read, err := client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+	read, err := client.GetMedia(t.Context(), ref.Kind, ref.ID, ck.GetMediaQuery{})
 	must(t, err)
 	if len(read.Files) != 0 {
 		t.Fatal("prepared draft outputs escaped through the ordinary reader")
 	}
 	// Observe the persisted worker checkpoint directly. Editor reads would
 	// request extra render work, while an ordinary reader must not expose drafts.
-	logical, err := m.registry.VersionRef(ref.Kind, ref.ID, ref.Version)
+	logical, err := m.registry.Ref(ref.Kind, ref.ID)
 	must(t, err)
 	item, err := m.registry.Item(logical)
 	must(t, err)
@@ -841,7 +841,7 @@ func TestMediaWorkerRecovery(t *testing.T) {
 			return r.Method == http.MethodPut && strings.HasPrefix(r.Header.Get("Content-Type"), "image/webp")
 		})
 		child := m.start(t)
-		_, err := client.IngestMedia(t.Context(), nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
+		_, err := client.IngestMedia(t.Context(), nil, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
 		must(t, err)
 		select {
 		case <-hold.arrived:
@@ -854,7 +854,7 @@ func TestMediaWorkerRecovery(t *testing.T) {
 		if len(jobs.Jobs) != 1 {
 			t.Fatalf("expected actual executing image job, got %d", len(jobs.Jobs))
 		}
-		read, err := client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true})
+		read, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
 		must(t, err)
 		if read.State != media.StateProcessing {
 			t.Fatalf("unwritten rendition claimed ready: %+v", read)
@@ -881,7 +881,7 @@ func TestMediaWorkerRecovery(t *testing.T) {
 		}
 		m.start(t)
 		replay := replayMediaJob(t, queue, jobs.Jobs[0])
-		ready := awaitMediaReady(t, client, ref)
+		ready := awaitMediaReady(t, client, ref.Media())
 		requireMediaPaths(t, ready, "pages/one.png", "reader/one.webp")
 		waitFor(t, func() bool {
 			job, err := queue.JobGet(t.Context(), replay)
@@ -902,7 +902,7 @@ func TestMediaWorkerRecovery(t *testing.T) {
 		ref := galleryRef(t, client, "Worker interrupted after output")
 		checkpoint := filepath.Join(t.TempDir(), "finished-image.json")
 		child := m.start(t, func(c *mediaChildConfig) { c.AfterImage = checkpoint })
-		_, err := client.IngestMedia(t.Context(), nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
+		_, err := client.IngestMedia(t.Context(), nil, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
 		must(t, err)
 		var original rivertype.JobRow
 		waitFor(t, func() bool {
@@ -915,7 +915,7 @@ func TestMediaWorkerRecovery(t *testing.T) {
 		if row.State != rivertype.JobStateRunning {
 			t.Fatalf("checkpoint was not before queue acknowledgement: %s", row.State)
 		}
-		paths := settledPreparedOutputs(t, m, client, ref)
+		paths := settledPreparedOutputs(t, m, client, ref.Media())
 		m.wire.mu.Lock()
 		writes := m.wire.webpPuts
 		m.wire.mu.Unlock()
@@ -932,7 +932,7 @@ func TestMediaWorkerRecovery(t *testing.T) {
 				return job.State == rivertype.JobStateCompleted
 			})
 		}
-		got := settledPreparedOutputs(t, m, client, ref)
+		got := settledPreparedOutputs(t, m, client, ref.Media())
 		for path, blob := range paths {
 			if got[path] != blob {
 				t.Fatalf("checkpoint output %s was replaced: %s -> %s", path, blob, got[path])

@@ -161,20 +161,14 @@ func (r *Registry) Kind(name string) (*RegisteredKind, error) {
 // Kinds are the declared storage kinds; reader chapters create no kinds.
 func (r *Registry) Kinds() []*RegisteredKind { return slices.Clone(r.all) }
 
-// Ref is the ref of item id of kind, in the kind's namespace (the app's, or
-// the tenant's for an Account kind): a kind without versions.
+// Ref is the ref of the item id of kind. An item is named by its own id: a
+// Versions kind's item is a version, named by the version's id.
 func (r *Registry) Ref(kind, id string) (contentref.ContentRef, error) {
-	return r.VersionRef(kind, id, "")
-}
-
-// VersionRef is the ref of version of a Versions kind's content id, or ("")
-// Ref.
-func (r *Registry) VersionRef(kind, id, version string) (contentref.ContentRef, error) {
 	k, err := r.Kind(kind)
 	if err != nil {
 		return contentref.ContentRef{}, err
 	}
-	ref := contentref.New(k.ns, kind, id).WithVersion(version)
+	ref := contentref.New(k.ns, kind, id)
 	_, err = r.Item(ref)
 	return ref, err
 }
@@ -187,11 +181,10 @@ type Item struct {
 	prefix string
 }
 
-// Item validates ref: a registered kind, its namespace and a UUIDv7 id, or
-// for an Account kind any canonical UUID (accounts keep their auth subject,
-// such as an imported account's fixed UUIDv5). A Versions kind's ref names a
-// version (a UUIDv7): a content has no item of its own; any other kind's has
-// no version.
+// Item validates ref: a registered kind, its namespace and a UUIDv7 id (a
+// Versions kind's a version's), or for an Account kind any canonical UUID
+// (accounts keep their auth subject, such as an imported account's fixed
+// UUIDv5). A media ref names its item alone, never a version beside it.
 func (r *Registry) Item(ref contentref.ContentRef) (Item, error) {
 	k, err := r.Kind(ref.ContentKind)
 	if err != nil {
@@ -200,6 +193,9 @@ func (r *Registry) Item(ref contentref.ContentRef) (Item, error) {
 	if ref.TenantID != k.ns {
 		return Item{}, fmt.Errorf("media: invalid ref %s: kind %q lives in namespace %q", ref, k.Name, k.ns)
 	}
+	if ref.ContentVersionID != nil {
+		return Item{}, fmt.Errorf("media: invalid ref %s: an item is named by its own id", ref)
+	}
 	if k.Account {
 		if !canonicalUUID(ref.ContentID) {
 			return Item{}, fmt.Errorf("media: invalid ref %s: %w", ref, ErrInvalidAccountID)
@@ -207,33 +203,21 @@ func (r *Registry) Item(ref contentref.ContentRef) (Item, error) {
 	} else if err := contentref.ValidateID(ref.ContentID); err != nil {
 		return Item{}, fmt.Errorf("media: invalid ref %s: %w", ref, err)
 	}
-	version := ref.Version()
-	switch {
-	case !k.Versions && ref.ContentVersionID != nil:
-		return Item{}, fmt.Errorf("media: invalid ref %s: kind %q has no versions", ref, k.Name)
-	case k.Versions && version == "":
-		return Item{}, fmt.Errorf("media: invalid ref %s: kind %q keeps its media in versions", ref, k.Name)
-	case k.Versions:
-		if err := contentref.ValidateID(version); err != nil {
-			return Item{}, fmt.Errorf("media: invalid ref %s: version: %w", ref, err)
-		}
-	}
-	return Item{ref: ref, kind: k, prefix: k.prefix(ref.ContentID, version)}, nil
+	return Item{ref: ref, kind: k, prefix: k.prefix(ref.ContentID)}, nil
 }
 
 func (i Item) Ref() contentref.ContentRef { return i.ref }
 
 func (i Item) Kind() *RegisteredKind { return i.kind }
 
-// Prefix is the physical owner folder. Versioned kinds use the version ID;
-// the parent content ID remains only in Ref and the catalog.
+// Prefix is the item's folder: {kind}/{id}/, a Versions kind's version's.
 func (i Item) Prefix() string { return i.prefix }
 
 // at dates an id derived from this folder (uuidv7.Name): the first UUIDv7
-// among ids, else the folder's own id, its version's or its content's. An
-// account's id need not be a UUIDv7; then it is the Unix epoch.
+// among ids, else the folder's own id. An account's id need not be a UUIDv7;
+// then it is the Unix epoch.
 func (i Item) at(ids ...string) time.Time {
-	return uuidv7.At(append(ids, i.ref.Version(), i.ref.ContentID)...)
+	return uuidv7.At(append(ids, i.ref.ContentID)...)
 }
 
 func (i Item) ManifestKey() string { return i.prefix + layout.ManifestName }
@@ -285,7 +269,7 @@ func (i Item) Scratch(run, name string) (string, error) {
 // DefaultsItem is the item holding the kind's default images, with its
 // own manifest (image.PublishDefaults).
 func (k *RegisteredKind) DefaultsItem() Item {
-	return Item{ref: contentref.New(k.ns, k.Name, layout.DefaultID), kind: k, prefix: k.prefix(layout.DefaultID, "")}
+	return Item{ref: contentref.New(k.ns, k.Name, layout.DefaultID), kind: k, prefix: k.prefix(layout.DefaultID)}
 }
 
 // NS is the namespace the kind's items live in.
@@ -359,10 +343,7 @@ func (k *RegisteredKind) root() string {
 	return ""
 }
 
-func (k *RegisteredKind) prefix(id, version string) string {
-	if k.Versions && version != "" {
-		id = version
-	}
+func (k *RegisteredKind) prefix(id string) string {
 	if k.Account {
 		return layout.AccountPrefix(k.Name, id)
 	}

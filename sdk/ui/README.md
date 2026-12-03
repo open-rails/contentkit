@@ -58,6 +58,7 @@ const urls = createContentURLs({ routes: { video: "watch", gallery: "g" }, langu
   navigate={(to, o) => navigate(to, o)}
   onChange={(change) => queryClient.invalidateQueries({ queryKey: ["media", change.ref.id] })}
   onError={(error, { operation }) => report(operation, error)}
+  entityName={(name, { kind }) => (kind === "tag" ? name.charAt(0).toUpperCase() + name.slice(1) : name)} // optional; keep it stable
 >
   <ContentKitUiProvider appearance={{ theme: "inherit" }} language={lang} density={[1, 3]}>
     <App />
@@ -101,23 +102,24 @@ operation. This does not change the operation's result or its authentication.
   counts what is open; staff lists are `polls.adminList` (`state`, `q`),
   `comments.adminList` (`contentKind`, `author`); `entities.members(id)` pages
   an entity's memberships, `entities.ofContent(id)` / `setOfContent` a content's,
-  `setSharedOfContent` only the parent links and `setOfVersion` only one version's
+  `setSharedOfContent` only the parent links and `setOfVersion(versionId, set)` only one version's
   links. These replacements are atomic and preserve other versions; their `create`
   entries also attach to that same scope.
   `entities.uploadImage(entity, "cover", file)` its cover; `client.kinds()` the content model.
   `contents.manage({kind: "gallery"})` uses `/manage/gallery`; omitting `kind`
   lists manageable content across kinds at `/manage`.
-- **Content deletion is version deletion.** Call `contents.removeVersion(id, versionId)`;
+- **A version is named by its own id.** Version calls take the version's id alone, never its content's beside it: `contents.updateVersion(versionId, input)`, `removeVersion`, `setSegments`, `setCover`, `inlineImage`, `versions.download`, `versions.plan`, `versions.setReader`, `versions.pageNotices`; a version's media item is `{kind, id: versionId}`; its comments, reactions and favorite take the target `{type: "versions", id: versionId}`. `contents.getByVersion(versionId)` reads its content with only that version, `contents.version(versionId)` the version.
+- **Content deletion is version deletion.** Call `contents.removeVersion(versionId)`;
   deleting the last undeleted version also soft-deletes its parent atomically.
   This includes hidden single-version kinds: use the ID in `content.versions`.
-  Restore that edition with `contents.updateVersion(id, versionId, {state: "published"})`;
+  Restore that edition with `contents.updateVersion(versionId, {state: "published"})`;
   its automatically deleted parent returns to its earlier draft or publication schedule.
   `contents.restore(id)` is for an independently hidden parent, such as moderation.
   Permanent purge follows the configured deletion retention (30 days by default).
 - **Images of content and polls** go to the item's server-named upload path:
   `media.uploadNamed(ref, file)` resolves the name content routes take
-  (`contents.setCover(id, version, name)`: every file of a content lives in a
-  version); `media.uploadInline({kind, id, version}, file)` puts a body image
+  (`contents.setCover(versionId, name)`: every file of a content lives in a
+  version); `media.uploadInline({kind, id: versionId}, file)` puts a body image
   in that version's private files only, and
   resolves its reference (`ref`, `contentkit:i-{uuid}`, what the body stores:
   `imageRef(name)`) and a URL that shows it now; `polls.uploadImage` and
@@ -328,6 +330,8 @@ the page count and the Colored trait, and `showCounts={false}` hides reaction
 totals. `entityKinds={["series"]}` selects series chips;
 `filterEntity={(entity, kind) => ...}` filters them before the chip limit.
 Defaults continue to show all normal metadata, entity chips and totals.
+
+The library never reads a host's kind or tier names; the host says what it wants. `showLockBadge` takes `false` or a per-card predicate, e.g. `(card) => !card.access.tiers?.includes("premium")` when a host badge marks that tier. `compactVideo` on a list gives its cards one metadata line and text entities that fit, and a missing cover falls back to the card's `fallback_cover`. The provider's `entityName(name, entity)` formats every entity name the components show (`useEntityName()` in the host's own components).
 
 `status={false}` suppresses the built-in status marks in every card list.
 To compose them with host branding, render `CardStatusBadges` in `decorate`;
@@ -638,7 +642,7 @@ option; polls do not display a separate sign-in button:
 <ReactionFeedbackPrompt item={{ id }} filtersHref="/settings/filters" reportHref={`/report/${id}`} onFollow={(e) => follow(e.id)} />
 ```
 
-To render your own, `useReactionFeedback(item)` gives the prompt and `answer`, `hide` and `dismiss`; underneath, `client.feedback.ask`, `answer` and `hide` are the calls.
+To render your own, `useReactionFeedback(item)` gives the prompt and `answer`, `hide` and `dismiss`; underneath, `client.feedback.ask`, `answer` and `hide` are the calls. Feedback is about the whole item: `item.version`, a version's id, makes reactions to that version prompt too.
 
 ## Entities
 
@@ -774,7 +778,7 @@ await client.contents.create({
 ```
 
 This also applies to a kind that hides its single version. To edit text, call
-`contents.updateVersion(contentId, versionId, { text })`; the map replaces that
+`contents.updateVersion(versionId, { text })`; the map replaces that
 edition's localized text. `useContent(...).saveText` updates its selected edition
 and language. An added version begins empty and receives explicit uploads.
 
@@ -867,7 +871,9 @@ The host still owns navigation outside the flow, including browser Back handling
   name, localized by the host as it reads mid-sentence, e.g.
   `{ one: "gallery", other: "galleries" }`: the list heading, with its first
   letter capitalized, the New button and the empty state; generic wording
-  without it). `useContentManagerAccess()`.
+  without it), `layoutTrait` (the version trait that marks continuous
+  vertical reading; with it a reader's tools offer paged or continuous
+  layout). `useContentManagerAccess()`.
 
   Access badges and editors use the selected edition's rule, including a kind's
   hidden single edition. Existing access changes target that edition; list rows
@@ -921,7 +927,7 @@ The host still owns navigation outside the flow, including browser Back handling
   pages removed as blank, duplicate or covered by a spread (one-click Restore)
   and archives put in name order (Dismiss). It renders nothing without notices
   and never blocks saving or publishing. `ContentManager` includes it for reader
-  versions; `usePageNotices()` exposes the same API. Page tiles retain their
+  versions; `usePageNotices(versionId)` exposes the same API. Page tiles retain their
   filenames and show a separate position counter. Dragging changes order;
   renaming and removal remain local until **Save** in the
   reader workspace. Undo/Redo spans those edits and its metadata drafts.
@@ -940,8 +946,9 @@ The host still owns navigation outside the flow, including browser Back handling
   links to edition management for visible-version kinds; parent deletion and
   restoration remain for hidden-version kinds. Trait toggles are omitted in the reader workspace; version
   tags use the ordinary entity picker. Reading layout lives under Reader tools
-  when the kind declares `manhwa_style`; Paged / Continuous vertical stages that
-  existing reader behavior until the same Save. Kinds with an audio upload show
+  when the host passes `layoutTrait` (its continuous-reading trait, such as
+  `manhwa_style`) and the kind declares that trait; Paged / Continuous vertical
+  stages it until the same Save. Kinds with an audio upload show
   an Audio section beside Chapters for cues, anchors and background tracks. The display-title field follows
   the edition's staged language, and preserves titles in other languages.
 
@@ -950,7 +957,7 @@ The host still owns navigation outside the flow, including browser Back handling
   scroll anchors, audio cues (matched to pages or anchors by file name in one
   step), background tracks and auto-advance. Page order is the version's media
   order. `ContentManager` shows it under each version of a `reader` kind.
-  Props: `kind`, `content`, `version`.
+  Props: `kind`, `version` (its id).
 
 - **`MediaItemPanel`**: one video item for its editors: encode state and
   progress, failures with their reason, replace the source, subtitle
@@ -1230,7 +1237,7 @@ flow. It has no publish-on-completion setting or publication status polling.
 Chapters use start markers naming virtual manifest files:
 
 ```ts
-await client.contents.setSegments(galleryId, versionId, [
+await client.contents.setSegments(versionId, [
   { title: "Chapter 1", start_page: "pages/001.jpg" },
   { title: "Chapter 2", start_page: "pages/020.jpg", release_at: "2026-11-01T12:00:00Z" },
 ]);
@@ -1299,7 +1306,7 @@ an overall image count. Completed thumbnail derivatives appear while remaining
 sources show placeholders. A bounded preview requests URLs for at most twelve
 sources.
 
-`MediaProcessingPanel` can also be mounted for an existing content/version ref:
+`MediaProcessingPanel` can also be mounted for an existing version's media item (`{kind, id: versionId}`):
 
 ```tsx
 <MediaProcessingPanel client={contentkit} item={versionRef} />

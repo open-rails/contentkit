@@ -227,7 +227,7 @@ func (h uploadHandler) digest(w http.ResponseWriter, s string) ([]byte, bool) {
 
 // ref is b's item; a ref the registry refuses is the caller's mistake.
 func (h uploadHandler) ref(b media.RefBody) (contentref.ContentRef, error) {
-	ref, err := h.u.reg.VersionRef(b.Kind, b.ID, b.Version)
+	ref, err := h.u.reg.Ref(b.Kind, b.ID)
 	switch {
 	case errors.Is(err, ErrUnknownKind):
 		return ref, uploadErr(media.CodeNotFound, "%v", err)

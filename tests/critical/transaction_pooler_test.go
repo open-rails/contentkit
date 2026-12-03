@@ -168,7 +168,7 @@ func TestTransactionPooler(t *testing.T) {
 		defer release()
 		written := make(chan error, 1)
 		go func() {
-			_, err := admin.PutContentVersionSegments(ctx, item.ID, version, catalog.SegmentsInput{Segments: []catalog.SegmentInput{}})
+			_, err := admin.PutVersionSegments(ctx, version, catalog.SegmentsInput{Segments: []catalog.SegmentInput{}})
 			written <- err
 		}()
 		// The write queues for the key on a direct session of its own.

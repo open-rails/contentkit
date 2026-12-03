@@ -31,18 +31,22 @@ func Recorded(pool *pgxpool.Pool, locks *pglock.Locks, riverSchema, contentSchem
 	}
 	service := func(ctx context.Context, tx pgx.Tx, item mediastore.Item, m *mediastore.Manifest) (*Service, versions.Target, bool, error) {
 		ref, k := item.Ref(), item.Kind()
-		if !k.Versions || ref.Version() == "" || m.Deleted != nil {
+		if !k.Versions || m.Deleted != nil {
 			return nil, versions.Target{}, false, nil
 		}
 		var catalog string
 		scope := registry.Scope()
-		if err := tx.QueryRow(ctx, `SELECT catalog_key FROM `+pgxIdent(contentSchema, "content_app_bindings")+`
+		if err := tx.QueryRow(ctx, `SELECT app_id::text FROM `+pgxIdent(contentSchema, "content_app_bindings")+`
  WHERE tenant_id=$1::uuid AND app_id=$2::uuid`, scope.TenantID, scope.AppID).Scan(&catalog); err != nil {
 			return nil, versions.Target{}, false, err
 		}
 		s := publicationService(pool, locks, contentSchema, catalog, registry)
 		s.client = client
-		return s, versions.Target{Content: ref.ContentID, Version: ref.Version()}, true, nil
+		t, err := s.targetOf(ctx, tx, ref.ContentID)
+		if errors.Is(err, ErrNotFound) {
+			return nil, versions.Target{}, false, nil // the catalog no longer has it
+		}
+		return s, t, err == nil, err
 	}
 	return mediastore.CatalogHook{
 		Lock: func(ctx context.Context, tx pgx.Tx, item mediastore.Item, m *mediastore.Manifest) error {
@@ -59,8 +63,8 @@ func Recorded(pool *pgxpool.Pool, locks *pglock.Locks, riverSchema, contentSchem
 			}
 			var live bool
 			err = tx.QueryRow(ctx, `SELECT (v.state='published' AND c.state='published') OR v.released FROM `+s.t.versions+` v
- JOIN `+s.t.items+` c ON c.tenant_id=v.tenant_id AND c.id=v.content_id WHERE v.tenant_id=$1 AND v.id=$2 AND v.content_id=$3`,
-				s.o.Tenant, t.Version, t.Content).Scan(&live)
+ JOIN `+s.t.items+` c ON c.tenant_id=v.tenant_id AND c.id=v.content_id WHERE v.tenant_id=$1 AND v.id=$2`,
+				s.o.Tenant, t.Version).Scan(&live)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil // the catalog no longer has it
 			} else if err != nil {
@@ -72,7 +76,7 @@ func Recorded(pool *pgxpool.Pool, locks *pglock.Locks, riverSchema, contentSchem
 			if !live {
 				return nil
 			}
-			return mediastore.Wake(ctx, client, tx, releaseArgs{Content: t.Content, Version: t.Version},
+			return mediastore.Wake(ctx, client, tx, releaseArgs{Version: t.Version},
 				river.InsertOpts{Queue: QueueFor(s.o.Tenant), MaxAttempts: 25}, s.o.Now())
 		},
 	}, nil
@@ -95,18 +99,23 @@ func PrepareDerivatives(pool *pgxpool.Pool, locks *pglock.Locks, schema string, 
 		if err != nil {
 			return err
 		}
-		if !k.Versions || ref.Version() == "" || k.Publish == nil {
+		if !k.Versions || k.Publish == nil {
 			return nil
 		}
 		var tenant string
 		scope := reg.Scope()
-		if err := pool.QueryRow(ctx, `SELECT catalog_key FROM `+pgxIdent(schema, "content_app_bindings")+` WHERE tenant_id=$1::uuid AND app_id=$2::uuid`, scope.TenantID, scope.AppID).Scan(&tenant); err != nil {
+		if err := pool.QueryRow(ctx, `SELECT app_id::text FROM `+pgxIdent(schema, "content_app_bindings")+` WHERE tenant_id=$1::uuid AND app_id=$2::uuid`, scope.TenantID, scope.AppID).Scan(&tenant); err != nil {
 			return err
 		}
 		s := publicationService(pool, locks, schema, tenant, reg)
 		s.o.Logger = slog.Default()
 		s.m = Media{Manifests: manifests, Uploads: uploads}
-		t := versions.Target{Content: ref.ContentID, Version: ref.Version()}
+		t, err := s.targetOf(ctx, pool, ref.ContentID)
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		} else if err != nil {
+			return err
+		}
 		if err := s.preparePageSelection(ctx, k, t); err != nil && !errors.Is(err, mediastore.ErrNotFound) {
 			return err
 		}

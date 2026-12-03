@@ -54,9 +54,9 @@ func TestMediaVideoSlice(t *testing.T) {
 			_, err := m.pool.Exec(t.Context(), `INSERT INTO `+pgx.Identifier{m.config.Schema, "river_queue"}.Sanitize()+` (name, paused_at, updated_at) VALUES ($1, now(), now())`, workqueue.DerivativeQueue)
 			must(t, err)
 			client := m.app.engine.Client()
-			refs := []media.RefBody{galleryRef(t, client, "Slice A"), galleryRef(t, client, "Slice B")}
-			ingest := func(ref media.RefBody) {
-				_, err := client.IngestMedia(t.Context(), nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "source.mp4", Type: "video/mp4", Body: bytes.NewReader(video)}})
+			refs := []versionRef{galleryRef(t, client, "Slice A"), galleryRef(t, client, "Slice B")}
+			ingest := func(ref versionRef) {
+				_, err := client.IngestMedia(t.Context(), nil, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "source.mp4", Type: "video/mp4", Body: bytes.NewReader(video)}})
 				must(t, err)
 			}
 			queue := m.queue(t)
@@ -99,7 +99,7 @@ func TestMediaVideoSlice(t *testing.T) {
 				hold.unblock()
 			}
 			for _, ref := range refs {
-				awaitVideoRecovery(t, client, ref)
+				awaitVideoRecovery(t, client, ref.Media())
 			}
 
 			rows, err := m.pool.Query(t.Context(), `SELECT r.ref::text, r.rung FROM `+pgx.Identifier{m.config.Schema, "encode_chunk"}.Sanitize()+` c

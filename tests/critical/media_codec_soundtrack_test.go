@@ -69,13 +69,13 @@ func TestMediaModernFallbackAndSoundtrack(t *testing.T) {
 	if len(item.Versions) != 1 {
 		t.Fatal("clip has no unique default version")
 	}
-	ref := media.RefBody{Kind: "clip", ID: item.ID, Version: item.Versions[0].ID}
-	_, err = client.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{{Path: "source.mp4", Type: "video/mp4", Body: bytes.NewReader(data)}})
+	ref := versionRef{Kind: "clip", ID: item.ID, Version: item.Versions[0].ID}
+	_, err = client.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "source.mp4", Type: "video/mp4", Body: bytes.NewReader(data)}})
 	must(t, err)
 	ready := errors.New("media processing complete")
 	watch, stopWatch := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer stopWatch()
-	err = client.WatchMedia(watch, ref, "", func(update ck.MediaProgress) error {
+	err = client.WatchMedia(watch, ref.Media(), "", func(update ck.MediaProgress) error {
 		if update.Read == nil || update.Read.Status == nil {
 			return nil
 		}
@@ -91,7 +91,7 @@ func TestMediaModernFallbackAndSoundtrack(t *testing.T) {
 	if !errors.Is(err, ready) {
 		t.Fatalf("observe actual codec processing: %v", err)
 	}
-	read, err := client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true, Limit: 64})
+	read, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true, Limit: 64})
 	must(t, err)
 	if len(read.HLS) != 1 {
 		t.Fatalf("ready video has no unique HLS master: %+v", read.HLS)
@@ -134,7 +134,7 @@ func TestMediaModernFallbackAndSoundtrack(t *testing.T) {
 	_, err = client.PostContentPublish(t.Context(), item.ID, catalog.PublishInput{})
 	must(t, err)
 	awaitEditionPublication(t, m.app, client, ref.ID, ref.Version)
-	master, err := m.app.client("").GetMediaVersionHls(t.Context(), ref.Kind, ref.ID, ref.Version, "streams/master.m3u8", ck.GetMediaVersionHlsQuery{})
+	master, err := m.app.client("").GetMediaHls(t.Context(), ref.Kind, ref.Version, "streams/master.m3u8", ck.GetMediaHlsQuery{})
 	must(t, err)
 	for _, marker := range []string{"av01", "avc1", "mp4a.40.2", "TYPE=AUDIO", "AUDIO="} {
 		if !strings.Contains(string(master.Body), marker) {

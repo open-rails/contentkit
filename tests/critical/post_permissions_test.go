@@ -45,7 +45,7 @@ func TestPostContributorAuthority(t *testing.T) {
 		}
 		_, err = credited.GetContent(t.Context(), item.ID, ck.GetContentQuery{})
 		requireError(t, err, 404, "not_found")
-		_, err = credited.PatchContentVersion(t.Context(), item.ID, item.SelectedVersionID, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Credit cannot overwrite", Body: "no"}}})
+		_, err = credited.PatchVersion(t.Context(), item.SelectedVersionID, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Credit cannot overwrite", Body: "no"}}})
 		requireError(t, err, 403, "forbidden")
 		_, err = credited.PostContentPublish(t.Context(), item.ID, catalog.PublishInput{})
 		requireError(t, err, 403, "forbidden")
@@ -62,7 +62,7 @@ func TestPostContributorAuthority(t *testing.T) {
 		}
 		_, err = author.PutContentCreators(t.Context(), item.ID, catalog.CreatorsInput{Creators: []catalog.Creator{}})
 		must(t, err)
-		_, err = author.PatchContentVersion(t.Context(), item.ID, item.SelectedVersionID, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Still owned", Body: "Ownership survives removing credits"}}})
+		_, err = author.PatchVersion(t.Context(), item.SelectedVersionID, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Still owned", Body: "Ownership survives removing credits"}}})
 		must(t, err)
 		_, err = author.PostContentPublish(t.Context(), item.ID, catalog.PublishInput{})
 		must(t, err)
@@ -86,12 +86,12 @@ func TestPostContributorAuthority(t *testing.T) {
 		if item.Editor {
 			t.Fatal("create-only grant conferred editing")
 		}
-		_, err = caller.PatchContentVersion(t.Context(), item.ID, item.SelectedVersionID, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Must refuse", Body: "no"}}})
+		_, err = caller.PatchVersion(t.Context(), item.SelectedVersionID, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Must refuse", Body: "no"}}})
 		requireError(t, err, 403, "forbidden")
 		_, err = caller.PostContentPublish(t.Context(), item.ID, catalog.PublishInput{})
 		requireError(t, err, 403, "forbidden")
 		authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(person.ID), w.contributor)
-		_, err = caller.PatchContentVersion(t.Context(), item.ID, item.SelectedVersionID, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Current edit grant", Body: "yes"}}})
+		_, err = caller.PatchVersion(t.Context(), item.SelectedVersionID, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Current edit grant", Body: "yes"}}})
 		must(t, err)
 		authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(person.ID), w.submitter)
 		own, err := caller.GetContent(t.Context(), item.ID, ck.GetContentQuery{})
@@ -99,7 +99,7 @@ func TestPostContributorAuthority(t *testing.T) {
 		if own.Editor || own.Body != "yes" {
 			t.Fatal("create-only draft read was lost or retained write")
 		}
-		_, err = caller.PatchContentVersion(t.Context(), item.ID, item.SelectedVersionID, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Revoked", Body: "no"}}})
+		_, err = caller.PatchVersion(t.Context(), item.SelectedVersionID, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Revoked", Body: "no"}}})
 		requireError(t, err, 403, "forbidden")
 		authtest.RevokeRole(t, w.tenant[0], a.group, iam.UserSubject(person.ID), w.submitter)
 		_, err = caller.GetContent(t.Context(), item.ID, ck.GetContentQuery{})
@@ -134,11 +134,11 @@ func TestPostContributorAuthority(t *testing.T) {
 		}
 		own, err := author.PostContents(t.Context(), newPost("Contributor post", string(channel.ID)))
 		must(t, err)
-		_, err = author.PatchContentVersion(t.Context(), own.ID, own.SelectedVersionID, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Own edit", Body: "Only this post"}}})
+		_, err = author.PatchVersion(t.Context(), own.SelectedVersionID, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Own edit", Body: "Only this post"}}})
 		must(t, err)
 		_, err = author.GetContent(t.Context(), existing.ID, ck.GetContentQuery{})
 		requireError(t, err, 404, "not_found")
-		_, err = author.PatchContentVersion(t.Context(), existing.ID, existing.SelectedVersionID, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Cannot edit owner", Body: "no"}}})
+		_, err = author.PatchVersion(t.Context(), existing.SelectedVersionID, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Cannot edit owner", Body: "no"}}})
 		requireError(t, err, 403, "forbidden")
 		slug := "cannot-manage-channel"
 		_, err = author.PatchChannel(t.Context(), string(channel.ID), channels.Update{Slug: &slug})
@@ -154,10 +154,10 @@ func TestPostContributorAuthority(t *testing.T) {
 		authtest.RevokeRole(t, w.tenant[0], scope, iam.UserSubject(alice.ID), w.channelContributor)
 		_, err = author.GetContent(t.Context(), draft.ID, ck.GetContentQuery{})
 		requireError(t, err, 404, "not_found")
-		_, err = author.PatchContentVersion(t.Context(), own.ID, own.SelectedVersionID, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Cannot use app grant here", Body: "no"}}})
+		_, err = author.PatchVersion(t.Context(), own.SelectedVersionID, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Cannot use app grant here", Body: "no"}}})
 		requireError(t, err, 403, "forbidden")
 		authtest.GrantRole(t, w.tenant[0], scope, iam.UserSubject(bob.ID), w.channelWriter)
-		_, err = credited.PatchContentVersion(t.Context(), existing.ID, existing.SelectedVersionID, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Team editor still works", Body: "Team edit"}}})
+		_, err = credited.PatchVersion(t.Context(), existing.SelectedVersionID, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Team editor still works", Body: "Team edit"}}})
 		must(t, err)
 		persona, err := w.auth.Persona("channel")
 		must(t, err)
@@ -184,7 +184,7 @@ func TestPostContributorAuthority(t *testing.T) {
 		caller := a.client(token)
 		ref := galleryRef(t, caller, "Own media grant")
 		payload := imageBytes(t)
-		request := media.PresignBody{Ref: ref, Path: "pages/one.png", Type: "image/png", Size: int64(len(payload)), SHA256: digestBytes(payload)}
+		request := media.PresignBody{Ref: ref.Media(), Path: "pages/one.png", Type: "image/png", Size: int64(len(payload)), SHA256: digestBytes(payload)}
 		_, err := caller.PostMediaUploadPresign(t.Context(), request)
 		must(t, err)
 		authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(person.ID), w.submitter)

@@ -10,8 +10,8 @@ import (
 
 // Merge folds each From into its Into in one transaction: memberships move
 // (duplicates collapse, an accepted membership wins over a proposed one),
-// names become aliases of Into, children and scoped entities re-point,
-// From becomes merged and its code redirects to Into's. Entities of a
+// names become aliases of Into, children, scoped entities and location rules
+// re-point, From becomes merged and its code redirects to Into's. Entities of a
 // user-owned or entitlement-backed kind are never merged (ErrConflict).
 func (s *Store) Merge(ctx context.Context, merges []entities.Merge) ([]entities.MergeReport, error) {
 	reports := make([]entities.MergeReport, len(merges))
@@ -139,6 +139,12 @@ func (s *Store) merge(ctx context.Context, q Querier, src, dst entities.Entity) 
 	}
 	if _, err := q.Exec(ctx, `DELETE FROM `+channelMetadata+` WHERE tenant_id=$1 AND entity_id=$2`, s.tenant, from); err != nil {
 		return r, nil, err
+	}
+	// Location rules covering From cover Into, which now carries From's content.
+	if s.merged != nil {
+		if err := s.merged(ctx, q, from, into); err != nil {
+			return r, nil, err
+		}
 	}
 	names := s.table("content_entity_names")
 	if tag, err = q.Exec(ctx, fmt.Sprintf(`INSERT INTO %[1]s (tenant_id, entity_id, language, kind, name)

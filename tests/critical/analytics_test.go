@@ -342,7 +342,7 @@ func TestAnalyticsReading(t *testing.T) {
 	})
 
 	t.Run("CK-J32-S11_continue_lists_started_unfinished_reads", func(t *testing.T) {
-		_, err := member.PostContentDislike(t.Context(), neutral.ID, ck.PostContentDislikeQuery{})
+		_, err := member.PostContentDislike(t.Context(), neutral.ID)
 		must(t, err)
 		page, err := member.GetMeContinue(t.Context(), ck.GetMeContinueQuery{Kind: "article"})
 		must(t, err)
@@ -462,10 +462,10 @@ func TestAnalyticsReactionsAndFavoritesAreLogged(t *testing.T) {
 	user, token := x.person(t, 0)
 	member, who := x.reader(t, token, ""), accountSubject(t, user.ID)
 	t.Run("CK-J32-S06_reactions_and_favorites_are_logged_where_written", func(t *testing.T) {
-		_, err := member.PostContentLike(t.Context(), item.ID, ck.PostContentLikeQuery{})
+		_, err := member.PostContentLike(t.Context(), item.ID)
 		must(t, err)
 		x.advance(time.Second)
-		_, err = member.PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+		_, err = member.PostContentFavorite(t.Context(), item.ID)
 		must(t, err)
 		x.rows(t, who, 2)
 		rows, err := x.a.deps.ClickHouse.Query(t.Context(), `SELECT toString(action), value FROM `+x.a.cfg.ClickHouse.Database+`.activity WHERE tenant = ? AND subject = ? ORDER BY ts`, x.tenant(), who.String())
@@ -497,7 +497,7 @@ func TestAnalyticsSignInFold(t *testing.T) {
 	browser := x.reader(t, "", anonymous)
 	t.Run("CK-J32-S05_sign_in_folds_the_anonymous_history_into_the_account", func(t *testing.T) {
 		must(t, browser.PostActivity(t.Context(), discovery.Activity{Events: []discovery.ActivityEvent{open(read.ID), progress(read.ID, 10*time.Second, 4, 4, 4)}}))
-		_, err := browser.PostContentLike(t.Context(), liked.ID, ck.PostContentLikeQuery{})
+		_, err := browser.PostContentLike(t.Context(), liked.ID)
 		must(t, err)
 		_, err = browser.GetSearch(t.Context(), ck.GetSearchQuery{Q: "Fold", Kind: "article"})
 		must(t, err)

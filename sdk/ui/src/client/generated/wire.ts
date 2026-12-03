@@ -163,6 +163,8 @@ export interface BackgroundCue {
 export interface BanInput {
   reason?: string;
   until?: string;
+  at?: string;
+  start_unknown?: boolean;
 }
 
 export interface BanNotice {
@@ -203,7 +205,6 @@ export interface Batch {
 
 export interface BodyImageInput {
   image?: string;
-  version: string;
 }
 
 export interface Card {
@@ -389,7 +390,7 @@ export interface CommentBan {
   reason?: string;
   until?: string;
   banned_by: string;
-  banned_at: string;
+  banned_at?: string;
   expired: boolean;
 }
 
@@ -596,7 +597,6 @@ export interface CopyBody {
 export interface CopyFrom {
   kind?: string;
   id: string;
-  version?: string;
   path: string;
 }
 
@@ -865,6 +865,7 @@ export interface EntityUpdate {
   avatar?: Avatar;
   names?: Name[];
   text?: EntitiesText[];
+  revision?: number;
 }
 
 export interface ErrorDetails {
@@ -987,6 +988,11 @@ export interface FeedItem {
   content_kind: string;
   content_id: string;
   content_version_id?: string;
+}
+
+export interface FeedPage {
+  items: FeedItem[];
+  next?: string;
 }
 
 export interface FeedbackAnswer {
@@ -1268,6 +1274,7 @@ export interface LocationRuleTarget {
   kind: string;
   title: string;
   name: string;
+  deleted: boolean;
 }
 
 export interface LocationRuleUpdate {
@@ -1306,7 +1313,7 @@ export interface MemberPage {
 }
 
 export interface MemberRef {
-  content_id: string;
+  content_id?: string;
   version_id?: string;
 }
 
@@ -1829,7 +1836,6 @@ export interface Ref {
 export interface RefBody {
   kind: string;
   id: string;
-  version?: string;
 }
 
 export interface Release {
@@ -2056,6 +2062,7 @@ export interface Version {
   segments: Segment[];
   decision: Decision;
   text?: Record<string, VersionText>;
+  revision?: number;
   viewer?: ViewerState;
 }
 
@@ -2071,6 +2078,7 @@ export interface VersionInput {
   text?: Record<string, VersionText>;
   segments?: SegmentInput[];
   ordinal?: number;
+  revision?: number;
   cover?: string;
   original_title?: string;
   original_language?: string;

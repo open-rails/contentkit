@@ -32,20 +32,23 @@ type stamped struct {
 }
 
 type importItemRow struct {
-	ID           string          `json:"id"`
-	Kind         string          `json:"kind"`
-	State        string          `json:"state"`
-	Published    bool            `json:"published"`
-	PublishAt    *time.Time      `json:"publish_at"`
-	PublishedAt  *time.Time      `json:"published_at"`
-	DeletedAt    *time.Time      `json:"deleted_at"`
-	Comments     string          `json:"comments"`
-	Access       json.RawMessage `json:"access"`
-	Restrictions []string        `json:"restrictions"`
-	Attributes   map[string]any  `json:"attributes"`
-	ChannelID    *string         `json:"owner_entity_id"`
-	CreatedAt    *time.Time      `json:"created_at"`
-	UpdatedAt    *time.Time      `json:"updated_at"`
+	ID          string     `json:"id"`
+	Kind        string     `json:"kind"`
+	State       string     `json:"state"`
+	Published   bool       `json:"published"`
+	PublishAt   *time.Time `json:"publish_at"`
+	PublishedAt *time.Time `json:"published_at"`
+	DeletedAt   *time.Time `json:"deleted_at"`
+	// StateBeforeDeletion is a new tombstone's: published when the record
+	// carries a publication, else draft.
+	StateBeforeDeletion *string         `json:"state_before_deletion"`
+	Comments            string          `json:"comments"`
+	Access              json.RawMessage `json:"access"`
+	Restrictions        []string        `json:"restrictions"`
+	Attributes          map[string]any  `json:"attributes"`
+	ChannelID           *string         `json:"owner_entity_id"`
+	CreatedAt           *time.Time      `json:"created_at"`
+	UpdatedAt           *time.Time      `json:"updated_at"`
 }
 
 type importVersionRow struct {
@@ -137,6 +140,9 @@ func (s *Store) Import(ctx context.Context, tx pgx.Tx, in []catalog.ImportConten
 			}
 			vids = append(vids, v.ID)
 		}
+	}
+	if err := s.refuseSharedIDs(ctx, tx, ids, vids); err != nil {
+		return err
 	}
 	var accounts []string
 	for _, c := range in {
@@ -290,6 +296,13 @@ func (s *Store) importRows(in []catalog.ImportContent, items, stored map[string]
 		row := importItemRow{ID: c.ID, Kind: c.Kind, State: c.State, Comments: c.Comments,
 			Restrictions: c.Restrictions, Attributes: c.Attributes}
 		row.PublishAt, row.PublishedAt, row.DeletedAt, row.Published = importTimes(c.State, c.PublishAt, c.PublishedAt, c.DeletedAt, oldp, now)
+		if c.State == catalog.StateDeleted {
+			before := catalog.StateDraft
+			if row.Published || row.PublishAt != nil {
+				before = catalog.StatePublished
+			}
+			row.StateBeforeDeletion = &before
+		}
 		row.Access, _ = json.Marshal(c.Access)
 		rules = append(rules, c.Access)
 		if c.ChannelID != "" {
@@ -380,14 +393,17 @@ func (s *Store) writeImport(ctx context.Context, tx pgx.Tx, b importBatch) (chan
 		return err
 	}
 	data := func(v any) string { b, _ := json.Marshal(v); return string(b) }
-	if err := run(`INSERT INTO `+s.t.items+` AS c (tenant_id, id, kind, state, published, publish_at, published_at, deleted_at, comments,
+	// An existing item an import deletes keeps the state it is deleted from.
+	if err := run(`INSERT INTO `+s.t.items+` AS c (tenant_id, id, kind, state, state_before_deletion, published, publish_at, published_at, deleted_at, comments,
  access, restrictions, attributes, owner_entity_id, created_at, updated_at)
- SELECT $1, r.id, r.kind, r.state, r.published, r.publish_at, r.published_at, r.deleted_at, r.comments, r.access, r.restrictions,
+ SELECT $1, r.id, r.kind, r.state, r.state_before_deletion, r.published, r.publish_at, r.published_at, r.deleted_at, r.comments, r.access, r.restrictions,
   r.attributes, r.owner_entity_id, r.created_at, r.updated_at
- FROM jsonb_to_recordset($2::jsonb) AS r(id text, kind text, state text, published boolean, publish_at timestamptz, published_at timestamptz,
+ FROM jsonb_to_recordset($2::jsonb) AS r(id text, kind text, state text, state_before_deletion text, published boolean, publish_at timestamptz, published_at timestamptz,
   deleted_at timestamptz, comments text, access jsonb, restrictions text[], attributes jsonb, owner_entity_id text,
   created_at timestamptz, updated_at timestamptz)
- ON CONFLICT (tenant_id, id) DO UPDATE SET state = EXCLUDED.state, published = EXCLUDED.published, publish_at = EXCLUDED.publish_at,
+ ON CONFLICT (tenant_id, id) DO UPDATE SET state = EXCLUDED.state,
+  state_before_deletion = CASE WHEN EXCLUDED.state <> 'deleted' THEN NULL WHEN c.state = 'deleted' THEN c.state_before_deletion ELSE c.state END,
+  published = EXCLUDED.published, publish_at = EXCLUDED.publish_at,
   published_at = EXCLUDED.published_at, deleted_at = EXCLUDED.deleted_at, deleted_without_versions=false, comments = EXCLUDED.comments,
   access = EXCLUDED.access, restrictions = EXCLUDED.restrictions, attributes = EXCLUDED.attributes, owner_entity_id = EXCLUDED.owner_entity_id,
   created_at = EXCLUDED.created_at
@@ -780,7 +796,8 @@ func (s *Store) ImportDeletes(ctx context.Context, tx pgx.Tx, contents, versions
 		return err
 	}
 	if len(contents) > 0 {
-		rows, err := tx.Query(ctx, `UPDATE `+s.t.items+` SET state = 'deleted', deleted_at = clock_timestamp(),deleted_without_versions=false
+		rows, err := tx.Query(ctx, `UPDATE `+s.t.items+` SET state = 'deleted', deleted_at = clock_timestamp(),deleted_without_versions=false,
+ state_before_deletion = CASE WHEN state = 'deleted' THEN state_before_deletion ELSE state END
  WHERE tenant_id = $1 AND id = ANY($2) AND (state <> 'deleted' OR deleted_without_versions) RETURNING id, kind`, s.tenant, contents)
 		if err != nil {
 			return err

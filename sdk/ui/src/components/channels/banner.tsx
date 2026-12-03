@@ -1,4 +1,4 @@
-import { entityDisplayName } from "../../client/entity-fields.js";
+import { useEntityName } from "../../react/context.js";
 import { cn } from "cn";
 import type { ReactNode } from "react";
 import type { Channel } from "../../client/generated/wire.js";
@@ -29,6 +29,7 @@ export interface ChannelBannerProps {
 }
 
 export function ChannelBanner(props: ChannelBannerProps) {
+  const entityDisplayName = useEntityName();
   const messages = useMessages();
   const read = useChannel(props.channel ? null : props.id, { language: props.language, client: props.client });
   const channel = props.channel ?? read.channel;

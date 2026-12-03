@@ -71,10 +71,11 @@ export const KEEP = 30_000;
 export const MAX_KEPT = 64;
 
 /** A reader plan slot shows content's version: its plan says so, or, while it has none, its key names the content. */
-const planOf = (t: Tag, data: unknown, content: string, version?: string) => {
+// A reader plan of the version (by its id); one not yet answered (pending) may be.
+const planOf = (t: Tag, data: unknown, version: string) => {
   if (t.type !== "reader-plan") return false;
-  const plan = data as { content_id?: string; version_id?: string } | undefined;
-  return plan?.version_id ? plan.content_id === content && plan.version_id === version : t.id === content;
+  const plan = data as { version_id?: string } | undefined;
+  return !plan?.version_id || plan.version_id === version;
 };
 
 /**
@@ -303,7 +304,7 @@ export class ResourceStore {
       case "media.committed":
       case "media.processed":
         // A version's plan lists its pages and their identities as processing settles them.
-        changed((t, data) => (t.type === "page-notices" && t.id === c.ref.version) || planOf(t, data, c.ref.id, c.ref.version));
+        changed((t, data) => (t.type === "page-notices" && t.id === c.ref.id) || planOf(t, data, c.ref.id));
         break;
       case "comment.created": {
         const parent = c.comment.reply_to_id;
@@ -371,6 +372,13 @@ export class ResourceStore {
         this.invalidate((t) => ((t.type === "content" || t.type === "content-detail") && t.id === c.id) || t.type === "contents" || t.type === "cards" || t.type === "channel-feed" || t.type === "daily-releases" || t.type === "history");
         this.invalidate((t) => t.type === "standing" && t.target?.type === "contents" && t.target.id === c.id);
         break;
+      case "version.changed": {
+        // The items holding the version, by the versions they list.
+        const holds = (data: unknown) => !!(data as { versions?: { id: string }[] } | null | undefined)?.versions?.some((v) => v.id === c.id);
+        this.invalidate((t, data) => ((t.type === "content" || t.type === "content-detail") && holds(data)) || t.type === "contents" || t.type === "cards" || t.type === "channel-feed" || t.type === "daily-releases" || t.type === "history");
+        this.invalidate((t) => t.type === "standing" && t.target?.type === "versions" && t.target.id === c.id);
+        break;
+      }
       case "content.deleted":
         items<{ id: string }>(["contents", "cards", "history", "channel-feed"], (x) => (x.id === c.id ? null : x));
         this.invalidate((t) => ((t.type === "content" || t.type === "content-detail") && t.id === c.id) || (t.type === "contents" && t.scope === "deleted") || t.type === "daily-releases");
@@ -423,7 +431,7 @@ export class ResourceStore {
         this.invalidate((t) => t.type === "moderation-rules" && t.scope === c.rules);
         break;
       case "reader.changed":
-        this.invalidate((t, data) => planOf(t, data, c.content, c.version));
+        this.invalidate((t, data) => planOf(t, data, c.version));
         changed((t) => t.type === "page-notices" && t.id === c.version);
         break;
       case "moderation.resolved":

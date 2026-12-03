@@ -1,4 +1,4 @@
-import { entityDisplayName } from "../../client/entity-fields.js";
+import { useEntityName } from "../../react/context.js";
 import { cn } from "cn";
 import { useCallback, useContext, useEffect, useId, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import type { ContentKitClient } from "../../client/client.js";
@@ -78,6 +78,7 @@ export interface EntityPickerProps {
 
 /** A typeahead over one kind's entities (GET /v1/typeahead). */
 export function EntityPicker({ kind, language, exclude, label, onPick, client, autoFocus, className, management }: EntityPickerProps) {
+  const entityDisplayName = useEntityName();
   const { t } = useMessages();
   const id = useId();
   const [text, setText] = useState("");

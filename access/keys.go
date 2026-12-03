@@ -12,8 +12,7 @@ import (
 type KeyKind uint8
 
 const (
-	KeyContent KeyKind = iota + 1 // <tenant>:content:<id>: legacy parent grant; audit/migration only
-	KeyVersion                    // <tenant>:content:<id>/<version>: one version
+	KeyVersion KeyKind = iota + 1 // <tenant>:content:<version id>: one version
 	KeyChannel                    // <tenant>:group:<id>: a channel membership named by an explicit rule
 	KeyTier                       // <tier>: a tier from config, such as premium
 )
@@ -32,8 +31,8 @@ const (
 )
 
 const (
-	// MaxKeyBytes bounds a key: <tenant>:content:<id>/<version>.
-	MaxKeyBytes = maxTenant + len(":content:") + 36 + 1 + 36
+	// MaxKeyBytes bounds a key: <tenant>:content:<version id>.
+	MaxKeyBytes = maxTenant + len(":content:") + 36
 )
 
 // ErrNotContentKey is a string outside the key grammar.
@@ -42,26 +41,16 @@ var ErrNotContentKey = errors.New("access: not a content key")
 // Key is an entitlement key ContentKit gives meaning to. OpenRails stores keys
 // opaquely; construct them here, never by hand. The zero Key is invalid.
 type Key struct {
-	kind    KeyKind
-	tenant  string
-	id      string // the content or channel id
-	version string // KeyVersion
+	kind   KeyKind
+	tenant string
+	id     string // the version, channel or tier
 }
 
-// ContentKey identifies a legacy parent grant for audit and explicit migration.
-// It never opens a version. New products must use VersionKey for each item.
-//
-// Deprecated: Use VersionKey for audience access. ContentKey remains for
-// explicitly auditing and migrating old billing records.
-func ContentKey(tenant, id string) (Key, error) { return makeKey(KeyContent, tenant, id, "") }
-
-// VersionKey is the key of one version of content.
-func VersionKey(tenant, content, version string) (Key, error) {
-	return makeKey(KeyVersion, tenant, content, version)
-}
+// VersionKey is the key of one version, named by its own id alone.
+func VersionKey(tenant, version string) (Key, error) { return makeKey(KeyVersion, tenant, version) }
 
 // ChannelKey is the key of channel id.
-func ChannelKey(tenant, id string) (Key, error) { return makeKey(KeyChannel, tenant, id, "") }
+func ChannelKey(tenant, id string) (Key, error) { return makeKey(KeyChannel, tenant, id) }
 
 // TierKey is a tier's key, its bare name: ^[a-z][a-z0-9_-]{0,62}$.
 func TierKey(name string) (Key, error) {
@@ -71,7 +60,7 @@ func TierKey(name string) (Key, error) {
 	return Key{kind: KeyTier, id: name}, nil
 }
 
-// ContentPrefix is the keyspace of a tenant's content and version keys.
+// ContentPrefix is the keyspace of a tenant's version keys.
 func ContentPrefix(tenant string) string { return tenant + ":" + contentNamespace + ":" }
 
 // ChannelPrefix is the keyspace of a tenant's channel keys.
@@ -96,30 +85,24 @@ func ParseKey(s string) (Key, error) {
 	case ns != contentNamespace:
 		return Key{}, fmt.Errorf("%w: namespace %q", ErrNotContentKey, ns)
 	}
-	if content, version, ok := strings.Cut(id, "/"); ok {
-		return VersionKey(tenant, content, version)
-	}
-	return ContentKey(tenant, id)
+	return VersionKey(tenant, id)
 }
 
 // Kind returns what the key grants; 0 for the zero Key.
 func (k Key) Kind() KeyKind { return k.kind }
 
-// Tenant is the tenant of a content, version or channel key.
+// Tenant is the tenant of a version or channel key.
 func (k Key) Tenant() string { return k.tenant }
 
-// Content is the content id of a content or version key.
-func (k Key) Content() string {
-	if k.kind == KeyContent || k.kind == KeyVersion {
+// Version is the version id of a version key.
+func (k Key) Version() string {
+	if k.kind == KeyVersion {
 		return k.id
 	}
 	return ""
 }
 
-// Version is the version id of a version key.
-func (k Key) Version() string { return k.version }
-
-// Entity is the channel id of an channel key.
+// Channel is the channel id of a channel key.
 func (k Key) Channel() string {
 	if k.kind == KeyChannel {
 		return k.id
@@ -138,10 +121,8 @@ func (k Key) Tier() string {
 // String is the key as OpenRails stores it; "" for the zero Key.
 func (k Key) String() string {
 	switch k.kind {
-	case KeyContent:
-		return ContentPrefix(k.tenant) + k.id
 	case KeyVersion:
-		return ContentPrefix(k.tenant) + k.id + "/" + k.version
+		return ContentPrefix(k.tenant) + k.id
 	case KeyChannel:
 		return ChannelPrefix(k.tenant) + k.id
 	case KeyTier:
@@ -168,19 +149,14 @@ func (k *Key) UnmarshalText(b []byte) error {
 	return nil
 }
 
-func makeKey(kind KeyKind, tenant, id, version string) (Key, error) {
+func makeKey(kind KeyKind, tenant, id string) (Key, error) {
 	if !ValidTenant(tenant) {
 		return Key{}, fmt.Errorf("%w: tenant %q must match [a-z0-9_-]{1,64}", ErrNotContentKey, tenant)
 	}
 	if err := contentref.ValidateID(id); err != nil {
 		return Key{}, fmt.Errorf("%w: %w", ErrNotContentKey, err)
 	}
-	if kind == KeyVersion {
-		if err := contentref.ValidateID(version); err != nil {
-			return Key{}, fmt.Errorf("%w: version: %w", ErrNotContentKey, err)
-		}
-	}
-	return Key{kind: kind, tenant: tenant, id: id, version: version}, nil
+	return Key{kind: kind, tenant: tenant, id: id}, nil
 }
 
 // ValidTenant reports a tenant id usable in keys: [a-z0-9_-]{1,64}.

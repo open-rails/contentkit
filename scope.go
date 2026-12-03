@@ -106,7 +106,7 @@ func (c Config) withScope() (Config, *Scope, error) {
 	return c, &scope, nil
 }
 
-// ErrScopeConflict means a catalog key or app is already bound differently.
+// ErrScopeConflict means the app is already bound to another tenant.
 var ErrScopeConflict = errors.New("contentkit: app ownership binding conflicts with configured scope")
 
 // Scope returns the immutable ownership identity.
@@ -146,19 +146,17 @@ func (e *Engine) scopeBindings(ctx context.Context, write bool) error {
 		}
 	}
 	table := pgx.Identifier{e.schema, "content_app_bindings"}.Sanitize()
-	var tenant, app, key string
-	err = tx.QueryRow(ctx, `SELECT tenant_id::text, app_id::text, catalog_key FROM `+table+` WHERE app_id = $1 OR catalog_key = $2`,
-		e.scope.AppID.String(), e.cfg.Scope.AppID.String()).Scan(&tenant, &app, &key)
+	var tenant string
+	err = tx.QueryRow(ctx, `SELECT tenant_id::text FROM `+table+` WHERE app_id = $1`, e.scope.AppID.String()).Scan(&tenant)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		if !write {
 			return errors.New("contentkit: app scope binding is missing")
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO `+table+` (tenant_id, app_id, catalog_key) VALUES ($1, $2, $3)`,
-			e.scope.TenantID.String(), e.scope.AppID.String(), e.cfg.Scope.AppID.String())
+		_, err = tx.Exec(ctx, `INSERT INTO `+table+` (tenant_id, app_id) VALUES ($1, $2)`, e.scope.TenantID.String(), e.scope.AppID.String())
 	case err != nil:
 		return err
-	case tenant != e.scope.TenantID.String() || app != e.scope.AppID.String() || key != e.cfg.Scope.AppID.String():
+	case tenant != e.scope.TenantID.String():
 		return ErrScopeConflict
 	}
 	if err != nil {

@@ -140,20 +140,20 @@ func TestDiscoveryVisibility(t *testing.T) {
 	if len(deleted.Versions) != 1 {
 		t.Fatal("fixture needs one deletable version")
 	}
-	err = admin.DeleteContentVersion(t.Context(), deleted.ID, deleted.Versions[0].ID)
+	err = admin.DeleteVersion(t.Context(), deleted.Versions[0].ID)
 	must(t, err)
 	locked := create("locked", []entities.EntityID{required.ID}, nil, true)
 	_, personal := w.person(t, 0)
 	viewer := reader("restricted.invalid", personal)
 	postComment(t, viewer, locked.ID, "A real restricted comment")
-	_, err = viewer.PostContentFavorite(t.Context(), locked.ID, ck.PostContentFavoriteQuery{})
+	_, err = viewer.PostContentFavorite(t.Context(), locked.ID)
 	must(t, err)
 	standing, err := viewer.GetContentCanComment(t.Context(), locked.ID, ck.GetContentCanCommentQuery{})
 	must(t, err)
 	if standing.Count == nil || *standing.Count != 1 {
 		t.Fatalf("restricted-count positive control absent: %+v", standing)
 	}
-	_, err = admin.PatchContentVersion(t.Context(), locked.ID, locked.Versions[0].ID, catalog.VersionInput{Access: &access.Rule{Level: access.TierLevel, Tiers: []string{"gold"}}})
+	_, err = admin.PatchVersion(t.Context(), locked.Versions[0].ID, catalog.VersionInput{Access: &access.Rule{Level: access.TierLevel, Tiers: []string{"gold"}}})
 	must(t, err)
 	waitForWithin(t, 45*time.Second, func() bool {
 		wakeDuePublicationJobs(t, a)
@@ -296,7 +296,7 @@ func TestDiscoveryVisibility(t *testing.T) {
 		// Both works publish at the fixed clock's instant, so favorites decide
 		// the automatic cover: the favored one is outside the restricted domain.
 		_, fan := w.person(t, 0)
-		_, err = reader("wide.invalid", fan).PostContentFavorite(t.Context(), excluded.ID, ck.PostContentFavoriteQuery{})
+		_, err = reader("wide.invalid", fan).PostContentFavorite(t.Context(), excluded.ID)
 		must(t, err)
 		cover := func(t *testing.T, reader *ck.Client, want string) {
 			t.Helper()
@@ -633,7 +633,7 @@ func TestDiscoveryVisibility(t *testing.T) {
 		user, token := w.person(t, 0)
 		signed := reader("restricted.invalid", token)
 		for _, item := range []catalog.Content{one, two} {
-			_, err := signed.PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+			_, err := signed.PostContentFavorite(t.Context(), item.ID)
 			must(t, err)
 			opened(t, signed, item.ID)
 			postComment(t, signed, item.ID, "Location rule comment fixture")

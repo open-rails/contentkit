@@ -25,7 +25,7 @@ import (
 // contracts. Both consume an actual two-second H264 video and real worker HLS.
 type tinyHLSFixture struct {
 	*resilientMedia
-	Ref                               media.RefBody
+	Ref                               versionRef
 	Source                            []byte
 	MasterPath, ChildPath, SegmentURL string
 	Reader                            *ck.Client
@@ -71,13 +71,13 @@ func newTinyHLSConfiguredFixture(t *testing.T, private bool, configure func(*ck.
 	f.Source = data
 	f.setReader()
 	f.Ref = f.addClip(t, "Tiny public HLS")
-	master, err := f.Reader.GetMediaVersionHls(t.Context(), f.Ref.Kind, f.Ref.ID, f.Ref.Version, f.MasterPath, ck.GetMediaVersionHlsQuery{})
+	master, err := f.Reader.GetMediaHls(t.Context(), f.Ref.Kind, f.Ref.Version, f.MasterPath, ck.GetMediaHlsQuery{})
 	must(t, err)
 	if master.Status != 200 || !bytes.Contains(master.Body, []byte("#EXT-X-STREAM-INF")) || !bytes.Contains(master.Body, []byte("avc1")) {
 		t.Fatalf("actual H264 master invalid: %d %s", master.Status, master.Body)
 	}
 	f.ChildPath = path.Join(path.Dir(f.MasterPath), playlistURIForTest(t, master.Body))
-	child, err := f.Reader.GetMediaVersionHls(t.Context(), f.Ref.Kind, f.Ref.ID, f.Ref.Version, f.ChildPath, ck.GetMediaVersionHlsQuery{})
+	child, err := f.Reader.GetMediaHls(t.Context(), f.Ref.Kind, f.Ref.Version, f.ChildPath, ck.GetMediaHlsQuery{})
 	must(t, err)
 	if !bytes.Contains(child.Body, []byte("#EXT-X-BYTERANGE:")) || !bytes.Contains(child.Body, []byte("#EXT-X-MAP:")) {
 		t.Fatalf("actual HLS child has no byte-range segments: %s", child.Body)
@@ -159,7 +159,7 @@ func (f *tinyHLSFixture) addSiteClip(t *testing.T) media.RefBody {
 	return ref
 }
 
-func (f *tinyHLSFixture) addClip(t *testing.T, title string, publish ...bool) media.RefBody {
+func (f *tinyHLSFixture) addClip(t *testing.T, title string, publish ...bool) versionRef {
 	t.Helper()
 	admin := f.app.engine.Client()
 	item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "clip", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: title}}}}})
@@ -167,16 +167,16 @@ func (f *tinyHLSFixture) addClip(t *testing.T, title string, publish ...bool) me
 	if len(item.Versions) != 1 {
 		t.Fatal("clip must have its single hidden version")
 	}
-	ref := media.RefBody{Kind: "clip", ID: item.ID, Version: item.Versions[0].ID}
+	ref := versionRef{Kind: "clip", ID: item.ID, Version: item.Versions[0].ID}
 	if f.private {
-		_, err = admin.PatchContentVersion(t.Context(), ref.ID, ref.Version, catalog.VersionInput{Access: &access.Rule{Level: access.PPV}})
+		_, err = admin.PatchVersion(t.Context(), ref.Version, catalog.VersionInput{Access: &access.Rule{Level: access.PPV}})
 		must(t, err)
 	}
-	_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{{Path: "source.mp4", Type: "video/mp4", Body: bytes.NewReader(f.Source)}})
+	_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "source.mp4", Type: "video/mp4", Body: bytes.NewReader(f.Source)}})
 	must(t, err)
 	waitForWithin(t, 90*time.Second, func() bool {
 		time.Sleep(50 * time.Millisecond)
-		read, err := admin.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true})
+		read, err := admin.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
 		must(t, err)
 		if read.Status != nil && read.Status.FailureCount != 0 {
 			t.Fatalf("real video processing failed: %+v", read.Status.Failures)
@@ -191,7 +191,7 @@ func (f *tinyHLSFixture) addClip(t *testing.T, title string, publish ...bool) me
 	awaitEditionPublication(t, f.app, admin, ref.ID, ref.Version)
 	deadline := time.Now().Add(45 * time.Second)
 	for {
-		master, err := f.Reader.GetMediaVersionHls(t.Context(), ref.Kind, ref.ID, ref.Version, f.MasterPath, ck.GetMediaVersionHlsQuery{})
+		master, err := f.Reader.GetMediaHls(t.Context(), ref.Kind, ref.Version, f.MasterPath, ck.GetMediaHlsQuery{})
 		if err == nil && master.Status == http.StatusOK {
 			break
 		}

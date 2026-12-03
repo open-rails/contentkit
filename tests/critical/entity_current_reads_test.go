@@ -181,7 +181,7 @@ func TestEntityCountsAndCoversWithoutWorkers(t *testing.T) {
 	check(0, "")
 	link(one.ID, child.ID)
 	check(1, one.ID)
-	must(t, admin.DeleteContentVersion(t.Context(), one.ID, one.Versions[0].ID))
+	must(t, admin.DeleteVersion(t.Context(), one.Versions[0].ID))
 	check(0, "")
 	other, err := w.apps[1].client("").GetEntities(t.Context(), ck.GetEntitiesQuery{Kind: "tag"})
 	must(t, err)

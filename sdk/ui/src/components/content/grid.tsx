@@ -1,4 +1,4 @@
-import { entityDisplayName } from "../../client/entity-fields.js";
+import { useEntityName } from "../../react/context.js";
 import { cn } from "cn";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { ContentKitUiAppearance } from "../../appearance.js";
@@ -23,11 +23,8 @@ import { ContentSummaryTile } from "./summary-tile.js";
 import { ContentCard, type ContentCardProps } from "./card.js";
 import { PagedContentGrid, PagedSearchResults } from "./paged-grid.js";
 
-export interface CardListProps extends Omit<ContentCardProps, "card" | "onOpen" | "children" | "className" | "compactVideo"> {
-  /**
-   * Where the list is, reported with each open: "home", "search", "similar".
-   * Home video cards with only inline tags use the compact layout unless `entityStyle` is set.
-   */
+export interface CardListProps extends Omit<ContentCardProps, "card" | "onOpen" | "children" | "className"> {
+  /** Where the list is, reported with each open: "home", "search", "similar". */
   surface?: string;
   /** Loads the next page as the end nears, instead of a button. */
   infinite?: boolean;
@@ -66,6 +63,7 @@ export interface CardListProps extends Omit<ContentCardProps, "card" | "onOpen" 
 
 const GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,10rem),1fr))] gap-x-4 gap-y-6";
 
+// compactVideo on a list: one metadata line, text entities that fit.
 const COMPACT_VIDEO_CARD = {
   compactVideo: true,
   chips: 2,
@@ -277,10 +275,7 @@ function CardGridBody({ list, render: _render, filterKinds, filterLanguage, hori
                     showLockBadge={p.showLockBadge}
                     status={p.status}
                     dimDisliked={p.dimDisliked}
-                    {...(p.surface === "home" && entry.card.kind === "video" && p.entityStyle === undefined && p.entityLayout !== "rows" &&
-                      (p.entityKinds ?? Object.keys(entry.card.entities)).every((kind) => kind === "tag")
-                      ? COMPACT_VIDEO_CARD
-                      : undefined)}
+                    {...(p.compactVideo ? COMPACT_VIDEO_CARD : undefined)}
                     onOpen={() => open(entry.card.id, { requestId, surface: p.surface ?? "list", position: entry.position })}
                   />
                 )}
@@ -412,6 +407,7 @@ function CursorSearchResults({ query, entityHref, ...p }: SearchResultsProps) {
 
 /** Links to the entities whose names match a search, e.g. "Search the tag". */
 export function SearchEntities({ entities, href }: { entities: readonly EntityCard[]; href?: (entity: EntityLike) => string | undefined }) {
+  const entityDisplayName = useEntityName();
   const { t } = useMessages();
   if (!entities.length) return null;
   return (

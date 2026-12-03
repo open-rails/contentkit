@@ -54,8 +54,8 @@ func (e *MediaCommitError) Unwrap() error { return e.Err }
 // ingestPartSize is the multipart part IngestMedia prefers.
 const ingestPartSize = 32 << 20
 
-// IngestMedia uploads files into one media item (a content item's, or one
-// version's) and commits them as one operation: the upload routes' presign,
+// IngestMedia uploads files into one media item, named by its own id (a
+// content kind's item is a version) and commits them as one operation: the upload routes' presign,
 // a PUT or multipart parts to the bucket over a separate storage client (a
 // fresh unauthenticated client when nil), then commit. operationID is a UUID of this commit; sending the files
 // again (a new operationID) finds bytes the folder holds and uploads nothing
@@ -64,7 +64,7 @@ const ingestPartSize = 32 << 20
 // upload plans: on a commit error, MediaCommitError retains the exact batch
 // for PostMediaUploadCommit, instead of a fresh invocation with the same ID. The call returns its attached
 // uploads and pending processing; ZIP extraction and renditions run through
-// the normal media workers. It changes no content metadata or publication. Create the item/version before uploading, and edit
+// the normal media workers. It changes no content metadata or publication. Create the version before uploading, and edit
 // or publish it explicitly afterward. The storage client must not inject API
 // credentials; its cookies and redirect handler are never used. The
 // directories are created, or renamed and moved to match, before the files

@@ -348,9 +348,10 @@ type Deps struct {
 	// notification recipients against the host's own directory.
 	Users userinfo.Lookup
 	// Notifications publishes native notices to the host's inbox: User
-	// Intelligence's producer for ContentKit (inbox.Inbox.Publisher, or a
-	// notify/river delivery). It joins each content transaction. Nil
-	// publishes none; ContentKit keeps no inbox, receipts or inbox routes.
+	// Intelligence's producer for ContentKit on an inbox in ContentKit's
+	// database (inbox.Inbox.Publisher), joining each content transaction. An
+	// inbox elsewhere would need ContentKit's own delivery job. Nil publishes
+	// none; ContentKit keeps no inbox, receipts or inbox routes.
 	Notifications notify.Publisher
 	// Billing is the site's OpenRails merchant (adapters/openrails.Billing
 	// over an embedded engine or the remote client): held entitlement keys

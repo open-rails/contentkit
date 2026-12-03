@@ -67,17 +67,17 @@ export function useComments(target: CommentTarget, o: UseCommentsOptions = {}): 
   const size = o.pageSize ?? 20;
   const sort = o.sort ?? "newest";
   const language = o.language || undefined;
-  const { type, id, version } = target;
-  const key = keyOf("comments", scope, type, id, version, language, sort, size);
+  const { type, id } = target;
+  const key = keyOf("comments", scope, type, id, language, sort, size);
   const list = useList(
     store,
     key,
-    { type: "comments", target: { type, id, version }, language },
-    offsetPages(size, (q, signal) => client.comments.list({ type, id, version }, { ...q, sort, language }, signal)),
+    { type: "comments", target: { type, id }, language },
+    offsetPages(size, (q, signal) => client.comments.list({ type, id }, { ...q, sort, language }, signal)),
   );
   const post = useCallback<UseComments["post"]>(
-    (body, p = {}) => client.comments.create({ type, id, version }, { body, reply_to_id: p.replyTo, anon_name: p.anonName, language: p.replyTo ? undefined : language }),
-    [client, type, id, version, language],
+    (body, p = {}) => client.comments.create({ type, id }, { body, reply_to_id: p.replyTo, anon_name: p.anonName, language: p.replyTo ? undefined : language }),
+    [client, type, id, language],
   );
   const edit = useCallback((cid: string, body: string) => client.comments.edit(cid, body), [client]);
   const remove = useCallback((cid: string) => client.comments.delete(cid), [client]);
@@ -97,19 +97,32 @@ export function useCommentReplies(id: string, o: { pageSize?: number; enabled?: 
 /** Commenting permissions and the entire visible thread's count in language, independent of loaded pages. Hidden/locked threads withhold the count. */
 export function useCanComment(target: CommentTarget, o: { language?: string; client?: ContentKitClient } = {}) {
   const { client, store, scope } = useContentScope(o.client);
-  const { type, id, version } = target;
+  const { type, id } = target;
   const language = o.language || undefined;
-  const r = useResource<CommentStanding>(store, keyOf("standing", scope, type, id, version, language), { type: "standing", target: { type, id, version }, language }, (s) =>
-    client.comments.standing({ type, id, version }, s, { language }),
+  const r = useResource<CommentStanding>(store, keyOf("standing", scope, type, id, language), { type: "standing", target: { type, id }, language }, (s) =>
+    client.comments.standing({ type, id }, s, { language }),
   );
   return { standing: r.data ?? null, loading: r.loading || !r.loaded, error: r.error, reload: r.reload };
 }
 
-/** The newest published comments across the site, with their items (the host shows titles). */
+/** Server pages one load reads past while the caller may see none of their comments. */
+const latestEmptyReads = 4;
+
+/**
+ * The newest published comments across the site, with their items (the host shows titles). A load reads past pages the
+ * caller may see none of, up to a few; one that still found none is empty with `hasMore`, and the next load goes on.
+ */
 export function useLatestComments(o: { pageSize?: number; client?: ContentKitClient } = {}): UseList<FeedItem> {
   const { client, store, scope } = useContentScope(o.client);
   const size = o.pageSize ?? 20;
-  return useList(store, keyOf("latest", scope, size), { type: "latest" }, offsetPages(size, (q, signal) => client.comments.latest(q, signal), true));
+  return useList<FeedItem>(store, keyOf("latest", scope, size), { type: "latest" }, async (cursor, signal) => {
+    let next = typeof cursor === "string" ? cursor : undefined;
+    for (let reads = 1; ; reads++) {
+      const page = await client.comments.latest({ cursor: next, limit: size }, signal);
+      next = page.next;
+      if (page.items.length || !next || reads === latestEmptyReads) return { items: page.items, next: next ?? null };
+    }
+  });
 }
 
 export interface UseAdminComments extends UseList<AdminComment> {

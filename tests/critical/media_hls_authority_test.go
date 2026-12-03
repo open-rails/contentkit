@@ -56,19 +56,20 @@ func TestMediaHLSAuthorization(t *testing.T) {
 		unsigned.RawQuery = ""
 		readSegment(unsigned.String(), 404)
 		other := f.addClip(t, "Another real HLS item")
-		child, err := f.Reader.GetMediaVersionHls(t.Context(), other.Kind, other.ID, other.Version, f.ChildPath, ck.GetMediaVersionHlsQuery{})
+		child, err := f.Reader.GetMediaHls(t.Context(), other.Kind, other.Version, f.ChildPath, ck.GetMediaHlsQuery{})
 		must(t, err)
 		otherURL, err := url.Parse(playlistURIForTest(t, child.Body))
 		must(t, err)
 		readSegment(otherURL.String(), 206)
 		otherURL.RawQuery = firstURL.RawQuery
 		readSegment(otherURL.String(), 404)
-		_, err = f.Reader.GetMediaVersionHls(t.Context(), f.Ref.Kind, f.Ref.ID, other.Version, f.ChildPath, ck.GetMediaVersionHlsQuery{})
+		// A version is its own item: its parent's id reaches no playlist.
+		_, err = f.Reader.GetMediaHls(t.Context(), other.Kind, other.ID, f.ChildPath, ck.GetMediaHlsQuery{})
 		requireError(t, err, 404, "not_found")
 		_, err = f.app.engine.Client().PostContentUnpublish(t.Context(), f.Ref.ID)
 		must(t, err)
 		for _, playlist := range []string{f.MasterPath, f.ChildPath} {
-			_, err = f.app.client("").GetMediaVersionHls(t.Context(), f.Ref.Kind, f.Ref.ID, f.Ref.Version, playlist, ck.GetMediaVersionHlsQuery{})
+			_, err = f.app.client("").GetMediaHls(t.Context(), f.Ref.Kind, f.Ref.Version, playlist, ck.GetMediaHlsQuery{})
 			requireError(t, err, 404, "not_found")
 		}
 		// The old item token remains cryptographically valid, but durable
@@ -88,7 +89,7 @@ func TestMediaHLSAuthorization(t *testing.T) {
 		}
 		// The other item's positive control stays readable after this item's
 		// completed withdrawal. It does not share the withdrawn item's scope.
-		_, err = f.Reader.GetMediaVersionHls(t.Context(), other.Kind, other.ID, other.Version, f.ChildPath, ck.GetMediaVersionHlsQuery{})
+		_, err = f.Reader.GetMediaHls(t.Context(), other.Kind, other.Version, f.ChildPath, ck.GetMediaHlsQuery{})
 		must(t, err)
 	})
 }

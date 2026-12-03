@@ -429,6 +429,18 @@
       "contract_change": "ContentKit #250 replaces clock-only publication and parent/subset access; preserved scenario identifiers do not preserve obsolete behavior."
     },
     {
+      "id": "CK-J05-S07",
+      "journey": "CK-J05",
+      "behavior": "A page kept served while its replacement fails moves with its version's access: locking a free version takes it out of public storage",
+      "status": "verified",
+      "evidence": [
+        "A free gallery's two pages are released publicly; the second is replaced by bytes that cannot render, its failure recorded by the real worker while its served rendition stays public; then the version is locked, and the release moves both pages' renditions to private storage, the kept one included."
+      ],
+      "cases": [
+        "TestKeptPageFollowsVersionArea/CK-J05-S07_locking_moves_a_kept_page_out_of_public"
+      ]
+    },
+    {
       "id": "CK-J06-S01",
       "journey": "CK-J06",
       "behavior": "Edition, entity and tier grants are scoped; parent content grants do not authorize editions",
@@ -797,13 +809,14 @@
       "status": "verified",
       "evidence": [
         "Admin cases cover all seven location-rule operations, default/configured domains, normalized network and country/subdivision matching, target labels, immediate enable/disable, transactional history/rollback, tenant isolation and administration from a blocked IP.",
-        "Visitor-read coverage refuses covered list/search/similar/recommendations/history/favorites/detail/comments/code reads with uncovered positive controls. The nested real-media case refuses a covered visitor grant while an uncovered visitor still succeeds.",
+        "Visitor-read coverage refuses covered list/search/similar/recommendations/history/favorites/detail/comments/code reads with uncovered positive controls. Media reads over the real handler refuse a covered visitor, editor flag or not, while an uncovered visitor still reads (CK-J07-S66).",
         "Reviewed executable contract mapping for ContentKit #285; final combined qualification must execute every selected case. This is not an execution receipt."
       ],
       "cases": [
         "TestAdminLocationRules",
         "TestAdminLocationRuleDefaultDomains",
-        "TestDiscoveryVisibility/location_rules_cover_all_visitor_read_paths"
+        "TestDiscoveryVisibility/location_rules_cover_all_visitor_read_paths",
+        "TestLocationRulesCoverEditorMediaReads/CK-J07-S66_editor_flag_does_not_lift_location_rules"
       ]
     },
     {
@@ -1342,6 +1355,18 @@
       ],
       "cases": [
         "TestMediaWorkerScratch/CK-J11-S13_a_killed_job's_scratch_is_gone_after_a_restart"
+      ]
+    },
+    {
+      "id": "CK-J11-S14",
+      "journey": "CK-J11",
+      "behavior": "A retried commit whose first write landed still moves chapter markers for its renames",
+      "status": "verified",
+      "evidence": [
+        "A rename commit's marker step fails once after its manifest write lands; the same commit retried finds its receipt and moves the chapter marker to the new path, from the changes the receipt recorded."
+      ],
+      "cases": [
+        "TestRetriedRenameMovesChapterMarkers/CK-J11-S14_retried_rename_moves_chapter_markers"
       ]
     },
     {
@@ -2285,7 +2310,7 @@
       "behavior": "Deleted or hidden comments withdraw exact notices and restoration explicitly reopens retained identities",
       "status": "verified",
       "evidence": [
-        "Real HTTP reply/parent deletion preserves surviving reply rows; exact stale producer replay cannot resurrect receipts; hold/release and uppercase UUID restore reuse original receipt at newer unread revision.",
+        "Real HTTP reply/parent deletion preserves surviving reply rows; a delayed delivery at its pre-withdrawal version cannot resurrect receipts; hold/release and uppercase UUID restore reuse the original receipt, unread, at a newer channel-numbered version.",
         "Executable mapping prepared for independent review; qualification requires this exact case to execute and pass in the strict runner on the final integrated candidate."
       ],
       "cases": [
@@ -2319,12 +2344,25 @@
       ]
     },
     {
+      "id": "CK-J25-S23",
+      "journey": "CK-J25",
+      "behavior": "A notice is current state under its deterministic ID: an update reopens it unread and a withdrawal is a tombstone",
+      "status": "verified",
+      "evidence": [
+        "Over ContentKit's injected User Intelligence publisher, each change carrying ContentKit's sequence for the notice: the same notice again at a newer sequence stays read; an update replaces it in place, unread; deleting the reply withdraws it at a later sequence, so a delayed older change stays hidden; restoring the reply shows the same notice again, unread, at a sequence past the withdrawal's.",
+        "Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ],
+      "cases": [
+        "TestAccountNotificationChannel/CK-J25-S23_update_reopens_unread_and_withdrawal_is_a_tombstone"
+      ]
+    },
+    {
       "id": "CK-J25-S17",
       "journey": "CK-J25",
       "behavior": "Held reply creation and edits only notify after authoritative approval; reapproval reopens the exact receipt",
       "status": "verified",
       "evidence": [
-        "The external moderator decision is controlled explicitly; public ContentKit writes/review queue/approval and real AuthKit storage execute unchanged. Initial holds suppress notices, held edit withdraws, reapproval retains identity with unread revision3, the author's edit of a held reply is refused without publishing it, and its approval publishes once.",
+        "The external moderator decision is controlled explicitly; public ContentKit writes/review queue/approval and real AuthKit storage execute unchanged. Initial holds suppress notices, held edit withdraws, reapproval retains identity, unread at a newer version, the author's edit of a held reply is refused without publishing it, and its approval publishes once.",
         "Executable mapping requires this exact case to execute and pass on the final integrated candidate."
       ],
       "cases": [
@@ -2420,6 +2458,20 @@
       "cases": [
         "TestDeletedVersionDownloads/CK-J08-S13_deleted_pages_ZIP_links_are_not_found_until_restored",
         "TestDeletedVersionDownloads/CK-J08-S13_a_deleted_last_version's_original_link_is_not_found_until_restored"
+      ]
+    },
+    {
+      "id": "CK-J08-S14",
+      "journey": "CK-J08",
+      "behavior": "A restore brings an item back in the state it was deleted from: one unpublished before its deletion comes back a draft, though it was once published, and stays unreadable; a published one comes back published and live",
+      "status": "verified",
+      "evidence": [
+        "fix/minor-audit-bugs: real PostgreSQL, publication jobs and AuthKit channel scopes. An article published, unpublished and withdrawn, then deleted with its last version, comes back a draft when the version is restored; of a channel's two posts, the unpublished one comes back a draft and the published one published and live when the deleted channel is restored.",
+        "Written to fail on the base, whose restore made every once-published item published again (published OR publish_at)."
+      ],
+      "cases": [
+        "TestRestoreKeepsPublicationState/CK-J08-S14_restoring_its_version_keeps_an_unpublished_item_a_draft",
+        "TestRestoreKeepsPublicationState/CK-J08-S14_restoring_its_channel_brings_each_item_back_as_it_was_deleted"
       ]
     },
     {
@@ -2754,6 +2806,30 @@
       ]
     },
     {
+      "id": "CK-J03-S75",
+      "journey": "CK-J03",
+      "behavior": "An entity or version edit naming a stale revision is refused (409 conflict) and changes nothing; editors read each version's revision",
+      "status": "verified",
+      "evidence": [
+        "Two editors read a tag and an article's version at one revision; the first edit lands and advances the revision, the second, sent with the read revision, answers 409 conflict and leaves the first editor's names and title in place."
+      ],
+      "cases": [
+        "TestStaleEditsAreRefused/CK-J03-S75_stale_entity_and_version_edits_are_refused"
+      ]
+    },
+    {
+      "id": "CK-J03-S76",
+      "journey": "CK-J03",
+      "behavior": "Release bookkeeping is not an edit: a version's first release and its withdrawal leave the item's and version's revisions as editors read them",
+      "status": "verified",
+      "evidence": [
+        "An editor reads an article's revisions from its publish answer; after the release completes, a content edit and then a version edit sent with those revisions both land (a version edit advances its content's revision, so it goes second); after an unpublish's withdrawal completes, a version edit at the unpublish answer's revision lands."
+      ],
+      "cases": [
+        "TestStaleEditsAreRefused/CK-J03-S76_release_bookkeeping_is_not_an_edit"
+      ]
+    },
+    {
       "id": "CK-J30-S01",
       "journey": "CK-J30",
       "behavior": "Only predefined-choice polls accept creation, import and votes; choices lock after voting while scope, closure, final-vote and erasure counts remain correct; a deleted poll keeps no votes",
@@ -2842,6 +2918,42 @@
       ],
       "evidence": [
         "Reviewed actual shipped UI browser journey creates English and Chinese editions, switches and edits Chinese, verifies English unchanged and both choices retained. Final runtime evidence remains required."
+      ]
+    },
+    {
+      "id": "CK-J29-S10",
+      "journey": "CK-J29",
+      "behavior": "The shipped cards never read a host's kind or tier names: badges, lock, layout and entity names follow the host's props",
+      "status": "verified",
+      "cases": [
+        "TestHostNeutralCardBrowser"
+      ],
+      "evidence": [
+        "A real browser renders the shipped grid over a configured \"video\" kind with a \"premium\" tier and host badges: the premium card keeps its lock and a list labelled \"home\" keeps the default layout and stored names; the host's compactVideo, showLockBadge predicate and provider entityName then apply. Written to fail before the host conditions were removed; CI executes it."
+      ]
+    },
+    {
+      "id": "CK-J29-S11",
+      "journey": "CK-J29",
+      "behavior": "The shipped entity editor saves with the revision its edits were made against and shows a conflict instead of overwriting another editor's change",
+      "status": "verified",
+      "evidence": [
+        "In a real browser over the real server, a tag's editor has an unsaved alias when another session saves a different alias; Save is answered 409, the editor shows the conflict message, and the server keeps the other alias without the stale one."
+      ],
+      "cases": [
+        "TestShippedBrowserClient/CK-J29-S11"
+      ]
+    },
+    {
+      "id": "CK-J29-S12",
+      "journey": "CK-J29",
+      "behavior": "The shipped content editor saves text with the revision its edits were made against and shows a conflict instead of overwriting another editor's save",
+      "status": "verified",
+      "evidence": [
+        "In a real browser over the real server, the editor holds an unsaved English title when another session saves that edition's text; Save is answered 409, the conflict message shows, and the server keeps the other session's title."
+      ],
+      "cases": [
+        "TestShippedVersionContentBrowser/CK-J29-S12"
       ]
     },
     {
@@ -3087,6 +3199,18 @@
       ]
     },
     {
+      "id": "CK-J01-S20",
+      "journey": "CK-J01",
+      "behavior": "Obsolete classifier and projection-repair jobs do not block startup and exhaust their stored River attempt limits",
+      "status": "verified",
+      "evidence": [
+        "Actual Engine startup and migration accept old empty-argument rows. Real River execution discards both obsolete kinds after their three attempts while ordinary search work completes; foreign queues and terminal history remain unchanged."
+      ],
+      "cases": [
+        "TestObsoletePeriodicJobsDoNotBlockStartup/CK-J01-S20_unknown_jobs_fail_finitely_while_supported_work_continues"
+      ]
+    },
+    {
       "id": "CK-J31-S05",
       "journey": "CK-J31",
       "behavior": "A remote host delivers account deletion, restore and purge over HTTP",
@@ -3327,6 +3451,35 @@
       ]
     },
     {
+      "id": "CK-J27-S21",
+      "journey": "CK-J27",
+      "behavior": "A comment ban an import records keeps its start as its source recorded it (at), or states it unknown (start_unknown, stored and shown as unknown, never filled); an unknown start lists after dated bans, either is enforced like any ban, and a native re-ban begins when made. Only a root:import:write holder states a start, never a future one nor both",
+      "status": "verified",
+      "evidence": [
+        "fix/minor-audit-bugs: real PostgreSQL, AuthKit roles and HTTP. The in-process host client and a person holding root:comments:ban and root:import:write set a global ban with a past start that reads back as given and blocks commenting; an unknown start reads back absent, lists last and blocks; a moderator without root:import:write is refused 403 either, and a future start or both 400, writing nothing.",
+        "Written to fail on the base, which has no at or start_unknown and stamps every ban with the time it is written."
+      ],
+      "cases": [
+        "TestImportedCommentBanStart/CK-J27-S21_an_imported_ban_keeps_its_known_start",
+        "TestImportedCommentBanStart/CK-J27-S21_an_imported_ban_keeps_its_known_start/host",
+        "TestImportedCommentBanStart/CK-J27-S21_an_imported_ban_keeps_its_known_start/importer",
+        "TestImportedCommentBanStart/CK-J27-S21_an_imported_ban_of_unknown_start_stays_unknown",
+        "TestImportedCommentBanStart/CK-J27-S21_only_an_importer_states_a_start_and_never_a_future_one"
+      ]
+    },
+    {
+      "id": "CK-J27-S22",
+      "journey": "CK-J27",
+      "behavior": "An import delete naming an entity merged away deletes nothing; its survivor stays",
+      "status": "verified",
+      "evidence": [
+        "After a real merge, a delete of the merged entity's external id is accepted, counted in merged, and leaves the survivor active and the tombstone merged into it, on replay too; the survivor's own delete still deletes it."
+      ],
+      "cases": [
+        "TestImportDeleteOfMergedEntity/CK-J27-S22_delete_of_a_merged_entity_keeps_its_survivor"
+      ]
+    },
+    {
       "id": "CK-J16-S13",
       "journey": "CK-J16",
       "behavior": "A channel's authorization group is its own id: the import wire cannot name one and storage refuses another",
@@ -3490,6 +3643,33 @@
       "evidence": [
         "Engine.Client() and an API key holding app comments:ban each ban a writer in a user-owned channel (scope group:<channel>, banned_by the host or application subject), the writer's comment on the channel's article is refused comment_banned, the ban is listed, lifted and commenting resumes. A plain member, an app-level comment moderator and an API key holding only comments:moderate get 403 forbidden on the list, PUT and DELETE, and a staff person's channel ban is unchanged.",
         "Fails on the base, where the channel ban routes admitted only a person (Person tier) that is a member. contentkit#320: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J20-S13",
+      "journey": "CK-J20",
+      "behavior": "The latest comments feed reads a bounded page by index from its cursor (dated comments newest first, then those of unknown time) and keeps the comments the reader may see; a page whose comments are all hidden still carries next, so later visible comments load, and next is absent only once no comment is left; a malformed, out-of-range or non-canonical cursor is 400. The shipped useLatestComments hook reads past a few such pages a load and leaves the rest, with more to load, to the next",
+      "status": "verified",
+      "evidence": [
+        "fix/minor-audit-bugs: real PostgreSQL, publication jobs and HTTP. Four comments on a thread unpublished after they were posted lie between two visible ones; two-comment pages read the first visible one, then only hidden ones with a next, then the last; a page reading every comment left has no next; made-up cursors are refused 400. The shipped hook, one comment a page in Chromium against the same server, shows the first visible comment, then reads four hidden pages and stops with more to load, then shows the last and ends.",
+        "Written to fail on the base, whose feed paged by offset and returned no continuation, and whose hook ended at the first empty page."
+      ],
+      "cases": [
+        "TestLatestCommentsContinuation/CK-J20-S13_a_hidden_page_continues_to_later_visible_comments",
+        "TestLatestCommentsContinuation/CK-J20-S13_the_shipped_hook_loads_past_hidden_pages_a_few_a_load"
+      ]
+    },
+    {
+      "id": "CK-J20-S14",
+      "journey": "CK-J20",
+      "behavior": "No moderator releases their own held comment: a channel's owner moderates others' comments, not their own",
+      "status": "verified",
+      "evidence": [
+        "A site moderator holds the channel owner's comment on the channel's post; the owner's release is 403 forbidden and the comment stays out of the thread, while the owner still releases a reader's held comment and the site moderator releases the owner's. In the review queue a reviewer's approval of their own held comment is 403 too, while rejecting it succeeds."
+      ],
+      "cases": [
+        "TestModeratorsDoNotReleaseTheirOwnComments/CK-J20-S14_owner_cannot_release_their_held_comment",
+        "TestModeratorErasureLockOrder"
       ]
     },
     {
@@ -4593,7 +4773,7 @@
       ],
       "evidence": [
         "Two published editions (English, Japanese) and an English draft over real HTTP, PostgreSQL and object storage: ?v= by code and by id selects the Japanese edition with its title beside both live versions, and the plan with the same v opens it; ZZZZ and the draft id give an anonymous reader the English default; the host's ?v= of the draft selects it.",
-        "Fails on the base, which ignores v and always selects the default: the SDK needed a second read (/versions/{vid}). Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+        "Fails on the base, which ignores v and always selects the default: the SDK needed a second read (/versions/{id}). Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
       ]
     },
     {
@@ -4610,6 +4790,55 @@
       ]
     },
     {
+      "id": "CK-J07-S66",
+      "journey": "CK-J07",
+      "behavior": "A media read's editor flag never lifts location rules: only the item's editors manage it from a covered location",
+      "status": "verified",
+      "evidence": [
+        "Over the real media handler, a covered visitor's version read and HLS master playlist answer 404 with or without the editor flag (the item routes too, which read a versioned kind only by version until versions are addressed by id), an uncovered visitor's editor-flagged reads are the ordinary published reads, and staff covered by a rule still manage the item."
+      ],
+      "cases": [
+        "TestLocationRulesCoverEditorMediaReads/CK-J07-S66_editor_flag_does_not_lift_location_rules",
+        "TestLocationRulesCoverEditorHLSReads/CK-J07-S66_editor_flag_does_not_lift_location_rules_on_HLS"
+      ]
+    },
+    {
+      "id": "CK-J07-S67",
+      "journey": "CK-J07",
+      "behavior": "A tag's location rule follows the tag into a merge and covers the survivor",
+      "status": "verified",
+      "evidence": [
+        "Real memberships and a real merge: after merging a ruled tag into another, a covered visitor still gets 404 for the merged tag's article and now for the survivor's; the rule lists the survivor as its one target, its history gains an update naming it, and a save naming the merged tag stores the survivor."
+      ],
+      "cases": [
+        "TestLocationRulesFollowEntityMerges/CK-J07-S67_tag_rule_follows_merge"
+      ]
+    },
+    {
+      "id": "CK-J07-S68",
+      "journey": "CK-J07",
+      "behavior": "Editing a location rule keeps its soft-deleted targets, so a restored item stays covered",
+      "status": "verified",
+      "evidence": [
+        "A rule over a deleted and a live article lists both targets, the deleted one flagged; saving the listed targets with an edited note, as the admin dialog does, keeps the deleted one, and once restored it answers 404 to a covered visitor while an uncovered visitor reads it."
+      ],
+      "cases": [
+        "TestLocationRuleKeepsDeletedTargets/CK-J07-S68_edit_keeps_deleted_target_covered"
+      ]
+    },
+    {
+      "id": "CK-J07-S69",
+      "journey": "CK-J07",
+      "behavior": "A typo search's bounded candidate window keeps the newest matches the reader may see, and a filled window makes the summary a lower bound",
+      "status": "verified",
+      "evidence": [
+        "With 1,000 older locked works and two newer open ones all one edit from the query, a signed-out hide-mode reader sorting newest gets both open works and an exact total of two; staff, who see all 1,002, get the two newest first and a summary marked truncated."
+      ],
+      "cases": [
+        "TestTypoSearchWindowKeepsNewestVisible/CK-J07-S69_typo_window_keeps_the_newest_visible_matches"
+      ]
+    },
+    {
       "id": "CK-J09-S69",
       "journey": "CK-J09",
       "behavior": "The reader plan is keyed by content (its id or code): it opens the version the detail selects with the same v and language and embeds the signed read of its first page window (every rendition of the first open pages, at most 64 files), whose URLs load; an unknown v or an unpublished one gives a reader the default, an editor's draft is 202 pending, an unknown code or id is 404, and the version-keyed route is gone",
@@ -4620,6 +4849,106 @@
       "evidence": [
         "A three-page English edition and a two-page Japanese one over real HTTP, PostgreSQL, object storage and the media gateway: by code and by id the anonymous plan opens the English default with read signing exactly its three reader renditions, each URL answering 200 with bytes; v by code or id and language=ja open the Japanese edition with its two pages signed; ZZZZ and the draft fall back; the host's draft plan is 202; ZZZZZZ and a random id are 404; GET /contents/{id}/versions/{version}/reader is 404.",
         "Fails on the base, whose plan is keyed by version, carries no read and needs the detail first. Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J09-S70",
+      "journey": "CK-J09",
+      "behavior": "Media work that keeps killing its worker ends: rescues spend none of the five failure attempts but have their own cap, past which the upload is marked failed",
+      "status": "verified",
+      "evidence": [
+        "Ingest and derivative jobs left as River's rescuer leaves a hard kill: one rescue fewer than the cap (ten, twice the failure budget) still completes the work; at the cap the job is cancelled and its page is marked failed, so the item stops processing."
+      ],
+      "cases": [
+        "TestMediaJobThatKillsItsWorkerFails/CK-J09-S70_rescues_end_at_their_own_cap/contentkit_media_ingest/within_budget",
+        "TestMediaJobThatKillsItsWorkerFails/CK-J09-S70_rescues_end_at_their_own_cap/contentkit_media_ingest/exhausted",
+        "TestMediaJobThatKillsItsWorkerFails/CK-J09-S70_rescues_end_at_their_own_cap/contentkit_media_derivatives/within_budget",
+        "TestMediaJobThatKillsItsWorkerFails/CK-J09-S70_rescues_end_at_their_own_cap/contentkit_media_derivatives/exhausted"
+      ]
+    },
+    {
+      "id": "CK-J43-S01",
+      "journey": "CK-J43",
+      "behavior": "A version's entitlement key is <tenant>:content:<version id>: it opens that version and lists it in the library under its parent, the paywall sells it, and neither the parent's id in that keyspace nor the retired two-part key opens anything",
+      "status": "verified",
+      "evidence": [
+        "contentkit#322: a version is addressed by its own id. Written against real PostgreSQL, OpenRails billing, the bucket and the stock media worker; not yet executed, CI runs it. It fails on rc/0.147.0 by construction: the routes and client methods it calls do not exist there."
+      ],
+      "cases": [
+        "TestVersionAddressedByItsOwnID/CK-J43-S01_a_key_names_one_version_by_its_id_alone",
+        "TestEditionEntitlementIsolation"
+      ]
+    },
+    {
+      "id": "CK-J43-S02",
+      "journey": "CK-J43",
+      "behavior": "Version routes name the version alone (/v1/versions/{id}: read, edit, delete and restore), and no route nests a version under its parent",
+      "status": "verified",
+      "evidence": [
+        "contentkit#322: a version is addressed by its own id. Written against real PostgreSQL, OpenRails billing, the bucket and the stock media worker; not yet executed, CI runs it. It fails on rc/0.147.0 by construction: the routes and client methods it calls do not exist there."
+      ],
+      "cases": [
+        "TestVersionAddressedByItsOwnID/CK-J43-S02_version_routes_name_the_version_alone"
+      ]
+    },
+    {
+      "id": "CK-J43-S03",
+      "journey": "CK-J43",
+      "behavior": "Media names a content kind's item by its version's id: reads, commits and copy sources take it alone, the parent's id names no item, and the manifest names no item or parent",
+      "status": "verified",
+      "evidence": [
+        "contentkit#322: a version is addressed by its own id. Written against real PostgreSQL, OpenRails billing, the bucket and the stock media worker; not yet executed, CI runs it. It fails on rc/0.147.0 by construction: the routes and client methods it calls do not exist there."
+      ],
+      "cases": [
+        "TestVersionAddressedByItsOwnID/CK-J43-S03_media_names_a_version_item_by_its_id"
+      ]
+    },
+    {
+      "id": "CK-J43-S04",
+      "journey": "CK-J43",
+      "behavior": "A version's comments, reactions and favorites are the versions route family, by its id; they stay apart from its work's, and a version id names no content",
+      "status": "verified",
+      "evidence": [
+        "contentkit#322: a version is addressed by its own id. Written against real PostgreSQL, OpenRails billing, the bucket and the stock media worker; not yet executed, CI runs it. It fails on rc/0.147.0 by construction: the routes and client methods it calls do not exist there."
+      ],
+      "cases": [
+        "TestVersionAddressedByItsOwnID/CK-J43-S04_a_versions_interactions_name_it_alone"
+      ]
+    },
+    {
+      "id": "CK-J43-S05",
+      "journey": "CK-J43",
+      "behavior": "A version's reader plan by its id equals the plan its content's page opens for its code, and a content id names no version's plan",
+      "status": "verified",
+      "evidence": [
+        "contentkit#322: a version is addressed by its own id. Written against real PostgreSQL, OpenRails billing, the bucket and the stock media worker; not yet executed, CI runs it. It fails on rc/0.147.0 by construction: the routes and client methods it calls do not exist there."
+      ],
+      "cases": [
+        "TestVersionAddressedByItsOwnID/CK-J43-S05_a_versions_reader_plan_by_its_id"
+      ]
+    },
+    {
+      "id": "CK-J43-S07",
+      "journey": "CK-J43",
+      "behavior": "A version never shares a content's id: an import of a version with its own content's or another content's id, or of a content with a version's id, is refused, while distinct ids import; concurrent writers of one id are serialized by a per-id transaction lock",
+      "status": "verified",
+      "evidence": [
+        "contentkit#322: written against real PostgreSQL over the HTTP import route; not yet executed, CI runs it. It fails on rc/0.147.0: there an import of a version with a content's id succeeds, so a key naming that id would open both."
+      ],
+      "cases": [
+        "TestVersionAddressedByItsOwnID/CK-J43-S07_a_version_never_shares_a_contents_id"
+      ]
+    },
+    {
+      "id": "CK-J43-S09",
+      "journey": "CK-J43",
+      "behavior": "A media write recorded after its version was purged keeps the parent content its cached status names, in that status and in any processing event, instead of losing it with the version's row",
+      "status": "verified",
+      "evidence": [
+        "contentkit#322: written against real PostgreSQL, River, the bucket and the stock media worker; not yet executed, CI runs it. It fails on the branch before this fix: the write recorded the version's status with an empty content id."
+      ],
+      "cases": [
+        "TestDeletedMediaFence/CK-J43-S09_a_purged_versions_media_events_keep_its_content"
       ]
     }
   ],
@@ -4758,7 +5087,7 @@
       "id": "CK-API-007",
       "method": "GET",
       "path": "/v1/comments/latest",
-      "selection": "partial-security-only; positive/full functionality deferred P1",
+      "selection": "included-critical functionality and security",
       "status": "verified",
       "cases": [
         "TestHTTPAuthenticationMatrix/CK-API-007_GET_/v1/comments/latest/malformed_credential",
@@ -4766,7 +5095,8 @@
         "TestHTTPAuthenticationMatrix/CK-API-007_GET_/v1/comments/latest/expired_credential",
         "TestHTTPAuthenticationMatrix/CK-API-007_GET_/v1/comments/latest/wrong_issuer",
         "TestHTTPAuthenticationMatrix/CK-API-007_GET_/v1/comments/latest/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-007_GET_/v1/comments/latest/inherited_HEAD_credential_gate"
+        "TestHTTPAuthenticationMatrix/CK-API-007_GET_/v1/comments/latest/inherited_HEAD_credential_gate",
+        "TestLatestCommentsContinuation/CK-J20-S13_a_hidden_page_continues_to_later_visible_comments"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-007_GET_/v1/comments/latest/malformed_credential",
@@ -5893,7 +6223,8 @@
         "TestHTTPAuthenticationMatrix/CK-API-049_GET_/v1/global-comment-bans/{user}/revoked_session",
         "TestHTTPAuthenticationMatrix/CK-API-049_GET_/v1/global-comment-bans/{user}/wrong_issuer",
         "TestCommentBansByPermission/CK-J20-S11_host_and_application_manage_global_bans",
-        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission"
+        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission",
+        "TestImportedCommentBanStart/CK-J27-S21_an_imported_ban_of_unknown_start_stays_unknown"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-049_GET_/v1/global-comment-bans/{user}/malformed_credential",
@@ -5928,7 +6259,9 @@
         "TestHTTPAuthenticationMatrix/CK-API-050_PUT_/v1/global-comment-bans/{user}/revoked_session",
         "TestHTTPAuthenticationMatrix/CK-API-050_PUT_/v1/global-comment-bans/{user}/wrong_issuer",
         "TestCommentBansByPermission/CK-J20-S11_host_and_application_manage_global_bans",
-        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission"
+        "TestCommentBansByPermission/CK-J20-S11_global_bans_refuse_actors_without_the_permission",
+        "TestImportedCommentBanStart/CK-J27-S21_an_imported_ban_keeps_its_known_start",
+        "TestImportedCommentBanStart/CK-J27-S21_only_an_importer_states_a_start_and_never_a_future_one"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-050_PUT_/v1/global-comment-bans/{user}/malformed_credential",
@@ -6508,53 +6841,24 @@
     {
       "id": "CK-API-070",
       "method": "GET",
-      "path": "/v1/versions/{vid}",
+      "path": "/v1/versions/{id}",
       "selection": "partial-security-only; positive/full functionality deferred P1",
       "status": "verified",
       "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{vid}/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{vid}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{vid}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{vid}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{vid}/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{vid}/inherited_HEAD_credential_gate"
+        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{id}/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{id}/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{id}/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{id}/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{id}/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{id}/inherited_HEAD_credential_gate"
       ],
       "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{vid}/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{vid}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{vid}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{vid}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{vid}/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{vid}/inherited_HEAD_credential_gate"
-      ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
-      "evidence": [
-        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
-    },
-    {
-      "id": "CK-API-071",
-      "method": "GET",
-      "path": "/v1/contents/{id}/versions/{vid}",
-      "selection": "partial-security-only; positive/full functionality deferred P1",
-      "status": "verified",
-      "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-071_GET_/v1/contents/{id}/versions/{vid}/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-071_GET_/v1/contents/{id}/versions/{vid}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-071_GET_/v1/contents/{id}/versions/{vid}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-071_GET_/v1/contents/{id}/versions/{vid}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-071_GET_/v1/contents/{id}/versions/{vid}/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-071_GET_/v1/contents/{id}/versions/{vid}/inherited_HEAD_credential_gate"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-071_GET_/v1/contents/{id}/versions/{vid}/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-071_GET_/v1/contents/{id}/versions/{vid}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-071_GET_/v1/contents/{id}/versions/{vid}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-071_GET_/v1/contents/{id}/versions/{vid}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-071_GET_/v1/contents/{id}/versions/{vid}/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-071_GET_/v1/contents/{id}/versions/{vid}/inherited_HEAD_credential_gate"
+        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{id}/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{id}/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{id}/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{id}/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{id}/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-070_GET_/v1/versions/{id}/inherited_HEAD_credential_gate"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
@@ -6566,22 +6870,22 @@
     {
       "id": "CK-API-072",
       "method": "PATCH",
-      "path": "/v1/contents/{id}/versions/{vid}",
+      "path": "/v1/versions/{id}",
       "selection": "partial-security-only; positive/full functionality deferred P1",
       "status": "verified",
       "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/contents/{id}/versions/{vid}/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/contents/{id}/versions/{vid}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/contents/{id}/versions/{vid}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/contents/{id}/versions/{vid}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/contents/{id}/versions/{vid}/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/foreign_app_key"
       ],
       "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/contents/{id}/versions/{vid}/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/contents/{id}/versions/{vid}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/contents/{id}/versions/{vid}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/contents/{id}/versions/{vid}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/contents/{id}/versions/{vid}/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/foreign_app_key"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
@@ -6593,26 +6897,26 @@
     {
       "id": "CK-API-073",
       "method": "DELETE",
-      "path": "/v1/contents/{id}/versions/{vid}",
+      "path": "/v1/versions/{id}",
       "selection": "included-critical functionality and security",
       "status": "verified",
       "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/contents/{id}/versions/{vid}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/contents/{id}/versions/{vid}/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/contents/{id}/versions/{vid}/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/contents/{id}/versions/{vid}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/contents/{id}/versions/{vid}/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/versions/{id}/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/versions/{id}/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/versions/{id}/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/versions/{id}/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/versions/{id}/wrong_issuer",
         "TestTypeScriptPublicContracts/catalog_publication",
         "TestVersionDeletionDerivesParent/CK-J08-S01_deleting_one_version_preserves_siblings_and_parent",
         "TestVersionDeletionDerivesParent/CK-J08-S02_last_version_also_deletes_parent",
         "TestVersionDeletionDerivesParent/CK-J08-S03_restore_version_recovers_only_derived_parent"
       ],
       "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/contents/{id}/versions/{vid}/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/contents/{id}/versions/{vid}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/contents/{id}/versions/{vid}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/contents/{id}/versions/{vid}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/contents/{id}/versions/{vid}/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/versions/{id}/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/versions/{id}/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/versions/{id}/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/versions/{id}/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/versions/{id}/foreign_app_key"
       ],
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
       "evidence": [
@@ -6880,22 +7184,22 @@
     {
       "id": "CK-API-085",
       "method": "POST",
-      "path": "/v1/contents/{id}/images",
+      "path": "/v1/versions/{id}/images",
       "selection": "partial-security-only; positive/full functionality deferred P1",
       "status": "verified",
       "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/contents/{id}/images/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/contents/{id}/images/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/contents/{id}/images/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/contents/{id}/images/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/contents/{id}/images/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/foreign_app_key"
       ],
       "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/contents/{id}/images/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/contents/{id}/images/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/contents/{id}/images/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/contents/{id}/images/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/contents/{id}/images/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/foreign_app_key"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
@@ -6961,22 +7265,22 @@
     {
       "id": "CK-API-088",
       "method": "PUT",
-      "path": "/v1/contents/{id}/versions/{vid}/segments",
+      "path": "/v1/versions/{id}/segments",
       "selection": "partial-security-only; positive/full functionality deferred P1",
       "status": "verified",
       "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/contents/{id}/versions/{vid}/segments/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/contents/{id}/versions/{vid}/segments/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/contents/{id}/versions/{vid}/segments/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/contents/{id}/versions/{vid}/segments/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/contents/{id}/versions/{vid}/segments/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/foreign_app_key"
       ],
       "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/contents/{id}/versions/{vid}/segments/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/contents/{id}/versions/{vid}/segments/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/contents/{id}/versions/{vid}/segments/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/contents/{id}/versions/{vid}/segments/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/contents/{id}/versions/{vid}/segments/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/foreign_app_key"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
@@ -7281,69 +7585,6 @@
         "TestHTTPAuthenticationMatrix/CK-API-099_GET_/v1/media/{kind}/{id}/hls/{path}/wrong_issuer",
         "TestHTTPAuthenticationMatrix/CK-API-099_GET_/v1/media/{kind}/{id}/hls/{path}/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-099_GET_/v1/media/{kind}/{id}/hls/{path}/inherited_HEAD_credential_gate"
-      ],
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
-      "evidence": [
-        "Real H264 master/child data on generic site media and versioned content; actual MPEG ranges, absent/foreign capabilities, cross-version rejection and unpublish effects.",
-        "Independently reviewed executable contract mapping; prior matching real-service race receipts are retained with the test rebuild. The strict gate must execute every exact case again on the combined media source before release qualification."
-      ]
-    },
-    {
-      "id": "CK-API-100",
-      "method": "GET",
-      "path": "/v1/media/{kind}/{id}/versions/{version}",
-      "selection": "included-critical functionality and security",
-      "status": "verified",
-      "cases": [
-        "TestConfiguredStandaloneParity/CK-J01-S06_configured_media_and_ClickHouse_work_through_standalone",
-        "TestHTTPAuthenticationMatrix/CK-API-100_GET_/v1/media/{kind}/{id}/versions/{version}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-100_GET_/v1/media/{kind}/{id}/versions/{version}/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-100_GET_/v1/media/{kind}/{id}/versions/{version}/inherited_HEAD_credential_gate",
-        "TestHTTPAuthenticationMatrix/CK-API-100_GET_/v1/media/{kind}/{id}/versions/{version}/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-100_GET_/v1/media/{kind}/{id}/versions/{version}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-100_GET_/v1/media/{kind}/{id}/versions/{version}/wrong_issuer",
-        "TestUploadAcceptanceAndRetry/CK-J09-S03_foreign_owner_and_version_cannot_adopt_staged_bytes",
-        "TestUploadAcceptanceAndRetry/CK-J09-S04_invalid_type_path_size_and_checksum_leave_no_adopted_files",
-        "TestUploadAcceptanceAndRetry/CK-J09-S05_file_count_rejection_is_atomic",
-        "TestUploadAcceptanceAndRetry/CK-J11-S01_lost_commit_response_replays_exact_batch",
-        "TestUploadAcceptanceAndRetry/CK-J11-S02_changed_batch_reusing_operation_id_conflicts"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-100_GET_/v1/media/{kind}/{id}/versions/{version}/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-100_GET_/v1/media/{kind}/{id}/versions/{version}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-100_GET_/v1/media/{kind}/{id}/versions/{version}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-100_GET_/v1/media/{kind}/{id}/versions/{version}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-100_GET_/v1/media/{kind}/{id}/versions/{version}/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-100_GET_/v1/media/{kind}/{id}/versions/{version}/inherited_HEAD_credential_gate"
-      ],
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
-      "evidence": [
-        "Actual reader path and48x32 image bytes, permitted editor metadata, foreign app key refusal, and status/invalid upload capability boundaries.",
-        "Independently reviewed executable contract mapping; prior matching real-service race receipts are retained with the test rebuild. The strict gate must execute every exact case again on the combined media source before release qualification."
-      ]
-    },
-    {
-      "id": "CK-API-101",
-      "method": "GET",
-      "path": "/v1/media/{kind}/{id}/versions/{version}/hls/{path}",
-      "selection": "included-critical functionality and security",
-      "status": "verified",
-      "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-101_GET_/v1/media/{kind}/{id}/versions/{version}/hls/{path}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-101_GET_/v1/media/{kind}/{id}/versions/{version}/hls/{path}/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-101_GET_/v1/media/{kind}/{id}/versions/{version}/hls/{path}/inherited_HEAD_credential_gate",
-        "TestHTTPAuthenticationMatrix/CK-API-101_GET_/v1/media/{kind}/{id}/versions/{version}/hls/{path}/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-101_GET_/v1/media/{kind}/{id}/versions/{version}/hls/{path}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-101_GET_/v1/media/{kind}/{id}/versions/{version}/hls/{path}/wrong_issuer",
-        "TestMediaHLSAuthorization/CK-J13-S07_HLS_children_and_segment_capabilities_remain_content_scoped"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-101_GET_/v1/media/{kind}/{id}/versions/{version}/hls/{path}/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-101_GET_/v1/media/{kind}/{id}/versions/{version}/hls/{path}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-101_GET_/v1/media/{kind}/{id}/versions/{version}/hls/{path}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-101_GET_/v1/media/{kind}/{id}/versions/{version}/hls/{path}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-101_GET_/v1/media/{kind}/{id}/versions/{version}/hls/{path}/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-101_GET_/v1/media/{kind}/{id}/versions/{version}/hls/{path}/inherited_HEAD_credential_gate"
       ],
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
       "evidence": [
@@ -7995,26 +8236,26 @@
     {
       "id": "CK-API-125",
       "method": "PUT",
-      "path": "/v1/contents/{id}/versions/{vid}/entities",
+      "path": "/v1/versions/{id}/entities",
       "selection": "partial-security-only; positive/full functionality deferred P1",
       "status": "verified",
       "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/contents/{id}/versions/{vid}/entities/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/contents/{id}/versions/{vid}/entities/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/contents/{id}/versions/{vid}/entities/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/contents/{id}/versions/{vid}/entities/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/contents/{id}/versions/{vid}/entities/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/contents/{id}/versions/{vid}/entities/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/contents/{id}/versions/{vid}/entities/member_without_named_permission"
+        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/versions/{id}/entities/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/versions/{id}/entities/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/versions/{id}/entities/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/versions/{id}/entities/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/versions/{id}/entities/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/versions/{id}/entities/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/versions/{id}/entities/member_without_named_permission"
       ],
       "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/contents/{id}/versions/{vid}/entities/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/contents/{id}/versions/{vid}/entities/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/contents/{id}/versions/{vid}/entities/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/contents/{id}/versions/{vid}/entities/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/contents/{id}/versions/{vid}/entities/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/contents/{id}/versions/{vid}/entities/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/contents/{id}/versions/{vid}/entities/member_without_named_permission"
+        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/versions/{id}/entities/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/versions/{id}/entities/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/versions/{id}/entities/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/versions/{id}/entities/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/versions/{id}/entities/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/versions/{id}/entities/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-125_PUT_/v1/versions/{id}/entities/member_without_named_permission"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
@@ -8026,26 +8267,26 @@
     {
       "id": "CK-API-132",
       "method": "GET",
-      "path": "/v1/contents/{id}/versions/{version}/page-notices",
+      "path": "/v1/versions/{id}/page-notices",
       "selection": "partial-security-only; positive/full functionality deferred P1",
       "status": "verified",
       "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/contents/{id}/versions/{version}/page-notices/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/contents/{id}/versions/{version}/page-notices/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/contents/{id}/versions/{version}/page-notices/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/contents/{id}/versions/{version}/page-notices/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/contents/{id}/versions/{version}/page-notices/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/contents/{id}/versions/{version}/page-notices/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/contents/{id}/versions/{version}/page-notices/inherited_HEAD_credential_gate"
+        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/versions/{id}/page-notices/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/versions/{id}/page-notices/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/versions/{id}/page-notices/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/versions/{id}/page-notices/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/versions/{id}/page-notices/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/versions/{id}/page-notices/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/versions/{id}/page-notices/inherited_HEAD_credential_gate"
       ],
       "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/contents/{id}/versions/{version}/page-notices/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/contents/{id}/versions/{version}/page-notices/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/contents/{id}/versions/{version}/page-notices/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/contents/{id}/versions/{version}/page-notices/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/contents/{id}/versions/{version}/page-notices/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/contents/{id}/versions/{version}/page-notices/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/contents/{id}/versions/{version}/page-notices/inherited_HEAD_credential_gate"
+        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/versions/{id}/page-notices/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/versions/{id}/page-notices/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/versions/{id}/page-notices/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/versions/{id}/page-notices/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/versions/{id}/page-notices/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/versions/{id}/page-notices/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-132_GET_/v1/versions/{id}/page-notices/inherited_HEAD_credential_gate"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
@@ -8057,24 +8298,24 @@
     {
       "id": "CK-API-133",
       "method": "POST",
-      "path": "/v1/contents/{id}/versions/{version}/page-notices/{notice}/dismiss",
+      "path": "/v1/versions/{id}/page-notices/{notice}/dismiss",
       "selection": "partial-security-only; positive/full functionality deferred P1",
       "status": "verified",
       "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/dismiss/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/dismiss/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/dismiss/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/dismiss/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/dismiss/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/dismiss/anonymous_protected_operation"
+        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/versions/{id}/page-notices/{notice}/dismiss/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/versions/{id}/page-notices/{notice}/dismiss/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/versions/{id}/page-notices/{notice}/dismiss/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/versions/{id}/page-notices/{notice}/dismiss/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/versions/{id}/page-notices/{notice}/dismiss/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/versions/{id}/page-notices/{notice}/dismiss/anonymous_protected_operation"
       ],
       "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/dismiss/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/dismiss/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/dismiss/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/dismiss/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/dismiss/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/dismiss/anonymous_protected_operation"
+        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/versions/{id}/page-notices/{notice}/dismiss/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/versions/{id}/page-notices/{notice}/dismiss/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/versions/{id}/page-notices/{notice}/dismiss/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/versions/{id}/page-notices/{notice}/dismiss/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/versions/{id}/page-notices/{notice}/dismiss/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-133_POST_/v1/versions/{id}/page-notices/{notice}/dismiss/anonymous_protected_operation"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
@@ -8086,24 +8327,24 @@
     {
       "id": "CK-API-134",
       "method": "POST",
-      "path": "/v1/contents/{id}/versions/{version}/page-notices/{notice}/restore",
+      "path": "/v1/versions/{id}/page-notices/{notice}/restore",
       "selection": "partial-security-only; positive/full functionality deferred P1",
       "status": "verified",
       "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/restore/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/restore/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/restore/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/restore/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/restore/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/restore/anonymous_protected_operation"
+        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/versions/{id}/page-notices/{notice}/restore/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/versions/{id}/page-notices/{notice}/restore/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/versions/{id}/page-notices/{notice}/restore/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/versions/{id}/page-notices/{notice}/restore/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/versions/{id}/page-notices/{notice}/restore/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/versions/{id}/page-notices/{notice}/restore/anonymous_protected_operation"
       ],
       "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/restore/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/restore/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/restore/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/restore/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/restore/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/contents/{id}/versions/{version}/page-notices/{notice}/restore/anonymous_protected_operation"
+        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/versions/{id}/page-notices/{notice}/restore/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/versions/{id}/page-notices/{notice}/restore/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/versions/{id}/page-notices/{notice}/restore/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/versions/{id}/page-notices/{notice}/restore/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/versions/{id}/page-notices/{notice}/restore/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-134_POST_/v1/versions/{id}/page-notices/{notice}/restore/anonymous_protected_operation"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
@@ -8144,24 +8385,24 @@
     {
       "id": "CK-API-136",
       "method": "PUT",
-      "path": "/v1/contents/{id}/versions/{version}/reader",
+      "path": "/v1/versions/{id}/reader",
       "selection": "partial-security-only; positive/full functionality deferred P1",
       "status": "verified",
       "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/contents/{id}/versions/{version}/reader/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/contents/{id}/versions/{version}/reader/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/contents/{id}/versions/{version}/reader/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/contents/{id}/versions/{version}/reader/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/contents/{id}/versions/{version}/reader/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/contents/{id}/versions/{version}/reader/anonymous_protected_operation"
+        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/versions/{id}/reader/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/versions/{id}/reader/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/versions/{id}/reader/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/versions/{id}/reader/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/versions/{id}/reader/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/versions/{id}/reader/anonymous_protected_operation"
       ],
       "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/contents/{id}/versions/{version}/reader/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/contents/{id}/versions/{version}/reader/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/contents/{id}/versions/{version}/reader/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/contents/{id}/versions/{version}/reader/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/contents/{id}/versions/{version}/reader/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/contents/{id}/versions/{version}/reader/anonymous_protected_operation"
+        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/versions/{id}/reader/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/versions/{id}/reader/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/versions/{id}/reader/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/versions/{id}/reader/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/versions/{id}/reader/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-136_PUT_/v1/versions/{id}/reader/anonymous_protected_operation"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
@@ -8173,26 +8414,26 @@
     {
       "id": "CK-API-138",
       "method": "GET",
-      "path": "/v1/contents/{id}/versions/{version}/download",
+      "path": "/v1/versions/{id}/download",
       "selection": "included-critical functionality and security",
       "status": "verified",
       "cases": [
         "TestCommerceMediaGrantRevocation/CK-J05-S04_CK-J13-S07_segment_and_audience_deadlines_bound_reads_and_archives",
         "TestCommerceMediaGrantRevocation/CK-J06-S04_CK-J13-S07_revocation_and_expiry_remove_fresh_media_and_archive_access",
-        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/contents/{id}/versions/{version}/download/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/contents/{id}/versions/{version}/download/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/contents/{id}/versions/{version}/download/inherited_HEAD_credential_gate",
-        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/contents/{id}/versions/{version}/download/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/contents/{id}/versions/{version}/download/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/contents/{id}/versions/{version}/download/wrong_issuer"
+        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/versions/{id}/download/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/versions/{id}/download/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/versions/{id}/download/inherited_HEAD_credential_gate",
+        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/versions/{id}/download/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/versions/{id}/download/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/versions/{id}/download/wrong_issuer"
       ],
       "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/contents/{id}/versions/{version}/download/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/contents/{id}/versions/{version}/download/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/contents/{id}/versions/{version}/download/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/contents/{id}/versions/{version}/download/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/contents/{id}/versions/{version}/download/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/contents/{id}/versions/{version}/download/inherited_HEAD_credential_gate"
+        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/versions/{id}/download/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/versions/{id}/download/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/versions/{id}/download/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/versions/{id}/download/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/versions/{id}/download/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-138_GET_/v1/versions/{id}/download/inherited_HEAD_credential_gate"
       ],
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
       "evidence": [
@@ -8203,26 +8444,26 @@
     {
       "id": "CK-API-139",
       "method": "GET",
-      "path": "/v1/contents/{id}/versions/{version}/archive",
+      "path": "/v1/versions/{id}/archive",
       "selection": "included-critical functionality and security",
       "status": "verified",
       "cases": [
         "TestCommerceMediaGrantRevocation/CK-J05-S04_CK-J13-S07_segment_and_audience_deadlines_bound_reads_and_archives",
         "TestCommerceMediaGrantRevocation/CK-J06-S04_CK-J13-S07_revocation_and_expiry_remove_fresh_media_and_archive_access",
-        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/contents/{id}/versions/{version}/archive/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/contents/{id}/versions/{version}/archive/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/contents/{id}/versions/{version}/archive/inherited_HEAD_credential_gate",
-        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/contents/{id}/versions/{version}/archive/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/contents/{id}/versions/{version}/archive/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/contents/{id}/versions/{version}/archive/wrong_issuer"
+        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/versions/{id}/archive/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/versions/{id}/archive/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/versions/{id}/archive/inherited_HEAD_credential_gate",
+        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/versions/{id}/archive/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/versions/{id}/archive/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/versions/{id}/archive/wrong_issuer"
       ],
       "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/contents/{id}/versions/{version}/archive/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/contents/{id}/versions/{version}/archive/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/contents/{id}/versions/{version}/archive/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/contents/{id}/versions/{version}/archive/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/contents/{id}/versions/{version}/archive/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/contents/{id}/versions/{version}/archive/inherited_HEAD_credential_gate"
+        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/versions/{id}/archive/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/versions/{id}/archive/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/versions/{id}/archive/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/versions/{id}/archive/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/versions/{id}/archive/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-139_GET_/v1/versions/{id}/archive/inherited_HEAD_credential_gate"
       ],
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
       "evidence": [
@@ -10119,6 +10360,317 @@
         "Answers, culprit tags and the hide decision are validated and stored; a taken hide writes the account's filters.",
         "contentkit#300: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
       ]
+    },
+    {
+      "id": "CK-API-223",
+      "method": "GET",
+      "path": "/v1/versions/{id}/comments",
+      "selection": "partial-security-only; positive/full functionality deferred P1",
+      "status": "verified",
+      "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-223_GET_/v1/versions/{id}/comments/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-223_GET_/v1/versions/{id}/comments/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-223_GET_/v1/versions/{id}/comments/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-223_GET_/v1/versions/{id}/comments/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-223_GET_/v1/versions/{id}/comments/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-223_GET_/v1/versions/{id}/comments/inherited_HEAD_credential_gate",
+        "TestVersionAddressedByItsOwnID/CK-J43-S04_a_versions_interactions_name_it_alone"
+      ],
+      "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-223_GET_/v1/versions/{id}/comments/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-223_GET_/v1/versions/{id}/comments/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-223_GET_/v1/versions/{id}/comments/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-223_GET_/v1/versions/{id}/comments/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-223_GET_/v1/versions/{id}/comments/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-223_GET_/v1/versions/{id}/comments/inherited_HEAD_credential_gate"
+      ],
+      "security_evidence": "credential gate and app-key boundary only; written in contentkit#322, not yet executed",
+      "evidence": [
+        "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
+        "CK-J43-S04_a_versions_interactions_name_it_alone exercises it end to end."
+      ]
+    },
+    {
+      "id": "CK-API-224",
+      "method": "POST",
+      "path": "/v1/versions/{id}/comments",
+      "selection": "partial-security-only; positive/full functionality deferred P1",
+      "status": "verified",
+      "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-224_POST_/v1/versions/{id}/comments/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-224_POST_/v1/versions/{id}/comments/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-224_POST_/v1/versions/{id}/comments/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-224_POST_/v1/versions/{id}/comments/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-224_POST_/v1/versions/{id}/comments/foreign_app_key",
+        "TestVersionAddressedByItsOwnID/CK-J43-S04_a_versions_interactions_name_it_alone"
+      ],
+      "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-224_POST_/v1/versions/{id}/comments/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-224_POST_/v1/versions/{id}/comments/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-224_POST_/v1/versions/{id}/comments/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-224_POST_/v1/versions/{id}/comments/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-224_POST_/v1/versions/{id}/comments/foreign_app_key"
+      ],
+      "security_evidence": "credential gate and app-key boundary only; written in contentkit#322, not yet executed",
+      "evidence": [
+        "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
+        "CK-J43-S04_a_versions_interactions_name_it_alone exercises it end to end."
+      ]
+    },
+    {
+      "id": "CK-API-225",
+      "method": "GET",
+      "path": "/v1/versions/{id}/can-comment",
+      "selection": "included-critical functionality and security",
+      "status": "verified",
+      "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-225_GET_/v1/versions/{id}/can-comment/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-225_GET_/v1/versions/{id}/can-comment/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-225_GET_/v1/versions/{id}/can-comment/inherited_HEAD_credential_gate",
+        "TestHTTPAuthenticationMatrix/CK-API-225_GET_/v1/versions/{id}/can-comment/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-225_GET_/v1/versions/{id}/can-comment/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-225_GET_/v1/versions/{id}/can-comment/wrong_issuer",
+        "TestVersionAddressedByItsOwnID/CK-J43-S04_a_versions_interactions_name_it_alone"
+      ],
+      "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-225_GET_/v1/versions/{id}/can-comment/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-225_GET_/v1/versions/{id}/can-comment/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-225_GET_/v1/versions/{id}/can-comment/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-225_GET_/v1/versions/{id}/can-comment/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-225_GET_/v1/versions/{id}/can-comment/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-225_GET_/v1/versions/{id}/can-comment/inherited_HEAD_credential_gate"
+      ],
+      "security_evidence": "credential gate and app-key boundary only; written in contentkit#322, not yet executed",
+      "evidence": [
+        "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
+        "CK-J43-S04_a_versions_interactions_name_it_alone exercises it end to end."
+      ]
+    },
+    {
+      "id": "CK-API-226",
+      "method": "POST",
+      "path": "/v1/versions/{id}/like",
+      "selection": "partial-security-only; positive/full functionality deferred P1",
+      "status": "verified",
+      "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-226_POST_/v1/versions/{id}/like/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-226_POST_/v1/versions/{id}/like/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-226_POST_/v1/versions/{id}/like/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-226_POST_/v1/versions/{id}/like/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-226_POST_/v1/versions/{id}/like/foreign_app_key",
+        "TestVersionAddressedByItsOwnID/CK-J43-S04_a_versions_interactions_name_it_alone"
+      ],
+      "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-226_POST_/v1/versions/{id}/like/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-226_POST_/v1/versions/{id}/like/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-226_POST_/v1/versions/{id}/like/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-226_POST_/v1/versions/{id}/like/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-226_POST_/v1/versions/{id}/like/foreign_app_key"
+      ],
+      "security_evidence": "credential gate and app-key boundary only; written in contentkit#322, not yet executed",
+      "evidence": [
+        "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
+        "CK-J43-S04_a_versions_interactions_name_it_alone exercises it end to end."
+      ]
+    },
+    {
+      "id": "CK-API-227",
+      "method": "POST",
+      "path": "/v1/versions/{id}/dislike",
+      "selection": "partial-security-only; positive/full functionality deferred P1",
+      "status": "verified",
+      "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-227_POST_/v1/versions/{id}/dislike/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-227_POST_/v1/versions/{id}/dislike/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-227_POST_/v1/versions/{id}/dislike/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-227_POST_/v1/versions/{id}/dislike/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-227_POST_/v1/versions/{id}/dislike/foreign_app_key",
+        "TestVersionAddressedByItsOwnID/CK-J43-S04_a_versions_interactions_name_it_alone"
+      ],
+      "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-227_POST_/v1/versions/{id}/dislike/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-227_POST_/v1/versions/{id}/dislike/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-227_POST_/v1/versions/{id}/dislike/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-227_POST_/v1/versions/{id}/dislike/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-227_POST_/v1/versions/{id}/dislike/foreign_app_key"
+      ],
+      "security_evidence": "credential gate and app-key boundary only; written in contentkit#322, not yet executed",
+      "evidence": [
+        "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
+        "CK-J43-S04_a_versions_interactions_name_it_alone exercises it end to end."
+      ]
+    },
+    {
+      "id": "CK-API-228",
+      "method": "DELETE",
+      "path": "/v1/versions/{id}/reaction",
+      "selection": "partial-security-only; positive/full functionality deferred P1",
+      "status": "verified",
+      "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-228_DELETE_/v1/versions/{id}/reaction/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-228_DELETE_/v1/versions/{id}/reaction/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-228_DELETE_/v1/versions/{id}/reaction/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-228_DELETE_/v1/versions/{id}/reaction/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-228_DELETE_/v1/versions/{id}/reaction/foreign_app_key",
+        "TestVersionAddressedByItsOwnID/CK-J43-S04_a_versions_interactions_name_it_alone"
+      ],
+      "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-228_DELETE_/v1/versions/{id}/reaction/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-228_DELETE_/v1/versions/{id}/reaction/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-228_DELETE_/v1/versions/{id}/reaction/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-228_DELETE_/v1/versions/{id}/reaction/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-228_DELETE_/v1/versions/{id}/reaction/foreign_app_key"
+      ],
+      "security_evidence": "credential gate and app-key boundary only; written in contentkit#322, not yet executed",
+      "evidence": [
+        "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
+        "CK-J43-S04_a_versions_interactions_name_it_alone exercises it end to end."
+      ]
+    },
+    {
+      "id": "CK-API-229",
+      "method": "GET",
+      "path": "/v1/versions/{id}/reaction",
+      "selection": "partial-security-only; positive/full functionality deferred P1",
+      "status": "verified",
+      "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-229_GET_/v1/versions/{id}/reaction/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-229_GET_/v1/versions/{id}/reaction/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-229_GET_/v1/versions/{id}/reaction/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-229_GET_/v1/versions/{id}/reaction/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-229_GET_/v1/versions/{id}/reaction/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-229_GET_/v1/versions/{id}/reaction/inherited_HEAD_credential_gate",
+        "TestVersionAddressedByItsOwnID/CK-J43-S04_a_versions_interactions_name_it_alone"
+      ],
+      "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-229_GET_/v1/versions/{id}/reaction/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-229_GET_/v1/versions/{id}/reaction/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-229_GET_/v1/versions/{id}/reaction/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-229_GET_/v1/versions/{id}/reaction/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-229_GET_/v1/versions/{id}/reaction/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-229_GET_/v1/versions/{id}/reaction/inherited_HEAD_credential_gate"
+      ],
+      "security_evidence": "credential gate and app-key boundary only; written in contentkit#322, not yet executed",
+      "evidence": [
+        "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
+        "CK-J43-S04_a_versions_interactions_name_it_alone exercises it end to end."
+      ]
+    },
+    {
+      "id": "CK-API-230",
+      "method": "POST",
+      "path": "/v1/versions/{id}/favorite",
+      "selection": "partial-security-only; positive/full functionality deferred P1",
+      "status": "verified",
+      "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-230_POST_/v1/versions/{id}/favorite/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-230_POST_/v1/versions/{id}/favorite/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-230_POST_/v1/versions/{id}/favorite/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-230_POST_/v1/versions/{id}/favorite/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-230_POST_/v1/versions/{id}/favorite/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-230_POST_/v1/versions/{id}/favorite/anonymous_protected_operation",
+        "TestVersionAddressedByItsOwnID/CK-J43-S04_a_versions_interactions_name_it_alone"
+      ],
+      "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-230_POST_/v1/versions/{id}/favorite/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-230_POST_/v1/versions/{id}/favorite/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-230_POST_/v1/versions/{id}/favorite/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-230_POST_/v1/versions/{id}/favorite/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-230_POST_/v1/versions/{id}/favorite/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-230_POST_/v1/versions/{id}/favorite/anonymous_protected_operation"
+      ],
+      "security_evidence": "credential gate and app-key boundary only; written in contentkit#322, not yet executed",
+      "evidence": [
+        "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
+        "CK-J43-S04_a_versions_interactions_name_it_alone exercises it end to end."
+      ]
+    },
+    {
+      "id": "CK-API-231",
+      "method": "DELETE",
+      "path": "/v1/versions/{id}/favorite",
+      "selection": "partial-security-only; positive/full functionality deferred P1",
+      "status": "verified",
+      "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-231_DELETE_/v1/versions/{id}/favorite/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-231_DELETE_/v1/versions/{id}/favorite/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-231_DELETE_/v1/versions/{id}/favorite/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-231_DELETE_/v1/versions/{id}/favorite/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-231_DELETE_/v1/versions/{id}/favorite/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-231_DELETE_/v1/versions/{id}/favorite/anonymous_protected_operation",
+        "TestVersionAddressedByItsOwnID/CK-J43-S04_a_versions_interactions_name_it_alone"
+      ],
+      "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-231_DELETE_/v1/versions/{id}/favorite/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-231_DELETE_/v1/versions/{id}/favorite/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-231_DELETE_/v1/versions/{id}/favorite/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-231_DELETE_/v1/versions/{id}/favorite/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-231_DELETE_/v1/versions/{id}/favorite/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-231_DELETE_/v1/versions/{id}/favorite/anonymous_protected_operation"
+      ],
+      "security_evidence": "credential gate and app-key boundary only; written in contentkit#322, not yet executed",
+      "evidence": [
+        "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
+        "CK-J43-S04_a_versions_interactions_name_it_alone exercises it end to end."
+      ]
+    },
+    {
+      "id": "CK-API-232",
+      "method": "GET",
+      "path": "/v1/versions/{id}/favorite",
+      "selection": "partial-security-only; positive/full functionality deferred P1",
+      "status": "verified",
+      "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-232_GET_/v1/versions/{id}/favorite/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-232_GET_/v1/versions/{id}/favorite/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-232_GET_/v1/versions/{id}/favorite/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-232_GET_/v1/versions/{id}/favorite/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-232_GET_/v1/versions/{id}/favorite/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-232_GET_/v1/versions/{id}/favorite/inherited_HEAD_credential_gate",
+        "TestVersionAddressedByItsOwnID/CK-J43-S04_a_versions_interactions_name_it_alone"
+      ],
+      "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-232_GET_/v1/versions/{id}/favorite/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-232_GET_/v1/versions/{id}/favorite/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-232_GET_/v1/versions/{id}/favorite/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-232_GET_/v1/versions/{id}/favorite/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-232_GET_/v1/versions/{id}/favorite/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-232_GET_/v1/versions/{id}/favorite/inherited_HEAD_credential_gate"
+      ],
+      "security_evidence": "credential gate and app-key boundary only; written in contentkit#322, not yet executed",
+      "evidence": [
+        "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
+        "CK-J43-S04_a_versions_interactions_name_it_alone exercises it end to end."
+      ]
+    },
+    {
+      "id": "CK-API-233",
+      "method": "GET",
+      "path": "/v1/versions/{id}/reader",
+      "selection": "partial-security-only; positive/full functionality deferred P1",
+      "status": "verified",
+      "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-233_GET_/v1/versions/{id}/reader/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-233_GET_/v1/versions/{id}/reader/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-233_GET_/v1/versions/{id}/reader/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-233_GET_/v1/versions/{id}/reader/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-233_GET_/v1/versions/{id}/reader/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-233_GET_/v1/versions/{id}/reader/inherited_HEAD_credential_gate",
+        "TestVersionAddressedByItsOwnID/CK-J43-S05_a_versions_reader_plan_by_its_id"
+      ],
+      "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-233_GET_/v1/versions/{id}/reader/malformed_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-233_GET_/v1/versions/{id}/reader/revoked_session",
+        "TestHTTPAuthenticationMatrix/CK-API-233_GET_/v1/versions/{id}/reader/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-233_GET_/v1/versions/{id}/reader/wrong_issuer",
+        "TestHTTPAuthenticationMatrix/CK-API-233_GET_/v1/versions/{id}/reader/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-233_GET_/v1/versions/{id}/reader/inherited_HEAD_credential_gate"
+      ],
+      "security_evidence": "credential gate and app-key boundary only; written in contentkit#322, not yet executed",
+      "evidence": [
+        "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
+        "CK-J43-S05_a_versions_reader_plan_by_its_id exercises it end to end."
+      ]
     }
   ],
   "binding_contracts": [
@@ -10466,8 +11018,8 @@
       ]
     },
     {
-      "id": "go:Client.DeleteContentVersion",
-      "name": "Client.DeleteContentVersion",
+      "id": "go:Client.DeleteVersion",
+      "name": "Client.DeleteVersion",
       "status": "verified",
       "cases": [
         "TestVersionDeletionDerivesParent/CK-J08-S01_deleting_one_version_preserves_siblings_and_parent",
@@ -10642,7 +11194,13 @@
       "status": "verified",
       "cases": [
         "TestAccountAnonymizationRecoveryAcrossStores/CK-J24-S01_CK-J24-S02_soft_delete_and_restore_preserve_signal_and_avatar",
-        "TestAccountAnonymizationRecoveryAcrossStores/CK-J23-S06_app_deletion_replay_preserves_shared_inbox_and_sibling_data"
+        "TestAccountAnonymizationRecoveryAcrossStores/CK-J23-S06_app_deletion_replay_preserves_shared_inbox_and_sibling_data",
+        "TestConfiguredStandaloneParity/CK-J01-S06_configured_media_and_ClickHouse_work_through_standalone",
+        "TestUploadAcceptanceAndRetry/CK-J09-S03_foreign_owner_and_version_cannot_adopt_staged_bytes",
+        "TestUploadAcceptanceAndRetry/CK-J09-S04_invalid_type_path_size_and_checksum_leave_no_adopted_files",
+        "TestUploadAcceptanceAndRetry/CK-J09-S05_file_count_rejection_is_atomic",
+        "TestUploadAcceptanceAndRetry/CK-J11-S01_lost_commit_response_replays_exact_batch",
+        "TestUploadAcceptanceAndRetry/CK-J11-S02_changed_batch_reusing_operation_id_conflicts"
       ],
       "evidence": [
         "Non-versioned shared-avatar read returns an actual image URL; real HTTP visibility and account deletion controls witness the data.",
@@ -10652,34 +11210,6 @@
     {
       "id": "go:Client.GetMediaHls",
       "name": "Client.GetMediaHls",
-      "status": "verified",
-      "cases": [
-        "TestMediaHLSAuthorization/CK-J13-S07_HLS_children_and_segment_capabilities_remain_content_scoped"
-      ],
-      "evidence": [
-        "Actual selected public binding asserted by signed child media282aa358; see its frozen receipt and source assertions."
-      ]
-    },
-    {
-      "id": "go:Client.GetMediaVersion",
-      "name": "Client.GetMediaVersion",
-      "status": "verified",
-      "cases": [
-        "TestConfiguredStandaloneParity/CK-J01-S06_configured_media_and_ClickHouse_work_through_standalone",
-        "TestUploadAcceptanceAndRetry/CK-J09-S03_foreign_owner_and_version_cannot_adopt_staged_bytes",
-        "TestUploadAcceptanceAndRetry/CK-J09-S04_invalid_type_path_size_and_checksum_leave_no_adopted_files",
-        "TestUploadAcceptanceAndRetry/CK-J09-S05_file_count_rejection_is_atomic",
-        "TestUploadAcceptanceAndRetry/CK-J11-S01_lost_commit_response_replays_exact_batch",
-        "TestUploadAcceptanceAndRetry/CK-J11-S02_changed_batch_reusing_operation_id_conflicts"
-      ],
-      "evidence": [
-        "Actual reader path and48x32 image bytes, permitted editor metadata, foreign app key refusal, and status/invalid upload capability boundaries.",
-        "Independently reviewed executable contract mapping; prior matching real-service race receipts are retained with the test rebuild. The strict gate must execute every exact case again on the combined media source before release qualification."
-      ]
-    },
-    {
-      "id": "go:Client.GetMediaVersionHls",
-      "name": "Client.GetMediaVersionHls",
       "status": "verified",
       "cases": [
         "TestMediaHLSAuthorization/CK-J13-S07_HLS_children_and_segment_capabilities_remain_content_scoped"
@@ -10770,8 +11300,8 @@
       ]
     },
     {
-      "id": "go:Client.GetContentVersionDownload",
-      "name": "Client.GetContentVersionDownload",
+      "id": "go:Client.GetVersionDownload",
+      "name": "Client.GetVersionDownload",
       "status": "verified",
       "cases": [
         "TestCommerceMediaGrantRevocation/CK-J05-S04_CK-J13-S07_segment_and_audience_deadlines_bound_reads_and_archives",
@@ -10783,8 +11313,8 @@
       ]
     },
     {
-      "id": "go:Client.GetContentVersionArchive",
-      "name": "Client.GetContentVersionArchive",
+      "id": "go:Client.GetVersionArchive",
+      "name": "Client.GetVersionArchive",
       "status": "verified",
       "cases": [
         "TestCommerceMediaGrantRevocation/CK-J05-S04_CK-J13-S07_segment_and_audience_deadlines_bound_reads_and_archives",
@@ -13649,6 +14179,54 @@
       "issue": "contentkit#300",
       "case": "TestEntityPopularity",
       "reason": "Stored rankings, prepared daily popularity and host-declared buckets are deleted: popularity is computed from content_daily and cached; replaced by TestPopularity (CK-J07-S50 to S61)."
+    },
+    {
+      "issue": "contentkit#322",
+      "reason": "A version is addressed by its own id: GET /v1/versions/{id} reads it, and a content kind's media item is the version's, read at /v1/media/{kind}/{id} (GetMedia, GetMediaHls), so the nested version read and the media version routes are removed.",
+      "operations": [
+        {
+          "id": "CK-API-071",
+          "method": "GET",
+          "path": "/v1/contents/{id}/versions/{vid}",
+          "auth": "public",
+          "permission": "",
+          "day1_status": "partial-security-only; positive/full functionality deferred P1"
+        },
+        {
+          "id": "CK-API-100",
+          "method": "GET",
+          "path": "/v1/media/{kind}/{id}/versions/{version}",
+          "auth": "public",
+          "permission": "",
+          "day1_status": "included-critical functionality and security"
+        },
+        {
+          "id": "CK-API-101",
+          "method": "GET",
+          "path": "/v1/media/{kind}/{id}/versions/{version}/hls/{path}",
+          "auth": "public",
+          "permission": "",
+          "day1_status": "included-critical functionality and security"
+        }
+      ],
+      "bindings": [
+        {
+          "id": "go:Client.GetMediaVersion",
+          "language": "go",
+          "surface": "Go generated Client route",
+          "name": "Client.GetMediaVersion",
+          "source": "client_gen.go",
+          "selection": "included-critical"
+        },
+        {
+          "id": "go:Client.GetMediaVersionHls",
+          "language": "go",
+          "surface": "Go generated Client route",
+          "name": "Client.GetMediaVersionHls",
+          "source": "client_gen.go",
+          "selection": "included-critical"
+        }
+      ]
     }
   ]
 }

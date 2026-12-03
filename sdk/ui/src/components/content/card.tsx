@@ -1,4 +1,4 @@
-import { entityDisplayName } from "../../client/entity-fields.js";
+import { useEntityName } from "../../react/context.js";
 import { FavouriteIcon, LockIcon, SparklesIcon, ThumbsUpIcon, Tick02Icon, Video01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ReleaseNotice } from "./release-notice.js";
@@ -11,9 +11,7 @@ import { ratio } from "../../client/aspect.js";
 import { useLanguageName, useMessages } from "../../i18n/context.js";
 import type { Translator } from "../../i18n/messages.js";
 import { ContentKitContext } from "../../react/context.js";
-import { useEntity } from "../../react/entities.js";
 import { usePresets } from "../../react/public.js";
-import { useNearViewport } from "../../react/viewport.js";
 import { Badge } from "#ckui/ui/badge";
 import { HoverPreview } from "../hover-preview.js";
 import { RenditionImg } from "../rendition-img.js";
@@ -52,7 +50,7 @@ export interface ContentCardProps {
   entityLayout?: "inline" | "rows";
   /** Metadata fields to show; omitted fields keep their defaults. */
   metadata?: CardMetadata;
-  /** Use a single metadata line and try series artwork when the video cover is unavailable. */
+  /** A single metadata line and text entities; an unavailable cover falls back to the card's `fallback_cover`. */
   compactVideo?: boolean;
   /** Show like and favorite totals. Default true. */
   showCounts?: boolean;
@@ -70,8 +68,8 @@ export interface ContentCardProps {
   cardTitle?: (card: Card) => string;
   /** Mark updated, completed and (for staff) deleted cards over the cover. Default true; false when the host draws cardStatus itself. */
   status?: boolean;
-  /** Show the cover lock label. False lets host badges replace it; accessible lock text remains. */
-  showLockBadge?: boolean;
+  /** Show the cover lock label, for every card or per card. False lets host badges replace it; accessible lock text remains. */
+  showLockBadge?: boolean | ((card: Card) => boolean);
   /** Dim the cover of what the reader disliked. Default true. */
   dimDisliked?: boolean;
   /** Below the meta line: the host's own. */
@@ -219,6 +217,7 @@ function useChipFit(list: HTMLUListElement | null, total: number, chipsKey: stri
 /** One content in a listing: cover (a video the reader opens previews over it on hover), title, version, groups, counts, the reader's progress and why it is locked; what its kind's locked view hides is absent. */
 export function ContentCard({ card, client, href, onOpen, shape = "portrait", aspectRatio, titlePosition = "below", loadMedia = true, entityKinds, chips = 3, chipOverflow = false, chipFit = false, filterEntity, entityStyle = "chips", entityLayout = "inline", metadata, compactVideo = false, showCounts = true, tiers, labels, showChannel = true, channelHref, decorate, cardTitle, showLockBadge = true, status = true, dimDisliked = true, children, className }: ContentCardProps) {
   const m = useMessages();
+  const entityDisplayName = useEntityName();
   const { presets } = usePresets({ client });
   const coverAspect = aspectRatio ?? ratio(presets.find((p) => p.kind === card.kind && p.name === "cover")?.aspect);
   const { t } = m;
@@ -227,8 +226,7 @@ export function ContentCard({ card, client, href, onOpen, shape = "portrait", as
   const open = useCallback(() => onOpen?.(card), [onOpen, card]);
   const onClick = useLink(url, open);
   const lock = lockLabel(m, card.access, tiers, labels);
-  const premiumVideo = card.kind === "video" && card.access.level === "tier" && card.access.tiers?.includes("premium");
-  const showCoverLock = showLockBadge && !(premiumVideo && loadMedia && decorate);
+  const showCoverLock = typeof showLockBadge === "function" ? showLockBadge(card) : showLockBadge;
   const st = cardStatus(card);
   const dim = dimDisliked && st.disliked;
   const v = card.version;
@@ -328,11 +326,11 @@ export function ContentCard({ card, client, href, onOpen, shape = "portrait", as
               loading="lazy"
               className="size-full transition-transform group-hover/card:scale-[1.02]"
               fallback={compactVideo
-                ? <VideoCoverFallback card={card} client={client} />
+                ? <VideoCoverFallback card={card} />
                 : <span className="grid size-full place-items-center text-2xl font-semibold text-muted-foreground">{title.charAt(0).toUpperCase()}</span>}
             /> : <span className="block size-full bg-muted" aria-hidden />}
           </div>
-          {loadMedia && v.hls && <HoverPreview item={{ kind: card.kind, id: card.id, version: v.id }} dir={v.hls} duration={v.duration_ms ? v.duration_ms / 1000 : undefined} target={article} />}
+          {loadMedia && v.hls && <HoverPreview item={{ kind: card.kind, id: v.id }} dir={v.hls} duration={v.duration_ms ? v.duration_ms / 1000 : undefined} target={article} />}
           {showCoverLock && lock && (
             <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-md bg-background/85 px-1.5 py-0.5 text-xs font-medium text-foreground shadow-sm" data-ckui="card-lock">
               <HugeiconsIcon icon={LockIcon} strokeWidth={2} className="size-3.5" aria-hidden />
@@ -384,27 +382,18 @@ export function ContentCard({ card, client, href, onOpen, shape = "portrait", as
   );
 }
 
-/**
- * A video without a cover shows the series cover its card carries. Only a
- * cover that failed to load reads its series, once it nears the viewport
- * (a failed lazy thumbnail has already reached it).
- */
-function VideoCoverFallback({ card, client }: { card: Card; client?: ContentKitClient }) {
-  const carried = card.fallback_cover?.length ? card.fallback_cover : undefined;
-  const entityId = carried || !card.cover?.length ? undefined : card.entities.series?.[0]?.id ?? card.entities.season?.[0]?.id;
-  const [ref, near] = useNearViewport({ eager: true });
-  const { entity } = useEntity(near ? entityId : undefined, { client });
-  const series = entity?.kind === "series" ? entity : entity?.parent?.kind === "series" ? entity.parent : undefined;
+/** A video whose cover is unavailable shows the cover the server carries for it (`fallback_cover`), else a placeholder. */
+function VideoCoverFallback({ card }: { card: Card }) {
   return (
-    <span ref={entityId ? ref : undefined} className="absolute inset-0 block">
+    <span className="absolute inset-0 block">
       <RenditionImg
-        outputs={carried ?? series?.cover?.renditions}
+        outputs={card.fallback_cover?.length ? card.fallback_cover : undefined}
         alt=""
         fit="cover"
         loading="lazy"
         skeleton
         className="size-full"
-        data-ckui="card-series-cover"
+        data-ckui="card-fallback-cover"
         fallback={<span className="grid size-full place-items-center text-muted-foreground/70" data-ckui="card-cover-placeholder" aria-hidden>
           <HugeiconsIcon icon={Video01Icon} strokeWidth={1.5} className="size-8" />
         </span>}

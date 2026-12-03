@@ -420,8 +420,8 @@ type Result struct {
 	Written map[string]int `json:"written"`
 	// Skipped counts records an engine without the capability leaves out.
 	Skipped map[string]int `json:"skipped,omitempty"`
-	// Merged counts records of entities merged into another: accepted, not
-	// written; references to them resolve to the survivor.
+	// Merged counts records and deletes of entities merged into another:
+	// accepted, not written; references to them resolve to the survivor.
 	Merged map[string]int  `json:"merged,omitempty"`
 	Failed []RecordFailure `json:"failed"`
 	// Unmapped lists the deletes whose external id this source never

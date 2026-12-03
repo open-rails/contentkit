@@ -128,19 +128,15 @@ func (c *PGCache) Record(ctx context.Context, item Item, m *Manifest, etag strin
 	// Most writes find the row current (an unchanged edit, a retry): no
 	// transaction and no lock then.
 	var rev int64
-	err = c.pool.QueryRow(ctx, `SELECT rev FROM `+c.table+` WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3 AND content_version_id=$4`,
-		ref.TenantID, ref.ContentKind, ref.ContentID, ref.Version()).Scan(&rev)
+	err = c.pool.QueryRow(ctx, `SELECT rev FROM `+c.table+` WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3`,
+		ref.TenantID, ref.ContentKind, ref.ContentID).Scan(&rev)
 	if err == nil && rev >= m.Rev {
 		return nil
 	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
-	fact := media.ProcessingEvent{Kind: ref.ContentKind, ContentID: ref.ContentID, VersionID: ref.Version(), State: status.State,
+	fact := media.ProcessingEvent{Kind: ref.ContentKind, ContentID: ref.ContentID, State: status.State,
 		Uploads: status.Uploads, Archives: status.Archives, Presets: status.Presets, FailureCount: status.FailureCount}
-	statusJSON, err := json.Marshal(fact)
-	if err != nil {
-		return err
-	}
 	var advanced bool
 	err = pgx.BeginFunc(ctx, c.pool, func(tx pgx.Tx) error {
 		if c.o.Lock != nil && !defaults {
@@ -149,17 +145,39 @@ func (c *PGCache) Record(ctx context.Context, item Item, m *Manifest, etag strin
 			}
 		}
 		var prev []byte
-		err := tx.QueryRow(ctx, `SELECT status FROM `+c.table+` WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3 AND content_version_id=$4 FOR UPDATE`,
-			ref.TenantID, ref.ContentKind, ref.ContentID, ref.Version()).Scan(&prev)
+		err := tx.QueryRow(ctx, `SELECT status FROM `+c.table+` WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3 FOR UPDATE`,
+			ref.TenantID, ref.ContentKind, ref.ContentID).Scan(&prev)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		fact := fact
+		if k.Versions && !defaults {
+			parent, err := c.versionParent(ctx, tx, ref)
+			if err != nil {
+				return err
+			}
+			if parent == "" && prev != nil {
+				// A purged version keeps the parent its row recorded.
+				var recorded struct {
+					ContentID string `json:"content_id"`
+				}
+				if err := json.Unmarshal(prev, &recorded); err != nil {
+					return err
+				}
+				parent = recorded.ContentID
+			}
+			fact.ContentID, fact.VersionID = parent, ref.ContentID
+		}
+		statusJSON, err := json.Marshal(fact)
+		if err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `INSERT INTO `+c.table+` AS t
-(tenant_id,content_kind,content_id,content_version_id,rev,etag,state,status,images,deleted,updated_at)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now())
-ON CONFLICT(tenant_id,content_kind,content_id,content_version_id) DO UPDATE
+(tenant_id,content_kind,content_id,rev,etag,state,status,images,deleted,updated_at)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,now())
+ON CONFLICT(tenant_id,content_kind,content_id) DO UPDATE
 SET rev=EXCLUDED.rev,etag=EXCLUDED.etag,state=EXCLUDED.state,status=EXCLUDED.status,images=EXCLUDED.images,deleted=EXCLUDED.deleted,updated_at=now()
-WHERE t.rev < EXCLUDED.rev`, ref.TenantID, ref.ContentKind, ref.ContentID, ref.Version(), m.Rev, etag, status.State, statusJSON, images, m.Deleted != nil)
+WHERE t.rev < EXCLUDED.rev`, ref.TenantID, ref.ContentKind, ref.ContentID, m.Rev, etag, status.State, statusJSON, images, m.Deleted != nil)
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
@@ -219,13 +237,28 @@ func (c *PGCache) appendProcessing(ctx context.Context, tx pgx.Tx, ref contentre
 		Subject: eventlog.Subject{Type: ref.ContentKind, ID: ref.ContentID}, Data: payload})
 }
 
+// versionParent is the content of the version ref names, read from the
+// catalog; "" once the catalog no longer has it.
+func (c *PGCache) versionParent(ctx context.Context, tx pgx.Tx, ref contentref.ContentRef) (string, error) {
+	catalog, err := processingEventScope(ctx, tx, c.schema, ref.TenantID)
+	if err != nil {
+		return "", err
+	}
+	var parent string
+	err = tx.QueryRow(ctx, `SELECT content_id FROM `+pgx.Identifier{c.schema, "content_versions"}.Sanitize()+` WHERE tenant_id=$1 AND id=$2`, catalog, ref.ContentID).Scan(&parent)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return parent, err
+}
+
 func processingEventScope(ctx context.Context, tx pgx.Tx, schema, namespace string) (string, error) {
 	scope, scoped := layout.ScopeFromPartition(namespace)
 	if !scoped || scope.AppID == "" {
 		return namespace, nil
 	}
 	var catalog string
-	err := tx.QueryRow(ctx, `SELECT catalog_key FROM `+pgx.Identifier{schema, "content_app_bindings"}.Sanitize()+` WHERE tenant_id=$1::uuid AND app_id=$2::uuid`, scope.TenantID, scope.AppID).Scan(&catalog)
+	err := tx.QueryRow(ctx, `SELECT app_id::text FROM `+pgx.Identifier{schema, "content_app_bindings"}.Sanitize()+` WHERE tenant_id=$1::uuid AND app_id=$2::uuid`, scope.TenantID, scope.AppID).Scan(&catalog)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", fmt.Errorf("media: processing event has no catalog binding for %s", namespace)
 	}
@@ -241,23 +274,23 @@ func (c *PGCache) read(ctx context.Context, refs []contentref.ContentRef) (map[c
 		groups[q] = append(groups[q], ref)
 	}
 	for q, refs := range groups {
-		cols := make([][]string, 4)
+		cols := make([][]string, 3)
 		for _, ref := range refs {
-			for i, v := range []string{ref.TenantID, ref.ContentKind, ref.ContentID, ref.Version()} {
+			for i, v := range []string{ref.TenantID, ref.ContentKind, ref.ContentID} {
 				cols[i] = append(cols[i], v)
 			}
 		}
-		rows, err := q.pool.Query(ctx, `SELECT t.tenant_id,t.content_kind,t.content_id,t.content_version_id,t.rev,t.etag,t.state,t.deleted,t.images
-FROM unnest($1::text[],$2::text[],$3::text[],$4::text[]) AS k(tenant_id,content_kind,content_id,content_version_id)
-JOIN `+q.table+` t USING (tenant_id,content_kind,content_id,content_version_id)`, cols[0], cols[1], cols[2], cols[3])
+		rows, err := q.pool.Query(ctx, `SELECT t.tenant_id,t.content_kind,t.content_id,t.rev,t.etag,t.state,t.deleted,t.images
+FROM unnest($1::text[],$2::text[],$3::text[]) AS k(tenant_id,content_kind,content_id)
+JOIN `+q.table+` t USING (tenant_id,content_kind,content_id)`, cols[0], cols[1], cols[2])
 		if err != nil {
 			return nil, err
 		}
 		for rows.Next() {
-			var tenant, kind, id, version string
+			var tenant, kind, id string
 			var row cacheRow
 			var images []byte
-			if err := rows.Scan(&tenant, &kind, &id, &version, &row.Rev, &row.ETag, &row.State, &row.Deleted, &images); err != nil {
+			if err := rows.Scan(&tenant, &kind, &id, &row.Rev, &row.ETag, &row.State, &row.Deleted, &images); err != nil {
 				rows.Close()
 				return nil, err
 			}
@@ -265,7 +298,7 @@ JOIN `+q.table+` t USING (tenant_id,content_kind,content_id,content_version_id)`
 				rows.Close()
 				return nil, err
 			}
-			out[contentref.New(tenant, kind, id).WithVersion(version).Key()] = row
+			out[contentref.New(tenant, kind, id).Key()] = row
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
@@ -284,8 +317,8 @@ func (c *PGCache) ETag(ctx context.Context, item Item) (string, error) {
 	}
 	q := c.forTenant(ref.TenantID)
 	var etag string
-	err := q.pool.QueryRow(ctx, `SELECT etag FROM `+q.table+` WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3 AND content_version_id=$4`,
-		ref.TenantID, ref.ContentKind, ref.ContentID, ref.Version()).Scan(&etag)
+	err := q.pool.QueryRow(ctx, `SELECT etag FROM `+q.table+` WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3`,
+		ref.TenantID, ref.ContentKind, ref.ContentID).Scan(&etag)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -295,8 +328,8 @@ func (c *PGCache) ETag(ctx context.Context, item Item) (string, error) {
 // Forget drops ref's cached row: its item is gone from the catalog.
 func (c *PGCache) ForgetTx(ctx context.Context, tx pgx.Tx, ref contentref.ContentRef) error {
 	q := c.forTenant(ref.TenantID)
-	_, err := tx.Exec(ctx, `DELETE FROM `+q.table+` WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3 AND content_version_id=$4`,
-		ref.TenantID, ref.ContentKind, ref.ContentID, ref.Version())
+	_, err := tx.Exec(ctx, `DELETE FROM `+q.table+` WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3`,
+		ref.TenantID, ref.ContentKind, ref.ContentID)
 	return err
 }
 

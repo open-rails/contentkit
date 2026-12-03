@@ -49,11 +49,11 @@ func TestOriginalZIPCannotBypassChapterRelease(t *testing.T) {
 		must(t, err)
 	}
 	must(t, archive.Close())
-	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{
+	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{
 		{Path: "import/original.zip", Type: "application/zip", Body: bytes.NewReader(uploaded.Bytes())},
 		{Path: "archive.zip", Type: "application/zip", Body: bytes.NewReader(uploaded.Bytes())}})
 	must(t, err)
-	prepared := awaitMediaReady(t, admin, ref)
+	prepared := awaitMediaReady(t, admin, ref.Media())
 	var paths []string
 	for _, file := range prepared.Files {
 		if file.Upload && strings.HasPrefix(file.Path, "pages/") {
@@ -64,7 +64,7 @@ func TestOriginalZIPCannotBypassChapterRelease(t *testing.T) {
 		t.Fatalf("real ZIP did not produce two page originals: %v", paths)
 	}
 	future := w.clock.now().Add(time.Hour)
-	_, err = admin.PutContentVersionSegments(t.Context(), ref.ID, ref.Version, catalog.SegmentsInput{Segments: []catalog.SegmentInput{{Title: "Released", StartPage: paths[0]}, {Title: "Future", StartPage: paths[1], ReleaseAt: &future}}})
+	_, err = admin.PutVersionSegments(t.Context(), ref.Version, catalog.SegmentsInput{Segments: []catalog.SegmentInput{{Title: "Released", StartPage: paths[0]}, {Title: "Future", StartPage: paths[1], ReleaseAt: &future}}})
 	must(t, err)
 	_, err = admin.PostContentPublish(t.Context(), ref.ID, catalog.PublishInput{})
 	must(t, err)
@@ -72,7 +72,7 @@ func TestOriginalZIPCannotBypassChapterRelease(t *testing.T) {
 	reader := a.client("")
 	var grant versions.FileDownload
 	waitForWithin(t, 45*time.Second, func() bool {
-		reply, err := reader.GetContentVersionDownload(t.Context(), ref.ID, ref.Version)
+		reply, err := reader.GetVersionDownload(t.Context(), ref.Version)
 		must(t, err)
 		if reply.Status == 202 {
 			return false
@@ -80,7 +80,7 @@ func TestOriginalZIPCannotBypassChapterRelease(t *testing.T) {
 		must(t, reply.Decode(&grant))
 		return grant.URL != ""
 	})
-	base, err := url.Parse(a.server.URL + "/content/v1/contents/" + ref.ID + "/versions/" + ref.Version + "/download")
+	base, err := url.Parse(a.server.URL + "/content/v1/versions/" + ref.Version + "/download")
 	must(t, err)
 	relative, err := url.Parse(grant.URL)
 	must(t, err)

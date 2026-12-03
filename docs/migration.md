@@ -1,6 +1,6 @@
 # Database initialization
 
-From 0.141.0 each migration set is one baseline, and later schema changes are numbered migrations after it:
+From 0.147.0 each migration set is one baseline, and later schema changes are numbered migrations after it:
 
 | Store | Embedded filesystem | File | Contents |
 |---|---|---|---|
@@ -11,9 +11,9 @@ From 0.141.0 each migration set is one baseline, and later schema changes are nu
 
 Released migrations are immutable: a schema change is a new migration, and CI refuses a change to any migration the latest release shipped (`scripts/check-released-migrations.sh`). A version id is NULL for the work itself in PostgreSQL and `''` in ClickHouse, whose sorting keys hold it.
 
-A database built before 0.141.0, or whose ledger records a migration this release does not ship byte for byte, is never converted: `MigratePostgres` and a `SkipMigrations` start refuse it, naming the schema and the rebuild. That refusal is not `ErrMigrationsRequired`, since migrating cannot fix it.
+A database built before 0.147.0, or whose ledger records a migration this release does not ship byte for byte, is never converted: `MigratePostgres` and a `SkipMigrations` start refuse it, naming the schema and the rebuild. That refusal is not `ErrMigrationsRequired`, since migrating cannot fix it.
 
-## Rebuilding a database from before 0.141.0
+## Rebuilding a database from before 0.147.0
 
 Every ContentKit database an earlier release built is rebuilt. Stop the host and its media workers, then drop ContentKit's PostgreSQL schemas (the catalog, its River schema `<catalog>_river`, the account schema, which the tenant's apps share, and each media worker schema, the tenant's account-media `ck_account_<tenant>` included) and their migration records:
 
@@ -25,6 +25,10 @@ WHERE app IN ('contentkit', 'contentkit-accounts', 'contentkit-media-worker')
 ```
 
 Drop the ClickHouse database too, with its records (`app = 'contentkit_signal' AND database = 'clickhouse' AND schema = '<signal database>'`). Then run the host's migration command (`MigratePostgres`, then `MigrateClickHouse`), start media on a new bucket ([media model](#media-model)) and import the content again.
+
+## A version is addressed by its own id
+
+A version's entitlement key is `<tenant>:content:<version id>` (`access.VersionKey(tenant, version)`); the form `<tenant>:content:<content id>/<version id>` opens nothing, and neither does a content's id in that keyspace, so re-key each OpenRails product's `entitlements` before the release serves readers. Its routes are `/v1/versions/{id}/…` (edit, delete, segments, entities, images, reader plan and metadata, page notices, download, archive), and a version's comments, reactions and favorites are the same family; the content routes take no `version` query. Media refs, copy sources, `Client.IngestMedia` and `/v1/media/{kind}/{id}` name a content kind's item by the version's id alone, and `DownloadPolicy.Mark` takes the version id. A version id equal to a content's id is refused (import and create), since a key names one id. The database is rebuilt and the content and media re-imported ([rebuilding](#rebuilding-a-database-from-before-01470)); nothing queued before is drained or carried over.
 
 ## Content model configuration
 
@@ -39,15 +43,9 @@ public `GET /kinds` discovery response or any HTTP query parameters.
 The publication job is `contentkit_publication` in the queue
 `contentkit_publication_<catalog hash>`, formerly `contentkit_version_release`
 in `contentkit_versions_<catalog hash>`. The stock media worker inserts these
-jobs, so deploy it from the same release as the host. A database from the
-earlier migration history is recreated and re-imported; the import schedules
-every publication again, and old jobs name requests that no longer exist. If the
-host's River schema is kept, delete them after the old workers stop:
-
-```sql
-DELETE FROM <river_schema>.river_job
-WHERE kind = 'contentkit_version_release' AND finalized_at IS NULL;
-```
+jobs, so deploy it from the same release as the host. The rebuild drops the
+host's River schema with the catalog, and the import schedules every
+publication again.
 
 ## Event retention
 
@@ -87,7 +85,7 @@ versions and editorial authority.
 ## Authored content belongs to versions
 
 Write initial text through `ContentInput.versions[].text` and update an edition
-through `PATCH /contents/{id}/versions/{vid}`. The former parent-text routes and
+through `PATCH /versions/{id}`. The former parent-text routes and
 version-fork endpoint are removed. Hidden-version post kinds still create one
 version; callers may supply that initial version explicitly. Additional versions
 start empty. The content reader's title/body/image fields are read-only projections

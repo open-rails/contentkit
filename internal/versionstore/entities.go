@@ -153,8 +153,8 @@ func (s *Service) Covers(ctx context.Context, covers []versions.CoverOf) ([][]me
 		}
 		rows, err := s.o.Pool.Query(ctx, `SELECT t.n, f.kind, f.version_id, coalesce(v.cover->>'image', '')
 FROM unnest($2::text[], $3::text[], $4::text[]) WITH ORDINALITY AS t(content, version, language, n)
-CROSS JOIN LATERAL (SELECT f.kind, f.version_id FROM `+s.t.facets+` f WHERE f.tenant_id = $1 AND f.content_id = t.content
- AND (t.version = '' OR f.version_id = t.version) ORDER BY `+edition.Order("f", "t.language")+` LIMIT 1) f
+CROSS JOIN LATERAL (SELECT f.kind, f.version_id FROM `+s.t.facets+` f WHERE f.tenant_id = $1
+ AND (f.version_id = t.version OR t.version = '' AND f.content_id = t.content) ORDER BY `+edition.Order("f", "t.language")+` LIMIT 1) f
 JOIN `+s.t.versions+` v ON v.tenant_id = $1 AND v.id = f.version_id`, s.o.Tenant, contents, vers, languages)
 		if err != nil {
 			return nil, err
@@ -185,7 +185,7 @@ JOIN `+s.t.versions+` v ON v.tenant_id = $1 AND v.id = f.version_id`, s.o.Tenant
 			q.Ref, err = s.reg.Ref(c.Kind, c.ID)
 		} else if e, ok := found[at[i]]; ok && at[i] >= 0 {
 			kind = e.kind
-			q.Ref, err = s.reg.VersionRef(e.kind, asks[at[i]].content, e.version)
+			q.Ref, err = s.reg.Ref(e.kind, e.version)
 			q.Name = e.image
 		} else {
 			continue

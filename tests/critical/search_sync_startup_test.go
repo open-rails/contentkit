@@ -233,7 +233,7 @@ func TestSearchDocumentRebuilds(t *testing.T) {
 		t.Fatalf("unchanged rebuild: before=%+v after=%+v pending=%d", before, after, pending())
 	}
 	patch := func(title string, aliases ...string) error {
-		_, err := admin.PatchContentVersion(t.Context(), ref.ID, ref.Version, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: title, Aliases: aliases}}})
+		_, err := admin.PatchVersion(t.Context(), ref.Version, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: title, Aliases: aliases}}})
 		return err
 	}
 	must(t, patch("Changed title"))

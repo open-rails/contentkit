@@ -218,12 +218,20 @@ func (s *Store) lockHierarchy(ctx context.Context, q Querier) error {
 // it before any content or entity lock, so a hierarchy change either sees its
 // membership or is seen by its facets.
 func (s *Store) LockHierarchyShared(ctx context.Context, q Querier) error {
-	_, err := q.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, s.hierarchyKey())
+	return LockHierarchyShared(ctx, q, s.schema, s.tenant)
+}
+
+// LockHierarchyShared is Store.LockHierarchyShared for a writer outside this
+// package that references entities of tenant in schema.
+func LockHierarchyShared(ctx context.Context, q Querier, schema, tenant string) error {
+	_, err := q.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, hierarchyKey(schema, tenant))
 	return err
 }
 
-func (s *Store) hierarchyKey() string {
-	return "contentkit:group-hierarchy:" + s.schema + ":" + s.tenant
+func (s *Store) hierarchyKey() string { return hierarchyKey(s.schema, s.tenant) }
+
+func hierarchyKey(schema, tenant string) string {
+	return "contentkit:group-hierarchy:" + schema + ":" + tenant
 }
 
 // CreateEntities creates entities with their names and text in one transaction.
@@ -313,21 +321,23 @@ func (s *Store) CreateEntities(ctx context.Context, inputs []entities.EntityInpu
 	out := make([]entities.Entity, len(inputs))
 	parented := slices.ContainsFunc(rows, func(r entityRow) bool { return r.ParentID != nil })
 	err = s.run(ctx, func(q Querier) error {
-		// Only a parent can race a delete of that parent; name-linked creates,
-		// which run under content locks, take no parent and skip the lock.
-		if parented {
-			if err := s.lockHierarchy(ctx, q); err != nil {
-				return err
-			}
-		}
 		owners := make([]string, 0, len(rows))
 		for _, r := range rows {
 			if r.OwnerUserID != nil {
 				owners = append(owners, *r.OwnerUserID)
 			}
 		}
+		// The owners' erasure fence comes before the hierarchy lock, as in
+		// every entity writer.
 		if err := s.fenceOwners(ctx, q, owners...); err != nil {
 			return err
+		}
+		// Only a parent can race a delete of that parent; name-linked creates,
+		// which run under content locks, take no parent and skip the lock.
+		if parented {
+			if err := s.lockHierarchy(ctx, q); err != nil {
+				return err
+			}
 		}
 		if err := s.lockOwners(ctx, q, rows); err != nil {
 			return err
@@ -537,6 +547,9 @@ func (s *Store) UpdateEntities(ctx context.Context, updates []entities.EntityUpd
 			g := current[u.ID]
 			if g.State == entities.StateMerged {
 				return fmt.Errorf("%w: group %s is merged", ErrConflict, g.ID)
+			}
+			if u.Revision != nil && *u.Revision != g.Revision {
+				return fmt.Errorf("%w: group %s changed since revision %d", ErrConflict, g.ID, *u.Revision)
 			}
 			row, moved, err := s.apply(g, u)
 			if err != nil {

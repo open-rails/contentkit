@@ -146,13 +146,19 @@ func (c Config) cancelFailedAttempt(ctx context.Context, job *rivertype.JobRow, 
 	return river.JobCancel(err)
 }
 
-// Rescued hard kills did not return a failure and do not spend the retry budget.
-func (c Config) restoreRescuedAttempt(ctx context.Context, job *rivertype.JobRow) error {
-	failures := 0
+// Rescued hard kills did not return a failure and do not spend the retry
+// budget; past MaxRescues of them the work fails.
+func (c Config) restoreRescuedAttempt(ctx context.Context, job *rivertype.JobRow, fail func(context.Context, error) error) error {
+	failures, rescues := 0, 0
 	for _, attempt := range job.Errors {
-		if attempt.Error != "Stuck job rescued by JobRescuer" {
+		if attempt.Error == "Stuck job rescued by JobRescuer" {
+			rescues++
+		} else {
 			failures++
 		}
+	}
+	if rescues >= workqueue.MaxRescues {
+		return c.cancelFailedAttempt(ctx, job, fmt.Errorf("media/worker: killed its worker %d times", rescues), fail)
 	}
 	want := failures + 1
 	if job.Attempt <= want {

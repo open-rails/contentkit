@@ -51,7 +51,7 @@ func (s *Service) eligibility(q *sel) *search.Eligibility {
 		args[k] = v
 	}
 	return &search.Eligibility{SQL: fmt.Sprintf(`SELECT 0 AS priority WHERE EXISTS (SELECT 1 FROM %s f
- WHERE f.content_id = sd.content_id AND f.version_id=sd.content_version_id AND f.kind = sd.content_kind AND %s)`, s.t.facets, q.predicate()), Args: args}
+ WHERE f.version_id = sd.content_version_id AND f.kind = sd.content_kind AND %s)`, s.t.facets, q.predicate()), Args: args}
 }
 
 func (s *Service) searchKinds(kind string) []string {

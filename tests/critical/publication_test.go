@@ -176,7 +176,7 @@ func TestPublicationWithoutWorkers(t *testing.T) {
 			t.Fatal("nil clock opened a future audience")
 		}
 		rule.Releases[0].At = past
-		_, err = engine.Client().PatchContentVersion(t.Context(), item.ID, item.Versions[0].ID, catalog.VersionInput{Access: rule})
+		_, err = engine.Client().PatchVersion(t.Context(), item.Versions[0].ID, catalog.VersionInput{Access: rule})
 		must(t, err)
 		locked, err = anonymous.GetContent(t.Context(), item.ID, ck.GetContentQuery{})
 		must(t, err)

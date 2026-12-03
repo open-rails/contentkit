@@ -128,12 +128,20 @@ func (k keywordQuery) typoOperand() string {
 	return strings.Join(terms, " ")
 }
 
-// typoRoute matches documents whose every token is a word prefix or one of
-// its one-edit spellings, through the terms index, so it reads only documents
-// holding those words. Go then keeps the one-edit matches.
-func (k keywordQuery) typoRoute(typos string) string {
-	return fmt.Sprintf(`sd.terms OPERATOR(%s.&@~) %s`, k.native, typos)
+// typoSQL selects cols from the documents whose every token is a word prefix
+// or one of its one-edit spellings (@typos), filtered by join and where,
+// ordered and limited; Go then keeps the one-edit matches. The candidates come
+// from the PGroonga terms index alone: evaluated row by row, the operand (every
+// one-edit spelling) costs far more than the planner assumes, so the
+// materialized scan carries no condition a btree could serve and typoPlan
+// disables sequential scans.
+func (k keywordQuery) typoSQL(qs, cols, join, where, order string) string {
+	return `WITH typo AS MATERIALIZED (SELECT * FROM ` + qs + `.content_search_documents WHERE terms OPERATOR(` + k.native + `.&@~) @typos)
+SELECT ` + cols + ` FROM typo sd` + join + ` WHERE ` + where + ` ORDER BY ` + order + ` LIMIT @limit`
 }
+
+// typoPlan is set in the transaction before typoSQL runs.
+const typoPlan = `SET LOCAL enable_seqscan = off`
 
 const editAlphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
 
@@ -213,17 +221,22 @@ func keywordSearch(ctx context.Context, tx pgx.Tx, query string, opts Options) (
 	}
 	sqlLimit := min(MaxCandidateLimit, max(100, opts.Limit*8))
 	args := pgx.NamedArgs{"q": k.q, "prefix": k.prefix, "contains": k.contains, "limit": sqlLimit}
-	from, where, priority, err := hostClauses(opts, args)
+	qs, err := quoteIdent(opts.Schema)
 	if err != nil {
 		return result, err
 	}
+	join, where, priority, err := hostFilter(opts, args, false)
+	if err != nil {
+		return result, err
+	}
+	from := qs + `.content_search_documents sd` + join
 	const order = `sd.content_kind,sd.content_id,sd.content_version_id NULLS FIRST`
 	cols := priority + ` AS priority,sd.terms,cardinality(sd.aliases) AS aliases`
 	literal := strings.Join(k.literalRoutes(`sd.content_kind,sd.content_id,sd.content_version_id,sd.language,`+cols, from, where, "@q", "@prefix", "@contains"), " UNION ")
 	queries := []string{`SELECT * FROM (` + literal + `) sd ORDER BY ` + tierSQL + ` DESC,` + order + ` LIMIT @limit`}
 	if k.fuzzy() {
 		args["typos"] = k.typoOperand()
-		queries = append(queries, `SELECT sd.content_kind,sd.content_id,sd.content_version_id,sd.language,`+cols+` FROM `+from+` WHERE `+where+` AND `+k.typoRoute("@typos")+` ORDER BY `+order+` LIMIT @limit`)
+		queries = append(queries, k.typoSQL(qs, `sd.content_kind,sd.content_id,sd.content_version_id,sd.language,`+cols, join, where, order))
 	}
 	// The whole request has a two-second ceiling (or an earlier caller deadline),
 	// including candidate scoring. SET LOCAL applies before retrieval and cannot leak into
@@ -232,7 +245,13 @@ func keywordSearch(ctx context.Context, tx pgx.Tx, query string, opts Options) (
 		return result, err
 	}
 	found := map[documentKey]Hit{}
-	for _, query := range queries {
+	for i, query := range queries {
+		if i == 1 {
+			// The typo route, last.
+			if _, err := tx.Exec(ctx, typoPlan); err != nil {
+				return result, err
+			}
+		}
 		hits, seen, err := scoreRows(ctx, tx, query, args, opts.Tenant, k)
 		if err != nil {
 			return result, err
@@ -271,12 +290,15 @@ const typoWindow = 1000
 type Match struct {
 	SQL  string
 	Args pgx.NamedArgs
+	// Truncated: a language's typo candidates filled typoWindow, so older
+	// one-edit matches are left out and a count is a lower bound.
+	Truncated bool
 }
 
 // KeywordMatch matches query in opts.ContentKinds among documents of any of
-// languages: every literal match, plus the one-edit matches among up to
-// typoWindow typo candidates of each language. opts.Language, Limit and Eligibility
-// are ignored; the listing applies its own visibility.
+// languages: every literal match, plus the one-edit matches among the
+// typoWindow newest eligible typo candidates of each language (content ids
+// are time-ordered). opts.Language and Limit are ignored.
 func KeywordMatch(ctx context.Context, pool *pgxpool.Pool, query string, opts Options, languages []string) (Match, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
@@ -293,32 +315,39 @@ func KeywordMatch(ctx context.Context, pool *pgxpool.Pool, query string, opts Op
 		return Match{SQL: `SELECT NULL::text,NULL::text WHERE false`}, tx.Commit(ctx)
 	}
 	typos, typoVersions := []string{}, []string{}
+	truncated := false
+	qs, err := quoteIdent(opts.Schema)
+	if err != nil {
+		return Match{}, err
+	}
 	if k.fuzzy() {
 		if _, err = tx.Exec(ctx, `SET LOCAL statement_timeout=2000`); err != nil {
 			return Match{}, err
 		}
+		if _, err = tx.Exec(ctx, typoPlan); err != nil {
+			return Match{}, err
+		}
 		operand := k.typoOperand()
 		for _, language := range languages {
-			o := Options{Schema: opts.Schema, Tenant: opts.Tenant, Language: language, ContentKinds: opts.ContentKinds}
+			o := Options{Schema: opts.Schema, Tenant: opts.Tenant, Language: language, ContentKinds: opts.ContentKinds, Eligibility: opts.Eligibility}
 			args := pgx.NamedArgs{"typos": operand, "limit": typoWindow}
-			from, where, _, err := hostClauses(o, args)
+			join, where, _, err := hostFilter(o, args, false)
 			if err != nil {
 				return Match{}, err
 			}
-			hits, _, err := scoreRows(ctx, tx, `SELECT sd.content_kind,sd.content_id,sd.content_version_id,sd.language,0,sd.terms,cardinality(sd.aliases) AS aliases
- FROM `+from+` WHERE `+where+` AND `+k.typoRoute("@typos")+` ORDER BY sd.content_kind,sd.content_id,sd.content_version_id LIMIT @limit`, args, opts.Tenant, k)
+			// Eligibility drops deleted and hidden documents before the
+			// window, which keeps the newest.
+			hits, seen, err := scoreRows(ctx, tx, k.typoSQL(qs, `sd.content_kind,sd.content_id,sd.content_version_id,sd.language,0,sd.terms,cardinality(sd.aliases) AS aliases`,
+				join, where, `sd.content_id DESC,sd.content_version_id DESC,sd.content_kind`), args, opts.Tenant, k)
 			if err != nil {
 				return Match{}, err
 			}
+			truncated = truncated || seen >= typoWindow
 			for _, h := range hits {
 				typos = append(typos, h.ContentID)
 				typoVersions = append(typoVersions, h.Version())
 			}
 		}
-	}
-	qs, err := quoteIdent(opts.Schema)
-	if err != nil {
-		return Match{}, err
 	}
 	routes := k.literalRoutes("sd.content_id,sd.content_version_id", qs+`.content_search_documents sd`,
 		`sd.tenant_id=@k_tenant AND sd.language=ANY(@k_languages::text[]) AND sd.content_kind=ANY(@k_kinds::text[])`, "@k_q", "@k_prefix", "@k_contains")
@@ -326,6 +355,7 @@ func KeywordMatch(ctx context.Context, pool *pgxpool.Pool, query string, opts Op
 		SQL: strings.Join(append(routes, `SELECT * FROM unnest(@k_typos::text[],@k_typo_versions::text[])`), " UNION ALL "),
 		Args: pgx.NamedArgs{"k_tenant": opts.Tenant, "k_languages": languages, "k_kinds": opts.ContentKinds,
 			"k_q": k.q, "k_prefix": k.prefix, "k_contains": k.contains, "k_typos": typos, "k_typo_versions": typoVersions},
+		Truncated: truncated,
 	}, tx.Commit(ctx)
 }
 

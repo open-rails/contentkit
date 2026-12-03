@@ -32,7 +32,7 @@ export async function runMediaContracts(group, fixture) {
   const hash = (data) => createHash("sha256").update(data).digest("hex");
   if (group === "media_image_io") {
     const url =
-      fixture.base + "/v1/media/gallery/" + ref.id + "/versions/" + ref.version;
+      fixture.base + "/v1/media/gallery/" + ref.id;
     assert.equal(owner.media.api.itemURL(ref), url);
     assert.throws(
       () => owner.media.api.itemURL({ ...ref, id: "../../different-app" }),
@@ -193,7 +193,7 @@ export async function runMediaContracts(group, fixture) {
       hash(Buffer.from(await (await fetch(source.url)).arrayBuffer())),
       fixture.sha256,
     );
-    await owner.contents.publishWhenReady(imageRef.id, undefined, 30_000);
+    await owner.contents.publishWhenReady(fixture.inlineContent, undefined, 30_000);
     const edited = await owner.media.commit(imageRef, [
       { op: "edit", path: named.path, edit: { rotate: 90 } },
     ]);
@@ -215,7 +215,7 @@ export async function runMediaContracts(group, fixture) {
       fixture.sha256,
     );
     assert.equal(
-      (await anonymous.contents.get(imageRef.id)).decision.allowed,
+      (await anonymous.contents.get(fixture.inlineContent)).decision.allowed,
       true,
     );
     proved("MediaClient.uploadNamed");
@@ -230,7 +230,7 @@ export async function runMediaContracts(group, fixture) {
     const preview = inline.url ?? (await owner.media.editorView(imageRef, inline.path)).url;
     assert.equal(typeof preview, "string");
     assert.equal((await fetch(preview)).status, 200);
-    await owner.contents.updateVersion(imageRef.id, imageRef.version, { text: { en: {
+    await owner.contents.updateVersion(imageRef.id, { text: { en: {
       title: "Inline body",
       body: "Text ![inline](" + inline.ref + ")",
     } } });
@@ -239,7 +239,7 @@ export async function runMediaContracts(group, fixture) {
     const publishedInline = async (previous) => {
       const deadline = Date.now() + 30_000;
       do {
-        const content = await anonymous.contents.get(imageRef.id);
+        const content = await anonymous.contents.get(fixture.inlineContent);
         const url = content.images?.[inline.name];
         if (typeof url === "string" && url !== previous) return content;
         await new Promise((resolve) => setTimeout(resolve, 50));
@@ -251,13 +251,13 @@ export async function runMediaContracts(group, fixture) {
     assert.equal(typeof exposed.images[inline.name], "string");
     assert(exposed.body.includes(exposed.images[inline.name]));
     assert(!exposed.body.includes(inline.ref));
-    const selected = exposed.versions.find((version) => version.id === imageRef.version);
+    const selected = exposed.versions.find((version) => version.id === imageRef.id);
     assert.equal(selected.body, exposed.body);
     assert.equal(selected.images[inline.name], exposed.images[inline.name]);
-    const authored = await owner.contents.version(imageRef.id, imageRef.version);
+    const authored = await owner.contents.version(imageRef.id);
     assert.equal(authored.text.en.body, "Text ![inline](" + inline.ref + ")", "rendering must not overwrite the stored image reference");
-    const exact = await anonymous.contents.getByVersion(imageRef.version, "en");
-    assert.equal(exact.selected_version_id, imageRef.version);
+    const exact = await anonymous.contents.getByVersion(imageRef.id, "en");
+    assert.equal(exact.selected_version_id, imageRef.id);
     assert(exact.body.includes(exact.images[inline.name]), "direct edition reads must resolve their own inline images too");
     const bodyOriginal = (
       await owner.media.read(imageRef, { editor: true, prefix: "body/" })
@@ -288,11 +288,11 @@ export async function runMediaContracts(group, fixture) {
       path: "pages/one.png",
       timeout: 30_000,
     });
-    await owner.contents.publishWhenReady(ref.id, undefined, 30_000);
+    await owner.contents.publishWhenReady(fixture.content, undefined, 30_000);
     let download;
     const deadline = Date.now() + 30_000;
     do {
-      download = await owner.versions.download(ref.id, ref.version);
+      download = await owner.versions.download(ref.id);
       if ("url" in download) break;
       await new Promise((resolve) => setTimeout(resolve, 100));
     } while (Date.now() < deadline);
@@ -308,14 +308,14 @@ export async function runMediaContracts(group, fixture) {
     assert(zip.length > 100);
     assert.deepEqual([...zip.subarray(0, 4)], [80, 75, 3, 4]);
     proved("VersionsClient.download");
-    await owner.contents.updateVersion(imageRef.id, imageRef.version, {
+    await owner.contents.updateVersion(imageRef.id, {
       access: { level: "tier", tiers: ["gold"] },
     });
     let locked;
     const privateDeadline = Date.now() + 30_000;
     do {
-      const edition = await owner.contents.version(imageRef.id, imageRef.version);
-      locked = await anonymous.contents.get(imageRef.id);
+      const edition = await owner.contents.version(imageRef.id);
+      locked = await anonymous.contents.get(fixture.inlineContent);
       if (edition.publication?.state === "completed" && !locked.decision.allowed) break;
       await new Promise((resolve) => setTimeout(resolve, 50));
     } while (Date.now() < privateDeadline);
@@ -394,8 +394,6 @@ export async function runMediaContracts(group, fixture) {
       ref.kind +
       "/" +
       ref.id +
-      "/versions/" +
-      ref.version +
       "/hls/streams/";
     assert.equal(owner.media.hlsBase(ref, "streams/"), expected);
     proved("MediaClient.hlsBase");
@@ -420,11 +418,7 @@ export async function runMediaContracts(group, fixture) {
       kind: "clip",
       versions: [{ languages: ["en"], text: { en: { title: "Native browser transport upload" } } }],
     });
-    const freshRef = {
-      kind: "clip",
-      id: empty.id,
-      version: empty.versions[0].id,
-    };
+    const freshRef = { kind: "clip", id: empty.versions[0].id };
     const payload = Buffer.from(fixture.source, "base64");
     assert.equal(hash(payload), fixture.sourceSHA);
     const plan = await owner.media.api.presign({

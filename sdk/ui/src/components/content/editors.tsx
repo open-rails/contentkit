@@ -12,6 +12,7 @@ import { fromLocalInput, parseAttributes, toLocalInput } from "../../client/enti
 import type { Content, ContentModel, Rule, SegmentInput, Version, VersionState } from "../../client/generated/wire.js";
 import { useLanguageName, useMessages } from "../../i18n/context.js";
 import { useContentKitClient, type ContentKitErrorHandler } from "../../react/context.js";
+import { useRevisionBase } from "../../react/revision-base.js";
 import { useKinds } from "../../react/entities.js";
 import { useChannel } from "../../react/channels.js";
 import { ChannelPicker } from "../channels/directory.js";
@@ -667,6 +668,8 @@ export interface VersionEditorProps extends Common {
   actionsTarget?: HTMLElement | null;
   /** Reader tools slot for the staged continuous-page layout, when declared. */
   readerToolsTarget?: HTMLElement | null;
+  /** The version trait that marks continuous vertical reading; with it the reader tools offer paged or continuous layout. */
+  layoutTrait?: string;
 }
 
 /** One edition's settings, reusable independently of the all-editions manager. */
@@ -677,7 +680,7 @@ export function VersionEditor({ content, version, media = true, chapters = true,
   return <VersionForm key={key} content={content} version={version} model={model} media={media} chapters={chapters} {...p} client={client} />;
 }
 
-function VersionForm({ content, version: v, model, media, chapters = true, beforeDelete, onDeleted, onRestored, restoreTarget, scheduleTarget, onScheduleChange, onLanguagesChange, scheduleDisabled, showTraits = true, actionsTarget, readerToolsTarget, ...p }: Common & { content: Content; version: Version; model: ContentModel | null; media: boolean; chapters?: boolean; beforeDelete?: () => boolean | Promise<boolean>; onDeleted?: (version: Version) => void; onRestored?: (version: Version) => void; restoreTarget?: HTMLElement | null; scheduleTarget?: HTMLElement | null; onScheduleChange?: (at: string) => void; onLanguagesChange?: (languages: readonly string[]) => void; scheduleDisabled?: boolean; showTraits?: boolean; actionsTarget?: HTMLElement | null; readerToolsTarget?: HTMLElement | null }) {
+function VersionForm({ content, version: v, model, media, chapters = true, beforeDelete, onDeleted, onRestored, restoreTarget, scheduleTarget, onScheduleChange, onLanguagesChange, scheduleDisabled, showTraits = true, actionsTarget, readerToolsTarget, layoutTrait, ...p }: Common & { content: Content; version: Version; model: ContentModel | null; media: boolean; chapters?: boolean; beforeDelete?: () => boolean | Promise<boolean>; onDeleted?: (version: Version) => void; onRestored?: (version: Version) => void; restoreTarget?: HTMLElement | null; scheduleTarget?: HTMLElement | null; onScheduleChange?: (at: string) => void; onLanguagesChange?: (languages: readonly string[]) => void; scheduleDisabled?: boolean; showTraits?: boolean; actionsTarget?: HTMLElement | null; readerToolsTarget?: HTMLElement | null; layoutTrait?: string }) {
   const { t } = useMessages(WORDS);
   const id = useId();
   const client = useContentKitClient(p.client);
@@ -693,12 +696,14 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
   const save = useAction("content.save", p.onError);
   const remove = useAction("content.save", p.onError);
   const valid=langs.length>0&&complete(rule);
+  // A save sends the revision its edits were made against (409 once another editor changed the version).
+  const base=useRevisionBase(client,{kind:"version",id:v.id},v.revision,fields.dirty.length>0);
   const submit=async(state?: VersionState)=>{
     if(!valid)return false;
     setSaved(false);
     const settle=fields.checkpoint();
     const accessChanged = !content.channel_id && fields.dirty.includes("rule");
-    const out=await save.run(()=>client.contents.updateVersion(content.id,v.id,{languages:langs,traits,publish_at:fromLocalInput(at),...(state?{state}:{}),...(accessChanged?{access:cleanRule(rule)}:{})}));
+    const out=await save.run(()=>client.contents.updateVersion(v.id,{languages:langs,traits,publish_at:fromLocalInput(at),...(state?{state}:{}),...(accessChanged?{access:cleanRule(rule)}:{}),revision:base.current}));
     if(!out)return false;
     const clean=settle(seed(out));setSaved(clean);return clean;
   };
@@ -707,9 +712,9 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
     <Label htmlFor={`${id}-at`}>{t("contentEditor.versionPublishAt")}</Label>
     <Input id={`${id}-at`} className="h-8" type="datetime-local" value={at} onChange={(e)=>edit({at:e.target.value})} disabled={save.pending || scheduleDisabled} />
   </div>;
-  const readingLayout = spec?.versions.traits?.includes("manhwa_style") && <div className="grid gap-1.5 sm:max-w-xs">
+  const readingLayout = !!layoutTrait && spec?.versions.traits?.includes(layoutTrait) && <div className="grid gap-1.5 sm:max-w-xs">
     <Label htmlFor={`${id}-layout`}>{t("contentEditor.readingLayout")}</Label>
-    <Select value={traits.includes("manhwa_style") ? "continuous" : "paged"} onValueChange={(value) => edit({ traits: value === "continuous" ? [...new Set([...traits, "manhwa_style"])] : traits.filter((trait) => trait !== "manhwa_style") })}>
+    <Select value={traits.includes(layoutTrait) ? "continuous" : "paged"} onValueChange={(value) => edit({ traits: value === "continuous" ? [...new Set([...traits, layoutTrait])] : traits.filter((trait) => trait !== layoutTrait) })}>
       <SelectTrigger id={`${id}-layout`} size="sm"><SelectValue>{(value: string) => t(value === "continuous" ? "contentEditor.continuousVertical" : "contentEditor.pagedLayout")}</SelectValue></SelectTrigger>
       <SelectContent>
         <SelectItem value="paged">{t("contentEditor.pagedLayout")}</SelectItem>
@@ -720,14 +725,14 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
   const destructive = <>
     <Button type="button" size="sm" variant="ghost" className="ms-auto text-destructive hover:text-destructive" disabled={remove.pending} onClick={() => void remove.run(async () => {
       if (beforeDelete && !(await beforeDelete())) return false;
-      await client.contents.removeVersion(content.id, v.id);
+      await client.contents.removeVersion(v.id);
       return true;
     }).then((removed) => { if (removed) onDeleted?.(v); })}>{t("contentEditor.deleteVersion")}</Button>
     <ErrorLine error={remove.error} />
   </>;
   if (v.state === "deleted") {
     const restore = <div className="grid gap-2">
-      <Button type="button" size="sm" disabled={save.pending} onClick={() => void save.run(() => client.contents.updateVersion(content.id, v.id, { state: "draft" })).then((restored) => { if (restored) onRestored?.(restored); })}>
+      <Button type="button" size="sm" disabled={save.pending} onClick={() => void save.run(() => client.contents.updateVersion(v.id, { state: "draft" })).then((restored) => { if (restored) onRestored?.(restored); })}>
         {t("contentEditor.restoreVersion")}
       </Button>
       <ErrorLine error={save.error} />
@@ -748,7 +753,7 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
       )}
       {media && spec?.presentation === "reader" && (
         <div className="border-t border-border pt-4">
-          <ReaderManifestEditor kind={content.kind} content={content.id} version={v.id} client={p.client} onError={p.onError} />
+          <ReaderManifestEditor kind={content.kind} version={v.id} client={p.client} onError={p.onError} />
         </div>
       )}
       {segments && (
@@ -825,11 +830,11 @@ export function VersionCover({ content, version: v, ...p }: Common & { content: 
     void save.run(async () => {
       if (!file) {
         setFresh(null);
-        return client.contents.setCover(content.id, v.id, null);
+        return client.contents.setCover(v.id, null);
       }
-      const ref = { kind: content.kind, id: content.id, version: v.id };
+      const ref = { kind: content.kind, id: v.id };
       const up = await client.media.uploadNamed(ref, file, { path: await client.media.presetPath(content.kind, "cover", file) });
-      const saved = await client.contents.setCover(content.id, v.id, up.name);
+      const saved = await client.contents.setCover(v.id, up.name);
       if (typeof URL.createObjectURL === "function") setFresh(URL.createObjectURL(file));
       return saved;
     });
@@ -879,14 +884,14 @@ export function VersionCover({ content, version: v, ...p }: Common & { content: 
 function VersionMedia({ content, version, model, bare, ...p }: Common & { content: Content; version: Version; model: ContentModel | null; bare?: boolean }) {
   const { t } = useMessages(WORDS);
   const languageName = useLanguageName();
-  const item = useMemo(() => ({ kind: content.kind, id: content.id, version: version.id }), [content.kind, content.id, version.id]);
+  const item = useMemo(() => ({ kind: content.kind, id: version.id }), [content.kind, version.id]);
   const r = useMediaRead(item, { editor: true, client: p.client });
   const languages = useMemo(() => (model?.languages ?? []).map((l) => ({ value: l, label: languageName(l) })), [model, languageName]);
   if (!r.read && r.loading) return <Skeleton className="h-24 w-full" />;
   if (r.read?.uploads && videoPaths(r.read.uploads).source) return <VideoMediaEditor item={item} languages={languages} client={p.client} onError={p.onError} />;
   return <>
     <MediaFolderEditor item={item} commit={version.live ? "manual" : "auto"} label={bare ? false : t("contentEditor.media")} client={p.client} onError={p.onError} />
-    {model?.kinds[content.kind]?.presentation === "reader" && <PageNotices content={content.id} version={version.id} client={p.client} onError={p.onError} />}
+    {model?.kinds[content.kind]?.presentation === "reader" && <PageNotices version={version.id} client={p.client} onError={p.onError} />}
   </>;
 }
 
@@ -905,7 +910,7 @@ function ReaderChaptersEditor({ content, version, heading = true, ...p }: Segmen
   const { t } = useMessages(WORDS);
   const coordinated = useContext(EditorSaveContext) !== null;
   const client = useContentKitClient(p.client);
-  const read = useMediaRead({ kind: content.kind, id: content.id, version: version.id }, { editor: true, window: ALL_EDITOR_FILES, client });
+  const read = useMediaRead({ kind: content.kind, id: version.id }, { editor: true, window: ALL_EDITOR_FILES, client });
   const pages = useMemo(() => editorMedia(read.read, "path").pages, [read.read]);
   const rowsOf = useCallback((value: Version): ChapterRow[] => value.segments.map((segment) => ({
     id: "id" in segment && typeof segment.id === "string" ? segment.id : undefined,
@@ -931,7 +936,7 @@ function ReaderChaptersEditor({ content, version, heading = true, ...p }: Segmen
       const row = rows[index]!;
       return { id: row.id, position, title: row.title.trim() || undefined, start_page: row.startPage, release_at: fromLocalInput(row.release) };
     });
-    const out = await save.run(() => client.contents.setSegments(content.id, version.id, segments));
+    const out = await save.run(() => client.contents.setSegments(version.id, segments));
     if (!out) return false;
     const clean = settle({ rows: rowsOf(out) });
     setSaved(clean);

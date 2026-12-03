@@ -1,19 +1,17 @@
-import type { CommentBan, CommentStanding, Comment, Content, Poll, ReactionCounts, ResolveInput } from "../generated/wire.js";
+import type { CommentBan, CommentStanding, Comment, Content, Entity, Poll, ReactionCounts, ResolveInput, Version } from "../generated/wire.js";
 
-/** What an interaction targets: a content item (optionally one of its versions), metadata entity or channel. */
+/** What an interaction targets: a content item, one of its versions (by the version's own id), a metadata entity or a channel. */
 export interface Target {
-  type: "contents" | "entities" | "channels";
+  type: "contents" | "versions" | "entities" | "channels";
   id: string;
-  /** One version of a content item. */
-  version?: string;
 }
 
 /** A target that takes comments and favorites; entities take reactions only. */
-export type CommentTarget = Target & { type: "contents" | "channels" };
+export type CommentTarget = Target & { type: "contents" | "versions" | "channels" };
 
 /** The same target. */
 export function sameTarget(a?: Target, b?: Target): boolean {
-  return !!a && !!b && a.type === b.type && a.id === b.id && (a.version ?? "") === (b.version ?? "");
+  return !!a && !!b && a.type === b.type && a.id === b.id;
 }
 
 /** A reaction: like 1, dislike -1, none 0. */
@@ -43,8 +41,10 @@ export type Decision = Exclude<ResolveInput["decision"], "review">;
 export type ContentChange =
   /** Created or edited: the item as the server now answers it. */
   | { type: "content.saved"; content: Content }
-  /** A version changed: refetch the item. */
+  /** The item changed (a version added or reordered): refetch it. */
   | { type: "content.changed"; id: string }
+  /** A version, by its id, changed: refetch the items holding it. version is the one this write returned, if it returned one. */
+  | { type: "version.changed"; id: string; version?: Version }
   | { type: "content.deleted"; id: string }
   /** target is the commented item. */
   | { type: "comment.created"; target: Target; comment: Comment }
@@ -67,8 +67,9 @@ export type ContentChange =
   /** Banned words or IP bans changed. */
   | { type: "rules.changed"; rules: RuleSet }
   /** A version's reader metadata changed: its reader plan reads again. */
-  | { type: "reader.changed"; content: string; version: string }
-  | { type: "entities.changed" }
+  | { type: "reader.changed"; version: string }
+  /** entity is the one this write returned, if it returned one. */
+  | { type: "entities.changed"; entity?: Entity }
   | { type: "channels.changed"; id?: string }
   | { type: "channel.reposts.changed"; id: string }
   /** The reader's content filters changed: every list reads again. */

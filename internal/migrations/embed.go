@@ -114,7 +114,7 @@ func ValidateAccounts(ctx context.Context, db *sql.DB, schema string) error {
 
 // ErrEarlierHistory means a schema's migration ledger records a migration
 // this release does not ship byte for byte: the schema was built before
-// 0.141.0's baselines, or by an edited migration. It is rebuilt, never
+// 0.147.0's baselines, or by an edited migration. It is rebuilt, never
 // converted or migrated forward.
 var ErrEarlierHistory = errors.New("contentkit: schema built by an earlier migration history")
 

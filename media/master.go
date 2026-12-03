@@ -148,8 +148,8 @@ type MasterOutput struct {
 var ErrMasterFormat = errors.New("media: a master must be lossless WebP or PNG, or FFV1 in Matroska")
 
 // Regeneration selects the items a regeneration visits: every item of Kind,
-// or only those whose content or version id is in IDs, and of those only
-// what Filter keeps. Each visited item's masters whose recipe changed are
+// or only those whose id (a content kind's, a version's) is in IDs, and only
+// those Filter keeps. Each visited item's masters whose recipe changed are
 // made again, then its renditions whose master or spec changed; current
 // ones are left alone, so a regeneration can be repeated or resumed.
 type Regeneration struct {

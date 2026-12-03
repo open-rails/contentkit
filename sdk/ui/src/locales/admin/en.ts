@@ -473,6 +473,7 @@ export const locationRules = {
     newestShown: "Showing the newest {shown} of {total} rules.",
     wholeSite: "Whole site",
     andMore: "and {count} more",
+    targetDeleted: "{name} (deleted)",
     hidesContents: "Hides: {names}",
     hidesTags: "Hides everything tagged: {names}",
     checkTitle: "Check an address",

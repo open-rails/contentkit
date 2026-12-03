@@ -21,13 +21,13 @@ func TestRestrictedDraftHLSInspection(t *testing.T) {
 	auditor, credential := f.person(t, 0)
 	authtest.GrantRole(t, f.tenant[0], f.app.group, iam.UserSubject(auditor.ID), f.viewer)
 	reader := f.app.client(credential)
-	_, err := f.app.client("").GetMediaVersionHls(t.Context(), ref.Kind, ref.ID, ref.Version, f.MasterPath, ck.GetMediaVersionHlsQuery{Editor: true})
+	_, err := f.app.client("").GetMediaHls(t.Context(), ref.Kind, ref.Version, f.MasterPath, ck.GetMediaHlsQuery{Editor: true})
 	requireError(t, err, 404, "not_found")
-	_, err = reader.GetMediaVersionHls(t.Context(), ref.Kind, ref.ID, ref.Version, f.MasterPath, ck.GetMediaVersionHlsQuery{})
+	_, err = reader.GetMediaHls(t.Context(), ref.Kind, ref.Version, f.MasterPath, ck.GetMediaHlsQuery{})
 	requireError(t, err, 404, "not_found")
 	// Compare the version's release jobs: an inspection wakes nothing.
 	before := publicationJobs(t, f.app, ref.Version)
-	read, err := reader.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true})
+	read, err := reader.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
 	must(t, err)
 	if !read.Inspection || read.Cookie != nil || len(read.HLS) != 1 || len(read.Uploads) != 0 {
 		t.Fatalf("auditor inspection lost HLS or gained editing controls: %+v", read)
@@ -37,7 +37,7 @@ func TestRestrictedDraftHLSInspection(t *testing.T) {
 			t.Fatal("auditor HLS view exposed source or HostOnly files")
 		}
 	}
-	master, err := reader.GetMediaVersionHls(t.Context(), ref.Kind, ref.ID, ref.Version, f.MasterPath, ck.GetMediaVersionHlsQuery{Editor: true})
+	master, err := reader.GetMediaHls(t.Context(), ref.Kind, ref.Version, f.MasterPath, ck.GetMediaHlsQuery{Editor: true})
 	must(t, err)
 	child, err := url.Parse(playlistURIForTest(t, master.Body))
 	must(t, err)
@@ -45,7 +45,7 @@ func TestRestrictedDraftHLSInspection(t *testing.T) {
 		t.Fatal("inspection master lost explicit authority context on its child URL")
 	}
 	childPath := path.Join(path.Dir(f.MasterPath), child.Path)
-	playlist, err := reader.GetMediaVersionHls(t.Context(), ref.Kind, ref.ID, ref.Version, childPath, ck.GetMediaVersionHlsQuery{Editor: true})
+	playlist, err := reader.GetMediaHls(t.Context(), ref.Kind, ref.Version, childPath, ck.GetMediaHlsQuery{Editor: true})
 	must(t, err)
 	segmentURL := playlistURIForTest(t, playlist.Body)
 	parsed, err := url.Parse(segmentURL)
@@ -66,7 +66,7 @@ func TestRestrictedDraftHLSInspection(t *testing.T) {
 	if response.StatusCode != 206 || len(data) != 32 || !bytes.Contains(data, []byte("ftyp")) {
 		t.Fatalf("inspection did not stream actual prepared MP4 bytes: HTTP%d %q", response.StatusCode, data)
 	}
-	_, err = reader.GetMediaVersionHls(t.Context(), ref.Kind, ref.ID, ref.Version, childPath, ck.GetMediaVersionHlsQuery{})
+	_, err = reader.GetMediaHls(t.Context(), ref.Kind, ref.Version, childPath, ck.GetMediaHlsQuery{})
 	requireError(t, err, 404, "not_found")
 	after := publicationJobs(t, f.app, ref.Version)
 	var released bool
@@ -75,8 +75,8 @@ func TestRestrictedDraftHLSInspection(t *testing.T) {
 		t.Fatal("auditor HLS inspection changed publication state")
 	}
 	authtest.RevokeRole(t, f.tenant[0], f.app.group, iam.UserSubject(auditor.ID), f.viewer)
-	_, err = reader.GetMediaVersionHls(t.Context(), ref.Kind, ref.ID, ref.Version, childPath, ck.GetMediaVersionHlsQuery{Editor: true})
+	_, err = reader.GetMediaHls(t.Context(), ref.Kind, ref.Version, childPath, ck.GetMediaHlsQuery{Editor: true})
 	requireError(t, err, 404, "not_found")
-	_, err = reader.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true})
+	_, err = reader.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
 	requireError(t, err, 404, "not_found")
 }

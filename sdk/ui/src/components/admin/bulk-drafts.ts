@@ -10,8 +10,12 @@ export interface BulkDraftDefaults {
   format?: string;
   language?: string;
   access?: Rule;
+  /** Entities of the kind's artist kind (artistKindOf). */
   artists?: readonly string[];
 }
+
+/** The first entity kind of a content kind declared as naming who made it (`artist`). */
+export const artistKindOf = (model: ContentModel, kind: string) => model.kinds[kind]?.entities?.find((k) => model.entity_kinds[k]?.artist);
 
 /** A file name as a title: no extension or [bracketed] / 【bracketed】 circle, artist and tag groups, separators as spaces. */
 export const fileTitle = (name: string) => {
@@ -22,12 +26,12 @@ export const fileTitle = (name: string) => {
   return (words(bare) || words(stem)).slice(0, 300);
 };
 
-/** A draft of kind titled from file, and the ref of its first version (uploads land there). */
+/** A draft of kind titled from file, and the media ref of its first version (uploads land there). */
 export async function createDraft(client: ContentKitClient, kind: string, language: string, file: File, untitled: string): Promise<{ content: Content; ref: RefBody }> {
   const content = await client.contents.create({ kind, versions: [{ languages: [language], text: { [language]: { title: fileTitle(file.name) || untitled } } }] });
   const version = [...(content.versions ?? [])].sort((a, b) => a.position - b.position)[0];
   if (!version) throw new ContentKitError("invalid_request", `kind ${kind} made a draft without a version`);
-  return { content, ref: { kind, id: content.id, version: version.id } };
+  return { content, ref: { kind, id: version.id } };
 }
 
 /** Applies only chosen defaults; safe to repeat when a file is retried. */
@@ -42,15 +46,16 @@ export async function applyDraftDefaults(client: ContentKitClient, draft: { cont
     });
   }
   if (defaults.language || defaults.access && versionAccess) {
-    await client.contents.updateVersion(content.id, draft.ref.version!, {
+    await client.contents.updateVersion(draft.ref.id, {
       ...(defaults.language ? { languages: [defaults.language] } : {}),
       ...(defaults.access && versionAccess ? { access: defaults.access } : {}),
     });
   }
-  if (defaults.artists?.length) {
-    const set = { kinds: ["artist"], memberships: defaults.artists.map((group_id) => ({ group_id })) };
-    if (allowsEntityScope(model.entity_kinds.artist, "content")) await client.entities.setSharedOfContent(content.id, set, defaults.language);
-    else await client.entities.setOfVersion(content.id, draft.ref.version!, set, defaults.language);
+  const artistKind = artistKindOf(model, content.kind);
+  if (artistKind && defaults.artists?.length) {
+    const set = { kinds: [artistKind], memberships: defaults.artists.map((group_id) => ({ group_id })) };
+    if (allowsEntityScope(model.entity_kinds[artistKind], "content")) await client.entities.setSharedOfContent(content.id, set, defaults.language);
+    else await client.entities.setOfVersion(draft.ref.id, set, defaults.language);
   }
   return content;
 }

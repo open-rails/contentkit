@@ -72,7 +72,8 @@ func (rt *Runtime) checkCommentBan(ctx context.Context, userID string, res resol
 
 // banCommenter bans (or re-bans, replacing the current ban) userID in scope,
 // recorded as banned by the actor: a person, an application or the host. The
-// routes authorize who may ban which scope.
+// routes authorize who may ban which scope; a start other than now (an
+// import's) also needs root:import:write.
 func (rt *Runtime) banCommenter(ctx context.Context, actor access.Actor, scope, userID string, in content.BanInput) (content.CommentBan, error) {
 	userID = strings.TrimSpace(userID)
 	if userID == "" || len(userID) > maxBanUserID {
@@ -88,6 +89,17 @@ func (rt *Runtime) banCommenter(ctx context.Context, actor access.Actor, scope, 
 	}
 	if in.Until != nil && !in.Until.After(time.Now()) {
 		return content.CommentBan{}, badRequest("until must be in the future")
+	}
+	if in.At != nil || in.StartUnknown {
+		if err := rt.requirePerm(ctx, actor, access.ImportWrite); err != nil {
+			return content.CommentBan{}, err
+		}
+		switch {
+		case in.At != nil && in.StartUnknown:
+			return content.CommentBan{}, badRequest("at and start_unknown are exclusive")
+		case in.At != nil && in.At.After(time.Now()):
+			return content.CommentBan{}, badRequest("at must not be in the future")
+		}
 	}
 	tx, err := rt.store.beginMutation(ctx)
 	if err != nil {
@@ -118,11 +130,11 @@ func (rt *Runtime) banCommenter(ctx context.Context, actor access.Actor, scope, 
 		return content.CommentBan{}, err
 	}
 	b := content.CommentBan{UserID: userID, Scope: scope, Reason: reason, BannedBy: by}
-	err = tx.QueryRow(ctx, `INSERT INTO `+rt.store.t.commentBans+` (tenant_id, user_id, scope, reason, until, banned_by)
-		VALUES ($1, $2, $3, $4, $5, $6)
+	err = tx.QueryRow(ctx, `INSERT INTO `+rt.store.t.commentBans+` (tenant_id, user_id, scope, reason, until, banned_by, banned_at)
+		VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $8 THEN NULL ELSE coalesce($7::timestamptz, now()) END)
 		ON CONFLICT (tenant_id, user_id, scope) DO UPDATE
-		SET reason = EXCLUDED.reason, until = EXCLUDED.until, banned_by = EXCLUDED.banned_by, banned_at = now()
-		RETURNING until, banned_at`, rt.tenant, userID, scope, reason, in.Until, by).Scan(&b.Until, &b.BannedAt)
+		SET reason = EXCLUDED.reason, until = EXCLUDED.until, banned_by = EXCLUDED.banned_by, banned_at = EXCLUDED.banned_at
+		RETURNING until, banned_at`, rt.tenant, userID, scope, reason, in.Until, by, in.At, in.StartUnknown).Scan(&b.Until, &b.BannedAt)
 	if err != nil {
 		return content.CommentBan{}, err
 	}
@@ -158,11 +170,12 @@ func (rt *Runtime) commentBan(ctx context.Context, scope, userID string) (conten
 	return out[0], nil
 }
 
-// listCommentBans pages a scope's bans, newest first, expired ones included.
+// listCommentBans pages a scope's bans, newest first, those of unknown start
+// last, expired ones included.
 func (rt *Runtime) listCommentBans(ctx context.Context, scope string, limit, offset int) ([]content.CommentBan, error) {
 	rows, err := rt.store.pool.Query(ctx, `SELECT user_id, scope, reason, until, banned_by, banned_at, coalesce(until <= now(), false)
 		FROM `+rt.store.t.commentBans+` WHERE tenant_id = $1 AND scope = $2
-		ORDER BY banned_at DESC, user_id LIMIT $3 OFFSET $4`, rt.tenant, scope, limit, offset)
+		ORDER BY banned_at DESC NULLS LAST, user_id LIMIT $3 OFFSET $4`, rt.tenant, scope, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -203,7 +216,7 @@ func banRoutes() []httpapi.Route[*Runtime] {
 		out = append(out, httpapi.Route[*Runtime]{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/" + string(typ) + "/{id}/can-comment", Resource: "bans", Auth: httpapi.Public,
 			Doc:       "Whether the caller may comment on " + targetNoun(typ) + ", the ban that stops it, and the authoritative visible top-level comment count. Counts include tombstones and the author's held/rejected rows; omitted when comments are hidden or locked.",
 			Query:     targetQuery(typ, httpapi.Text("language", "only this language's thread; all languages by default")),
-			Responses: []httpapi.Reply{httpapi.OK(content.CommentStanding{})}, Errors: []string{content.CodeNotFound}},
+			Responses: []httpapi.Reply{httpapi.OK(content.CommentStanding{})}, Errors: targetErrors(typ, content.CodeNotFound)},
 			Serve: func(rt *Runtime) http.HandlerFunc { return rt.targetHandler(typ, rt.handleCanComment) }})
 	}
 	return out
@@ -211,11 +224,11 @@ func banRoutes() []httpapi.Route[*Runtime] {
 
 var userBanRoutes = []httpapi.Route[*Runtime]{
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/comment-bans", Resource: "bans", Auth: httpapi.User,
-		Doc:   "The bans the caller placed on commenters of its own content, newest first, expired ones included.",
+		Doc:   "The bans the caller placed on commenters of its own content, newest first (an unknown start last), expired ones included.",
 		Query: httpapi.Page, Responses: []httpapi.Reply{httpapi.OK([]content.CommentBan{})}},
 		Serve: func(rt *Runtime) http.HandlerFunc { return rt.handleListBans(false) }},
 	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/comment-bans/{user}", Resource: "bans", Auth: httpapi.User,
-		Doc:       "Bans a user from commenting on the caller's content, or replaces the ban; no body bans without reason or end.",
+		Doc:       "Bans a user from commenting on the caller's content, or replaces the ban; no body bans without reason or end. A root:import:write holder recording an imported ban keeps its start (at) or states it unknown (start_unknown).",
 		Request:   content.BanInput{},
 		Responses: []httpapi.Reply{httpapi.OK(content.CommentBan{})}},
 		Serve: func(rt *Runtime) http.HandlerFunc { return rt.handleBan(false) }},
@@ -224,7 +237,7 @@ var userBanRoutes = []httpapi.Route[*Runtime]{
 		Responses: []httpapi.Reply{httpapi.NoContent}},
 		Serve: func(rt *Runtime) http.HandlerFunc { return rt.handleLiftBan(false) }},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/global-comment-bans", Resource: "bans", Auth: httpapi.Staff, Perm: string(access.CommentsBan),
-		Doc:   "The tenant-wide comment bans, newest first, expired ones included.",
+		Doc:   "The tenant-wide comment bans, newest first (an unknown start last), expired ones included.",
 		Query: httpapi.Page, Responses: []httpapi.Reply{httpapi.OK([]content.CommentBan{})}, Errors: []string{content.CodeUnauthorized}},
 		Serve: func(rt *Runtime) http.HandlerFunc { return rt.handleListBans(true) }},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/global-comment-bans/{user}", Resource: "bans", Auth: httpapi.Staff, Perm: string(access.CommentsBan),
@@ -232,7 +245,7 @@ var userBanRoutes = []httpapi.Route[*Runtime]{
 		Responses: []httpapi.Reply{httpapi.OK(content.CommentBan{})}, Errors: []string{content.CodeNotFound, content.CodeUnauthorized}},
 		Serve: httpapi.H((*Runtime).handleGlobalBan)},
 	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/global-comment-bans/{user}", Resource: "bans", Auth: httpapi.Staff, Perm: string(access.CommentsBan),
-		Doc:       "Bans a user from commenting anywhere in the tenant, or replaces the ban.",
+		Doc:       "Bans a user from commenting anywhere in the tenant, or replaces the ban. A root:import:write holder recording an imported ban keeps its start (at) or states it unknown (start_unknown).",
 		Request:   content.BanInput{},
 		Responses: []httpapi.Reply{httpapi.OK(content.CommentBan{})}, Errors: []string{content.CodeUnauthorized}},
 		Serve: func(rt *Runtime) http.HandlerFunc { return rt.handleBan(true) }},

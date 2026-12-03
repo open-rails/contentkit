@@ -113,6 +113,13 @@ func hostClausesFrom(opts Options, args pgx.NamedArgs, relation string, allLangu
 	if err != nil {
 		return "", "", "", err
 	}
+	join, where, priority, err := hostFilter(opts, args, allLanguages)
+	return qs + `.` + pgx.Identifier{relation}.Sanitize() + ` sd` + join, where, priority, err
+}
+
+// hostFilter is hostClausesFrom's eligibility join and conditions over rows
+// aliased sd.
+func hostFilter(opts Options, args pgx.NamedArgs, allLanguages bool) (join, where, priority string, err error) {
 	if strings.TrimSpace(opts.Tenant) == "" || strings.TrimSpace(opts.Language) == "" {
 		return "", "", "", fmt.Errorf("tenant and language are required")
 	}
@@ -125,11 +132,8 @@ func hostClausesFrom(opts Options, args pgx.NamedArgs, relation string, allLangu
 		where += ` AND sd.content_kind=ANY(@kinds::text[])`
 		args["kinds"] = opts.ContentKinds
 	}
-	join, priority, err := EligibilityJoin(opts.Eligibility, args)
-	if err != nil {
-		return "", "", "", err
-	}
-	return qs + `.` + pgx.Identifier{relation}.Sanitize() + ` sd` + join, where, priority, nil
+	join, priority, err = EligibilityJoin(opts.Eligibility, args)
+	return join, where, priority, err
 }
 
 // EligibilityJoin renders the eligibility query as the lateral join every

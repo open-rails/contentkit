@@ -48,6 +48,7 @@ ContentKit's tables. The body is an `importer.Batch`; its wire types are in
   the source's imports hold with their ids and `deleted`, in external id
   order, up to 10,000 a page. Send a delete for each one not deleted that the
   source no longer has.
+- A version's id never equals a content's id, its own or another's: the import refuses one that does (`invalid`), since an entitlement key names one id.
 
 ## Order and failures
 
@@ -66,7 +67,8 @@ most 20,000 records.
 
 Re-sent
 records of merged entities are accepted without writing and counted in
-`merged`, not `skipped`. References resolve to the survivor; `ids` still
+`merged`, not `skipped`. References resolve to the survivor; a delete of a
+merged entity deletes nothing and is counted in `merged`. `ids` still
 reports only written records. Products and prices are managed through
 OpenRails, not the ContentKit import.
 
@@ -94,12 +96,12 @@ is no channel-sync worker. Incomplete channels remain unavailable for authoring.
 
 ## Media
 
-Media is not part of the batch. Fill each imported version's folder through
+Media is not part of the batch. Fill each imported version's folder, named by the version's id alone, through
 the upload routes, as the host (`Engine.Client()`) or an application holding
 `root:content:write`:
 
 ```go
-out, err := client.IngestMedia(ctx, nil, media.RefBody{Kind: "gallery", ID: contentID, Version: versionID},
+out, err := client.IngestMedia(ctx, nil, media.RefBody{Kind: "gallery", ID: versionID},
 	operationID, []contentkit.MediaFile{{Path: "originals/0001.png", Type: "image/png", Body: f}})
 ```
 
@@ -125,7 +127,7 @@ out, err := client.IngestMedia(ctx, nil, ref, operationID, []contentkit.MediaFil
 The directories are created, or renamed and moved to match, before the files go in. A page is named by its directory and name, so the same name in two directories is two pages, and re-sending the import (a new operation id) replaces each page with itself. The download lays the pages out as `01.png` and `Bonus/01.png`.
 
 Import content and source media first, then write chapter start markers with
-`PUT /v1/contents/{id}/versions/{vid}/segments` (`Client.PutContentVersionSegments`).
+`PUT /v1/versions/{id}/segments` (`Client.PutVersionSegments`).
 Each `start_page` is the source file's virtual manifest path; the chapter runs
 until the next marker in manifest order. Chapters are not part of bulk
 imports: the chapter route holds the source and recovered manifest locks through
@@ -211,3 +213,5 @@ clear that reading; a later record with progress restores it.
 Comment, reaction, favorite, poll, vote, entity and channel times follow the same rule as content: one a record omits is unknown and stays empty, never the import's instant. Lists put an unknown time after every dated record, newest or oldest first (replies, the review queue), on every cursor page. A poll without `live_at` is live since an unknown time: listed and votable, never scheduled and in no date archive. An entity imported `deleted` keeps an unknown deletion time, and its retention counts from when ContentKit recorded the deletion; a `deletes` record is a deletion ContentKit performs and dates.
 
 A `legacy_reading` record without `last_read_at` is refused (`invalid`): reading state has no read of unknown time.
+
+Comment bans are not import records: a sync sets them through the ban routes (`PUT /v1/global-comment-bans/{user}`), giving the source's start as `at`, or `start_unknown: true` when it has none, so the ban never begins at the import.

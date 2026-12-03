@@ -15,13 +15,13 @@ test("default content-scope configuration still edits only the selected edition"
   const calls: unknown[] = [];
   const target = {
     async update() { throw new Error("must not edit parent"); },
-    async updateVersion(id: string, version: string, patch: VersionInput): Promise<Version> {
-      calls.push({ id, version, patch });
+    async updateVersion(version: string, patch: VersionInput): Promise<Version> {
+      calls.push({ version, patch });
       return { ...second, ...patch } as Version;
     },
   };
   const saved = await saveContentAccess(target, content, { level: "tier", tiers: ["gold"] });
-  assert.deepEqual(calls, [{ id: "gallery", version: "german", patch: { access: { level: "tier", tiers: ["gold"] } } }]);
+  assert.deepEqual(calls, [{ version: "german", patch: { access: { level: "tier", tiers: ["gold"] } } }]);
   assert.equal(contentAccess(saved)?.level, "tier");
   assert.equal(content.access.level, "public");
   assert.equal(first.access?.level, "public");
@@ -34,7 +34,7 @@ test("a hidden edition keeps its own rule after the parent creation default chan
   content.access = { level: "ppv" };
   assert.deepEqual(selectedEdition(content)?.access, { level: "tier", tiers: ["gold"] });
   let edited = "";
-  await saveContentAccess({ async update() { throw new Error("must not edit parent"); }, async updateVersion(_id, version, patch) { edited = version; return { ...hidden, ...patch } as Version; } }, content, { level: "public" });
+  await saveContentAccess({ async update() { throw new Error("must not edit parent"); }, async updateVersion(version, patch) { edited = version; return { ...hidden, ...patch } as Version; } }, content, { level: "public" });
   assert.equal(edited, hidden.id);
   assert.equal(content.access.level, "ppv");
 });
@@ -44,7 +44,7 @@ test("reader edition selection is explicit and an invalid selection cannot edit 
   const second = edition("second", { level: "ppv" });
   const content = { id: "gallery", selected_version_id: "first", versions: [first, second] } as Content;
   let writes = 0;
-  const target = { async update() { throw new Error("must not edit parent"); }, async updateVersion(_id: string, version: string, patch: VersionInput): Promise<Version> {
+  const target = { async update() { throw new Error("must not edit parent"); }, async updateVersion(version: string, patch: VersionInput): Promise<Version> {
     writes++;
     assert.equal(version, "second");
     return { ...second, ...patch } as Version;

@@ -39,13 +39,13 @@ func TestMediaApplicationPublishesTextKinds(t *testing.T) {
 	}
 	article, gallery := create("article", "Text alongside media"), create("gallery", "Declared media edition")
 	emptyPost, attachedPost := create("post", "Post without attachments"), create("post", "Post with two attachments")
-	postRef := media.RefBody{Kind: "post", ID: attachedPost.ID, Version: attachedPost.Versions[0].ID}
-	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, postRef, uuid.NewString(), []ck.MediaFile{
+	postRef := versionRef{Kind: "post", ID: attachedPost.ID, Version: attachedPost.Versions[0].ID}
+	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, postRef.Media(), uuid.NewString(), []ck.MediaFile{
 		{Path: "images/first.png", Type: "image/png", Body: bytes.NewReader(chapterImage(t, 31))},
 		{Path: "images/second.png", Type: "image/png", Body: bytes.NewReader(chapterImage(t, 47))},
 	})
 	must(t, err)
-	awaitMediaReady(t, admin, postRef)
+	awaitMediaReady(t, admin, postRef.Media())
 	for _, item := range []catalog.Content{article, gallery, emptyPost, attachedPost} {
 		_, err := admin.PostContentPublish(t.Context(), item.ID, catalog.PublishInput{})
 		must(t, err)
@@ -82,7 +82,7 @@ func TestMediaApplicationPublishesTextKinds(t *testing.T) {
 			t.Fatalf("completed post edition is not publicly readable: %+v", edition)
 		}
 	}
-	view, err := reader.GetMediaVersion(t.Context(), postRef.Kind, postRef.ID, postRef.Version, ck.GetMediaVersionQuery{})
+	view, err := reader.GetMedia(t.Context(), postRef.Kind, postRef.Version, ck.GetMediaQuery{})
 	must(t, err)
 	readable := 0
 	for _, file := range view.Files {
@@ -101,7 +101,7 @@ func TestMediaApplicationPublishesTextKinds(t *testing.T) {
 		t.Fatalf("published post exposes %d attachments, want two", readable)
 	}
 	due := w.clock.now().Add(time.Hour)
-	_, err = admin.PatchContentVersion(t.Context(), article.ID, article.Versions[0].ID, catalog.VersionInput{
+	_, err = admin.PatchVersion(t.Context(), article.Versions[0].ID, catalog.VersionInput{
 		Access: &access.Rule{Level: access.PPV, Releases: []access.Release{{At: due, Level: access.Public}}},
 	})
 	must(t, err)

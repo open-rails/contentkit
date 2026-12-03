@@ -39,12 +39,12 @@ func TestDeletedVersionDownloads(t *testing.T) {
 		must(t, err)
 		first, second := item.Versions[0].ID, item.Versions[1].ID
 		for i, version := range []string{first, second} {
-			ref := media.RefBody{Kind: "gallery", ID: item.ID, Version: version}
-			_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{
+			ref := versionRef{Kind: "gallery", ID: item.ID, Version: version}
+			_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{
 				{Path: "pages/01.png", Type: "image/png", Body: bytes.NewReader(chapterImage(t, uint8(31+i)))},
 			})
 			must(t, err)
-			awaitMediaReady(t, admin, ref)
+			awaitMediaReady(t, admin, ref.Media())
 		}
 		_, err = admin.PostContentPublish(t.Context(), item.ID, catalog.PublishInput{})
 		must(t, err)
@@ -66,7 +66,7 @@ func TestDeletedVersionDownloads(t *testing.T) {
 		}
 
 		// Deleting one version closes only its links, at once and after its jobs.
-		must(t, admin.DeleteContentVersion(t.Context(), item.ID, first))
+		must(t, admin.DeleteVersion(t.Context(), first))
 		closed(first)
 		d.notFound(first, editor, "")
 		d.serves(second, links[second], zips[second])
@@ -75,7 +75,7 @@ func TestDeletedVersionDownloads(t *testing.T) {
 		d.serves(second, links[second], zips[second])
 
 		// A restore opens the same ticket again.
-		_, err = admin.PatchContentVersion(t.Context(), item.ID, first, catalog.VersionInput{State: "published"})
+		_, err = admin.PatchVersion(t.Context(), first, catalog.VersionInput{State: "published"})
 		must(t, err)
 		awaitEditionPublication(t, a, admin, item.ID, first)
 		d.reopens(first, links[first], zips[first])
@@ -83,8 +83,8 @@ func TestDeletedVersionDownloads(t *testing.T) {
 		d.serves(first, d.grant(reader, first), zips[first])
 
 		// Deleting the last version deletes the content and closes every link.
-		must(t, admin.DeleteContentVersion(t.Context(), item.ID, second))
-		must(t, admin.DeleteContentVersion(t.Context(), item.ID, first))
+		must(t, admin.DeleteVersion(t.Context(), second))
+		must(t, admin.DeleteVersion(t.Context(), first))
 		deleted, err := admin.GetManage(t.Context(), ck.GetManageQuery{State: "deleted", Ids: []string{item.ID}})
 		must(t, err)
 		if len(deleted) != 1 {
@@ -98,7 +98,7 @@ func TestDeletedVersionDownloads(t *testing.T) {
 		closed(second)
 
 		// Restoring one version restores the content and reopens only it.
-		_, err = admin.PatchContentVersion(t.Context(), item.ID, first, catalog.VersionInput{State: "published"})
+		_, err = admin.PatchVersion(t.Context(), first, catalog.VersionInput{State: "published"})
 		must(t, err)
 		awaitEditionPublication(t, a, admin, item.ID, first)
 		d.reopens(first, links[first], zips[first])
@@ -119,11 +119,11 @@ func TestDeletedVersionDownloads(t *testing.T) {
 			d.refused(admin, version)
 		}
 		// A clip has one version: deleting it deletes the clip.
-		must(t, admin.DeleteContentVersion(t.Context(), f.Ref.ID, version))
+		must(t, admin.DeleteVersion(t.Context(), version))
 		closed()
 		awaitDuePublications(t, a)
 		closed()
-		_, err := admin.PatchContentVersion(t.Context(), f.Ref.ID, version, catalog.VersionInput{State: "published"})
+		_, err := admin.PatchVersion(t.Context(), version, catalog.VersionInput{State: "published"})
 		must(t, err)
 		awaitEditionPublication(t, a, admin, f.Ref.ID, version)
 		d.reopens(version, link, f.Source)
@@ -142,7 +142,7 @@ func (d versionDownloads) grant(c *ck.Client, version string) string {
 	d.t.Helper()
 	var grant versions.FileDownload
 	waitForWithin(d.t, 45*time.Second, func() bool {
-		reply, err := c.GetContentVersionDownload(d.t.Context(), d.content, version)
+		reply, err := c.GetVersionDownload(d.t.Context(), version)
 		must(d.t, err)
 		if reply.Status == http.StatusAccepted {
 			return false
@@ -156,7 +156,7 @@ func (d versionDownloads) grant(c *ck.Client, version string) string {
 // transfer fetches link, relative to version's download route.
 func (d versionDownloads) transfer(version, link, rangeHeader string) (int, []byte) {
 	d.t.Helper()
-	base, err := url.Parse(d.app.server.URL + "/content/v1/contents/" + d.content + "/versions/" + version + "/download")
+	base, err := url.Parse(d.app.server.URL + "/content/v1/versions/" + version + "/download")
 	must(d.t, err)
 	target, err := base.Parse(link)
 	must(d.t, err)
@@ -205,7 +205,7 @@ func (d versionDownloads) refused(c *ck.Client, version string) {
 		name string
 		call func() (*ck.Reply, error)
 	}{
-		{"download grant", func() (*ck.Reply, error) { return c.GetContentVersionDownload(d.t.Context(), d.content, version) }},
+		{"download grant", func() (*ck.Reply, error) { return c.GetVersionDownload(d.t.Context(), version) }},
 		{"reader plan", func() (*ck.Reply, error) {
 			return c.GetContentReader(d.t.Context(), d.content, ck.GetContentReaderQuery{V: version})
 		}},

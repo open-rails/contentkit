@@ -17,11 +17,10 @@ type Filter struct {
 	anonymous bool
 	unknown   bool
 	err       error
-	tiers     map[string]bool   // configured tiers whose answer is known: claimed or read
-	contents  map[string]bool   // legacy parent grants, retained only for audit/Holds
-	versions  map[string]string // version id -> content id of held version keys
-	entities  map[string]bool   // group ids of held group keys
-	// contentsComplete and groupsComplete: the keyspace was read in full.
+	tiers     map[string]bool // configured tiers whose answer is known: claimed or read
+	versions  map[string]bool // version ids of held version keys
+	entities  map[string]bool // group ids of held group keys
+	// contentsComplete and entitiesComplete: the keyspace was read in full.
 	contentsComplete, entitiesComplete bool
 }
 
@@ -35,23 +34,13 @@ func (f *Filter) Unknown() bool { return f.unknown }
 // Tier reports whether the viewer holds the configured tier name.
 func (f *Filter) Tier(name string) bool { return f.tiers[name] }
 
-// Contents returns legacy parent grants for audit and explicit migration.
-// They do not grant version access and must not be used as audience ownership.
-func (f *Filter) Contents() []string { return sortedKeys(f.contents) }
-
-// Versions returns the held version keys: version id -> content id.
-func (f *Filter) Versions() map[string]string {
-	out := make(map[string]string, len(f.versions))
-	for v, c := range f.versions {
-		out[v] = c
-	}
-	return out
-}
+// Versions returns the ids of the versions whose key the viewer holds, sorted.
+func (f *Filter) Versions() []string { return sortedKeys(f.versions) }
 
 // Channels returns the channel ids whose membership key the viewer holds, sorted.
 func (f *Filter) Channels() []string { return sortedKeys(f.entities) }
 
-// Complete reports whether Contents, Versions and Channels are the viewer's
+// Complete reports whether Versions and Channels are the viewer's
 // whole holdings. An anonymous filter is complete; an unknown one is not.
 func (f *Filter) Complete() bool {
 	return !f.unknown && f.contentsComplete && f.entitiesComplete
@@ -82,12 +71,8 @@ func (f *Filter) lookup(k access.Key) (held, known bool) {
 			return h, true
 		}
 		return false, !f.g.tierSet[k.Tier()]
-	case access.KeyContent:
-		return f.contents[k.Content()], f.contents[k.Content()] || f.contentsComplete && !f.unknown
 	case access.KeyVersion:
-		parent, present := f.versions[k.Version()]
-		h := present && parent == k.Content()
-		return h, h || f.contentsComplete && !f.unknown
+		return f.versions[k.Version()], f.versions[k.Version()] || f.contentsComplete && !f.unknown
 	case access.KeyChannel:
 		return f.entities[k.Channel()], f.entities[k.Channel()] || f.entitiesComplete && !f.unknown
 	}
@@ -112,13 +97,8 @@ func (f *Filter) load(ans access.Answer, q access.Query) error {
 				continue
 			}
 			switch k.Kind() {
-			case access.KeyContent:
-				f.contents[k.Content()] = true
 			case access.KeyVersion:
-				if parent, exists := f.versions[k.Version()]; exists && parent != k.Content() {
-					return fmt.Errorf("entitlements contain conflicting parents for version %q", k.Version())
-				}
-				f.versions[k.Version()] = k.Content()
+				f.versions[k.Version()] = true
 			case access.KeyChannel:
 				f.entities[k.Channel()] = true
 			}

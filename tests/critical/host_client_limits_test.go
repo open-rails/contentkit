@@ -25,14 +25,14 @@ func TestHostClientSkipsViewerLimits(t *testing.T) {
 		})
 		host := a.engine.Client()
 		ref := galleryRef(t, host, "Host read limit")
-		_, err := host.IngestMedia(t.Context(), nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
+		_, err := host.IngestMedia(t.Context(), nil, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
 		must(t, err)
-		awaitMediaReady(t, host, ref)
+		awaitMediaReady(t, host, ref.Media())
 		_, err = host.PostContentPublish(t.Context(), ref.ID, catalog.PublishInput{})
 		must(t, err)
 		awaitEditionPublication(t, a, host, ref.ID, ref.Version)
 		for range 10 {
-			read, err := host.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+			read, err := host.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 			must(t, err)
 			requireMediaPaths(t, read, "reader/one.webp")
 		}
@@ -42,10 +42,10 @@ func TestHostClientSkipsViewerLimits(t *testing.T) {
 		must(t, err)
 		staff := a.client(key.Secret)
 		for range 2 {
-			_, err := staff.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+			_, err := staff.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 			must(t, err)
 		}
-		_, err = staff.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+		_, err = staff.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 		requireError(t, err, 429, "rate_limited")
 	})
 	t.Run("CK-J03-S74_host_edits_past_the_comment_limit", func(t *testing.T) {
@@ -64,7 +64,7 @@ func TestHostClientSkipsViewerLimits(t *testing.T) {
 			must(t, err)
 		}
 		postComment(t, person, item.ID, "Second allowance")
-		_, err := person.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "No third allowance"}, ck.PostContentCommentsQuery{})
+		_, err := person.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "No third allowance"})
 		requireError(t, err, 429, "rate_limited")
 	})
 }

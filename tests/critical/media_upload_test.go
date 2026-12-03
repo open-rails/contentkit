@@ -31,20 +31,20 @@ func TestUploadAcceptanceAndRetry(t *testing.T) {
 
 	t.Run("CK-J09-S02_draft_progress_survives_engine_reopen", func(t *testing.T) {
 		ref := galleryRef(t, client, "reopen accepted upload")
-		_, err := client.IngestMedia(t.Context(), nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(payload)}})
+		_, err := client.IngestMedia(t.Context(), nil, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(payload)}})
 		must(t, err)
 		cfg := a.cfg
 		cfg.Database.SkipMigrations = true
 		reopened, err := ck.New(t.Context(), cfg, a.deps)
 		must(t, err)
 		defer func() { must(t, reopened.Close(context.Background())) }()
-		ready := awaitMediaReady(t, reopened.Client(), ref)
+		ready := awaitMediaReady(t, reopened.Client(), ref.Media())
 		if ready.Status == nil || ready.Status.Uploads.Total != 1 || ready.Status.Uploads.Completed != 1 {
 			t.Fatalf("reopened processing status: %+v", ready.Status)
 		}
 		_, err = a.client("").GetContent(t.Context(), ref.ID, ck.GetContentQuery{})
 		requireError(t, err, 404, "not_found")
-		status, err := client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Status: true})
+		status, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Status: true})
 		must(t, err)
 		if status.Status == nil || status.Status.State != media.StateReady || len(status.Files) != 0 || status.Expires != 0 {
 			t.Fatalf("status read either lost progress or issued a capability: %+v", status)
@@ -52,20 +52,19 @@ func TestUploadAcceptanceAndRetry(t *testing.T) {
 	})
 	t.Run("CK-J09-S03_foreign_owner_and_version_cannot_adopt_staged_bytes", func(t *testing.T) {
 		ref := galleryRef(t, client, "owned upload")
-		op := stageFile(t, client, ref, "pages/one.png", payload)
+		op := stageFile(t, client, ref.Media(), "pages/one.png", payload)
 		_, outsider := w.person(t, 0)
-		_, err := a.client(outsider).PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{op}})
+		_, err := a.client(outsider).PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{op}})
 		requireError(t, err, 403, "forbidden")
 		other := galleryRef(t, client, "another version folder")
-		_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: other, OperationID: uuid.NewString(), Ops: []media.Op{op}})
+		_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: other.Media(), OperationID: uuid.NewString(), Ops: []media.Op{op}})
 		requireError(t, err, 409, "not_uploaded")
-		foreign := ref
-		foreign.ID = other.ID
-		_, err = client.PostMediaUploadPresign(t.Context(), media.PresignBody{Ref: foreign, Path: "pages/two.png", Type: "image/png", Size: int64(len(payload)), SHA256: digestBytes(payload)})
+		// A version is its own item: its parent's id names none to stage into.
+		_, err = client.PostMediaUploadPresign(t.Context(), media.PresignBody{Ref: media.RefBody{Kind: other.Kind, ID: other.ID}, Path: "pages/two.png", Type: "image/png", Size: int64(len(payload)), SHA256: digestBytes(payload)})
 		requireError(t, err, 403, "forbidden")
-		_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{op}})
+		_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{op}})
 		must(t, err)
-		ready := awaitMediaReady(t, client, ref)
+		ready := awaitMediaReady(t, client, ref.Media())
 		requireMediaPaths(t, ready, "pages/one.png", "reader/one.webp")
 		// A caller cannot choose a sibling app in either the request body or mount.
 		_, err = w.apps[1].client(credential).GetContent(t.Context(), ref.ID, ck.GetContentQuery{})
@@ -73,7 +72,7 @@ func TestUploadAcceptanceAndRetry(t *testing.T) {
 	})
 	t.Run("CK-J09-S04_invalid_type_path_size_and_checksum_leave_no_adopted_files", func(t *testing.T) {
 		ref := galleryRef(t, client, "validation")
-		valid := media.PresignBody{Ref: ref, Path: "pages/one.png", Type: "image/png", Size: int64(len(payload)), SHA256: digestBytes(payload)}
+		valid := media.PresignBody{Ref: ref.Media(), Path: "pages/one.png", Type: "image/png", Size: int64(len(payload)), SHA256: digestBytes(payload)}
 		for _, tc := range []struct {
 			name   string
 			change func(*media.PresignBody)
@@ -92,16 +91,16 @@ func TestUploadAcceptanceAndRetry(t *testing.T) {
 				requireError(t, err, tc.status, tc.code)
 			})
 		}
-		plan := uploadPlan(t, client, ref, "pages/one.png", "image/png", payload)
+		plan := uploadPlan(t, client, ref.Media(), "pages/one.png", "image/png", payload)
 		corrupt := bytes.Clone(payload)
 		corrupt[len(corrupt)-1] ^= 1
 		code, _ := transfer(t, *plan.Put, corrupt)
 		if code < 400 {
 			t.Fatalf("S3 accepted checksum mismatch: %d", code)
 		}
-		_, err := client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpPut, Path: plan.Path, Blob: plan.Blob}}})
+		_, err := client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpPut, Path: plan.Path, Blob: plan.Blob}}})
 		requireError(t, err, 409, "not_uploaded")
-		read, err := client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true})
+		read, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
 		must(t, err)
 		if len(read.Files) != 0 {
 			t.Fatalf("rejected upload appeared in manifest: %+v", read.Files)
@@ -114,18 +113,18 @@ func TestUploadAcceptanceAndRetry(t *testing.T) {
 		ref := galleryRef(t, client, "file count boundary")
 		var ops []media.Op
 		for i := 0; i < 5; i++ {
-			ops = append(ops, stageFile(t, client, ref, fmt.Sprintf("pages/%d.png", i), payload))
+			ops = append(ops, stageFile(t, client, ref.Media(), fmt.Sprintf("pages/%d.png", i), payload))
 		}
-		_, err := client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: ops})
+		_, err := client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: ops})
 		requireError(t, err, 409, "too_many_files")
-		read, err := client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true})
+		read, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
 		must(t, err)
 		if len(read.Files) != 0 {
 			t.Fatal("over-limit batch partially committed")
 		}
-		_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: ops[:4]})
+		_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: ops[:4]})
 		must(t, err)
-		read = awaitMediaReady(t, client, ref)
+		read = awaitMediaReady(t, client, ref.Media())
 		seen := map[string]bool{}
 		for _, file := range read.Files {
 			if file.Upload {
@@ -145,14 +144,14 @@ func TestUploadAcceptanceAndRetry(t *testing.T) {
 		ref := galleryRef(t, client, "late page placement")
 		commit := func(ops ...media.Op) {
 			t.Helper()
-			_, err := client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: ops})
+			_, err := client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: ops})
 			must(t, err)
 		}
-		commit(stageFile(t, client, ref, "pages/01.png", payload), stageFile(t, client, ref, "pages/03.png", payload))
+		commit(stageFile(t, client, ref.Media(), "pages/01.png", payload), stageFile(t, client, ref.Media(), "pages/03.png", payload))
 		first := 0
 		commit(media.Op{Op: media.OpMove, Path: "pages/03.png", Index: &first})
-		commit(stageFile(t, client, ref, "pages/02.png", payload))
-		read, err := client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true})
+		commit(stageFile(t, client, ref.Media(), "pages/02.png", payload))
+		read, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
 		must(t, err)
 		var order []string
 		for _, file := range read.Files {
@@ -167,8 +166,8 @@ func TestUploadAcceptanceAndRetry(t *testing.T) {
 	})
 	t.Run("CK-J11-S01_lost_commit_response_replays_exact_batch", func(t *testing.T) {
 		ref := galleryRef(t, client, "commit response lost")
-		op := stageFile(t, client, ref, "pages/one.png", payload)
-		batch := media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{op}}
+		op := stageFile(t, client, ref.Media(), "pages/one.png", payload)
+		batch := media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{op}}
 		var accepted atomic.Bool
 		proxy := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, in *http.Request) {
 			request, err := http.NewRequestWithContext(in.Context(), in.Method, a.server.URL+in.URL.RequestURI(), in.Body)
@@ -203,30 +202,30 @@ func TestUploadAcceptanceAndRetry(t *testing.T) {
 		}
 		_, err = client.PostMediaUploadCommit(t.Context(), batch)
 		must(t, err)
-		read := awaitMediaReady(t, client, ref)
+		read := awaitMediaReady(t, client, ref.Media())
 		requireMediaPaths(t, read, "pages/one.png", "reader/one.webp")
 		_, err = a.client("").GetContent(t.Context(), ref.ID, ck.GetContentQuery{})
 		requireError(t, err, 404, "not_found")
 	})
 	t.Run("CK-J11-S02_changed_batch_reusing_operation_id_conflicts", func(t *testing.T) {
 		ref := galleryRef(t, client, "commit identity")
-		op := stageFile(t, client, ref, "pages/one.png", payload)
-		batch := media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{op}}
+		op := stageFile(t, client, ref.Media(), "pages/one.png", payload)
+		batch := media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{op}}
 		_, err := client.PostMediaUploadCommit(t.Context(), batch)
 		must(t, err)
 		batch.Ops = []media.Op{{Op: media.OpRemove, Path: op.Path}}
 		_, err = client.PostMediaUploadCommit(t.Context(), batch)
 		requireError(t, err, 409, "conflict")
-		read := awaitMediaReady(t, client, ref)
+		read := awaitMediaReady(t, client, ref.Media())
 		requireMediaPaths(t, read, "pages/one.png", "reader/one.webp")
 	})
 	t.Run("CK-J09-S06_image_edit_preserves_published_access_and_source_bytes", func(t *testing.T) {
 		ref := galleryRef(t, client, "immutable image edit")
-		_, err := client.IngestMedia(t.Context(), nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(payload)}})
+		_, err := client.IngestMedia(t.Context(), nil, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(payload)}})
 		must(t, err)
 		_, err = client.PostContentPublish(t.Context(), ref.ID, catalog.PublishInput{})
 		must(t, err)
-		before := awaitMediaReady(t, client, ref)
+		before := awaitMediaReady(t, client, ref.Media())
 		awaitEditionPublication(t, a, client, ref.ID, ref.Version)
 		var source string
 		for _, file := range before.Files {
@@ -237,14 +236,14 @@ func TestUploadAcceptanceAndRetry(t *testing.T) {
 		if source == "" {
 			t.Fatal("source URL missing")
 		}
-		_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpEdit, Path: "pages/one.png", Edit: &media.Edit{Rotate: 90}}}})
+		_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpEdit, Path: "pages/one.png", Edit: &media.Edit{Rotate: 90}}}})
 		must(t, err)
-		awaitMediaReady(t, client, ref)
+		awaitMediaReady(t, client, ref.Media())
 		var read media.ReadResult
 		waitForWithin(t, 45*time.Second, func() bool {
 			wakeDuePublicationJobs(t, a)
 			time.Sleep(50 * time.Millisecond)
-			read, err = a.client("").GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+			read, err = a.client("").GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 			return err == nil && len(read.Files) == 1 && read.Files[0].Path == "reader/one.webp" && read.Files[0].W == 32 && read.Files[0].H == 48
 		})
 		assertImage(t, read.Files[0].URL, 32, 48)

@@ -42,8 +42,8 @@ func goErrorCodes() []byte {
 // goMethod names a route's client method: its HTTP verb, then its path's
 // literal segments in Pascal case, each singular before a wildcard naming
 // one item:
-// PATCH /v1/entities/{id} is PatchEntity, PUT /v1/contents/{id}/versions/{vid}/offer
-// PutContentVersionOffer.
+// PATCH /v1/entities/{id} is PatchEntity, PUT /v1/contents/{id}/versions/order
+// PutContentVersionsOrder.
 func goMethod(r httpapi.Spec) string {
 	name := pascal(strings.ToLower(r.Method))
 	segs := strings.Split(strings.TrimPrefix(r.FullPath(), httpapi.Version+"/"), "/")

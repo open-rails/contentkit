@@ -2,6 +2,7 @@ package critical_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -87,7 +88,7 @@ func (n *accountNoticeWorld) markRead(t *testing.T, recipient, id string) {
 }
 func (n *accountNoticeWorld) reply(t *testing.T, token, target, parent, body string) content.Comment {
 	t.Helper()
-	value, err := n.a.client(token).PostContentComments(t.Context(), target, content.CommentInput{Body: body, ReplyToID: parent}, ck.PostContentCommentsQuery{})
+	value, err := n.a.client(token).PostContentComments(t.Context(), target, content.CommentInput{Body: body, ReplyToID: parent})
 	must(t, err)
 	return value
 }
@@ -241,8 +242,14 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 		if childDeleted {
 			t.Fatal("parent deletion recursively deleted its surviving reply")
 		}
+		var last int64
 		for _, old := range before {
-			must(t, n.sink.Publish(t.Context(), []notify.Publication{publicationFrom(old.Input, old.ProducerRevision)}))
+			// A delayed delivery carries ContentKit's sequence from before the
+			// withdrawal; the withdrawal's tombstone outranks it.
+			must(t, n.store.Apply(t.Context(), []notify.Mutation{{Input: old.Input, Sequence: old.ProducerSequence}}))
+			if old.Origin.ID == "comment.reply:"+c.ID {
+				last = old.ProducerSequence
+			}
 		}
 		if len(n.items(t, owner.ID)) != 0 {
 			t.Fatal("stale delivery resurrected deleted notices")
@@ -250,24 +257,25 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 		_, err := n.a.engine.Client().PostCommentRestore(t.Context(), parent.ID)
 		must(t, err)
 		left = n.items(t, owner.ID)
-		if len(left) != 1 || left[0].Origin.ID != "comment.reply:"+c.ID || left[0].ProducerRevision != 3 || left[0].ReadAt != nil {
+		if len(left) != 1 || left[0].Origin.ID != "comment.reply:"+c.ID || left[0].ProducerSequence <= last || left[0].ReadAt != nil {
 			t.Fatalf("parent restore reopened wrong notice: %+v", left)
 		}
-		identity := left[0].ID
+		identity, last := left[0].ID, left[0].ProducerSequence
 		must(t, n.manager.PostCommentHold(t.Context(), c.ID))
 		if len(n.items(t, owner.ID)) != 0 {
 			t.Fatal("held reply remained visible")
 		}
 		must(t, n.manager.PostCommentRelease(t.Context(), c.ID))
 		left = n.items(t, owner.ID)
-		if len(left) != 1 || left[0].ID != identity || left[0].ProducerRevision != 5 || left[0].ReadAt != nil {
+		if len(left) != 1 || left[0].ID != identity || left[0].ProducerSequence <= last || left[0].ReadAt != nil {
 			t.Fatalf("release did not explicitly reopen: %+v", left)
 		}
+		last = left[0].ProducerSequence
 		must(t, n.a.client(writerToken).DeleteComment(t.Context(), strings.ToUpper(c.ID)))
 		_, err = n.a.engine.Client().PostCommentRestore(t.Context(), strings.ToUpper(c.ID))
 		must(t, err)
 		left = n.items(t, owner.ID)
-		if len(left) != 1 || left[0].ID != identity || left[0].Origin.ID != "comment.reply:"+c.ID || left[0].ProducerRevision != 7 {
+		if len(left) != 1 || left[0].ID != identity || left[0].Origin.ID != "comment.reply:"+c.ID || left[0].ProducerSequence <= last {
 			t.Fatalf("UUID spelling changed exact identity: %+v", left)
 		}
 	})
@@ -281,7 +289,7 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 		// can turn a failed source transaction into a passing test.
 		_, err := n.w.pool.Exec(t.Context(), `ALTER TABLE `+table+` ADD CONSTRAINT reject_new_reply CHECK (kind <> 'comment.reply') NOT VALID`)
 		must(t, err)
-		_, err = n.a.client(writerToken).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Must roll back", ReplyToID: parent.ID}, ck.PostContentCommentsQuery{})
+		_, err = n.a.client(writerToken).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Must roll back", ReplyToID: parent.ID})
 		if err == nil {
 			t.Fatal("reply committed after inbox publication failed")
 		}
@@ -326,13 +334,13 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 			must(t, err)
 			return false
 		})
-		must(t, n.sink.Publish(t.Context(), []notify.Publication{publicationFrom(before[0].Input, before[0].ProducerRevision)}))
+		must(t, n.sink.Publish(t.Context(), []notify.Publication{publicationFrom(before[0].Input, before[0].ProducerSequence+1)}))
 		page, err := n.store.List(t.Context(), before[0].Recipient, notify.ListOptions{})
 		must(t, err)
 		if len(page.Items) != 0 {
 			t.Fatal("delayed publication crossed account erasure fence")
 		}
-		must(t, n.store.Apply(t.Context(), []notify.Mutation{{Input: before[0].Input, Revision: before[0].ProducerRevision + 1}}))
+		must(t, n.store.Apply(t.Context(), []notify.Mutation{{Input: before[0].Input, Sequence: before[0].ProducerSequence + 1}}))
 		if _, err := n.store.Transition(t.Context(), before[0].Recipient, before[0].ID, before[0].Revision, notify.StatusResolved); !errors.Is(err, notify.ErrRecipientErased) {
 			t.Fatalf("erased recipient's inbox still admits changes: %v", err)
 		}
@@ -359,7 +367,7 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 		must(t, err)
 		result := make(chan error, 1)
 		go func() {
-			_, err := n.a.client(writerToken).PostContentComments(ctx, item.ID, content.CommentInput{Body: "Racing reply", ReplyToID: parent.ID}, ck.PostContentCommentsQuery{})
+			_, err := n.a.client(writerToken).PostContentComments(ctx, item.ID, content.CommentInput{Body: "Racing reply", ReplyToID: parent.ID})
 			result <- err
 		}()
 		for {
@@ -387,6 +395,47 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 		}
 		if len(n.items(t, owner.ID)) != 0 {
 			t.Fatal("concurrent rejected reply left a notification")
+		}
+	})
+	t.Run("CK-J25-S23_update_reopens_unread_and_withdrawal_is_a_tombstone", func(t *testing.T) {
+		owner, ownerToken := n.w.person(t, 0)
+		_, writerToken := n.w.person(t, 0)
+		item := publishedArticle(t, n.a, "Current-state notices")
+		parent := postComment(t, n.a.client(ownerToken), item.ID, "Parent")
+		reply := n.reply(t, writerToken, item.ID, parent.ID, "Reply")
+		shown := n.items(t, owner.ID)
+		if len(shown) != 1 || shown[0].Origin.ID != "comment.reply:"+reply.ID || shown[0].ReadAt != nil {
+			t.Fatalf("reply notice missing or already read: %+v", shown)
+		}
+		notice := shown[0]
+		n.markRead(t, owner.ID, notice.ID)
+		// The same state again, at a newer sequence, is no change and stays read.
+		must(t, n.sink.Publish(t.Context(), []notify.Publication{publicationFrom(notice.Input, notice.ProducerSequence+1)}))
+		again := n.items(t, owner.ID)
+		if len(again) != 1 || again[0].ID != notice.ID || again[0].ReadAt == nil {
+			t.Fatalf("the same notice again changed it: %+v", again)
+		}
+		// An update replaces the notice in place and marks it unread again.
+		update := publicationFrom(notice.Input, notice.ProducerSequence+2)
+		update.Data = json.RawMessage(`{"comment_id":"` + reply.ID + `","updated":true}`)
+		must(t, n.sink.Publish(t.Context(), []notify.Publication{update}))
+		updated := n.items(t, owner.ID)
+		if len(updated) != 1 || updated[0].ID != notice.ID || updated[0].ReadAt != nil || !strings.Contains(string(updated[0].Data), `"updated"`) || updated[0].ProducerSequence <= again[0].ProducerSequence {
+			t.Fatalf("update did not reopen the notice in place: %+v", updated)
+		}
+		// Deleting the reply withdraws its notice as a tombstone: the update
+		// delivered late, at its own sequence, stays hidden.
+		must(t, n.a.client(writerToken).DeleteComment(t.Context(), reply.ID))
+		must(t, n.store.Apply(t.Context(), []notify.Mutation{{Input: updated[0].Input, Sequence: updated[0].ProducerSequence}}))
+		if got := n.items(t, owner.ID); len(got) != 0 {
+			t.Fatalf("a delayed version revived the withdrawn notice: %+v", got)
+		}
+		// Restoring the reply is a newer sequence: the same notice shows again, unread.
+		_, err := n.a.engine.Client().PostCommentRestore(t.Context(), reply.ID)
+		must(t, err)
+		restored := n.items(t, owner.ID)
+		if len(restored) != 1 || restored[0].ID != notice.ID || restored[0].ReadAt != nil || strings.Contains(string(restored[0].Data), `"updated"`) || restored[0].ProducerSequence <= updated[0].ProducerSequence {
+			t.Fatalf("restore did not show the notice again: %+v", restored)
 		}
 	})
 }
@@ -442,7 +491,7 @@ func hiddenCommentAuthors(t *testing.T, n *accountNoticeWorld) {
 	}
 	latest, err := public.GetCommentsLatest(t.Context(), ck.GetCommentsLatestQuery{Limit: 100})
 	must(t, err)
-	for _, cm := range latest {
+	for _, cm := range latest.Items {
 		if cm.UserID == writer.ID {
 			t.Fatalf("hidden author in latest: %+v", cm)
 		}
@@ -500,7 +549,7 @@ func hiddenCommentAuthors(t *testing.T, n *accountNoticeWorld) {
 	latest, err = public.GetCommentsLatest(t.Context(), ck.GetCommentsLatestQuery{Limit: 100})
 	must(t, err)
 	seen := map[string]bool{}
-	for _, cm := range latest {
+	for _, cm := range latest.Items {
 		seen[cm.ID] = true
 	}
 	for _, cm := range []content.Comment{top, reply, child, approvedLater, created} {
@@ -533,13 +582,13 @@ func hiddenCommentAuthorReactions(t *testing.T, n *accountNoticeWorld) {
 	imported := postComment(t, ownerClient, item.ID, "Imported hidden like")
 	_, err := writerClient.PostCommentLike(t.Context(), parent.ID)
 	must(t, err)
-	_, err = writerClient.PostContentLike(t.Context(), item.ID, ck.PostContentLikeQuery{})
+	_, err = writerClient.PostContentLike(t.Context(), item.ID)
 	must(t, err)
 	_, err = public.PostCommentLike(t.Context(), parent.ID)
 	must(t, err)
-	_, err = public.PostContentLike(t.Context(), item.ID, ck.PostContentLikeQuery{})
+	_, err = public.PostContentLike(t.Context(), item.ID)
 	must(t, err)
-	_, err = writerClient.PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+	_, err = writerClient.PostContentFavorite(t.Context(), item.ID)
 	must(t, err)
 
 	checkCounts := func(kind, id string, likes, dislikes int) {
@@ -605,7 +654,7 @@ func hiddenCommentAuthorReactions(t *testing.T, n *accountNoticeWorld) {
 		if standing.Count == nil || *standing.Count != 4 {
 			t.Fatalf("hidden author's comment rollup=%v; want 4", standing.Count)
 		}
-		fav, err := writerClient.GetContentFavorite(t.Context(), item.ID, ck.GetContentFavoriteQuery{})
+		fav, err := writerClient.GetContentFavorite(t.Context(), item.ID)
 		must(t, err)
 		if !fav.Favorited || fav.Count == nil || *fav.Count != 1 {
 			t.Fatalf("hiding changed favorite: %+v", fav)
@@ -627,9 +676,9 @@ func hiddenCommentAuthorReactions(t *testing.T, n *accountNoticeWorld) {
 	must(t, err)
 	_, err = writerClient.PostCommentDislike(t.Context(), negative.ID)
 	must(t, err)
-	_, err = writerClient.PostContentDislike(t.Context(), item.ID, ck.PostContentDislikeQuery{})
+	_, err = writerClient.PostContentDislike(t.Context(), item.ID)
 	must(t, err)
-	_, err = writerClient.PostContentLike(t.Context(), second.ID, ck.PostContentLikeQuery{})
+	_, err = writerClient.PostContentLike(t.Context(), second.ID)
 	must(t, err)
 	importReactions(importer.ReactionRecord{Target: importer.TargetRef{Comment: &importer.Ref{ID: imported.ID}}, UserID: writer.ID, Value: 1})
 	checkHidden()
@@ -640,7 +689,7 @@ func hiddenCommentAuthorReactions(t *testing.T, n *accountNoticeWorld) {
 			t.Fatalf("hidden reaction %s mine=%d; want %d", id, got, value)
 		}
 	}
-	state, err := writerClient.GetContentReaction(t.Context(), item.ID, ck.GetContentReactionQuery{})
+	state, err := writerClient.GetContentReaction(t.Context(), item.ID)
 	must(t, err)
 	if state.Mine != -1 {
 		t.Fatalf("hidden content reaction was not stored: %+v", state)

@@ -203,12 +203,12 @@ A host mounting a module alone passes the same Auth: `content.Options.Auth`
 Hosts use the routes and `ck.Client()` (the same surface in process).
 Search, typeahead, activity and discovery run inside the engine.
 
-Ordinary content deletion always addresses versions: `Catalog.DeleteVersions` in
-embedded Go, `Client.DeleteContentVersion` remotely, or
-`DELETE /v1/contents/{id}/versions/{vid}`. Hidden single-version kinds expose their
+Ordinary content deletion always addresses versions, each by its own id:
+`Client.DeleteVersion` (in process through `Engine.Client()`, or remote), that
+is `DELETE /v1/versions/{id}`. Hidden single-version kinds expose their
 sole version in `Content.Versions` and use the same operation. Deleting the final
 undeleted version soft-deletes its parent in the same transaction. Restoring an
-edition with `PutVersions` / `PATCH .../versions/{vid}` and `state: "published"`
+edition with `Client.PatchVersion` (`PATCH /v1/versions/{id}`) and `state: "published"`
 restores only a parent automatically deleted for having no versions, preserving
 its earlier draft or publication schedule. Moderation and owner deletion remain
 separate embedded lifecycle operations and cannot be bypassed this way. There
@@ -389,7 +389,7 @@ are staff's. `GET /v1/kinds` spells out each kind's effective `locked`.
 
 ## Downloads (`kinds.Kind.Download`, `Deps.Downloads`)
 
-`GET /v1/contents/{id}/versions/{vid}/download` serves what the version's kind
+`GET /v1/versions/{id}/download` serves what the version's kind
 serves to viewers who open the whole version (every segment released;
 editors and staff always), as the host's policy allows, each granted
 download charged once to `media.downloads`:
@@ -411,7 +411,7 @@ media:
 - **Policy** is the host's `Deps.Downloads` (`versions.DownloadPolicy`):
   `Decide(ctx, DownloadRequest) (DownloadDecision, error)` runs after the
   access check, before the quota, for files and zips. The request carries
-  the actor, the tiers it holds, `Editor`, the version, its kind, its
+  the actor, the tiers it holds, `Editor`, the version (`Version`, by its id, and its parent `Content`), its kind, its
   `Language` and `Title` (in that language when it has one there), its
   entities (`{kind, slug, name, attributes}`, its own and its content's, named in its
   language), its effective `access.Rule`, `Released` (when it went live) and
@@ -425,7 +425,7 @@ media:
   expires_at}`; navigate to `url` (contentkit-ui's `useVersionDownload` and
   `VersionDownloadButton` do). It is `archive?for=&mark=&name=&ticket=`
   (`&file=true` for an original), relative to the download route:
-  `GET .../versions/{vid}/archive` streams the masters where they are stored
+  `GET /v1/versions/{id}/archive` streams the masters where they are stored
   (the originals under the identity recipe): a ZIP of the released pages, or
   the video's master. Unmarked, the same revision is byte-identical on every
   request (exact `Content-Length`, `ETag`, ranges), cached privately. A ZIP
@@ -443,10 +443,13 @@ media:
 
 The content module owns comments, reactions, favorites and polls in
 ContentKit's `content_*` interaction tables. They target ContentKit's own
-content items (optionally one version, `?version=`) and entities, stored under
+content items, their versions (each by its own id) and entities, stored under
 the target's kind from `kinds.Config` and its id: `(tenant_id, content_kind,
-content_id, content_version_id)`. Routes are
-`/v1/contents/{id}/comments|like|dislike|reaction|favorite|can-comment`,
+content_id, content_version_id)`, a version's with its parent read from the
+catalog. A work's interactions and each version's stay apart. Routes are
+`/v1/contents/{id}/comments|like|dislike|reaction|favorite|can-comment`, the
+same under `/v1/versions/{id}/` for one version (a content route refuses a
+`version` query with 400 `invalid_request`),
 `/v1/entities/{id}/like|dislike|reaction` (entities take reactions only), then `/comments/{cid}/...`,
 `/comments/latest`, `/comments/admin?content_kind=&author=`, `/polls...`,
 `/moderation/...`, `/comment-bans...` and `/global-comment-bans...`. A merged
@@ -497,16 +500,16 @@ server: editors keep Publish disabled until their uploads commit. The SDK's
 their publication going current; headless publishing already waits.
 
 **Content and poll images.** Every file of a content lives in a version,
-`{tenant}/{kind}/{id}/{version}/`: there is no content-level item, and
-versions share no files. A version's cover is one of its uploads with a
+whose item is `{kind}/{version id}/`, named by the version's id alone: there
+is no content-level item, and versions share no files. A version's cover is one of its uploads with a
 public preset (shown while locked). Its body images are its
 `Body` uploads (`Named`, with a private image preset and no public one, of a
 kind that publishes nothing): private files behind the version's item token,
 so a locked version's body images reach nobody else, and its openers, free or
 paid, are signed them as they are pages. A body image taken by `POST
-/contents/{id}/images` belongs only to its selected version. New versions begin
+/versions/{id}/images` belongs only to that version. New versions begin
 empty and receive explicit uploads; no sibling text or images are copied. Poll images
-live in `{tenant}/poll/{poll_id}/`. Each is a `Named` upload (the server
+live in `poll/{poll_id}/`. Each is a `Named` upload (the server
 names it `i-{uuid}`).
 
 **One default-version rule.** A language opens the first live version by
@@ -527,8 +530,8 @@ file; one not rendered yet stays as it is.
 
 | Route | Body | Result |
 |---|---|---|
-| `POST /v1/contents/{id}/images` | `{"image": "i-…", "version": "…"}` | `{"ref", "url"}`: the reference for the body; a URL that shows it now (null until rendered) |
-| `PATCH /v1/contents/{id}/versions/{vid}` | `{"cover": "i-…"}` (`""` returns to its first) | the version, `cover.url` null until it has a public file |
+| `POST /v1/versions/{id}/images` | `{"image": "i-…"}` | `{"ref", "url"}`: the reference for the body; a URL that shows it now (null until rendered) |
+| `PATCH /v1/versions/{id}` | `{"cover": "i-…"}` (`""` returns to its first) | the version, `cover.url` null until it has a public file |
 | `PUT /v1/polls/{id}/image` | same | `{"image_url"}` (same) |
 | `PUT /v1/polls/{id}/options/{oid}/image` | same | `{"image_url"}` (same) |
 
@@ -664,9 +667,11 @@ the insert transaction after parent validation, under the account's existing
 transaction advisory lock, so concurrent creates cannot both pass and failed
 saves leave no duplicate record.
 
-Thread lists, replies, latest comments and the admin list reject offsets above
+Thread lists, replies and the admin list reject offsets above
 10,000 with `400 invalid_request` and `offset is at most 10000`. Other lists
 keep their existing pagination behavior.
+
+The latest comments feed (`GET /comments/latest`) pages by `cursor`, the previous page's `next`: dated comments newest first, then those of unknown time. Each page reads `limit` comments from the cursor and holds those the caller may see, so it may be short or empty while `next` continues; `next` is absent at the end. A cursor the feed did not hand out is `400 invalid_request`. `useLatestComments` reads past up to four empty pages a load; a load that still found none leaves `hasMore` true.
 
 ## Comment bans
 
@@ -684,13 +689,14 @@ reactions, favorites or votes. Scopes:
 | Route | Scope | Result |
 |---|---|---|
 | `GET /comment-bans?limit=&offset=` | the caller's owner scope | `[CommentBan]`, newest first |
-| `PUT /comment-bans/{user}` `{"reason","until"}` | the caller's owner scope | the ban (created or replaced) |
+| `PUT /comment-bans/{user}` `{"reason","until","at","start_unknown"}` | the caller's owner scope | the ban (created or replaced) |
 | `DELETE /comment-bans/{user}` | the caller's owner scope | `204`, idempotent |
 | `GET`, `PUT`, `DELETE /global-comment-bans[/{user}]` | `global` | the same; `GET /global-comment-bans/{user}` is that user's ban, `404` when none |
 | `GET /{kind}/{id}/can-comment` | the caller on that target | `{"can_comment", "ban", "anonymous", …}` |
 
 `until` is optional (absent: until lifted) and must be in the future; an
 expired ban stays listed with `expired: true` until lifted or replaced.
+A ban begins when it is set. On every ban route (owner, channel and global), a host recording a ban another system imposed, such as a legacy import, keeps its start: `at` as the source recorded it (not in the future), or `start_unknown: true` when it recorded none, which leaves `banned_at` absent and lists the ban after dated ones. Only a holder of `root:import:write` (`Engine.Client()` holds it) states a start; anyone else is `403 forbidden`.
 `CommentBan` carries `user_id`, `user` (Authors), `scope`,
 `reason`, `until`, `banned_by` (the person or application that set it, `contentkit` for `Engine.Client()`), `banned_at` and `expired`. A banned write is
 `403 comment_banned` with `ban: {scope, reason, until}` (never who banned);
@@ -983,7 +989,7 @@ by kind, likes, dislikes, favorites and all-time viewers, the access decision
 (`allowed`, `sell`, `requires`, `preview`, `releases`), the reader's
 favorite and reaction (signed in) and reading state (progress against the
 version's length, position, outcome, hidden), `published_at` and attributes.
-Content detail (`GET /contents/{id}`, `.../versions/{vid}`) carries the same
+Content detail (`GET /contents/{id}`, `GET /versions/{id}`) carries the same
 `viewer` standing on the item and each version, to resume from. Without a
 signal plane the engine runs on Postgres: `GET /v1/kinds` says
 `"signals": false`, contentkit-ui reports nothing and `POST /v1/activity`
@@ -1018,7 +1024,9 @@ layouts.
   database partitions and refs only. A hosted deployment gives each tenant
   app its own bucket and S3 credentials.
 - **Items.** App media uses `{kind}/{id}/`. For a content kind, `id` is the
-  version ID; a content has no item of its own. Account media uses
+  version ID; a content has no item of its own. Every media ref (`media.RefBody`,
+  a copy's `media.CopyFrom`, `Client.IngestMedia`, `/v1/media/{kind}/{id}`)
+  names the item by that id alone; the folder, not the manifest, names it. Account media uses
   `_accounts/{kind}/{id}/` in the avatar primary's bucket. Top-level names
   starting with `_` and `work/` are reserved: no kind takes them. An item holds
   `manifest.json` (gzip JSON, never served), `private/` (hash-named blobs:
@@ -1034,7 +1042,8 @@ layouts.
   kind's reader (its page segments, a locked version's previews (its rule's,
   else its kind's `preview`) and its playback) is planned by
   `GET /v1/contents/{id}/reader` (id or code; `v` and `language` pick the
-  version as the detail does), which also signs its first page window. Page-archive
+  version as the detail does) or `GET /v1/versions/{id}/reader` (a version by
+  its id), which also sign its first page window. Page-archive
   imports, reader metadata and downloads (a host watermark, download quotas)
   complete it. A reader version with no cover of its own gets its leading
   released page as its cover (an upload marked `auto_cover`); a cover an
@@ -1226,8 +1235,8 @@ server-side instead, so no byte passes through the importer.
 | `rename {path, to}` | Renames an upload within its Upload, and its outputs. |
 | `remove {path, takedown?}` | Removes an upload and its outputs (cancelling its processing). With `takedown` it also removes the frames grabbed from the upload and the zips that bundled it, then deletes at once the blobs the commit dropped, the removed uploads' editor views and staged objects, and the item's unused public files. With an exempt grant (`UploadGrant.Exempt`, staff) it instead deletes every private blob the item no longer references, earlier versions and all editor views included, which costs re-rendering them; sent again on the path already gone, it runs that sweep again. If a takedown's deletes fail it says so: staff complete it with the exempt takedown, otherwise the leftovers go at the grace sweep. For anyone else a takedown of a path already gone is `not_found`. |
 | `attach {path, index?, meta?, dir?}` | Makes an unattached upload part of the item, with `dir` in that directory. |
-| `copy {from: {id, path}, to?, edit?, dir?}` | Copies an upload within the kind, including the current item. Copies within an Upload preserve current private outputs; another Upload or a supplied edit renders its own presets from the original. Blobs copied from another item are reserved like uploads (rate limits, pending quota) before they move. |
-| `frame {path, t \| auto, edit?, from?}` | Fills an upload declaring `Frames` from a frame of that video, the one a player shows `t` seconds in; a new video grabs again. With `from: {kind?, id, version?, path}` the frame is of another item's video upload (`kind` defaults to this item's, in its namespace), which the editor must also be able to write; the worker grabs it once, a still that later changes to that video leave alone. Any other upload takes no frame (400). A frame counts toward the upload's `Max` and is charged to the commit's quota owner: the minimum at commit, the still's size once grabbed (past the quota the frame fails `quota_exceeded`). |
+| `copy {from: {id, path}, to?, edit?, dir?}` | Copies an upload within the kind, including the current item (`id` is the item's own: a version's id for a content kind). Copies within an Upload preserve current private outputs; another Upload or a supplied edit renders its own presets from the original. Blobs copied from another item are reserved like uploads (rate limits, pending quota) before they move. |
+| `frame {path, t \| auto, edit?, from?}` | Fills an upload declaring `Frames` from a frame of that video, the one a player shows `t` seconds in; a new video grabs again. With `from: {kind?, id, path}` the frame is of another item's video upload, named by its own id, (`kind` defaults to this item's, in its namespace), which the editor must also be able to write; the worker grabs it once, a still that later changes to that video leave alone. Any other upload takes no frame (400). A frame counts toward the upload's `Max` and is charged to the commit's quota owner: the minimum at commit, the still's size once grabbed (past the quota the frame fails `quota_exceeded`). |
 | `meta {meta}` | Sets the template values (`{title}` in download names). |
 | `regenerate {preset?, force?}` | Asks the worker to redo stale outputs and retry uploads that failed for their current blob and edit, which any writer of the item may do; `force` redoes every output and needs an exempt grant. |
 | `directory {directory: {id, name, parent?}, index?}` | Creates a version's directory, or renames it, moves it under another `parent` or, with `index`, to another place among its siblings. |
@@ -1352,6 +1361,23 @@ Every item's current public images are cached in Postgres (`content_media_items`
 - Garbage collection (`contentkit_media_gc`, one job per item) deletes retired files once due, and after a write lists the item's folder once for orphans older than a day. Nothing lists the bucket otherwise.
 - Configure the S3 adapter's lifecycle policy and allow `x-amz-tagging` in upload CORS. Worker credentials also need `s3:PutObjectTagging` and `s3:DeleteObjectTagging`. `Store.Configure` preserves unrelated lifecycle rules, expires what is left in `tmp/` (staged uploads, a killed encode's video chunks) and aborts multipart uploads after seven days. Use equivalent server settings where multipart lifecycle is unsupported.
 - Soft deletion records the deletion in the manifest and writes the item's gateway fence; restoring removes it. Erasure (`Jobs.Erase`) writes the permanent fence and an empty manifest whose files are all retired and due, then deletes everything else in the item's folder; restoring is refused from the tombstone on.
+
+## Upgrading to 0.147
+
+Deploy ContentKit 0.147, User Intelligence `v0.4.1-0.20261202195647-81e11f4e16c6` (rc/0.5.0) and OpenRails 0.288 together. Every notice now carries a required producer sequence (`notify.Publication.Sequence`), which OpenRails sends from 0.288, and `notify/river` is gone: ContentKit's comment notices go to an inbox in ContentKit's database (`inbox.Inbox.Publisher` as `Deps.Notifications`).
+
+0.147 starts a new baseline: rebuild ContentKit's databases and re-import the content and its media ([rebuilding](docs/migration.md#rebuilding-a-database-from-before-01470)). Nothing is migrated in place and nothing queued under the previous release is drained or carried over. A version is addressed by its own id ([details](docs/migration.md#a-version-is-addressed-by-its-own-id)): re-key OpenRails products' entitlements to `<tenant>:content:<version id>`.
+
+The UI SDK no longer reads a host's kind, tier or trait names. Hosts pass what they relied on:
+
+- `entityDisplayName` is removed. Pass `entityName(name, entity)` to `ContentKitProvider`, such as one that capitalizes tag names; components and `useEntityName()` use it.
+- Lists no longer switch to the compact video card on `surface="home"`. Pass `compactVideo` to the lists that want it.
+- The cover lock no longer hides for a `video` with tier `premium`. Pass `showLockBadge`: `false`, or a per-card predicate such as `(card) => !card.access.tiers?.includes("premium")` where a host badge marks that tier.
+- The reading-layout control needs `layoutTrait`, such as `layoutTrait="manhwa_style"`, on `ContentManager`, `ContentEditor` or `VersionEditor`.
+- A compact video card without a cover shows the server's `fallback_cover`, else a placeholder. The client no longer looks up a series or season cover, and a cover that fails to load shows the placeholder.
+- The entity editor's sort-key messages `railSortKey`, `railSortKeyIn`, `railSortKeyHint` and `railSortKeyPlaceholder` are `orderedSortKey`, `orderedSortKeyIn` and `orderedSortKeyHint`, shown for every ordered kind; the placeholder is gone. Rename overrides of them.
+- Bulk upload offers artists for the kind spec's `artist` flag, not an entity kind named `artist`.
+- Editors save with a revision (`EntityUpdate.revision`, `VersionInput.revision`, `useContent().saveText(text, revision)`). A 409 `conflict` means another editor saved since; the shipped editors show it.
 
 ## Upgrading from v0.69
 
@@ -1661,6 +1687,13 @@ to the edition. The version's languages determine which edition a language-speci
 feed selects. Shared metadata is combined with that edition's own metadata for
 presentation without mutating siblings.
 
+A version is addressed by its own id everywhere: `/v1/versions/{id}/…`, its
+entitlement key `<tenant>:content:<version id>`, its media item and a
+version's interactions. Its parent links it to its siblings, is read from the
+catalog and is never supplied to find it; routes that act on the parent
+(`/v1/contents/{id}`, adding and ordering versions, shared entities, the page's
+reader plan) stay on the parent.
+
 Hosts create an initial edition with `ContentInput.Versions`, including hidden
 single-edition post kinds, and edit it through the normal version interface.
 New additional versions have no inherited text/media. `Content.title`, `body`,
@@ -1724,9 +1757,10 @@ Declare `access.LocationsWrite` (`root:locations:write`) for staff who manage
 history, partial updates (including `enabled`), and `/check?ip=...`, which resolves
 an address and lists matching enabled rules per configured domain. Rule changes
 and their history snapshots commit together. Rules apply to staff content reads
-too; only the location-rule administration routes are exempt.
+too. Management reads (`/manage`, writes, a media read's `?editor`) lift them only
+for the item's editors, and the location-rule administration routes are exempt.
 
-A rule targeting entities also covers the content they own: a channel target hides the channel's posts from covered visitors everywhere (detail, lists, feeds, search and counts), as a tag target hides tagged content.
+A rule targeting entities also covers the content they own: a channel target hides the channel's posts from covered visitors everywhere (detail, lists, feeds, search and counts), as a tag target hides tagged content. Merging an entity moves its rule targets to the survivor, recorded in each rule's history as an update by the merge's actor, and a rule saved naming a merged entity targets its survivor.
 
 Host middleware can call `block, blocked, err := ck.SiteBlock(ctx, ip, host)` to
 check whole-site rules before rendering host pages. Handle `err` as a failed

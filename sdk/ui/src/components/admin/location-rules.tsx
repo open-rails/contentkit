@@ -126,8 +126,11 @@ function usePlaces(): Place[] {
 }
 
 const entryKey = (e: LocationEntry) => e.country ?? e.subdivision ?? e.network ?? "";
-/** A target's title or name, else its id. */
-const targetLabel = (t: LocationRuleTarget) => t.title || t.name || t.id;
+/** A target's title or name, else its id; a deleted one says so. */
+const targetLabel = (x: LocationRuleTarget, t: Translator["t"]) => {
+  const name = x.title || x.name || x.id;
+  return x.deleted ? t("locationRules.targetDeleted", { name }) : name;
+};
 
 function Rules({ client, onError }: { client: ContentKitClient; onError?: AdminFlowProps["onError"] }) {
   const m = useMessages(WORDS);
@@ -265,7 +268,7 @@ function Rules({ client, onError }: { client: ContentKitClient; onError?: AdminF
 
 function RuleTargetSummary({ rule, t }: { rule: LocationRule; t: Translator["t"] }) {
   if (rule.target === "site") return <>{t("locationRules.wholeSite")}</>;
-  const names = (rule.targets ?? []).map((x) => targetLabel(x));
+  const names = (rule.targets ?? []).map((x) => targetLabel(x, t));
   const shown = names.slice(0, 5).join(", ");
   const more = names.length > 5 ? ` ${t("locationRules.andMore", { count: names.length - 5 })}` : "";
   return <>{t(rule.target === "content" ? "locationRules.hidesContents" : "locationRules.hidesTags", { names: shown + more })}</>;
@@ -374,7 +377,8 @@ function RuleDialog({ rule, domains: offered, client, onError, onClose, onSave }
   const save = useAction("rules.save", onError);
   const [entries, setEntries] = useState<LocationEntry[]>(rule?.locations ?? []);
   const [target, setTarget] = useState<Target>((rule?.target as Target) ?? "site");
-  const [picked, setPicked] = useState<Picked[]>(() => (rule?.targets ?? []).map((x) => ({ id: x.id, label: targetLabel(x) })));
+  // Deleted targets stay picked, so saving keeps them covered once restored.
+  const [picked, setPicked] = useState<Picked[]>(() => (rule?.targets ?? []).map((x) => ({ id: x.id, label: targetLabel(x, t) })));
   const [domains, setDomains] = useState<string[]>(rule?.domains ?? offered.slice(0, 1));
   const [enabled, setEnabled] = useState(rule?.enabled ?? true);
   const [note, setNote] = useState(rule?.note ?? "");

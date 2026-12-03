@@ -104,7 +104,7 @@ func (s *Service) validatePathsChanged(ctx context.Context, ref contentref.Conte
 	if err != nil || !k.Versions {
 		return err
 	}
-	return validateChapterPaths(ctx, s.o.Pool, s.t.segments, s.o.Tenant, ref.Version(), renames, removed)
+	return validateChapterPaths(ctx, s.o.Pool, s.t.segments, s.o.Tenant, ref.ContentID, renames, removed)
 }
 
 func (s *Service) pathsChanged(ctx context.Context, ref contentref.ContentRef, renames map[string]string, removed []string) error {
@@ -113,10 +113,16 @@ func (s *Service) pathsChanged(ctx context.Context, ref contentref.ContentRef, r
 		return err
 	}
 	return pgx.BeginFunc(ctx, s.o.Pool, func(tx pgx.Tx) error {
-		if err := applyChapterPaths(ctx, tx, s.t.segments, s.o.Tenant, ref.Version(), renames, removed); err != nil {
+		if err := applyChapterPaths(ctx, tx, s.t.segments, s.o.Tenant, ref.ContentID, renames, removed); err != nil {
 			return err
 		}
-		return s.SchedulePublicationTx(ctx, tx, []versions.Target{{Content: ref.ContentID, Version: ref.Version()}})
+		t, err := s.targetOf(ctx, tx, ref.ContentID)
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		return s.SchedulePublicationTx(ctx, tx, []versions.Target{t})
 	})
 }
 
@@ -133,7 +139,7 @@ func ChapterPathHooks(pool *pgxpool.Pool, schema string, registry *mediastore.Re
 		}
 		partition := ref.TenantID
 		if scope, scoped := layout.ScopeFromPartition(partition); scoped {
-			if err := q.QueryRow(ctx, `SELECT catalog_key FROM `+pgxIdent(schema, "content_app_bindings")+` WHERE tenant_id=$1::uuid AND app_id=$2::uuid`, scope.TenantID, scope.AppID).Scan(&partition); err != nil {
+			if err := q.QueryRow(ctx, `SELECT app_id::text FROM `+pgxIdent(schema, "content_app_bindings")+` WHERE tenant_id=$1::uuid AND app_id=$2::uuid`, scope.TenantID, scope.AppID).Scan(&partition); err != nil {
 				return "", err
 			}
 		}
@@ -145,7 +151,7 @@ func ChapterPathHooks(pool *pgxpool.Pool, schema string, registry *mediastore.Re
 			if err != nil || partition == "" {
 				return err
 			}
-			return validateChapterPaths(ctx, pool, table, partition, ref.Version(), renames, removed)
+			return validateChapterPaths(ctx, pool, table, partition, ref.ContentID, renames, removed)
 		},
 		PathsChanged: func(ctx context.Context, ref contentref.ContentRef, renames map[string]string, removed []string) error {
 			return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
@@ -153,7 +159,7 @@ func ChapterPathHooks(pool *pgxpool.Pool, schema string, registry *mediastore.Re
 				if err != nil || partition == "" {
 					return err
 				}
-				if err := applyChapterPaths(ctx, tx, table, partition, ref.Version(), renames, removed); err != nil {
+				if err := applyChapterPaths(ctx, tx, table, partition, ref.ContentID, renames, removed); err != nil {
 					return err
 				}
 				if wake == nil {

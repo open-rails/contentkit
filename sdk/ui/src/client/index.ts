@@ -17,7 +17,7 @@ export {
 export { IMAGE_SCHEME, imageRef, imageRefs, ContentsClient, type ManageQuery } from "./contents.js";
 export { resolveInlineImageReferences } from "./inline-images.js";
 export { CatalogClient, type CatalogTotalsQuery, type CatalogEventsQuery } from "./catalog.js";
-export { CommentsClient, type AdminCommentQuery, type CommentQuery } from "./content/comments.js";
+export { CommentsClient, type AdminCommentQuery, type CommentQuery, type LatestQuery } from "./content/comments.js";
 export { ReactionsClient } from "./content/reactions.js";
 export { FavoritesClient, type MineQuery } from "./content/favorites.js";
 export { PollsClient, type PollAdminQuery, type PollQuery, type PollState } from "./content/polls.js";
@@ -55,7 +55,8 @@ export { emptyReaderMeta, matchAudio, readerMetaProblems, readerNames, type Audi
 export { StatsClient, type ActiveQuery } from "./stats.js";
 export { ActivityReporter, ProgressTracker, type ActivityReporterOptions, type OpenSource, type ProgressTrackerOptions } from "./activity.js";
 export { anonymousId, renewAnonymousId } from "./anonymous.js";
-export { LETTERS, attributeInput, entityDisplayName, fold, fromLocalInput, humanize, letterOf, parseAttribute, parseAttributes, slugify, toLocalInput } from "./entity-fields.js";
+export { LETTERS, attributeInput, fold, fromLocalInput, humanize, letterOf, parseAttribute, parseAttributes, slugify, toLocalInput } from "./entity-fields.js";
+export type { EntityNameSource } from "./entity-fields.js";
 export { CodesClient } from "./codes.js";
 export { ReaderPreferencesClient, type LanguagePreference, type ReaderPreferenceState } from "./reader-preferences.js";
 export { FeedbackClient, type FeedbackAnswerInput, type FeedbackReaction, type FeedbackReason, type FeedbackTarget } from "./feedback.js";

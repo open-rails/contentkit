@@ -27,7 +27,6 @@ type Manifest struct {
 	V         int            `json:"v"`
 	Rev       int64          `json:"rev"`
 	Op        string         `json:"op,omitempty"`
-	Item      *ItemIdentity  `json:"item,omitempty"`
 	WrittenAt time.Time      `json:"written_at,omitzero"`
 	Deleted   *Deletion      `json:"deleted,omitempty"`
 	Meta      map[string]any `json:"meta,omitempty"` // the app's template values, e.g. title
@@ -51,18 +50,33 @@ type Manifest struct {
 type OpReceipt struct {
 	ID  string `json:"id"`
 	Sum string `json:"sum"`
+	// Paths is what the commit renamed and removed, so a retry after its
+	// write landed applies the change again.
+	Paths *PathChanges `json:"paths,omitempty"`
+}
+
+// PathChanges are a commit's virtual-name changes (Hooks.PathsChanged).
+type PathChanges struct {
+	Renames map[string]string `json:"renames,omitempty"`
+	Removed []string          `json:"removed,omitempty"`
+	// CancelsPending: the commit removed uploads still processing.
+	CancelsPending bool `json:"cancels_pending,omitempty"`
+}
+
+func (p *PathChanges) changed() bool { return len(p.Renames) > 0 || len(p.Removed) > 0 }
+
+// receipt is the receipt of op, if the manifest still holds it.
+func (m *Manifest) receipt(op string) *OpReceipt {
+	for i := range m.Ops {
+		if m.Ops[i].ID == op {
+			return &m.Ops[i]
+		}
+	}
+	return nil
 }
 
 // maxReceipts bounds Manifest.Ops.
 const maxReceipts = 32
-
-// ItemIdentity names the item a manifest belongs to, so a manifest alone
-// rebuilds its catalog cache.
-type ItemIdentity struct {
-	Kind    string `json:"kind"`
-	Content string `json:"content"`
-	Version string `json:"version,omitempty"`
-}
 
 // Deletion marks a soft-deleted item (its files kept, the fence written) or
 // an erased one (no files left; a tombstone that refuses late writers).
@@ -274,10 +288,6 @@ func (m *Manifest) validate() error {
 // so an edit never mutates it.
 func (m *Manifest) Clone() *Manifest {
 	out := *m
-	if m.Item != nil {
-		item := *m.Item
-		out.Item = &item
-	}
 	if m.Deleted != nil {
 		d := *m.Deleted
 		out.Deleted = &d

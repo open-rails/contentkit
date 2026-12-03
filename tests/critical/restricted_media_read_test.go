@@ -53,11 +53,11 @@ func TestRestrictedMediaReadIsNotEditAuthority(t *testing.T) {
 	binary.LittleEndian.PutUint16(audio[34:], 16)
 	copy(audio[36:], "data")
 	binary.LittleEndian.PutUint32(audio[40:], 2)
-	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(payload)}, {Path: "audio/voice.wav", Type: "audio/wav", Body: bytes.NewReader(audio)}})
+	_, err := admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(payload)}, {Path: "audio/voice.wav", Type: "audio/wav", Body: bytes.NewReader(audio)}})
 	must(t, err)
-	awaitMediaReady(t, admin, ref)
+	awaitMediaReady(t, admin, ref.Media())
 	later := w.clock.now().Add(time.Hour)
-	_, err = admin.PutContentVersionSegments(t.Context(), ref.ID, ref.Version, catalog.SegmentsInput{Segments: []catalog.SegmentInput{{StartPage: "pages/one.png", ReleaseAt: &later}}})
+	_, err = admin.PutVersionSegments(t.Context(), ref.Version, catalog.SegmentsInput{Segments: []catalog.SegmentInput{{StartPage: "pages/one.png", ReleaseAt: &later}}})
 	must(t, err)
 	auditor, token := w.person(t, 0)
 	authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(auditor.ID), w.viewer)
@@ -67,7 +67,7 @@ func TestRestrictedMediaReadIsNotEditAuthority(t *testing.T) {
 	if draft.Editor || !draft.Decision.Allowed {
 		t.Fatalf("auditor draft standing=%+v editor=%v", draft.Decision, draft.Editor)
 	}
-	ordinary, err := reader.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+	ordinary, err := reader.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 	must(t, err)
 	if len(ordinary.Files) != 0 {
 		t.Fatal("ordinary media read bypassed completed publication")
@@ -75,7 +75,7 @@ func TestRestrictedMediaReadIsNotEditAuthority(t *testing.T) {
 	// Compare the version's release jobs: an inspection wakes nothing.
 	publicationRequests := func() string { return publicationJobs(t, a, ref.Version) }
 	before := publicationRequests()
-	read, err := reader.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true})
+	read, err := reader.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
 	must(t, err)
 	var rendition, audioURL string
 	for _, file := range read.Files {
@@ -146,18 +146,18 @@ func TestRestrictedMediaReadIsNotEditAuthority(t *testing.T) {
 	if released {
 		t.Fatal("inspection published the draft")
 	}
-	_, err = reader.PostMediaUploadPresign(t.Context(), media.PresignBody{Ref: ref, Path: "pages/refused.png", Type: "image/png", Size: int64(len(payload)), SHA256: digestBytes(payload)})
+	_, err = reader.PostMediaUploadPresign(t.Context(), media.PresignBody{Ref: ref.Media(), Path: "pages/refused.png", Type: "image/png", Size: int64(len(payload)), SHA256: digestBytes(payload)})
 	requireError(t, err, 403, "forbidden")
-	err = reader.PutContentVersionReader(t.Context(), ref.ID, ref.Version, versions.ReaderMeta{})
+	err = reader.PutVersionReader(t.Context(), ref.Version, versions.ReaderMeta{})
 	requireError(t, err, 403, "forbidden")
-	_, err = reader.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpRemove, Path: "pages/one.png"}}})
+	_, err = reader.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpRemove, Path: "pages/one.png"}}})
 	requireError(t, err, 403, "forbidden")
-	_, err = a.client("").GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+	_, err = a.client("").GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 	requireError(t, err, 404, "not_found")
 	authtest.RevokeRole(t, w.tenant[0], a.group, iam.UserSubject(auditor.ID), w.viewer)
-	_, err = reader.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+	_, err = reader.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 	requireError(t, err, 404, "not_found")
-	_, err = reader.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true})
+	_, err = reader.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
 	requireError(t, err, 404, "not_found")
 	_, err = reader.GetContentReader(t.Context(), ref.ID, ck.GetContentReaderQuery{V: ref.Version})
 	requireError(t, err, 404, "not_found")

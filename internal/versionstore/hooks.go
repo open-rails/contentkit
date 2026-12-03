@@ -28,7 +28,7 @@ func (r resolver) Resolve(ctx context.Context, refs []contentref.ContentRef, act
 	for _, ref := range refs {
 		k, err := s.reg.Kind(ref.ContentKind)
 		switch {
-		case err != nil || ref.TenantID != k.NS() || k.Versions && ref.Version() == "":
+		case err != nil || ref.TenantID != k.NS():
 		case k.Versions:
 			owned = append(owned, ref)
 		case s.isEntityKind(k.Name):
@@ -63,32 +63,33 @@ func (r resolver) Resolve(ctx context.Context, refs []contentref.ContentRef, act
 	return out, nil
 }
 
-// existing is the targets of refs whose content, of the ref's kind, and
-// version exist.
+// existing is the versions refs (media items of Versions kinds, named by
+// version id) name, of the ref's kind, with their parents.
 func (s *Service) existing(ctx context.Context, refs []contentref.ContentRef) (map[contentref.ContentKey]versions.Target, error) {
 	out := map[contentref.ContentKey]versions.Target{}
 	if len(refs) == 0 {
 		return out, nil
 	}
-	kinds, contents, vers := make([]string, len(refs)), make([]string, len(refs)), make([]string, len(refs))
+	kinds, ids := make([]string, len(refs)), make([]string, len(refs))
 	for i, ref := range refs {
-		kinds[i], contents[i], vers[i] = ref.ContentKind, ref.ContentID, ref.Version()
+		kinds[i], ids[i] = ref.ContentKind, ref.ContentID
 	}
-	rows, err := s.o.Pool.Query(ctx, `SELECT t.n FROM unnest($2::text[], $3::text[], $4::text[]) WITH ORDINALITY AS t(kind, content, version, n)
-JOIN `+s.t.items+` c ON c.tenant_id = $1 AND c.id = t.content AND c.kind = t.kind
-WHERE t.version = '' OR EXISTS (SELECT 1 FROM `+s.t.versions+` v WHERE v.tenant_id = $1 AND v.id = t.version AND v.content_id = t.content)`,
-		s.o.Tenant, kinds, contents, vers)
+	rows, err := s.o.Pool.Query(ctx, `SELECT t.n, v.content_id FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS t(kind, id, n)
+JOIN `+s.t.versions+` v ON v.tenant_id = $1 AND v.id = t.id
+JOIN `+s.t.items+` c ON c.tenant_id = $1 AND c.id = v.content_id AND c.kind = t.kind`,
+		s.o.Tenant, kinds, ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var n int
-		if err := rows.Scan(&n); err != nil {
+		var content string
+		if err := rows.Scan(&n, &content); err != nil {
 			return nil, err
 		}
 		ref := refs[n-1]
-		out[ref.Key()] = versions.Target{Content: ref.ContentID, Version: ref.Version()}
+		out[ref.Key()] = versions.Target{Content: content, Version: ref.ContentID}
 	}
 	return out, rows.Err()
 }
@@ -104,10 +105,11 @@ func (s *Service) resolveOwned(ctx context.Context, refs []contentref.ContentRef
 			asked = append(asked, ref)
 		}
 	}
+	// The catalog resolves a version beside its parent.
 	domain := make([]contentref.ContentRef, len(asked))
 	for i, ref := range asked {
-		domain[i] = ref
-		domain[i].TenantID = s.o.Tenant
+		t := found[ref.Key()]
+		domain[i] = contentref.NewVersion(s.o.Tenant, ref.ContentKind, t.Content, t.Version)
 	}
 	res, err := s.o.Resolver.Resolve(ctx, domain, actor)
 	if err != nil {

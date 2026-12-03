@@ -24,16 +24,14 @@ type MediaProgress struct {
 	Read   *media.ReadResult
 }
 
-// WatchMedia observes status over the same authenticated HTTP transport as
-// GetMedia/GetMediaVersion. It blocks until cancellation, a stream failure, or
+// WatchMedia observes an item's status (a content kind's item is a version,
+// named by its id) over the same authenticated HTTP transport as GetMedia.
+// It blocks until cancellation, a stream failure, or
 // receive returns an error. Reconnect explicitly with the last handled cursor;
 // every connection starts with a fresh authorized snapshot. It issues no media
 // capabilities and never enqueues processing. receive provides backpressure.
 func (c *Client) WatchMedia(ctx context.Context, ref media.RefBody, after string, receive func(MediaProgress) error) error {
 	path := "/v1/media/" + url.PathEscape(ref.Kind) + "/" + url.PathEscape(ref.ID)
-	if ref.Version != "" {
-		path += "/versions/" + url.PathEscape(ref.Version)
-	}
 	response, err := c.doHeaders(ctx, http.MethodGet, path, url.Values{"status": {"1"}, "after": {after}}, nil, http.Header{"Accept": {"text/event-stream"}})
 	if err != nil {
 		return err

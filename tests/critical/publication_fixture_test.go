@@ -69,8 +69,14 @@ func publicationRiverSchema(a *application) string {
 // and snoozes until its next deadline, so waking one early only re-plans.
 func awaitDuePublications(t *testing.T, a *application) {
 	t.Helper()
+	awaitDuePublicationsWithin(t, a, 45*time.Second)
+}
+
+// awaitDuePublicationsWithin is awaitDuePublications with its own budget.
+func awaitDuePublicationsWithin(t *testing.T, a *application, within time.Duration) {
+	t.Helper()
 	wakeDuePublicationJobs(t, a)
-	waitForChapterPublication(t, func() bool {
+	waitForPublicationWithin(t, within, func() bool {
 		var discarded, pending int
 		must(t, a.deps.Postgres.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE state='discarded'),
  count(*) FILTER (WHERE state IN ('available','pending','running','retryable')) FROM `+

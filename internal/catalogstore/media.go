@@ -5,7 +5,6 @@ import (
 	"errors"
 	"math"
 	"path"
-	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -20,8 +19,8 @@ import (
 // Media connects content items to ContentKit media, built over the
 // catalog's Resolver and RefreshTx (media/versions): bind it with BindMedia
 // before serving. A content's media lives in its versions: each version's
-// item (kind, content, version) holds its cover and, in private/, its copy of
-// the body's images, which only the version's openers read.
+// item ({kind, version id}) holds its cover and, in private/, its copy of the
+// body's images, which only the version's openers read.
 type Media struct {
 	// Registry constructs media references in each kind's effective namespace.
 	// Nil retains the legacy standalone binding to the catalog key.
@@ -141,15 +140,20 @@ func contentTargets(ids []string) []versions.Target {
 	return out
 }
 
-// BodyImage takes a body image an editor uploaded to a version (Upload.Body):
-// it returns its reference and an editor preview. No other version is changed.
-func (s *Store) BodyImage(ctx context.Context, actor access.Actor, contentID string, in catalog.BodyImageInput) (catalog.InlineImage, error) {
+// BodyImage is the reference and editor preview of an inline image uploaded
+// to version vid, named by its id.
+func (s *Store) BodyImage(ctx context.Context, actor access.Actor, vid string, in catalog.BodyImageInput) (catalog.InlineImage, error) {
 	if in.Image == nil || !media.ValidNamed(*in.Image) {
 		return catalog.InlineImage{}, invalid("image must be an inline image name (i-{uuid})")
 	}
 	if s.media == nil {
 		return catalog.InlineImage{}, errMediaNotConfigured
 	}
+	parents, err := s.versionParents(ctx, []string{vid})
+	if err != nil {
+		return catalog.InlineImage{}, err
+	}
+	contentID := parents[vid]
 	g, err := s.grantsFor(ctx, actor, []string{contentID})
 	if err != nil {
 		return catalog.InlineImage{}, err
@@ -166,21 +170,17 @@ func (s *Store) BodyImage(ctx context.Context, actor access.Actor, contentID str
 	if err != nil {
 		return catalog.InlineImage{}, err
 	}
-	rows, err := tx.Query(ctx, `SELECT id FROM `+s.t.versions+` WHERE tenant_id = $1 AND content_id = $2 AND state <> 'deleted'`, s.tenant, contentID)
-	if err != nil {
+	var deleted bool
+	if err := tx.QueryRow(ctx, `SELECT state = 'deleted' FROM `+s.t.versions+` WHERE tenant_id = $1 AND id = $2`, s.tenant, vid).Scan(&deleted); err != nil {
 		return catalog.InlineImage{}, err
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return catalog.InlineImage{}, err
-	}
-	if !slices.Contains(ids, in.Version) {
-		return catalog.InlineImage{}, invalid("version %q is not a version of %s", in.Version, contentID)
+	if deleted {
+		return catalog.InlineImage{}, ErrNotFound
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return catalog.InlineImage{}, err
 	}
-	ref, err := s.mediaRef(got[contentID].kind, contentID, in.Version)
+	ref, err := s.mediaRef(got[contentID].kind, vid)
 	if err != nil {
 		return catalog.InlineImage{}, err
 	}
@@ -195,12 +195,13 @@ func (s *Store) BodyImage(ctx context.Context, actor access.Actor, contentID str
 	return out, nil
 }
 
-// mediaRef keeps media partitions separate from catalog and signal refs.
-func (s *Store) mediaRef(kind, id, version string) (contentref.ContentRef, error) {
+// mediaRef is the media item of version vid of kind: the media partition's
+// ref, apart from catalog and signal refs.
+func (s *Store) mediaRef(kind, vid string) (contentref.ContentRef, error) {
 	if s.media != nil && s.media.Registry != nil {
-		return s.media.Registry.VersionRef(kind, id, version)
+		return s.media.Registry.Ref(kind, vid)
 	}
-	return s.Ref(kind, id).WithVersion(version), nil
+	return s.Ref(kind, vid), nil
 }
 
 // previewURL shows an editor an upload of an item now, its editor view once

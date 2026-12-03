@@ -47,10 +47,10 @@ func TestScheduledPolicyPublishesWithoutStorageAreaChange(t *testing.T) {
 	}
 	private := create("Same private placement", access.Release{At: due, Level: access.TierLevel, Tiers: []string{"gold"}})
 	empty := create("Media-bound text without copies", access.Release{At: due, Level: access.Public})
-	ref := media.RefBody{Kind: "gallery", ID: private.ID, Version: private.Versions[0].ID}
-	_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref, uuid.NewString(), []ck.MediaFile{{Path: "pages/01.png", Type: "image/png", Body: bytes.NewReader(chapterImage(t, 73))}})
+	ref := versionRef{Kind: "gallery", ID: private.ID, Version: private.Versions[0].ID}
+	_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "pages/01.png", Type: "image/png", Body: bytes.NewReader(chapterImage(t, 73))}})
 	must(t, err)
-	awaitMediaReady(t, admin, ref)
+	awaitMediaReady(t, admin, ref.Media())
 	for _, item := range []catalog.Content{private, empty} {
 		_, err := admin.PostContentPublish(t.Context(), item.ID, catalog.PublishInput{})
 		must(t, err)
@@ -75,7 +75,7 @@ func TestScheduledPolicyPublishesWithoutStorageAreaChange(t *testing.T) {
 	registry, err := mediastore.NewRegistry(mediaConfig, mediastore.Hooks{})
 	must(t, err)
 	manifests := mustManifests(t, storage.store, registry)
-	privateRef, err := registry.VersionRef(ref.Kind, ref.ID, ref.Version)
+	privateRef, err := registry.Ref(ref.Kind, ref.Version)
 	must(t, err)
 	revision := func() int64 {
 		t.Helper()
@@ -124,7 +124,7 @@ func TestScheduledPolicyPublishesWithoutStorageAreaChange(t *testing.T) {
 	if revision() != before {
 		t.Fatal("a tier audience moved the private edition's files")
 	}
-	view, err := goldReader.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{})
+	view, err := goldReader.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 	must(t, err)
 	for _, file := range view.Files {
 		if file.Path == "reader/01.webp" && file.URL != "" {

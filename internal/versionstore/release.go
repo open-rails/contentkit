@@ -61,9 +61,8 @@ type publicationCompletion interface {
 	PublicationCompletedTx(context.Context, pgx.Tx, versions.Target, string, []string, bool, time.Time) error
 }
 
-// releaseArgs is a version's release job.
+// releaseArgs is a version's release job, named by the version's id.
 type releaseArgs struct {
-	Content string `json:"content"`
 	Version string `json:"version"`
 	After   int64  `json:"after,omitempty"`
 }
@@ -90,11 +89,13 @@ func (w *releaseWorker) Work(ctx context.Context, job *river.Job[releaseArgs]) e
 	if err := mediastore.WaitFor(ctx, river.ClientFromContext[pgx.Tx](ctx), job.Args.After); err != nil {
 		return err
 	}
-	t := versions.Target{Content: job.Args.Content, Version: job.Args.Version}
+	t, err := w.s.targetOf(ctx, w.s.o.Pool, job.Args.Version)
 	// Deletion and restore wake this job: keep the gateway fence in step.
-	err := w.s.SyncFences(ctx, []versions.Target{t})
+	if err == nil {
+		err = w.s.SyncFences(ctx, []versions.Target{t})
+	}
 	var next time.Time
-	if err == nil || errors.Is(err, ErrNotFound) {
+	if err == nil || errors.Is(err, ErrNotFound) && t.Content != "" {
 		next, err = w.s.release(ctx, t, job.Attempt > 1)
 	}
 	switch {
@@ -110,9 +111,9 @@ func (w *releaseWorker) Work(ctx context.Context, job *river.Job[releaseArgs]) e
 	return river.JobSnooze(max(time.Second, next.Sub(w.s.o.Now())))
 }
 
-// SchedulePublicationTx wakes the release of each target (an empty Version:
-// every version of the content) in tx: its job runs now, whatever it last
-// planned for later.
+// SchedulePublicationTx wakes the release of each target, a version by its
+// id (or with an empty Version every version of the content), in tx: its job
+// runs now, whatever it last planned for later.
 func (s *Service) SchedulePublicationTx(ctx context.Context, tx pgx.Tx, targets []versions.Target) error {
 	if tx == nil {
 		return errors.New("versions: publication scheduling requires a transaction")
@@ -124,7 +125,7 @@ func (s *Service) SchedulePublicationTx(ctx context.Context, tx pgx.Tx, targets 
 	// A draft with nothing released has nothing to publish or withdraw.
 	rows, err := tx.Query(ctx, `SELECT DISTINCT v.content_id,v.id FROM `+s.t.versions+` v
  JOIN unnest($2::text[],$3::text[]) AS target(content_id,version_id)
- ON target.content_id=v.content_id AND (target.version_id='' OR target.version_id=v.id)
+ ON target.version_id=v.id OR target.version_id='' AND target.content_id=v.content_id
  JOIN `+s.t.items+` c ON c.tenant_id=v.tenant_id AND c.id=v.content_id
  WHERE v.tenant_id=$1 AND (v.released OR v.state='published' AND c.state='published')
  ORDER BY v.content_id,v.id`, s.o.Tenant, contents, vers)
@@ -140,7 +141,7 @@ func (s *Service) SchedulePublicationTx(ctx context.Context, tx pgx.Tx, targets 
 		return err
 	}
 	for _, t := range resolved {
-		if err := mediastore.Wake(ctx, client, tx, releaseArgs{Content: t.Content, Version: t.Version},
+		if err := mediastore.Wake(ctx, client, tx, releaseArgs{Version: t.Version},
 			river.InsertOpts{Queue: QueueFor(s.o.Tenant), MaxAttempts: 25}, s.o.Now()); err != nil {
 			return err
 		}
@@ -178,7 +179,7 @@ func (s *Service) releaseStateOf(ctx context.Context, q querier, t versions.Targ
 	var st releaseState
 	err := q.QueryRow(ctx, `SELECT c.kind,v.state,c.state,v.publish_at,c.publish_at,v.access
  FROM `+s.t.versions+` v JOIN `+s.t.items+` c ON c.tenant_id=v.tenant_id AND c.id=v.content_id
- WHERE v.tenant_id=$1 AND v.id=$2 AND v.content_id=$3`, s.o.Tenant, t.Version, t.Content).Scan(&st.Kind, &st.State, &st.ParentState, &st.At, &st.ParentAt, &st.Rule)
+ WHERE v.tenant_id=$1 AND v.id=$2`, s.o.Tenant, t.Version).Scan(&st.Kind, &st.State, &st.ParentState, &st.At, &st.ParentAt, &st.Rule)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return st, ErrNotFound
 	}
@@ -253,6 +254,7 @@ func (s *Service) planRelease(ctx context.Context, q querier, k *mediastore.Regi
 		area = layout.AreaPublic
 	}
 	served := map[string]bool{} // upload paths released
+	kept := map[string]bool{}   // renditions served while their page's replacement processes
 	if live && k.Publish != nil {
 		groups, err := s.segments(ctx, q, []string{t.Version})
 		if err != nil {
@@ -320,7 +322,7 @@ func (s *Service) planRelease(ctx context.Context, q querier, k *mediastore.Regi
 				} else if was, ok := servedPage(k, m, p.Path); ok {
 					pages = append(pages, was)
 					for _, r := range was.Files {
-						plan.Want[r.Path] = layout.BlobArea(r.Blob)
+						kept[r.Path] = true
 					}
 				}
 			}
@@ -340,7 +342,7 @@ func (s *Service) planRelease(ctx context.Context, q querier, k *mediastore.Regi
 	initial := live && (k.Publish == nil || len(plan.View.Pages.Pages) > 0 || len(sourcePages(k, m)) == 0 && len(imports(k, m)) == 0)
 	if live && !k.Readiness(m).Ready() && len(k.Missing(m)) > 0 {
 		// A release without a required upload is withdrawn, not kept.
-		initial, served, plan.View, plan.Want = false, map[string]bool{}, releaseView{}, map[string]string{}
+		initial, served, kept, plan.View, plan.Want = false, map[string]bool{}, map[string]bool{}, releaseView{}, map[string]string{}
 	}
 	if initial {
 		for _, f := range m.Files {
@@ -356,6 +358,14 @@ func (s *Service) planRelease(ctx context.Context, q querier, k *mediastore.Regi
 			for _, r := range pg.Files {
 				previewed[r.Path] = true
 			}
+		}
+	}
+	// A kept page stays served, in the area the version's access gives it
+	// now: a page served free does not stay public once the version locks.
+	for path := range kept {
+		plan.Want[path] = area
+		if previewed[path] {
+			plan.Want[path] = layout.AreaPublic
 		}
 	}
 	// Areas are decided per file, not per blob: pages with identical bytes
@@ -807,7 +817,7 @@ func (s *Service) WakeRequiredReleases(ctx context.Context, client *river.Client
 		if len(k.Missing(m)) == 0 {
 			continue
 		}
-		if err := mediastore.Wake(ctx, client, nil, releaseArgs{Content: t.Content, Version: t.Version},
+		if err := mediastore.Wake(ctx, client, nil, releaseArgs{Version: t.Version},
 			river.InsertOpts{Queue: QueueFor(s.o.Tenant), MaxAttempts: 25}, s.o.Now()); err != nil {
 			return woken, err
 		}

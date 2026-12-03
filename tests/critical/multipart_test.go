@@ -26,7 +26,7 @@ func TestMultipartUpload(t *testing.T) {
 	payload := bytes.Repeat([]byte("multipart source\n"), (media.MaxSinglePut/(len("multipart source\n")))+1)
 	t.Run("CK-J10-S01_partial_transfer_reopens_and_resumes", func(t *testing.T) {
 		ref := galleryRef(t, client, "multipart resume")
-		plan := uploadPlan(t, client, ref, "attachments/resume.txt", "text/plain", payload)
+		plan := uploadPlan(t, client, ref.Media(), "attachments/resume.txt", "text/plain", payload)
 		if plan.Multipart == nil || plan.Put != nil {
 			t.Fatal("large upload did not use multipart")
 		}
@@ -77,9 +77,9 @@ func TestMultipartUpload(t *testing.T) {
 				t.Fatalf("completion replay changed allocation: %+v != %+v", again, completed)
 			}
 		})
-		_, err = resumed.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpPut, Path: plan.Path, Blob: completed.Blob}}})
+		_, err = resumed.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpPut, Path: plan.Path, Blob: completed.Blob}}})
 		must(t, err)
-		read := awaitMediaReady(t, resumed, ref)
+		read := awaitMediaReady(t, resumed, ref.Media())
 		if len(read.Files) != 1 || read.Files[0].Path != plan.Path {
 			t.Fatalf("unexpected adopted multipart file: %+v", read.Files)
 		}
@@ -94,7 +94,7 @@ func TestMultipartUpload(t *testing.T) {
 	})
 	t.Run("CK-J10-S02_part_checksum_mismatch_cannot_complete", func(t *testing.T) {
 		ref := galleryRef(t, client, "multipart checksum")
-		plan := uploadPlan(t, client, ref, "attachments/checksum.txt", "text/plain", payload)
+		plan := uploadPlan(t, client, ref.Media(), "attachments/checksum.txt", "text/plain", payload)
 		ticket := media.TicketBody{Ticket: plan.Multipart.Ticket}
 		chunk := bytes.Clone(payload[:media.MinPartSize])
 		parts, err := client.PostMediaUploadParts(t.Context(), media.PartsBody{Ticket: ticket.Ticket, Parts: []media.PartBody{{Number: 1, Size: int64(len(chunk)), SHA256: digestBytes(chunk)}}})
@@ -109,10 +109,10 @@ func TestMultipartUpload(t *testing.T) {
 	})
 	t.Run("CK-J10-S03_incomplete_object_is_not_adoptable", func(t *testing.T) {
 		ref := galleryRef(t, client, "multipart incomplete")
-		plan := uploadPlan(t, client, ref, "attachments/incomplete.txt", "text/plain", payload)
-		_, err := client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpPut, Path: plan.Path, Blob: plan.Blob}}})
+		plan := uploadPlan(t, client, ref.Media(), "attachments/incomplete.txt", "text/plain", payload)
+		_, err := client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpPut, Path: plan.Path, Blob: plan.Blob}}})
 		requireError(t, err, 409, "not_uploaded")
-		read, err := client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true})
+		read, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
 		must(t, err)
 		if len(read.Files) != 0 {
 			t.Fatal("incomplete multipart appeared in manifest")
@@ -121,7 +121,7 @@ func TestMultipartUpload(t *testing.T) {
 	})
 	t.Run("CK-J10-S04_foreign_actor_cannot_reuse_ticket", func(t *testing.T) {
 		ref := galleryRef(t, client, "multipart owner")
-		plan := uploadPlan(t, client, ref, "attachments/owner.txt", "text/plain", payload)
+		plan := uploadPlan(t, client, ref.Media(), "attachments/owner.txt", "text/plain", payload)
 		other, credential := w.person(t, 0)
 		authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(other.ID), w.writer)
 		foreign := a.client(credential)
@@ -138,7 +138,7 @@ func TestMultipartUpload(t *testing.T) {
 	})
 	t.Run("CK-J10-S06_abort_refuses_late_part_and_commit", func(t *testing.T) {
 		ref := galleryRef(t, client, "multipart abort")
-		plan := uploadPlan(t, client, ref, "attachments/aborted.txt", "text/plain", payload)
+		plan := uploadPlan(t, client, ref.Media(), "attachments/aborted.txt", "text/plain", payload)
 		ticket := media.TicketBody{Ticket: plan.Multipart.Ticket}
 		chunk := payload[:media.MinPartSize]
 		parts, err := client.PostMediaUploadParts(t.Context(), media.PartsBody{Ticket: ticket.Ticket, Parts: []media.PartBody{{Number: 1, Size: int64(len(chunk)), SHA256: digestBytes(chunk)}}})
@@ -149,9 +149,9 @@ func TestMultipartUpload(t *testing.T) {
 		}
 		_, err = client.PostMediaUploadComplete(t.Context(), ticket)
 		requireError(t, err, 404, "not_found")
-		_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref, OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpPut, Path: plan.Path, Blob: plan.Blob}}})
+		_, err = client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpPut, Path: plan.Path, Blob: plan.Blob}}})
 		requireError(t, err, 409, "not_uploaded")
-		read, err := client.GetMediaVersion(t.Context(), ref.Kind, ref.ID, ref.Version, ck.GetMediaVersionQuery{Editor: true})
+		read, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
 		must(t, err)
 		if len(read.Files) != 0 {
 			t.Fatal("aborted multipart was still adopted into the version")

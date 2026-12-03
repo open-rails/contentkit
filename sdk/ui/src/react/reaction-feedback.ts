@@ -49,22 +49,22 @@ export function useReactionFeedback(item: FeedbackTarget, o: { client?: ContentK
   const ask = useCallback(
     (reaction: FeedbackReaction) =>
       run(async () => {
-        const next = await client.feedback.ask({ id, version }, reaction);
+        const next = await client.feedback.ask({ id }, reaction);
         if (next) setPrompt(next);
         return next;
       }),
-    [client, id, version, run],
+    [client, id, run],
   );
   const answer = useCallback(
-    (a: FeedbackAnswerInput) => run(async () => void setPrompt(await client.feedback.answer({ id, version }, a))),
-    [client, id, version, run],
+    (a: FeedbackAnswerInput) => run(async () => void setPrompt(await client.feedback.answer({ id }, a))),
+    [client, id, run],
   );
   const hide = useCallback(
     (take: boolean) =>
       run(async () => {
-        if (current.current) setPrompt(await client.feedback.hide({ id, version }, current.current, take));
+        if (current.current) setPrompt(await client.feedback.hide({ id }, current.current, take));
       }),
-    [client, id, version, run],
+    [client, id, run],
   );
   const dismiss = useCallback(() => setPrompt(null), []);
 
@@ -75,7 +75,7 @@ export function useReactionFeedback(item: FeedbackTarget, o: { client?: ContentK
     return client.subscribe((change) => {
       if (current.current) return;
       const mine = change.type === "reaction.changed" || change.type === "favorite.changed" ? change.target : undefined;
-      if (!mine || mine.type !== "contents" || mine.id !== id || (mine.version ?? "") !== (version ?? "")) return;
+      if (!mine || !((mine.type === "contents" && mine.id === id) || (mine.type === "versions" && !!version && mine.id === version))) return;
       let reaction: FeedbackReaction | undefined;
       if (change.type === "favorite.changed" && change.favorited) reaction = "favorite";
       if (change.type === "reaction.changed" && change.counts.mine !== 0) reaction = change.counts.mine === 1 ? "like" : "dislike";

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useRef } from "react";
 import type { ContentKitClient } from "../client/client.js";
 import { toContentKitError, type ContentKitError } from "../client/errors.js";
+import type { EntityNameSource } from "../client/entity-fields.js";
 import type { ContentURLs } from "../urls/index.js";
 import type { ReadStore } from "./store.js";
 
@@ -67,6 +68,9 @@ export interface ContentKitErrorInfo {
  */
 export type ContentKitErrorHandler = (error: ContentKitError, info: ContentKitErrorInfo) => void;
 
+/** The host's display of an entity name (its name, else its slug), e.g. capitalizing one kind's names. */
+export type EntityName = (name: string, entity: EntityNameSource) => string;
+
 /** The host router: in-app navigation, e.g. a canonical replace. */
 export type Navigate = (to: string, options?: { replace?: boolean }) => void;
 
@@ -88,6 +92,7 @@ export interface ContentKitContextValue {
   urls?: ContentURLs;
   navigate?: Navigate;
   onError?: ContentKitErrorHandler;
+  entityName?: EntityName;
   /** The reads hooks share. */
   store: ReadStore;
 }
@@ -126,6 +131,15 @@ export function useContentURLs(): ContentURLs {
   const urls = useContext(ContentKitContext)?.urls;
   if (!urls) throw new Error("contentkit-ui: pass `urls` to <ContentKitProvider>");
   return urls;
+}
+
+/** An entity's name as shown: its name, else its slug, through the provider's `entityName`. */
+export function useEntityName(): (entity: EntityNameSource) => string {
+  const format = useContext(ContentKitContext)?.entityName;
+  return useCallback((entity: EntityNameSource) => {
+    const name = entity.name || entity.slug || "";
+    return format ? format(name, entity) : name;
+  }, [format]);
 }
 
 /** A stable reporter: the component's own `onError`, else the provider's. */

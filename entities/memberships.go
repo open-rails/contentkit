@@ -12,8 +12,9 @@ const (
 	MembershipProposed MembershipState = "proposed"
 )
 
-// Membership places content, or one version of it, in an entity. Position
-// orders an ordered entity (appended when omitted).
+// Membership places content, or one version of it, in an entity. A version
+// is named by VersionID alone; its ContentID is read from it (one given must
+// be its parent). Position orders an ordered entity (appended when omitted).
 type Membership struct {
 	EntityID  EntityID        `json:"group_id,omitempty"`
 	ContentID string          `json:"content_id,omitempty"`
@@ -27,9 +28,9 @@ type Membership struct {
 type ContentEntities struct {
 	// ContentID names the content; routes take it from the path.
 	ContentID string `json:"-"`
-	// VersionScope limits replacement to one ownership scope. Nil preserves
-	// the legacy all-version replacement; empty means shared content links;
-	// otherwise it names the one version whose links may change.
+	// VersionScope limits replacement to one ownership scope. Nil replaces
+	// every scope; empty means shared content links; otherwise it names the one
+	// version whose links may change.
 	VersionScope *string `json:"-"`
 	// Kinds limits the write to these entity kinds; empty means every entity
 	// kind the content's kind declares.
@@ -40,9 +41,10 @@ type ContentEntities struct {
 	Create []NewEntity `json:"create,omitempty"`
 }
 
-// MemberRef names a member of an entity: content, or one version of it.
+// MemberRef names a member of an entity: content, or one version of it by
+// VersionID alone.
 type MemberRef struct {
-	ContentID string `json:"content_id"`
+	ContentID string `json:"content_id,omitempty"`
 	VersionID string `json:"version_id,omitempty"`
 }
 

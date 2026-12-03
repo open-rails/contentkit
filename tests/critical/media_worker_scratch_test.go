@@ -49,7 +49,7 @@ func TestMediaWorkerScratch(t *testing.T) {
 			return pages == 2
 		})
 		child := m.start(t, func(c *mediaChildConfig) { c.TempDir = root })
-		_, err := client.IngestMedia(t.Context(), nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "import/pages.zip", Type: "application/zip", Body: bytes.NewReader(scratchArchive(t, 3))}})
+		_, err := client.IngestMedia(t.Context(), nil, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "import/pages.zip", Type: "application/zip", Body: bytes.NewReader(scratchArchive(t, 3))}})
 		must(t, err)
 		select {
 		case <-hold.arrived:
@@ -86,7 +86,7 @@ func TestMediaWorkerScratch(t *testing.T) {
 		t.Cleanup(stop)
 		// The restarted worker finishes the killed job's archive.
 		replayMediaJob(t, queue, running.Jobs[0])
-		ready := awaitMediaReady(t, client, ref)
+		ready := awaitMediaReady(t, client, ref.Media())
 		if ready.Status == nil || ready.Status.Archives.Pages == nil || ready.Status.Archives.Pages.Completed != 3 {
 			t.Fatalf("restarted worker did not finish the archive: %+v", ready.Status)
 		}

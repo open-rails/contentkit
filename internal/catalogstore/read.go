@@ -120,7 +120,7 @@ func (s *Store) contents(ctx context.Context, v *Viewer, ids []string, vid strin
 				out.Body = ""
 			}
 			if !iv.editor {
-				out.Text, out.State, out.Access = nil, "", nil
+				out.Text, out.State, out.Access, out.Revision = nil, "", nil, 0
 				out.Publication = nil
 				out.Segments = append([]catalog.Segment{}, reader[out.ID]...)
 				for i := range out.Segments {
@@ -167,7 +167,7 @@ func (s *Store) contents(ctx context.Context, v *Viewer, ids []string, vid strin
 			if len(names) == 0 || s.media == nil || s.media.Reader == nil {
 				continue
 			}
-			ref, err := s.mediaRef(c.Kind, id, edition.ID)
+			ref, err := s.mediaRef(c.Kind, edition.ID)
 			if err != nil {
 				return nil, err
 			}
@@ -402,7 +402,7 @@ func (s *Store) readCreators(ctx context.Context, ids []string) (map[string][]ca
 // of the author's pending chapter markers; it never leaves the store
 // directly. Their page spans are the reader plan's.
 func (s *Store) readVersions(ctx context.Context, ids []string, vid string, reader map[string][]catalog.Segment) (map[string]*catalog.Version, error) {
-	q := `SELECT id, code, position, languages, traits, label, state, publish_at, published_at, access, attributes,
+	q := `SELECT id, code, revision, position, languages, traits, label, state, publish_at, published_at, access, attributes,
  pages, duration_ms, width, height, has_audio, ordinal, coalesce(cover->>'image', ''),coalesce(original_title,''),coalesce(original_language,''),
  CASE WHEN v.released THEN jsonb_build_object('id','','state','completed','scheduled_at',v.published_at,'completed_at',v.published_at)
       WHEN v.state='published' THEN jsonb_build_object('id','','state','pending','scheduled_at',
@@ -426,7 +426,7 @@ func (s *Store) readVersions(ctx context.Context, ids []string, vid string, read
 	for rows.Next() {
 		v := &catalog.Version{Segments: []catalog.Segment{}, Cover: &catalog.Cover{}}
 		var access, attrs, publication, readerSegments []byte
-		if err := rows.Scan(&v.ID, &v.Code, &v.Position, &v.Languages, &v.Traits, &v.Label, &v.State, &v.PublishAt, &v.PublishedAt, &access, &attrs,
+		if err := rows.Scan(&v.ID, &v.Code, &v.Revision, &v.Position, &v.Languages, &v.Traits, &v.Label, &v.State, &v.PublishAt, &v.PublishedAt, &access, &attrs,
 			&v.Pages, &v.DurationMS, &v.Width, &v.Height, &v.HasAudio, &v.Ordinal, &v.Cover.Image, &v.OriginalTitle, &v.OriginalLanguage, &publication, &readerSegments); err != nil {
 			rows.Close()
 			return nil, err

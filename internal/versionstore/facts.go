@@ -109,9 +109,9 @@ func pageServed(k *mediastore.RegisteredKind, m *mediastore.Manifest, path strin
 // recordFacts writes v's changed media facts from its manifest.
 func (s *Service) recordFacts(ctx context.Context, tx pgx.Tx, k *mediastore.RegisteredKind, v versions.Target, m *mediastore.Manifest) error {
 	f := factsOf(k, m)
-	_, err := tx.Exec(ctx, `UPDATE `+s.t.versions+` SET pages = $4, duration_ms = $5, width = $6, height = $7, has_audio = $8, updated_at = now()
-WHERE tenant_id = $1 AND id = $2 AND content_id = $3
-AND (pages, duration_ms, width, height, has_audio) IS DISTINCT FROM ($4, $5, $6, $7, $8)`,
-		s.o.Tenant, v.Version, v.Content, f.Pages, f.Duration, f.Width, f.Height, f.HasAudio)
+	_, err := tx.Exec(ctx, `UPDATE `+s.t.versions+` SET pages = $3, duration_ms = $4, width = $5, height = $6, has_audio = $7, updated_at = now()
+WHERE tenant_id = $1 AND id = $2
+AND (pages, duration_ms, width, height, has_audio) IS DISTINCT FROM ($3, $4, $5, $6, $7)`,
+		s.o.Tenant, v.Version, f.Pages, f.Duration, f.Width, f.Height, f.HasAudio)
 	return err
 }

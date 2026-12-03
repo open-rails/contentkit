@@ -43,9 +43,10 @@ func TestPublicationQueuesIsolateSharedCatalogApps(t *testing.T) {
 	// and complete/cancel it using A's bound catalog instead of doing B's work.
 	ib, ia := create(b, "App B publication"), create(a, "App A publication")
 	var qa, qb string
-	for id, queue := range map[string]*string{ia.ID: &qa, ib.ID: &qb} {
+	// A release job names its version alone.
+	for id, queue := range map[string]*string{ia.Versions[0].ID: &qa, ib.Versions[0].ID: &qb} {
 		must(t, w.pool.QueryRow(t.Context(), `SELECT queue FROM `+w.schema+`_river.river_job
- WHERE kind='contentkit_publication' AND args->>'content'=$1 ORDER BY id LIMIT 1`, id).Scan(queue))
+ WHERE kind='contentkit_publication' AND args->>'version'=$1 ORDER BY id LIMIT 1`, id).Scan(queue))
 	}
 	if qa != versionstore.QueueFor(publicationTenant(a)) || qb != versionstore.QueueFor(publicationTenant(b)) || qa == qb {
 		t.Fatalf("publication queues do not preserve app ownership: A=%s B=%s", qa, qb)
@@ -59,7 +60,7 @@ func TestPublicationQueuesIsolateSharedCatalogApps(t *testing.T) {
 	requireError(t, err, 404, "not_found")
 	var state rivertype.JobState
 	must(t, w.pool.QueryRow(t.Context(), `SELECT state FROM `+w.schema+`_river.river_job
- WHERE kind='contentkit_publication' AND args->>'content'=$1 ORDER BY id LIMIT 1`, ib.ID).Scan(&state))
+ WHERE kind='contentkit_publication' AND args->>'version'=$1 ORDER BY id LIMIT 1`, ib.Versions[0].ID).Scan(&state))
 	if state != rivertype.JobStateAvailable && state != rivertype.JobStateScheduled {
 		t.Fatalf("app A consumed app B's durable publication: %s", state)
 	}

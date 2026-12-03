@@ -17,18 +17,21 @@ import (
 	"github.com/open-rails/authkit/iam"
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/content"
+	"github.com/open-rails/contentkit/kinds"
 )
 
 func TestShippedBrowserClient(t *testing.T) {
 	if _, err := os.Stat(".browser-dist/index.html"); err != nil {
 		t.Fatal("build the shipped UI and critical browser harness before this selected test: pnpm --dir ../../sdk/ui build; pnpm --dir ../../sdk/ui exec vite build --config ../../tests/critical/browser/vite.config.mjs")
 	}
-	w := newWorld(t)
+	// CK-J29-S11 edits a tag.
+	w := newWorld(t, func(cfg *ck.Config) { cfg.Content.EntityKinds["tag"] = kinds.EntityKind{Route: "tags"} })
 	a := w.apps[0]
 	attachMedia(t, w, a)
 	alice, aliceToken := w.person(t, 0)
 	bob, bobToken := w.person(t, 0)
-	authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(alice.ID), w.writer)
+	// CK-J29-S11 creates and edits a tag, which takes root:entities:write.
+	authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(alice.ID), w.editor)
 	base, err := url.Parse(a.server.URL)
 	must(t, err)
 	mux := http.NewServeMux()
@@ -43,11 +46,11 @@ func TestShippedBrowserClient(t *testing.T) {
 	server := httptest.NewServer(mux)
 	defer server.Close()
 
-	scenarios := []string{"CK-J29-S02", "CK-J29-S03", "CK-J29-S04", "CK-J29-S05", "CK-J29-S06", "CK-J09-S01", "CK-J17-S06"}
+	scenarios := []string{"CK-J29-S02", "CK-J29-S03", "CK-J29-S04", "CK-J29-S05", "CK-J29-S06", "CK-J09-S01", "CK-J17-S06", "CK-J29-S11"}
 	var fixtures []map[string]any
 	for _, scenario := range scenarios {
 		item := publishedArticle(t, a, "Browser "+scenario)
-		_, err := a.client(aliceToken).PostContentFavorite(t.Context(), item.ID, ck.PostContentFavoriteQuery{})
+		_, err := a.client(aliceToken).PostContentFavorite(t.Context(), item.ID)
 		must(t, err)
 		fixtures = append(fixtures, map[string]any{"scenario": scenario, "fixture": map[string]string{"url": server.URL, "item": item.ID, "alice": alice.ID, "aliceToken": aliceToken, "bob": bob.ID, "bobToken": bobToken}})
 	}

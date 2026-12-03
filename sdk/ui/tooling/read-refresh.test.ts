@@ -194,7 +194,7 @@ test("a burst of commits reads once more after the burst, not once per commit", 
   const read = (): ReadResult => ({ access: "full", expires: 0, total: calls, offset: 0, limit: 0, files: [] } as ReadResult);
   const client = { subscribe: (listener: typeof emit) => ((emit = listener), () => {}), media: { read: async () => (calls++, read()) } } as unknown as ContentKitClient;
   const store = new ReadStore(client);
-  const ref = { kind: "gallery", id: "g1", version: "v1" };
+  const ref = { kind: "gallery", id: "v1" };
   store.subscribe("pages", ref, { editor: true }, () => {});
   store.load("pages");
   await settle();
@@ -224,9 +224,9 @@ test("a burst of page events re-reads page notices once a second and once after 
   await settle();
   assert.equal(calls, 1);
 
-  const ref = { kind: "gallery", id: "g1", version: "v1" };
+  const ref = { kind: "gallery", id: "v1" };
   for (let page = 0; page < 5; page++) emit({ type: page % 2 ? "media.processed" : "media.committed", ref }, "{}");
-  emit({ type: "media.committed", ref: { ...ref, version: "v2" } }, "{}");
+  emit({ type: "media.committed", ref: { ...ref, id: "v2" } }, "{}");
   await settle();
   assert.equal(calls, 1, "events right after a read wait for one trailing read");
   assert.equal(store.snapshot("notices").loading, true, "a newer read is owed");
@@ -253,7 +253,7 @@ test("a read that predates a processed page never replaces it; a set() read stan
   let calls = 0;
   const client = { subscribe: (listener: typeof emit) => ((emit = listener), () => {}), media: { read: () => (calls++, new Promise<ReadResult>((resolve) => (release = resolve))) } } as unknown as ContentKitClient;
   const store = new ReadStore(client);
-  const ref = { kind: "gallery", id: "g1", version: "v1" };
+  const ref = { kind: "gallery", id: "v1" };
   const pendingOf = () => !!(store.snapshot("pages").read?.files[0] as { pending?: string[] } | undefined)?.pending;
   store.subscribe("pages", ref, { editor: true }, () => {}, {}, "{}");
   store.load("pages");
@@ -326,11 +326,11 @@ test("this client's media change for a version re-reads its plan", async (t) => 
   store.bind("plan", async () => ({ content_id: "g1", version_id: "v1", read: ++calls }));
   store.load("plan");
   await settle();
-  emit({ type: "media.processed", ref: { kind: "gallery", id: "g1", version: "v2" }, file: { path: "p/1.jpg" } }, "{}");
+  emit({ type: "media.processed", ref: { kind: "gallery", id: "v2" }, file: { path: "p/1.jpg" } }, "{}");
   mock.timers.tick(1000);
   await settle();
   assert.equal(calls, 1, "another version's media leaves the plan alone");
-  emit({ type: "media.processed", ref: { kind: "gallery", id: "g1", version: "v1" }, file: { path: "p/1.jpg" } }, "{}");
+  emit({ type: "media.processed", ref: { kind: "gallery", id: "v1" }, file: { path: "p/1.jpg" } }, "{}");
   await settle();
   assert.equal(calls, 2, "a processed page re-reads the plan");
 });
