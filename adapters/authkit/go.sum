@@ -94,14 +94,12 @@ github.com/muhlemmer/httpforwarded v0.1.0 h1:x4DLrzXdliq8mprgUMR0olDvHGkou5BJsK/
 github.com/muhlemmer/httpforwarded v0.1.0/go.mod h1:yo9czKedo2pdZhoXe+yDkGVbU0TJ0q9oQ90BVoDEtw0=
 github.com/nyaruka/phonenumbers v1.8.1 h1:2K9YMQuv1dCGqjjzB1DwmdCe89khT4KPBQb2CxAMMlU=
 github.com/nyaruka/phonenumbers v1.8.1/go.mod h1:fsKPJ70O9JetEA4ggnJadYTFWwtGPvu/lETTXNXq6Cs=
-github.com/open-rails/authkit v1.64.1-0.20261203091722-1b871004d565 h1:TvTxQCWWXLiki6gaDHxUTNsQQnMsxPb1NBBYH7izNOI=
-github.com/open-rails/authkit v1.64.1-0.20261203091722-1b871004d565/go.mod h1:El35eB5il3iNMoeE4yDGN3EeR+2W+mEs+lXmA6H8kkU=
+github.com/open-rails/authkit v1.64.1-0.20261203101403-bc3a70c78a98 h1:5u/bmH/GlQaRHMLGxoiBs6Z5sw551Sk3PW+TtJ2r/Ps=
+github.com/open-rails/authkit v1.64.1-0.20261203101403-bc3a70c78a98/go.mod h1:El35eB5il3iNMoeE4yDGN3EeR+2W+mEs+lXmA6H8kkU=
 github.com/open-rails/helpers v1.25.0 h1:S4GO2HP1Ouux7uMLUbOVIJdrLwm2bV2qJ9hCSEGhk2w=
 github.com/open-rails/helpers v1.25.0/go.mod h1:G61bW1m3jkFdkMFkZJHI5lJtq+35w17J7/6Y+JENylQ=
 github.com/open-rails/migratekit v1.13.0 h1:9IYOZpvbszlWewiXTdD4MjuJ5beDwjdecw72xomUUog=
 github.com/open-rails/migratekit v1.13.0/go.mod h1:ONDMUycRcwAB+eKlPvho6mnNAZf9gf9+yqwCKDRuO9g=
-github.com/open-rails/user-intelligence v0.4.1-0.20261203050502-7d5d87fa1d7e h1:XWiolGv6K+9I8QfiCyiqckpWVFIcbyKlsYr1WJ95/ow=
-github.com/open-rails/user-intelligence v0.4.1-0.20261203050502-7d5d87fa1d7e/go.mod h1:xnNmL9pJgOHX6TaSzMxRVBHy20MAp/a76Q92JPhzG4k=
 github.com/oschwald/geoip2-golang v1.13.0 h1:Q44/Ldc703pasJeP5V9+aFSZFmBN7DKHbNsSFzQATJI=
 github.com/oschwald/geoip2-golang v1.13.0/go.mod h1:P9zG+54KPEFOliZ29i7SeYZ/GM6tfEL+rgSn03hYuUo=
 github.com/oschwald/maxminddb-golang v1.13.0 h1:R8xBorY71s84yO06NgTmQvqvTvlS/bnYZrrWX1MElnU=

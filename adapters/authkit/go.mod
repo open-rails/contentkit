@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.11.0
-	github.com/open-rails/authkit v1.64.1-0.20261203091722-1b871004d565
+	github.com/open-rails/authkit v1.64.1-0.20261203101403-bc3a70c78a98
 	github.com/open-rails/contentkit v0.147.0
 )
 
@@ -37,7 +37,6 @@ require (
 	github.com/nyaruka/phonenumbers v1.8.1 // indirect
 	github.com/open-rails/helpers v1.25.0 // indirect
 	github.com/open-rails/migratekit v1.13.0 // indirect
-	github.com/open-rails/user-intelligence v0.4.1-0.20261203050502-7d5d87fa1d7e // indirect
 	github.com/oschwald/geoip2-golang v1.13.0 // indirect
 	github.com/oschwald/maxminddb-golang v1.13.0 // indirect
 	github.com/paulmach/orb v0.12.0 // indirect

@@ -18,6 +18,7 @@ import (
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/content"
 	"github.com/open-rails/contentkit/importer"
+	hnotify "github.com/open-rails/helpers/notify"
 	"github.com/open-rails/user-intelligence/notify"
 	notifypg "github.com/open-rails/user-intelligence/notify/postgres"
 )
@@ -31,7 +32,7 @@ type accountNoticeWorld struct {
 	a            *application
 	accounts     *authkit.Client
 	accountOwner *authkit.Client
-	sink         notify.Publisher
+	sink         hnotify.Publisher
 	store        *notifypg.Store
 	manager      *ck.Client
 }
@@ -334,7 +335,7 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 			must(t, err)
 			return false
 		})
-		must(t, n.sink.Publish(t.Context(), []notify.Publication{publicationFrom(before[0].Input, before[0].ProducerSequence+1)}))
+		must(t, n.sink.Publish(t.Context(), []hnotify.Publication{publicationFrom(before[0].Input, before[0].ProducerSequence+1)}))
 		page, err := n.store.List(t.Context(), before[0].Recipient, notify.ListOptions{})
 		must(t, err)
 		if len(page.Items) != 0 {
@@ -410,7 +411,7 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 		notice := shown[0]
 		n.markRead(t, owner.ID, notice.ID)
 		// The same state again, at a newer sequence, is no change and stays read.
-		must(t, n.sink.Publish(t.Context(), []notify.Publication{publicationFrom(notice.Input, notice.ProducerSequence+1)}))
+		must(t, n.sink.Publish(t.Context(), []hnotify.Publication{publicationFrom(notice.Input, notice.ProducerSequence+1)}))
 		again := n.items(t, owner.ID)
 		if len(again) != 1 || again[0].ID != notice.ID || again[0].ReadAt == nil {
 			t.Fatalf("the same notice again changed it: %+v", again)
@@ -418,7 +419,7 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 		// An update replaces the notice in place and marks it unread again.
 		update := publicationFrom(notice.Input, notice.ProducerSequence+2)
 		update.Data = json.RawMessage(`{"comment_id":"` + reply.ID + `","updated":true}`)
-		must(t, n.sink.Publish(t.Context(), []notify.Publication{update}))
+		must(t, n.sink.Publish(t.Context(), []hnotify.Publication{update}))
 		updated := n.items(t, owner.ID)
 		if len(updated) != 1 || updated[0].ID != notice.ID || updated[0].ReadAt != nil || !strings.Contains(string(updated[0].Data), `"updated"`) || updated[0].ProducerSequence <= again[0].ProducerSequence {
 			t.Fatalf("update did not reopen the notice in place: %+v", updated)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/open-rails/authkit/authtest"
 	ck "github.com/open-rails/contentkit"
+	hnotify "github.com/open-rails/helpers/notify"
 	"github.com/open-rails/user-intelligence/notify"
 )
 
@@ -28,10 +29,10 @@ func (a *application) publishInbox(ctx context.Context, input inboxPublication) 
 	if err != nil {
 		return inboxPublished{}, err
 	}
-	batch := make([]notify.Publication, len(input.Notifications))
+	batch := make([]hnotify.Publication, len(input.Notifications))
 	for i, value := range input.Notifications {
 		// The application's sequence is the notice's source time.
-		batch[i] = notify.Publication{RecipientID: value.Recipient.ID, ID: value.Origin.ID, Sequence: value.CreatedAt.UnixMicro(),
+		batch[i] = hnotify.Publication{RecipientID: value.Recipient.ID, ID: value.Origin.ID, Sequence: value.CreatedAt.UnixMicro(),
 			Kind: value.Kind, Data: value.Data, CreatedAt: value.CreatedAt, ActionRequested: value.ActionRequested, Severity: value.Severity}
 	}
 	if err := publisher.Publish(ctx, batch); err != nil {
@@ -180,6 +181,6 @@ func (c *accountInboxClient) mutate(ctx context.Context, id, action string, enab
 	return out, err
 }
 
-func publicationFrom(input notify.Input, sequence int64) notify.Publication {
-	return notify.Publication{RecipientID: input.Recipient.ID, ID: input.Origin.ID, Sequence: sequence, Kind: input.Kind, Data: input.Data, CreatedAt: input.CreatedAt, ActionRequested: input.ActionRequested, Severity: input.Severity}
+func publicationFrom(input notify.Input, sequence int64) hnotify.Publication {
+	return hnotify.Publication{RecipientID: input.Recipient.ID, ID: input.Origin.ID, Sequence: sequence, Kind: input.Kind, Data: input.Data, CreatedAt: input.CreatedAt, ActionRequested: input.ActionRequested, Severity: input.Severity}
 }
