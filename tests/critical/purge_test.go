@@ -38,6 +38,51 @@ import (
 	"github.com/riverqueue/river/rivertype"
 )
 
+func TestVersionPurgeDropsItsReleaseReceipts(t *testing.T) {
+	w := newWorld(t)
+	a := w.apps[0]
+	startPublicationRuntime(t, a)
+	admin := a.engine.Client()
+	ctx := t.Context()
+	past := w.clock.now().Add(-time.Hour)
+	item, err := admin.PostContents(ctx, catalog.ContentInput{Kind: "gallery",
+		Access: &access.Rule{Level: access.TierLevel, Tiers: []string{"gold"}, Releases: []access.Release{{At: past, Level: access.Public}}},
+		Versions: []catalog.VersionInput{
+			{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Purged edition"}}},
+			{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Kept edition"}}},
+		},
+	})
+	must(t, err)
+	_, err = admin.PostContentPublish(ctx, item.ID, catalog.PublishInput{})
+	must(t, err)
+	awaitDuePublications(t, a)
+	purged, kept := item.Versions[0].ID, item.Versions[1].ID
+	receipts := func(version string) int {
+		var count int
+		must(t, w.pool.QueryRow(ctx, `SELECT count(*) FROM `+pgx.Identifier{w.schema, "content_release_receipts"}.Sanitize()+` WHERE version_id=$1`, version).Scan(&count))
+		return count
+	}
+	if receipts(purged) == 0 || receipts(kept) == 0 {
+		t.Fatal("both versions must have release receipts before purging")
+	}
+	must(t, admin.DeleteVersion(ctx, purged))
+	var deletedAt time.Time
+	must(t, w.pool.QueryRow(ctx, `SELECT deleted_at FROM `+pgx.Identifier{w.schema, "content_versions"}.Sanitize()+` WHERE id=$1`, purged).Scan(&deletedAt))
+	w.clock.set(deletedAt.Add(30*24*time.Hour + time.Microsecond))
+	runContentPurge(t, w, a)
+	var remaining int
+	must(t, w.pool.QueryRow(ctx, `SELECT count(*) FROM `+pgx.Identifier{w.schema, "content_versions"}.Sanitize()+` WHERE id=$1`, purged).Scan(&remaining))
+	if remaining != 0 {
+		t.Fatalf("purged version still has %d rows", remaining)
+	}
+	if count := receipts(purged); count != 0 {
+		t.Fatalf("purged version still has %d release receipts", count)
+	}
+	if receipts(kept) == 0 {
+		t.Fatal("purging one version removed the kept version's release receipts")
+	}
+}
+
 func TestDeletedContentPurgeOwnsMedia(t *testing.T) {
 	w := newWorld(t)
 	a := w.apps[0]

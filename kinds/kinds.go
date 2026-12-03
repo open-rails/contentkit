@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // ErrInvalid is a Config that cannot be served.
@@ -689,10 +690,18 @@ func ValidateRequiredAttributes(declared map[string]Attribute, values map[string
 	return nil
 }
 
+const maxStringAttribute = 10_000
+
 func (a Attribute) normalize(v any) (any, error) {
 	switch a.Type {
 	case "string":
 		if s, ok := v.(string); ok {
+			if !utf8.ValidString(s) || strings.ContainsRune(s, 0) {
+				return nil, fmt.Errorf("must be valid UTF-8 without NUL")
+			}
+			if utf8.RuneCountInString(s) > maxStringAttribute {
+				return nil, fmt.Errorf("is longer than %d characters", maxStringAttribute)
+			}
 			return s, nil
 		}
 	case "bool":
