@@ -39,6 +39,13 @@ const (
 	maxLabel = 128
 )
 
+const (
+	maxCreators       = 50   // creators per content item
+	maxCreateVersions = 100  // versions in one create request
+	maxSegments       = 1000 // segments (chapters) per version
+	maxSortKey        = 512  // runes, the same cap entities use for their sort_key
+)
+
 func invalid(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
 }
@@ -68,6 +75,9 @@ func (s *Store) cleanText(ctx context.Context, language string, t catalog.Versio
 	if utf8.RuneCountInString(t.Title) > maxTitle || utf8.RuneCountInString(t.Description) > maxDescription ||
 		utf8.RuneCountInString(t.Body) > maxBody || len(t.Aliases) > maxAliases {
 		return t, invalid("text %s exceeds its limits", language)
+	}
+	if utf8.RuneCountInString(t.SortKey) > maxSortKey {
+		return t, invalid("text %s: sort_key exceeds %d characters", language, maxSortKey)
 	}
 	body, err := s.body.SanitizeHTML(ctx, t.Body)
 	if err != nil {
@@ -305,6 +315,9 @@ func checkAttributes(declared map[string]kinds.Attribute, attrs map[string]any) 
 }
 
 func (s *Store) checkCreators(cs []catalog.Creator) ([]catalog.Creator, error) {
+	if len(cs) > maxCreators {
+		return nil, invalid("creators: at most %d per item", maxCreators)
+	}
 	out := make([]catalog.Creator, 0, len(cs))
 	for i, c := range cs {
 		c.UserID = strings.TrimSpace(c.UserID)

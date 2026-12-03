@@ -31,6 +31,9 @@ func cleanOriginalTitle(title, sourceLanguage string) (string, string, error) {
 // prepareVersionText validates and sanitizes content before a SQL transaction
 // holds a connection. Editors can start an empty version and fill it later.
 func (s *Store) prepareVersionText(ctx context.Context, v catalog.VersionInput) (catalog.VersionInput, error) {
+	if v.Segments != nil && len(*v.Segments) > maxSegments {
+		return v, invalid("segments: at most %d per version", maxSegments)
+	}
 	if v.Text != nil {
 		clean := make(map[string]catalog.VersionText, len(v.Text))
 		for l, t := range v.Text {

@@ -182,6 +182,9 @@ func (s *Store) PrepareCreate(ctx context.Context, actor access.Actor, in []cata
 	preps := make([]preparedCreateContent, len(in))
 	var owners []string
 	for i, c := range in {
+		if len(c.Versions) > maxCreateVersions {
+			return nil, invalid("versions: at most %d per create", maxCreateVersions)
+		}
 		p := preparedCreateContent{ContentInput: c, id: contentref.NewID()}
 		var err error
 		if p.kind, err = s.kind(c.Kind); err != nil {
@@ -347,12 +350,19 @@ func (s *Store) Update(ctx context.Context, actor access.Actor, in []catalog.Upd
 			}
 			in[i].Restrictions = &rs
 		}
+		if u.Creators != nil {
+			cs, err := s.checkCreators(*u.Creators)
+			if err != nil {
+				return err
+			}
+			in[i].Creators = &cs
+		}
 	}
 	var accounts []string
 	for _, u := range in {
 		if u.Creators != nil {
 			for _, c := range *u.Creators {
-				accounts = append(accounts, strings.TrimSpace(c.UserID))
+				accounts = append(accounts, c.UserID)
 			}
 		}
 	}
@@ -412,14 +422,10 @@ func (s *Store) Update(ctx context.Context, actor access.Actor, in []catalog.Upd
 				return fx, err
 			}
 			if u.Creators != nil {
-				cs, err := s.checkCreators(*u.Creators)
-				if err != nil {
-					return fx, err
-				}
 				if _, err := tx.Exec(ctx, `DELETE FROM `+s.t.creators+` WHERE tenant_id = $1 AND content_id = $2`, s.tenant, u.ID); err != nil {
 					return fx, err
 				}
-				if err := s.writeCreators(ctx, tx, u.ID, cs); err != nil {
+				if err := s.writeCreators(ctx, tx, u.ID, *u.Creators); err != nil {
 					return fx, err
 				}
 			}

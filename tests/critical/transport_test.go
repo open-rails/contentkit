@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
@@ -13,12 +14,14 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/open-rails/authkit"
 	"github.com/open-rails/authkit/authtest"
 	"github.com/open-rails/authkit/iam"
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/content"
+	"github.com/open-rails/contentkit/kinds"
 	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/server"
 	"github.com/open-rails/openrails/billing"
@@ -351,3 +354,130 @@ func TestStartupRefusesUnsafeTransport(t *testing.T) {
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestCatalogInputLimits(t *testing.T) {
+	w := newWorld(t, func(cfg *ck.Config) {
+		k := cfg.Content.Kinds["gallery"]
+		k.Attributes = map[string]kinds.Attribute{"note": {Type: "string"}}
+		cfg.Content.Kinds["gallery"] = k
+	})
+	a := w.apps[0]
+	admin := a.engine.Client()
+	creators := func(n int) *[]catalog.Creator {
+		out := make([]catalog.Creator, n)
+		for i := range out {
+			out[i] = catalog.Creator{UserID: uuid.NewString(), Role: "author"}
+		}
+		return &out
+	}
+	versions := func(n int) []catalog.VersionInput {
+		out := make([]catalog.VersionInput, n)
+		for i := range out {
+			out[i] = catalog.VersionInput{Languages: []string{"en"}}
+		}
+		return out
+	}
+	items := func() int {
+		var n int
+		must(t, w.pool.QueryRow(t.Context(), "SELECT count(*) FROM "+pgx.Identifier{w.schema, "content_items"}.Sanitize()).Scan(&n))
+		return n
+	}
+	refused := func(t *testing.T, field string, write func(context.Context) error) {
+		t.Helper()
+		tx, err := w.pool.Begin(t.Context())
+		must(t, err)
+		defer tx.Rollback(context.Background())
+		tables := []string{"content_items", "content_versions", "content_creators", "content_version_text", "content_segments"}
+		for i, table := range tables {
+			tables[i] = pgx.Identifier{w.schema, table}.Sanitize()
+		}
+		_, err = tx.Exec(t.Context(), "LOCK TABLE "+strings.Join(tables, ", ")+" IN ACCESS EXCLUSIVE MODE")
+		must(t, err)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		err = write(ctx)
+		requireError(t, err, http.StatusBadRequest, "invalid_request")
+		var got *ck.Error
+		if !errors.As(err, &got) || !strings.Contains(got.Message, field) {
+			t.Fatalf("got error %v; want message containing %q", err, field)
+		}
+	}
+	t.Run("creators_at_most_50", func(t *testing.T) {
+		ctx := t.Context()
+		item, err := admin.PostContents(ctx, catalog.ContentInput{Kind: "gallery", Creators: creators(50), Versions: versions(1)})
+		must(t, err)
+		if len(item.Creators) != 50 {
+			t.Fatalf("got %d creators; want 50", len(item.Creators))
+		}
+		before := items()
+		refused(t, "creators", func(ctx context.Context) error {
+			_, err := admin.PostContents(ctx, catalog.ContentInput{Kind: "gallery", Creators: creators(51), Versions: versions(1)})
+			return err
+		})
+		if got := items(); got != before {
+			t.Fatalf("refused create changed item count: %d -> %d", before, got)
+		}
+		refused(t, "creators", func(ctx context.Context) error {
+			_, err := admin.PutContentCreators(ctx, item.ID, catalog.CreatorsInput{Creators: *creators(51)})
+			return err
+		})
+		refused(t, "creators", func(ctx context.Context) error {
+			_, err := admin.PatchContent(ctx, item.ID, catalog.ContentPatch{Creators: creators(51)})
+			return err
+		})
+		item, err = admin.GetContent(ctx, item.ID, ck.GetContentQuery{})
+		must(t, err)
+		if len(item.Creators) != 50 {
+			t.Fatalf("refused edits left %d creators; want 50", len(item.Creators))
+		}
+	})
+	t.Run("versions_at_most_100_per_create", func(t *testing.T) {
+		before := items()
+		refused(t, "versions", func(ctx context.Context) error {
+			_, err := admin.PostContents(ctx, catalog.ContentInput{Kind: "gallery", Versions: versions(101)})
+			return err
+		})
+		if got := items(); got != before {
+			t.Fatalf("refused create changed item count: %d -> %d", before, got)
+		}
+		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "gallery", Versions: versions(100)})
+		must(t, err)
+		if len(item.Versions) != 100 {
+			t.Fatalf("got %d versions; want 100", len(item.Versions))
+		}
+	})
+	t.Run("sort_key_at_most_512", func(t *testing.T) {
+		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "gallery", Versions: versions(1)})
+		must(t, err)
+		refused(t, "sort_key", func(ctx context.Context) error {
+			_, err := admin.PatchVersion(ctx, item.Versions[0].ID, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Sorted", SortKey: strings.Repeat("s", 513)}}})
+			return err
+		})
+		_, err = admin.PatchVersion(t.Context(), item.Versions[0].ID, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Sorted", SortKey: strings.Repeat("s", 512)}}})
+		must(t, err)
+	})
+	t.Run("string_attribute_at_most_10000", func(t *testing.T) {
+		before := items()
+		refused(t, "note", func(ctx context.Context) error {
+			_, err := admin.PostContents(ctx, catalog.ContentInput{Kind: "gallery", Attributes: map[string]any{"note": strings.Repeat("n", 10001)}})
+			return err
+		})
+		if got := items(); got != before {
+			t.Fatalf("refused create changed item count: %d -> %d", before, got)
+		}
+		_, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "gallery", Attributes: map[string]any{"note": strings.Repeat("n", 10000)}})
+		must(t, err)
+	})
+	t.Run("segments_at_most_1000", func(t *testing.T) {
+		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "gallery", Versions: versions(1)})
+		must(t, err)
+		segments := make([]catalog.SegmentInput, 1001)
+		for i := range segments {
+			segments[i] = catalog.SegmentInput{StartPage: fmt.Sprintf("p%d.png", i)}
+		}
+		refused(t, "segments", func(ctx context.Context) error {
+			_, err := admin.PutVersionSegments(ctx, item.Versions[0].ID, catalog.SegmentsInput{Segments: segments})
+			return err
+		})
+	})
+}
