@@ -238,28 +238,6 @@ func TestVersionAddressedByItsOwnID(t *testing.T) {
 		if unfavorited.Favorited {
 			t.Fatal("the version's favorite survived its removal")
 		}
-		// A client from before versions had routes of their own is refused,
-		// never filed on the work.
-		for _, probe := range []struct{ method, path string }{
-			{http.MethodPost, "/contents/" + item.ID + "/like?version=" + de.ID},
-			{http.MethodPost, "/contents/" + item.ID + "/favorite?version=" + de.ID},
-			{http.MethodGet, "/contents/" + item.ID + "/comments?version=" + de.ID},
-		} {
-			request, err := http.NewRequestWithContext(t.Context(), probe.method, a.server.URL+"/content/v1"+probe.path, nil)
-			must(t, err)
-			presentToken(t, w.auth, request, credential)
-			response, err := http.DefaultClient.Do(request)
-			must(t, err)
-			response.Body.Close()
-			if response.StatusCode != http.StatusBadRequest {
-				t.Fatalf("%s %s answers %d, want 400", probe.method, probe.path, response.StatusCode)
-			}
-		}
-		work, err = person.GetContentReaction(t.Context(), item.ID)
-		must(t, err)
-		if work.Mine != 0 {
-			t.Fatalf("a refused version query reached the work: %+v", work)
-		}
 		// A version id is no content id: the work's routes do not find it.
 		_, err = anonymous.GetContentComments(t.Context(), de.ID, ck.GetContentCommentsQuery{})
 		requireError(t, err, 404, "not_found")

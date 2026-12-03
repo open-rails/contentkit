@@ -1366,7 +1366,7 @@ Every item's current public images are cached in Postgres (`content_media_items`
 
 Deploy ContentKit 0.147, User Intelligence `v0.4.1-0.20261202195647-81e11f4e16c6` (rc/0.5.0) and OpenRails 0.288 together. Every notice now carries a required producer sequence (`notify.Publication.Sequence`), which OpenRails sends from 0.288, and `notify/river` is gone: ContentKit's comment notices go to an inbox in ContentKit's database (`inbox.Inbox.Publisher` as `Deps.Notifications`).
 
-Run the migrations before the pods roll. 0010 moves location rule targets that earlier merges left on merged entities; 0011 adds `content_comment_notifications.sequence`. The previous release's pods keep working meanwhile: `content_comment_notifications.revision`, `sequence`'s default and `content_app_bindings.catalog_key` stay until a later release removes them.
+0.147 starts a new baseline: rebuild ContentKit's databases and re-import the content and its media ([rebuilding](docs/migration.md#rebuilding-a-database-from-before-01470)). Nothing is migrated in place and nothing queued under the previous release is drained or carried over. A version is addressed by its own id ([details](docs/migration.md#a-version-is-addressed-by-its-own-id)): re-key OpenRails products' entitlements to `<tenant>:content:<version id>`.
 
 The UI SDK no longer reads a host's kind, tier or trait names. Hosts pass what they relied on:
 

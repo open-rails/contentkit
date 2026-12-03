@@ -68,32 +68,6 @@ type Frame struct {
 	From *CopyFrom `json:"from,omitempty"`
 }
 
-// UnmarshalJSON reads a frame. A source stored before a version was named
-// by its own id ({id: its content, version}) names the version: the stored
-// form is rewritten on every read, so a write by any code keeps it.
-func (f *Frame) UnmarshalJSON(b []byte) error {
-	type frame Frame
-	var stored struct {
-		frame
-		From *struct {
-			CopyFrom
-			Version string `json:"version"`
-		} `json:"from"`
-	}
-	if err := json.Unmarshal(b, &stored); err != nil {
-		return err
-	}
-	*f = Frame(stored.frame)
-	if stored.From != nil {
-		from := stored.From.CopyFrom
-		if stored.From.Version != "" {
-			from.ID = stored.From.Version
-		}
-		f.From = &from
-	}
-	return nil
-}
-
 // Failure is why an upload's blob through its edit cannot be processed.
 type Failure struct {
 	Of      string        `json:"of"` // File.Key it was recorded for

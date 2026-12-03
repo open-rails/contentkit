@@ -175,7 +175,7 @@ func TestEarlierMigrationHistoryRefused(t *testing.T) {
 	})
 	t.Run("CK-J01-S19_a_schema_an_earlier_history_built_is_refused_naming_the_rebuild", func(t *testing.T) {
 		must(t, ck.MigratePostgres(t.Context(), w.pool, cfg))
-		// As a pre-0.141 database records it: its 0001 had other content.
+		// As a pre-0.147 database records it: its 0001 had other content.
 		tag, err := w.pool.Exec(t.Context(), `UPDATE public.migrations SET content_sha256 = repeat('0', 64)
 WHERE app = 'contentkit' AND database = 'postgres' AND schema = $1 AND sequence = 1`, cfg.Database.Schema)
 		must(t, err)

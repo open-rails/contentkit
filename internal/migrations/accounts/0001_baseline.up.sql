@@ -175,7 +175,6 @@ CREATE TABLE IF NOT EXISTS content_media_items (
     tenant_id text NOT NULL,
     content_kind text NOT NULL,
     content_id text NOT NULL,
-    content_version_id text DEFAULT ''::text NOT NULL,
     rev bigint NOT NULL,
     etag text NOT NULL,
     state text NOT NULL,
@@ -186,5 +185,5 @@ CREATE TABLE IF NOT EXISTS content_media_items (
     CONSTRAINT content_media_items_check CHECK (((tenant_id <> ''::text) AND (content_kind <> ''::text) AND (content_id <> ''::text) AND (rev > 0) AND (etag <> ''::text))),
     CONSTRAINT content_media_items_images_check CHECK ((jsonb_typeof(images) = 'array'::text)),
     CONSTRAINT content_media_items_status_check CHECK ((jsonb_typeof(status) = 'object'::text)),
-    CONSTRAINT content_media_items_pkey PRIMARY KEY (tenant_id, content_kind, content_id, content_version_id)
+    CONSTRAINT content_media_items_pkey PRIMARY KEY (tenant_id, content_kind, content_id)
 );

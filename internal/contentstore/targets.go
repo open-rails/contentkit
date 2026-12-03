@@ -67,10 +67,6 @@ func targetErrors(typ content.TargetType, codes ...string) []string {
 // catalog. An unknown id is ErrNotFound.
 func (rt *Runtime) target(req *http.Request, typ content.TargetType) (contentref.ContentRef, error) {
 	id := req.PathValue("id")
-	if typ == content.TargetContent && req.URL.Query().Has("version") {
-		// A guard for clients from before versions had routes of their own.
-		return contentref.ContentRef{}, badRequest("a version is addressed by its own id: /versions/{id}/…")
-	}
 	if contentref.ValidateID(id) != nil {
 		return contentref.ContentRef{}, ErrNotFound
 	}
