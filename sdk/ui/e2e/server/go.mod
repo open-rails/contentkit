@@ -9,7 +9,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/microcosm-cc/bluemonday v1.0.27
-	github.com/open-rails/authkit v1.64.1-0.20261203101403-bc3a70c78a98
+	github.com/open-rails/authkit v1.65.0
 	github.com/open-rails/contentkit v0.147.0
 	github.com/open-rails/contentkit/adapters/authkit v0.14.0
 	github.com/open-rails/helpers v1.25.0

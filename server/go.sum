@@ -238,6 +238,8 @@ github.com/open-rails/authkit v1.64.1-0.20261203091722-1b871004d565 h1:TvTxQCWWX
 github.com/open-rails/authkit v1.64.1-0.20261203091722-1b871004d565/go.mod h1:El35eB5il3iNMoeE4yDGN3EeR+2W+mEs+lXmA6H8kkU=
 github.com/open-rails/authkit v1.64.1-0.20261203101403-bc3a70c78a98 h1:5u/bmH/GlQaRHMLGxoiBs6Z5sw551Sk3PW+TtJ2r/Ps=
 github.com/open-rails/authkit v1.64.1-0.20261203101403-bc3a70c78a98/go.mod h1:El35eB5il3iNMoeE4yDGN3EeR+2W+mEs+lXmA6H8kkU=
+github.com/open-rails/authkit v1.65.0 h1:HgQtS9Sy5AZdKM+7y11wXgpIIU1h625RARxKvRQDWkk=
+github.com/open-rails/authkit v1.65.0/go.mod h1:VU9H9g0ZLu0SbyC58UxfTjVCQv9a51ye24RbLzwpHRk=
 github.com/open-rails/contentkit v0.135.0 h1:rn/DVTKrZQS3L8z36AMYERzmRXlZYBMSiaesfMNCrA4=
 github.com/open-rails/contentkit v0.135.0/go.mod h1:dBLZgNWLLp2RqgkvA/Z3nGhcJNtL/5I3iDnVySb1XZo=
 github.com/open-rails/contentkit/adapters/authkit v0.14.0 h1:SLL1Xf1HPLnKNPAiurb6QuTLtcC7j49t1do2KfPyfQ8=
