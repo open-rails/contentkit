@@ -2,9 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto"
-	"crypto/rand"
-	"crypto/rsa"
 	"fmt"
 	"net/http"
 	"strings"
@@ -14,7 +11,6 @@ import (
 	"github.com/open-rails/authkit"
 	"github.com/open-rails/authkit/authtest"
 	"github.com/open-rails/authkit/iam"
-	"github.com/open-rails/authkit/keys"
 
 	"github.com/open-rails/contentkit/access"
 	ckauth "github.com/open-rails/contentkit/adapters/authkit"
@@ -51,18 +47,6 @@ var (
 )
 
 func newAuth(ctx context.Context, origin string, pool *pgxpool.Pool) (*authkit.Client, *authtest.Outbox, error) {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		return nil, nil, err
-	}
-	signer, err := keys.SignerFromKey("e2e-1", key)
-	if err != nil {
-		return nil, nil, err
-	}
-	totp := make([]byte, 32)
-	if _, err := rand.Read(totp); err != nil {
-		return nil, nil, err
-	}
 	outbox := &authtest.Outbox{}
 	tenantID, err := iam.ParseTenantID(accountTenantID)
 	if err != nil {
@@ -80,12 +64,8 @@ func newAuth(ctx context.Context, origin string, pool *pgxpool.Pool) (*authkit.C
 	}
 	// Shared test accounts sign in from many pages at once: no limits, no session cap.
 	authtest.LiftLimits(&cfg)
-	auth, err := authkit.New(ctx, cfg, authkit.Deps{
-		Postgres:  pool,
-		KeySource: keys.Static{Active: signer, Public: map[string]crypto.PublicKey{signer.KID(): signer.Public()}, TOTP: totp},
-		Email:     outbox.Email(),
-		SMS:       outbox.SMS(),
-	})
+	// No KeySource: the loopback issuer signs with AuthKit's development keys.
+	auth, err := authkit.New(ctx, cfg, authkit.Deps{Postgres: pool, Email: outbox.Email(), SMS: outbox.SMS()})
 	if err != nil {
 		return nil, nil, err
 	}

@@ -564,6 +564,18 @@
       ]
     },
     {
+      "id": "CK-J06-S09",
+      "journey": "CK-J06",
+      "behavior": "A reader's account statistics count each tier's elapsed access from OpenRails: zero before any grant, the elapsed part of a live window, and an ended window's whole length",
+      "status": "verified",
+      "evidence": [
+        "Real OpenRails product grant of the gold tier read through adapters/openrails over Access().Check with Tenure; GET /v1/me/stats answers 0, then 1800 seconds half an hour in, then 3600 an hour after the window ended. Not yet executed, CI runs it. It fails by construction on an adapter that keeps the optional GetAccessTenure port, which the 0.288 client's Access group does not offer: access_seconds is then absent."
+      ],
+      "cases": [
+        "TestCommerceEntitlementBoundaries/CK-J06-S09_account_statistics_count_tier_access_from_billing"
+      ]
+    },
+    {
       "id": "CK-J07-S01",
       "journey": "CK-J07",
       "behavior": "Locked detail hides body/media and restricted counts",
@@ -3208,6 +3220,19 @@
       ],
       "cases": [
         "TestObsoletePeriodicJobsDoNotBlockStartup/CK-J01-S20_unknown_jobs_fail_finitely_while_supported_work_continues"
+      ]
+    },
+    {
+      "id": "CK-J01-S21",
+      "journey": "CK-J01",
+      "behavior": "A content model naming the removed entity kind key version_level is refused with its replacement, membership_scopes: [version]",
+      "status": "verified",
+      "evidence": [
+        "ContentKit's YAML decoder and a host's strict yaml.v3 decoder both refuse version_level with kinds.ErrInvalid naming membership_scopes: [version], still refuse an unknown entity kind key, and accept membership_scopes: [version] as version-only; JSON refuses version_level as an unknown field.",
+        "Pure value case: needs no services. Fails on rc/0.147.0, where version_level is a declared field."
+      ],
+      "cases": [
+        "TestPublicContentKindsConfig/CK-J01-S21_version_level_is_refused_naming_membership_scopes"
       ]
     },
     {

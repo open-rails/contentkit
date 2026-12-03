@@ -1,10 +1,12 @@
 // Package openrails adapts OpenRails to ContentKit: it is the one place that
-// imports both. Billing implements access.Billing over the OpenRails Go
-// client, embedded (Engine.MerchantBySlug) or remote alike.
+// imports both. Billing implements access.Billing and access.TenureReader
+// over a merchant's Access operations, embedded or remote alike.
 package openrails
 
 import (
 	"context"
+	"fmt"
+	"time"
 
 	"github.com/open-rails/openrails"
 	"github.com/open-rails/openrails/billing"
@@ -12,20 +14,23 @@ import (
 	"github.com/open-rails/contentkit/access"
 )
 
-// Client is the read-only OpenRails entitlement capability ContentKit needs.
-// Products, prices and purchases are managed directly through OpenRails.
-type Client interface {
-	CheckEntitlements(context.Context, billing.CheckEntitlementsParams) (*billing.EntitlementCheck, error)
+// Access is the OpenRails capability ContentKit needs: a merchant's
+// entitlement check, Client.Access(). Products, prices and purchases are
+// managed directly through OpenRails.
+type Access interface {
+	Check(context.Context, billing.CheckEntitlementsParams) (*billing.EntitlementCheck, error)
 }
 
-var _ Client = (*openrails.Client)(nil)
+var _ Access = openrails.Access{}
 
-// Billing is access.Billing over c. Held is one CheckEntitlements: exact keys
-// are chunked by billing.MaxEntitlementChecks (each further chunk is one more
-// call) and the prefixes ride the first chunk.
-func Billing(c Client) access.Billing { return adapter{c} }
+// Billing is access.Billing over a. Held is one Check: exact keys are chunked
+// by billing.MaxEntitlementChecks (each further chunk is one more call) and
+// the prefixes ride the first chunk. Tenure is Check with Tenure set.
+func Billing(a Access) access.Billing { return adapter{a} }
 
-type adapter struct{ c Client }
+type adapter struct{ a Access }
+
+var _ access.TenureReader = adapter{}
 
 func (a adapter) Held(ctx context.Context, subject string, q access.Query) (access.Answer, error) {
 	ans := access.Answer{Keys: make(map[string]bool, len(q.Keys)), Held: make(map[string]access.HeldKeys, len(q.Prefixes))}
@@ -51,7 +56,7 @@ func (a adapter) Held(ctx context.Context, subject string, q access.Query) (acce
 		if len(params.Entitlements) == 0 && len(params.Prefixes) == 0 {
 			break
 		}
-		res, err := a.c.CheckEntitlements(ctx, params)
+		res, err := a.a.Check(ctx, params)
 		if err != nil {
 			return access.Answer{}, err
 		}
@@ -65,4 +70,30 @@ func (a adapter) Held(ctx context.Context, subject string, q access.Query) (acce
 		}
 	}
 	return ans, nil
+}
+
+// Tenure reads OpenRails' elapsed access per key as of at; the adapter
+// neither loads windows nor computes durations.
+func (a adapter) Tenure(ctx context.Context, subject string, keys []string, at time.Time) (map[string]int64, error) {
+	customer, err := billing.ParseCustomerID(subject)
+	if err != nil {
+		return nil, fmt.Errorf("access tenure: %w", err)
+	}
+	out := make(map[string]int64, len(keys))
+	for len(keys) > 0 {
+		n := min(len(keys), billing.MaxEntitlementChecks)
+		res, err := a.a.Check(ctx, billing.CheckEntitlementsParams{CustomerID: customer, Entitlements: keys[:n], At: at, Tenure: true})
+		if err != nil {
+			return nil, err
+		}
+		for _, key := range keys[:n] {
+			seconds, present := res.Tenure[key]
+			if !present {
+				return nil, fmt.Errorf("billing omitted access tenure for %q", key)
+			}
+			out[key] = seconds
+		}
+		keys = keys[n:]
+	}
+	return out, nil
 }

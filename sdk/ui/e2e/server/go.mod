@@ -1,8 +1,6 @@
 module github.com/open-rails/contentkit/sdk/ui/e2e/server
 
-go 1.26.10
-
-toolchain go1.26.11
+go 1.27.4
 
 require (
 	github.com/ClickHouse/clickhouse-go/v2 v2.40.3
@@ -11,10 +9,10 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/microcosm-cc/bluemonday v1.0.27
-	github.com/open-rails/authkit v1.57.0
+	github.com/open-rails/authkit v1.65.0
 	github.com/open-rails/contentkit v0.147.0
 	github.com/open-rails/contentkit/adapters/authkit v0.14.0
-	github.com/open-rails/helpers v1.23.1
+	github.com/open-rails/helpers v1.25.0
 )
 
 require (
@@ -55,7 +53,6 @@ require (
 	github.com/muhlemmer/gu v0.3.1 // indirect
 	github.com/nyaruka/phonenumbers v1.8.1 // indirect
 	github.com/open-rails/migratekit v1.13.0 // indirect
-	github.com/open-rails/user-intelligence v0.4.1-0.20261202195647-81e11f4e16c6 // indirect
 	github.com/oschwald/geoip2-golang v1.13.0 // indirect
 	github.com/oschwald/maxminddb-golang v1.13.0 // indirect
 	github.com/paulmach/orb v0.12.0 // indirect

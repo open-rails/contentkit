@@ -79,15 +79,11 @@ func TestEditionEntitlementIsolation(t *testing.T) {
 			user, credential := w.person(t, 0)
 			customer, err := billing.ParseCustomerID(user.ID)
 			must(t, err)
-			_, err = b.merchant.UpdateCustomer(t.Context(), customer, billing.UpdateCustomerParams{})
+			must(t, b.merchant.Customers().Ensure(t.Context(), []billing.CustomerID{customer}))
+			product := b.product(t, "edition-"+uuid.NewString(), "Edition access", test.grants...)
+			_, err = b.merchant.Access().Grant(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: product.ID}})
 			must(t, err)
-			product, err := b.merchant.CreateProduct(t.Context(), billing.CreateProductParams{
-				Key: "edition-" + uuid.NewString(), DisplayName: "Edition access", Entitlements: test.grants,
-			})
-			must(t, err)
-			_, err = b.merchant.CreateProductAccess(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: product.ID}})
-			must(t, err)
-			g, err := entitlement.NewGate(entitlement.GateConfig{Tenant: a.cfg.Scope.AppID.String(), Kinds: a.cfg.Content, Billing: ckbilling.Billing(b.merchant), Now: w.clock.now})
+			g, err := entitlement.NewGate(entitlement.GateConfig{Tenant: a.cfg.Scope.AppID.String(), Kinds: a.cfg.Content, Billing: ckbilling.Billing(b.merchant.Access()), Now: w.clock.now})
 			must(t, err)
 			actor := access.Actor{ID: user.ID}
 			ctx := entitlement.WithMemo(t.Context())

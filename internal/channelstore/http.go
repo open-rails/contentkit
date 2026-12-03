@@ -19,7 +19,7 @@ import (
 )
 
 func (s *Store) Handler(a auth.Authenticator) (http.Handler, error) {
-	if err := gate.Check(a, access.ChannelsWrite); err != nil {
+	if err := gate.Check(a); err != nil {
 		return nil, err
 	}
 	mux := http.NewServeMux()

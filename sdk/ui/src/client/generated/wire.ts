@@ -805,7 +805,6 @@ export interface EntityKind {
   scoped_by?: string;
   avatar?: boolean;
   membership_scopes?: ("content" | "version")[];
-  version_level?: boolean;
   creatable?: boolean;
   roles?: string[];
   attributes?: Record<string, Attribute>;

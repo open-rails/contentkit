@@ -42,39 +42,14 @@ function filters(value: unknown): ReaderFilterChoice[] {
   return [...entries].sort(([a], [b]) => a.localeCompare(b)).map(([, row]) => row);
 }
 
-// Mirrors readerprefs.Stored: scoped hide wins show; a scoped reset suppresses
-// the older unscoped fallback. New v2 documents never consult legacy values.
-function legacyFilters(value: Record<string, unknown>): ReaderFilterChoice[] {
-  const fallback = new Map<string, ReaderFilterChoice>();
-  const old = value.legacy_filters ?? value.filters;
-  if (Array.isArray(old))
-    for (const row of old) {
-      const id = row?.entity_id ?? row?.group_id;
-      if (typeof id === "string" && id && id.length <= 128 && typeof row.visible === "boolean")
-        fallback.set(id, { entity_id: id, visible: row.visible });
-    }
-  const scoped = new Map<string, { rank: number; choice: ReaderFilterChoice }>();
-  if (value.kinds && typeof value.kinds === "object" && !Array.isArray(value.kinds))
-    for (const rows of Object.values(value.kinds))
-      for (const choice of filters(rows)) {
-        const rank = choice.default ? 1 : choice.visible ? 2 : 3;
-        if ((scoped.get(choice.entity_id)?.rank ?? 0) < rank) scoped.set(choice.entity_id, { rank, choice });
-      }
-  for (const [id, { choice }] of scoped) fallback.set(id, choice);
-  return [...fallback].sort(([a], [b]) => a.localeCompare(b)).map(([, choice]) => choice);
-}
 function freezeChoices(value: GuestReaderPreferences): GuestReaderPreferences {
   return { language: value.language, filters: Object.freeze(value.filters.map((row) => Object.freeze({ ...row }))) };
 }
-function decode(raw: string | null, legacy = false): Document {
+function decode(raw: string | null): Document {
   try {
     const parsed: unknown = JSON.parse(raw ?? "{}");
     if (!parsed || typeof parsed !== "object") return EMPTY;
     const value = parsed as Record<string, unknown>;
-    const choices = (entry: Record<string, unknown>) => ({
-      language: language(entry.language),
-      filters: legacy ? legacyFilters(entry) : filters(entry.filters),
-    });
     const registrations: PendingReaderPreferences[] = [];
     if (Array.isArray(value.registrations))
       for (const entry of value.registrations.slice(0, 20)) {
@@ -94,15 +69,18 @@ function decode(raw: string | null, legacy = false): Document {
           initialLanguage: entry.initialLanguage === null ? null : language(entry.initialLanguage),
         });
       }
-    return { ...choices(value), registrations, carried: typeof value.carried === "string" ? value.carried : undefined };
+    return {
+      language: language(value.language),
+      filters: filters(value.filters),
+      registrations,
+      carried: typeof value.carried === "string" ? value.carried : undefined,
+    };
   } catch {
     return EMPTY;
   }
 }
 
-/** Anonymous choices, registration retries and the filters carried into an account, isolated to one catalog URL.
- * v1 is read once when v2 is absent, and never modified, so old tabs cannot
- * clobber a new shared choice and a rollback still has the original data. */
+/** Anonymous choices, registration retries and the filters carried into an account, isolated to one catalog URL. */
 export class BrowserReaderPreferences {
   private value: Document = EMPTY;
   private publicValue: GuestReaderPreferences = Object.freeze({ filters: Object.freeze([]) });
@@ -112,7 +90,6 @@ export class BrowserReaderPreferences {
   constructor(
     private readonly key: string,
     private readonly browser?: Window,
-    private readonly legacyKey?: string,
   ) {
     this.sync();
   }
@@ -189,15 +166,7 @@ export class BrowserReaderPreferences {
   private sync(): void {
     if (!this.browser || this.unavailable) return;
     try {
-      const raw = this.browser.localStorage.getItem(this.key);
-      if (raw === null && this.legacyKey) {
-        const old = this.browser.localStorage.getItem(this.legacyKey);
-        if (old !== null) {
-          this.save(decode(old, true));
-          return;
-        }
-      }
-      this.replace(decode(raw));
+      this.replace(decode(this.browser.localStorage.getItem(this.key)));
     } catch {
       this.unavailable = true;
     }
@@ -254,11 +223,10 @@ export function browserReaderPreferences(mount: string): BrowserReaderPreference
     }
   }
   const key = `contentkit:reader-preferences:v2:${scope}`;
-  const legacyKey = `contentkit:reader-preferences:v1:${scope}`;
   if (!browser) return new BrowserReaderPreferences(key);
   let scoped = stores.get(browser);
   if (!scoped) stores.set(browser, (scoped = new Map()));
   let store = scoped.get(key);
-  if (!store) scoped.set(key, (store = new BrowserReaderPreferences(key, browser, legacyKey)));
+  if (!store) scoped.set(key, (store = new BrowserReaderPreferences(key, browser)));
   return store;
 }

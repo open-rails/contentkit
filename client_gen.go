@@ -1066,8 +1066,6 @@ type GetEventsQuery struct {
 	After string
 	// page size: 100 by default, at most 500
 	Limit int
-	// legacy comma-separated event types; ignored when type is provided
-	Types []string
 	// exact event types; repeat for multiple values and keep the same selection with a cursor
 	Type []string
 }
@@ -1079,9 +1077,6 @@ func (q GetEventsQuery) values() url.Values {
 	}
 	if q.Limit != 0 {
 		v.Set("limit", fmt.Sprint(q.Limit))
-	}
-	if len(q.Types) > 0 {
-		v.Set("types", strings.Join(q.Types, ","))
 	}
 	for _, s := range q.Type {
 		v.Add("type", s)

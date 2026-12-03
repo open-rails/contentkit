@@ -18,7 +18,7 @@ jobs:
     # on localhost, which they trust as they trust an HTTPS endpoint. The
     # runner's Docker socket is mounted in.
     container:
-      image: golang:1.26.11-trixie@sha256:cff05dd6b81c901f2e8249eb6f91c69a60451d0f12c26bfef08e476a85b32d4d
+      image: golang:1.27.4-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28
     # A container job's run steps default to sh; the scripts are bash.
     defaults:
       run:

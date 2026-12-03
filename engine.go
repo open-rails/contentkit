@@ -292,9 +292,6 @@ func (e *Engine) validate(deps Deps) error {
 	if err != nil {
 		return err
 	}
-	if err := gate.Check(e.auth, access.Permissions()...); err != nil {
-		return fmt.Errorf("contentkit: Deps.Auth: %w", err)
-	}
 	if cfg.Media != nil {
 		if _, err := cfg.MediaKinds(); err != nil {
 			return err

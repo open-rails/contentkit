@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/open-rails/authkit/authtest"
 	ck "github.com/open-rails/contentkit"
+	hnotify "github.com/open-rails/helpers/notify"
 	"github.com/open-rails/user-intelligence/notify"
 )
 
@@ -27,10 +29,10 @@ func (a *application) publishInbox(ctx context.Context, input inboxPublication) 
 	if err != nil {
 		return inboxPublished{}, err
 	}
-	batch := make([]notify.Publication, len(input.Notifications))
+	batch := make([]hnotify.Publication, len(input.Notifications))
 	for i, value := range input.Notifications {
 		// The application's sequence is the notice's source time.
-		batch[i] = notify.Publication{RecipientID: value.Recipient.ID, ID: value.Origin.ID, Sequence: value.CreatedAt.UnixMicro(),
+		batch[i] = hnotify.Publication{RecipientID: value.Recipient.ID, ID: value.Origin.ID, Sequence: value.CreatedAt.UnixMicro(),
 			Kind: value.Kind, Data: value.Data, CreatedAt: value.CreatedAt, ActionRequested: value.ActionRequested, Severity: value.Severity}
 	}
 	if err := publisher.Publish(ctx, batch); err != nil {
@@ -95,6 +97,33 @@ func tokenClaims(t testing.TB, token string) sessionClaims {
 	return claims
 }
 
+// resign is a real session's token with change applied to its claims,
+// signed by the issuer's own key.
+func (w *world) resign(ctx context.Context, token string, change func(map[string]any)) (string, error) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return "", errors.New("fixture access token is not a JWT")
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return "", err
+	}
+	var claims map[string]any
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return "", err
+	}
+	change(claims)
+	if payload, err = json.Marshal(claims); err != nil {
+		return "", err
+	}
+	input := parts[0] + "." + base64.RawURLEncoding.EncodeToString(payload)
+	signature, err := w.signer.Sign(ctx, []byte(input))
+	if err != nil {
+		return "", err
+	}
+	return input + "." + base64.RawURLEncoding.EncodeToString(signature), nil
+}
+
 func (c *accountInboxClient) call(ctx context.Context, method, path string, out any) error {
 	r, err := http.NewRequestWithContext(ctx, method, c.base+path, nil)
 	if err != nil {
@@ -152,6 +181,6 @@ func (c *accountInboxClient) mutate(ctx context.Context, id, action string, enab
 	return out, err
 }
 
-func publicationFrom(input notify.Input, sequence int64) notify.Publication {
-	return notify.Publication{RecipientID: input.Recipient.ID, ID: input.Origin.ID, Sequence: sequence, Kind: input.Kind, Data: input.Data, CreatedAt: input.CreatedAt, ActionRequested: input.ActionRequested, Severity: input.Severity}
+func publicationFrom(input notify.Input, sequence int64) hnotify.Publication {
+	return hnotify.Publication{RecipientID: input.Recipient.ID, ID: input.Origin.ID, Sequence: sequence, Kind: input.Kind, Data: input.Data, CreatedAt: input.CreatedAt, ActionRequested: input.ActionRequested, Severity: input.Severity}
 }

@@ -354,10 +354,10 @@ func (s *Store) checkMediaRestorable(ctx context.Context, tx pgx.Tx, ref entitie
 }
 
 // heldScopes is, per live scope of user-owned auth_scope kinds (of kind,
-// when set), the entity permissions the actor can exercise. Directory grants
-// are candidates; scoped requests also retain their credential's ceilings.
+// when set), the entity permissions the actor can exercise: directory grants
+// narrowed to its credential's ceilings.
 func (s *Store) heldScopes(ctx context.Context, actor access.Actor, kind string) (map[string][]string, error) {
-	if s.scopes == nil {
+	if s.scopes == nil || s.as == nil {
 		return nil, nil
 	}
 	var kinds []string
@@ -403,15 +403,9 @@ func (s *Store) heldScopes(ctx context.Context, actor access.Actor, kind string)
 	return s.credentialScopes(ctx, actor, held)
 }
 
-// credentialScopes preserves the trusted legacy directory contract while
-// intersecting scoped metadata with the actual request's verified authority.
+// credentialScopes keeps the directory grants the request's credential can
+// exercise.
 func (s *Store) credentialScopes(ctx context.Context, actor access.Actor, candidates map[string][]string) (map[string][]string, error) {
-	if s.as == nil {
-		return candidates, nil
-	}
-	if _, scoped := s.as.auth.(gate.ScopedAuthorization); !scoped {
-		return candidates, nil
-	}
 	held := make(map[string][]string)
 	for scope, permissions := range candidates {
 		for _, permission := range permissions {

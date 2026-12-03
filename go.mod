@@ -1,8 +1,6 @@
 module github.com/open-rails/contentkit
 
-go 1.26.10
-
-toolchain go1.26.11
+go 1.27.4
 
 // Premature v1 tags: ContentKit is pre-stable; use the latest v0.x release.
 // v1.1.2 is a withdrawal-only marker and retracts itself.
@@ -21,10 +19,9 @@ require (
 	github.com/goccy/go-yaml v1.19.2
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.11.0
-	github.com/open-rails/authkit v1.57.0
-	github.com/open-rails/helpers v1.23.1
+	github.com/open-rails/authkit v1.65.0
+	github.com/open-rails/helpers v1.25.0
 	github.com/open-rails/migratekit v1.13.0
-	github.com/open-rails/user-intelligence v0.4.1-0.20261202195647-81e11f4e16c6
 	github.com/oschwald/geoip2-golang v1.13.0
 	github.com/prometheus/client_golang v1.24.1
 	github.com/redis/go-redis/v9 v9.23.0

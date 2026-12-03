@@ -72,11 +72,9 @@ func TestDeletedEditionClosedUntilRestore(t *testing.T) {
 				person, credential := w.person(t, 0)
 				customer, err := billing.ParseCustomerID(person.ID)
 				must(t, err)
-				_, err = b.merchant.UpdateCustomer(t.Context(), customer, billing.UpdateCustomerParams{})
-				must(t, err)
-				product, err := b.merchant.CreateProduct(t.Context(), billing.CreateProductParams{Key: uuid.NewString(), DisplayName: "Bought edition", Entitlements: []string{key.String()}})
-				must(t, err)
-				_, err = b.merchant.CreateProductAccess(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: product.ID}})
+				must(t, b.merchant.Customers().Ensure(t.Context(), []billing.CustomerID{customer}))
+				product := b.product(t, uuid.NewString(), "Bought edition", key.String())
+				_, err = b.merchant.Access().Grant(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: product.ID}})
 				must(t, err)
 				return holder{a.client(credential), customer, key.String()}
 			}
@@ -130,7 +128,7 @@ func TestDeletedEditionClosedUntilRestore(t *testing.T) {
 			closed()
 			// Deletion changes availability only: both purchases still hold.
 			for _, h := range []holder{exact, parent} {
-				rights, err := b.merchant.CheckEntitlements(t.Context(), billing.CheckEntitlementsParams{CustomerID: h.customer, Entitlements: []string{h.key}})
+				rights, err := b.merchant.Access().Check(t.Context(), billing.CheckEntitlementsParams{CustomerID: h.customer, Entitlements: []string{h.key}})
 				must(t, err)
 				if !rights.Entitlements[h.key] {
 					t.Fatalf("deletion revoked a purchase: %s", h.key)

@@ -167,14 +167,7 @@ rbac.Root.Role("moderator", perm[access.CommentsModerate], perm[access.Moderatio
 rbac.Root.Role("editor", perm[access.ContentWrite], perm[access.PollsWrite])
 ```
 
-Staff hold them in the Authenticator's root scope, which it names (AuthKit's
-`auth.Root`, `RootScope(ctx)`, asked per check: unresolved is 503, never a
-grant). There is no scope or permission
-setting: a staff member's permissions are root-wide, and per-item rights are
-the resolver's (`Owner`, `Editor`). The gate asks the `Verified`'s
-`Can(root, perm)`, live. `New` refuses an Authenticator that names no
-root scope, or whose roles lack one of the permissions
-(`auth.PermissionCatalog`).
+The app's `Deps.Authorization` decides them, live, per check ([app authorization](docs/architecture/app-authorization.md)); an error is 503, never a grant. Per-item rights are the resolver's (`Owner`, `Editor`).
 
 | Tier | Admits | Refuses |
 |---|---|---|
@@ -1361,6 +1354,12 @@ Every item's current public images are cached in Postgres (`content_media_items`
 - Garbage collection (`contentkit_media_gc`, one job per item) deletes retired files once due, and after a write lists the item's folder once for orphans older than a day. Nothing lists the bucket otherwise.
 - Configure the S3 adapter's lifecycle policy and allow `x-amz-tagging` in upload CORS. Worker credentials also need `s3:PutObjectTagging` and `s3:DeleteObjectTagging`. `Store.Configure` preserves unrelated lifecycle rules, expires what is left in `tmp/` (staged uploads, a killed encode's video chunks) and aborts multipart uploads after seven days. Use equivalent server settings where multipart lifecycle is unsupported.
 - Soft deletion records the deletion in the manifest and writes the item's gateway fence; restoring removes it. Erasure (`Jobs.Erase`) writes the permanent fence and an empty manifest whose files are all retired and due, then deletes everything else in the item's folder; restoring is refused from the tombstone on.
+
+## Upgrading to 0.148
+
+Every ContentKit module is on Go 1.27.4 and requires AuthKit 1.65, OpenRails 0.288, User Intelligence 0.5 and Helpers v1.25.0. A host takes AuthKit 1.65's own changes with it: `keys.json` holds `signing_keys` and `verify_keys` (the old shape is refused; `cmd/keygen` writes the new one), and `Deps.Email` and `Deps.SMS` are `helpers/message.Sender`s. `Deps.Notifications` is a `helpers/notify.Publisher`: User Intelligence's inbox publisher returns one from `rc/0.5.0` `d5ea63e` on, and its own producer types are gone.
+
+`adapters/openrails` targets OpenRails 0.288's grouped client. `ckopenrails.Billing` takes the merchant's access operations, `ckopenrails.Billing(merchant.Access())`, for an embedded `Engine.Merchant(id)` and a remote `Remote.Merchant(id)` alike. Its port is `ckopenrails.Access`, `Check` alone: account statistics read tenure through it (`CheckEntitlementsParams.Tenure`), so a custom port no longer implements `GetAccessTenure`.
 
 ## Upgrading to 0.147
 

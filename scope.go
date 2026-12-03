@@ -110,13 +110,7 @@ func (c Config) withScope() (Config, *Scope, error) {
 var ErrScopeConflict = errors.New("contentkit: app ownership binding conflicts with configured scope")
 
 // Scope returns the immutable ownership identity.
-// A zero scope never means all tenants or all apps.
-func (e *Engine) Scope() (Scope, bool) {
-	if e.scope == nil {
-		return Scope{}, false
-	}
-	return *e.scope, true
-}
+func (e *Engine) Scope() Scope { return *e.scope }
 
 func (e *Engine) accountStorage() (schema, namespace string) {
 	return e.cfg.Accounts.Schema, e.accountMediaPartition()

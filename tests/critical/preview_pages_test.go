@@ -207,14 +207,12 @@ func TestLockedPreviewPages(t *testing.T) {
 	t.Run("CK-J06-S08_entitled_reader_reads_every_page_and_no_previews", func(t *testing.T) {
 		key, err := access.VersionKey(a.cfg.Scope.AppID.String(), ref.Version)
 		must(t, err)
-		product, err := b.merchant.CreateProduct(t.Context(), billing.CreateProductParams{Key: "preview-gallery", DisplayName: "Preview gallery", Entitlements: []string{key.String()}})
-		must(t, err)
+		product := b.product(t, "preview-gallery", "Preview gallery", key.String())
 		user, credential := w.person(t, 0)
 		customer, err := billing.ParseCustomerID(user.ID)
 		must(t, err)
-		_, err = b.merchant.UpdateCustomer(t.Context(), customer, billing.UpdateCustomerParams{})
-		must(t, err)
-		_, err = b.merchant.CreateProductAccess(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: product.ID}})
+		must(t, b.merchant.Customers().Ensure(t.Context(), []billing.CustomerID{customer}))
+		_, err = b.merchant.Access().Grant(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: product.ID}})
 		must(t, err)
 		got := plan(a.client(credential), ref)
 		pages := 0

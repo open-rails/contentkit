@@ -1,5 +1,5 @@
 # Build from the repository root: docker build -f cmd/media-gateway/Dockerfile .
-FROM --platform=$BUILDPLATFORM golang:1.26.11-trixie@sha256:cff05dd6b81c901f2e8249eb6f91c69a60451d0f12c26bfef08e476a85b32d4d AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.4-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS build
 ARG TARGETOS TARGETARCH
 # The context carries no go.work; builds resolve each go.mod alone.
 ENV GOWORK=off

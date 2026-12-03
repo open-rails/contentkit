@@ -102,7 +102,8 @@ export async function startStack(o: StackOptions = {}): Promise<Stack> {
       "-teardown", JSON.stringify(["docker", "compose", "-p", project, "-f", compose, "--profile", "worker", "down", "-v", "--remove-orphans", "-t", "2"]),
     ];
     if (o.static) args.push("-static", o.static);
-    server = spawn(bin, args, { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, ...composeEnv } });
+    // AuthKit's development keys for this run's issuer go with the run.
+    server = spawn(bin, args, { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, ...composeEnv, XDG_STATE_HOME: work } });
     const ready = await new Promise<string[]>((resolve, reject) => {
       server!.once("exit", (code) => reject(new Error(`e2e server exited ${code}`)));
       createInterface({ input: server!.stdout! }).on("line", (l) => (l.startsWith("READY ") ? resolve(l.slice(6).split(" ")) : log(l)));

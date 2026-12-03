@@ -101,7 +101,7 @@ ck, _ := contentkit.New(ctx, contentkit.Config{
 	Media:      &contentkit.MediaConfig{Config: registry, Delivery: contentkit.DeliveryConfig{SigningKey: key}},
 	ClickHouse: contentkit.ClickHouseConfig{Database: "analytics", Addr: chAddr},
 }, contentkit.Deps{Postgres: pool, Auth: ak.Authenticator(), Users: ak.UserInfo(),
-	Billing: ckopenrails.Billing(merchant), Store: bucket})
+	Billing: ckopenrails.Billing(merchant.Access()), Store: bucket})
 _ = ck.Start(ctx)     // API process: serve; requests enqueue jobs
 _ = ck.StartJobs(ctx) // worker process: work ContentKit's jobs on its own River
 routes, _ := ck.Routes(contentkit.Routes{Prefix: "/api/contentkit", Groups: contentkit.AllRoutes})
@@ -304,7 +304,7 @@ through `access.Billing.Held`; optional `access.TenureReader` supplies account
 statistics. Access decisions expose `Sell` entitlement keys and `Requires` as
 hints for the host's OpenRails checkout integration, never copied prices.
 
-The host passes `Deps.Billing` (`ckopenrails.Billing(client)`); the gate is
+The host passes `Deps.Billing` (`ckopenrails.Billing(merchant.Access())`); the gate is
 the engine's own. Each request reads entitlements once. Verified token
 claims can supply configured tiers; revocation then has the token's lifetime.
 Billing read failures fail closed for protected content, while public content
@@ -384,7 +384,7 @@ Audio attachments are played as uploaded after verified placement, with no conve
 ## Entities
 
 Entity kinds come from `kinds.Config.EntityKinds` (ordered, parent, scoped_by,
-version_level, roles, attributes, artist). They describe content; channel ownership and
+membership_scopes, roles, attributes, artist). They describe content; channel ownership and
 authority are configured separately with `channels` and a content kind's `channel`
 policy. See [Posts and channels](docs/posts-and-channels.md) for fixed staff blogs,
 creator feeds and reposts.
@@ -545,4 +545,4 @@ Previously observed backend capabilities (not replacement-suite qualification):
 | Ceph 19.2 / 20.2 standalone `dbstore` RGW | no | no | wrong Range bytes; not representative of RADOS-backed RGW |
 | production Ceph RGW (RADOS, 2026-09-24) | no (`If-Match` yes, `If-None-Match: *` ignored) | no | Range, `response-content-disposition`, versioning, lifecycle (incl. `AbortIncompleteMultipartUpload`) and multipart work; hosts wire `PGLocker` |
 
-User Intelligence owns user inboxes and their UI. ContentKit publishes or withdraws native comment notices through its injected two-method publisher (`notify.Publisher`). See [notifications](docs/notifications.md) for source identities and publisher configuration.
+User Intelligence owns user inboxes and their UI. ContentKit publishes or withdraws native comment notices through its injected two-method publisher (Helpers' `notify.Publisher`). See [notifications](docs/notifications.md) for source identities and publisher configuration.

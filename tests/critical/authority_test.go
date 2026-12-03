@@ -2,14 +2,11 @@ package critical_test
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"strings"
 	"testing"
 	"time"
 
@@ -51,21 +48,10 @@ func TestCredentialAndAppBoundary(t *testing.T) {
 		must(t, err)
 		// A real issuer signature over the actual session's claims, outside
 		// AuthKit's documented 60-second skew. No verifier or store is mocked.
-		parts := strings.Split(valid.Value, ".")
-		if len(parts) != 3 {
-			t.Fatal("issuer did not return a compact JWT")
-		}
-		payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+		expired, err := w.resign(t.Context(), valid.Value, func(c map[string]any) {
+			c["iat"], c["exp"] = time.Now().Add(-time.Hour).Unix(), time.Now().Add(-2*time.Minute).Unix()
+		})
 		must(t, err)
-		var old map[string]any
-		must(t, json.Unmarshal(payload, &old))
-		old["iat"], old["exp"] = time.Now().Add(-time.Hour).Unix(), time.Now().Add(-2*time.Minute).Unix()
-		payload, err = json.Marshal(old)
-		must(t, err)
-		input := parts[0] + "." + base64.RawURLEncoding.EncodeToString(payload)
-		signature, err := w.signer.Sign(t.Context(), []byte(input))
-		must(t, err)
-		expired := input + "." + base64.RawURLEncoding.EncodeToString(signature)
 		_, err = a.client(expired).GetContents(t.Context(), ck.GetContentsQuery{})
 		requireError(t, err, 401, "unauthorized")
 		// Open metadata deliberately does not authenticate even a bad token.

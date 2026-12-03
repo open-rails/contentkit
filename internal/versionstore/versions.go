@@ -55,12 +55,12 @@ type Options struct {
 	// Locks takes the source locks; nil dials them with Pool's configuration.
 	Locks *pglock.Locks
 	Kinds kinds.Config       // the site's content and entity kinds
-	Auth  auth.Authenticator // the host's: staff and group scope checks
+	Auth  auth.Authenticator // the engine's: staff and group scope checks
 	// MediaConfigured requires Bind before a release can run. A service without
 	// media still owns publication requests, completed access and deadlines.
 	MediaConfigured bool
 	// AccountExists verifies avatar targets in this tenant's account directory.
-	// Scoped engines install it; nil preserves the legacy host contract.
+	// Required.
 	AccountExists func(context.Context, string) (bool, error)
 	// Resolver decides versions ({kind, content, version}) for a viewer:
 	// Visible (live, or edited by them), Accessible (opened by them) and
@@ -106,8 +106,8 @@ type tables struct {
 
 // New validates o. When media is configured, build it with Hooks, then Bind it.
 func New(o Options) (*Service, error) {
-	if o.Tenant == "" || o.Schema == "" || o.Pool == nil || o.Resolver == nil || o.Facets == nil || o.Editions == nil {
-		return nil, errors.New("versions: Tenant, Schema, Pool, Resolver, Facets and Editions are required")
+	if o.Tenant == "" || o.Schema == "" || o.Pool == nil || o.Resolver == nil || o.Facets == nil || o.Editions == nil || o.AccountExists == nil {
+		return nil, errors.New("versions: Tenant, Schema, Pool, Resolver, Facets, Editions and AccountExists are required")
 	}
 	if o.Locks == nil {
 		o.Locks = pglock.New(o.Pool.Config())
