@@ -384,7 +384,7 @@ Audio attachments are played as uploaded after verified placement, with no conve
 ## Entities
 
 Entity kinds come from `kinds.Config.EntityKinds` (ordered, parent, scoped_by,
-version_level, roles, attributes, artist). They describe content; channel ownership and
+membership_scopes, roles, attributes, artist). They describe content; channel ownership and
 authority are configured separately with `channels` and a content kind's `channel`
 policy. See [Posts and channels](docs/posts-and-channels.md) for fixed staff blogs,
 creator feeds and reposts.

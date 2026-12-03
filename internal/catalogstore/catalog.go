@@ -139,7 +139,7 @@ func New(ctx context.Context, opts Options) (*Store, error) {
 	if opts.Locks == nil {
 		opts.Locks = pglock.New(opts.Pool.Config())
 	}
-	if err := gate.Check(opts.Auth, access.ContentWrite, access.ContentViewRestricted); err != nil {
+	if err := gate.Check(opts.Auth); err != nil {
 		return nil, fmt.Errorf("catalog: Auth: %w", err)
 	}
 	s := &Store{

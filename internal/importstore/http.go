@@ -37,7 +37,7 @@ var routes = []httpapi.Route[*Service]{
 // Handler serves POST /v1/import and /v1/import/external-ids to holders of
 // access.ImportWrite.
 func (s *Service) Handler(a auth.Authenticator) (http.Handler, error) {
-	if err := gate.Check(a, access.ImportWrite); err != nil {
+	if err := gate.Check(a); err != nil {
 		return nil, fmt.Errorf("importer: Handler: %w", err)
 	}
 	mux := http.NewServeMux()

@@ -1,7 +1,9 @@
 package critical_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -9,6 +11,7 @@ import (
 	"github.com/goccy/go-yaml"
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/kinds"
+	yaml3 "go.yaml.in/yaml/v3"
 )
 
 // These are the approved public value contracts used in deployment files.
@@ -153,4 +156,34 @@ func TestPublicContentKindsConfig(t *testing.T) {
 			}
 		})
 	}
+	// Hosts decode their model with ContentKit's decoder or a strict yaml.v3.
+	t.Run("CK-J01-S21_version_level_is_refused_naming_membership_scopes", func(t *testing.T) {
+		decoders := map[string]func([]byte, *kinds.Config) error{
+			"contentkit": func(b []byte, c *kinds.Config) error { return yaml.Unmarshal(b, c) },
+			"yaml.v3": func(b []byte, c *kinds.Config) error {
+				d := yaml3.NewDecoder(bytes.NewReader(b))
+				d.KnownFields(true)
+				return d.Decode(c)
+			},
+		}
+		for name, decode := range decoders {
+			var c kinds.Config
+			err := decode([]byte("entity_kinds:\n  voice_actor: {route: voice-actors, version_level: true}\n"), &c)
+			if !errors.Is(err, kinds.ErrInvalid) || !strings.Contains(err.Error(), "version_level was removed: use membership_scopes: [version]") {
+				t.Fatalf("%s: version_level: %v", name, err)
+			}
+			if err := decode([]byte("entity_kinds:\n  voice_actor: {route: voice-actors, unknown_kind_key: true}\n"), &c); err == nil {
+				t.Fatalf("%s: an unknown entity kind key was accepted", name)
+			}
+			c = kinds.Config{}
+			must(t, decode([]byte("entity_kinds:\n  voice_actor: {route: voice-actors, membership_scopes: [version]}\n"), &c))
+			if va := c.EntityKinds["voice_actor"]; va.Route != "voice-actors" || !va.AllowsMembership(kinds.VersionScope) || va.AllowsMembership(kinds.ContentScope) {
+				t.Fatalf("%s: membership_scopes: %+v", name, va)
+			}
+		}
+		var c kinds.Config
+		if err := json.Unmarshal([]byte(`{"entity_kinds":{"voice_actor":{"route":"voice-actors","version_level":true}}}`), &c); err == nil {
+			t.Fatal("json: version_level was accepted")
+		}
+	})
 }

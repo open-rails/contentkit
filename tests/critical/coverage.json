@@ -3223,6 +3223,19 @@
       ]
     },
     {
+      "id": "CK-J01-S21",
+      "journey": "CK-J01",
+      "behavior": "A content model naming the removed entity kind key version_level is refused with its replacement, membership_scopes: [version]",
+      "status": "verified",
+      "evidence": [
+        "ContentKit's YAML decoder and a host's strict yaml.v3 decoder both refuse version_level with kinds.ErrInvalid naming membership_scopes: [version], still refuse an unknown entity kind key, and accept membership_scopes: [version] as version-only; JSON refuses version_level as an unknown field.",
+        "Pure value case: needs no services. Fails on rc/0.147.0, where version_level is a declared field."
+      ],
+      "cases": [
+        "TestPublicContentKindsConfig/CK-J01-S21_version_level_is_refused_naming_membership_scopes"
+      ]
+    },
+    {
       "id": "CK-J31-S05",
       "journey": "CK-J31",
       "behavior": "A remote host delivers account deletion, restore and purge over HTTP",

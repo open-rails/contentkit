@@ -201,11 +201,9 @@ func (s *Service) avatarsWriter(ctx context.Context, actor access.Actor) (bool, 
 }
 
 func (s *Service) avatarEditor(ctx context.Context, actor access.Actor, account string) (bool, error) {
-	if s.o.AccountExists != nil {
-		exists, err := s.o.AccountExists(ctx, account)
-		if err != nil || !exists {
-			return false, err
-		}
+	exists, err := s.o.AccountExists(ctx, account)
+	if err != nil || !exists {
+		return false, err
 	}
 	if actor.Member() && actor.AccountID() == account {
 		return true, nil

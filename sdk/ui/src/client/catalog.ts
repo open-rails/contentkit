@@ -21,7 +21,7 @@ export class CatalogClient {
 
   /** Read committed catalog facts without acknowledging or deleting them. */
   listEvents(q: CatalogEventsQuery = {}, signal?: AbortSignal): Promise<EventPage> {
-    return call(this.http, "GET", "/events", { query: { after: q.after, limit: q.limit, types: q.types?.join(",") }, signal });
+    return call(this.http, "GET", "/events", { query: { after: q.after, limit: q.limit, type: q.types }, signal });
   }
 
 

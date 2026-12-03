@@ -1,10 +1,9 @@
 package access
 
 // Permission is a ContentKit application permission: a full
-// root:<resource>:<action> name, held in the root scope of the host's auth
-// (auth.Root) and checked there by the Verified's Can. ContentKit names
-// them; a host declares them in its auth's roles from these constants
-// (AuthKit: rbac.Root.Declare) and never spells one out.
+// root:<resource>:<action> name, decided by the engine's Deps.Authorization.
+// ContentKit names them; a host declares them in its auth's roles from these
+// constants (AuthKit: rbac.Root.Declare) and never spells one out.
 type Permission string
 
 const (

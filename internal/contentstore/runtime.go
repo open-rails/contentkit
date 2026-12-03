@@ -40,9 +40,8 @@ type Options struct {
 	// Auth says who a request is (authkit/auth; AuthKit's ak.Authenticator()).
 	// The routes ask it at most once per request and build the actor from
 	// its Verified: anonymous without a credential, 401 for one that fails.
-	// Staff hold ContentKit's permissions (access.Permissions) in its root
-	// scope (auth.Root), checked by the Verified's Can: declare them in its
-	// roles. Required.
+	// It carries the app's authorization (the engine's), which decides
+	// staff permissions (access.Permissions). Required.
 	Auth auth.Authenticator
 	// UserInfo is the host's directory (authkit/userinfo; AuthKit's
 	// ak.UserInfo()): authors' names and usernames, read once per response
@@ -155,7 +154,7 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 	if strings.TrimSpace(opts.Tenant) == "" {
 		return nil, fmt.Errorf("content: Tenant is required")
 	}
-	if err := gate.Check(opts.Auth, permissions...); err != nil {
+	if err := gate.Check(opts.Auth); err != nil {
 		return nil, fmt.Errorf("content: Auth: %w", err)
 	}
 	if opts.Resolver == nil {
@@ -365,8 +364,8 @@ func (rt *Runtime) canonical(ctx context.Context, requested contentref.ContentRe
 	return requested, resolve.Resolution{}
 }
 
-// requirePerm asks the actor's Verified whether it holds perm in the
-// Authenticator's root scope. It fails closed: a denial is errForbidden, and
+// requirePerm asks the app's authorization whether the actor holds perm as
+// staff. It fails closed: a denial is errForbidden, and
 // a failed check an AuthError (401 when the credential ended, else 503).
 func (rt *Runtime) requirePerm(ctx context.Context, actor access.Actor, perm access.Permission) error {
 	ok, err := gate.Can(ctx, rt.guard.Auth, actor, string(perm))
