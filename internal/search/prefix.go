@@ -78,7 +78,7 @@ func nameSearch(ctx context.Context, tx pgx.Tx, query string, opts Options, rela
 	args["q"] = q
 	args["contains"] = literalSubstring(q)
 	qn, _ := quoteIdent(nativeSchema)
-	names := qs + `.contentkit_search_terms(sd.title,sd.aliases,'{}'::text[],'')`
+	names := qs + `.contentkit_search_terms(sd.title,sd.aliases,'{}'::text[])`
 	corpus := qs + `.contentkit_search_names(sd.title,sd.aliases)`
 	// The prefix route protects strong matches from a broad substring candidate
 	// cap. LIKE and strpos both treat query punctuation literally; neither route

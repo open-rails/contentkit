@@ -17,7 +17,7 @@ run on its own database ([host references](HOST_INTEGRATION.md#host-references))
 Post/channel policies: [docs/posts-and-channels.md](docs/posts-and-channels.md). Migrations:
 [docs/migration.md](docs/migration.md), [docs/restore.md](docs/restore.md).
 
-From 0.141.0 each migration set is one immutable baseline. A database an earlier release built is refused and rebuilt, never migrated forward: [rebuilding](docs/migration.md#rebuilding-a-database-from-before-01410).
+From 0.147.0 each migration set is one immutable baseline. A database an earlier release built is refused and rebuilt, never migrated forward: [rebuilding](docs/migration.md#rebuilding-a-database-from-before-01470).
 
 ## Release policy
 
@@ -481,16 +481,9 @@ Each process caches a count per site and kind: it reloads in the background
 after ten minutes, and the last good count serves for up to a day while reloads
 fail.
 
-Content jobs use `contentkit_content_*` River kinds. Their previous
-`contentkit_catalog_*` kinds remain dispatch aliases, and the queue route stays
-`contentkit_catalog` so already queued jobs can drain. The Go package remains
-`catalog`; OpenRails uses catalog for its products and prices.
-
-During deployment, keep old workers away from newly named jobs: stop the old
-fleet before starting the new one, or first deploy workers that recognize both
-names while producers still use the old names. River fetches unknown kinds by
-default, so overlapping old and new fleets can fail new jobs. Rollback has the
-same constraint: drain newly named jobs or retain workers that recognize them.
+Content jobs use `contentkit_content_*` River kinds in the queue
+`contentkit_catalog`. The Go package remains `catalog`; OpenRails uses catalog
+for its products and prices.
 
 [Content filters](docs/content-filters.md) form one app-scoped entity layer across
 explicit `applies_to` content kinds. Domains define their offered toggles and

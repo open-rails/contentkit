@@ -1,6 +1,6 @@
 # Database initialization
 
-From 0.141.0 each migration set is one baseline, and later schema changes are numbered migrations after it:
+From 0.147.0 each migration set is one baseline, and later schema changes are numbered migrations after it:
 
 | Store | Embedded filesystem | File | Contents |
 |---|---|---|---|
@@ -11,9 +11,9 @@ From 0.141.0 each migration set is one baseline, and later schema changes are nu
 
 Released migrations are immutable: a schema change is a new migration, and CI refuses a change to any migration the latest release shipped (`scripts/check-released-migrations.sh`). A version id is NULL for the work itself in PostgreSQL and `''` in ClickHouse, whose sorting keys hold it.
 
-A database built before 0.141.0, or whose ledger records a migration this release does not ship byte for byte, is never converted: `MigratePostgres` and a `SkipMigrations` start refuse it, naming the schema and the rebuild. That refusal is not `ErrMigrationsRequired`, since migrating cannot fix it.
+A database built before 0.147.0, or whose ledger records a migration this release does not ship byte for byte, is never converted: `MigratePostgres` and a `SkipMigrations` start refuse it, naming the schema and the rebuild. That refusal is not `ErrMigrationsRequired`, since migrating cannot fix it.
 
-## Rebuilding a database from before 0.141.0
+## Rebuilding a database from before 0.147.0
 
 Every ContentKit database an earlier release built is rebuilt. Stop the host and its media workers, then drop ContentKit's PostgreSQL schemas (the catalog, its River schema `<catalog>_river`, the account schema, which the tenant's apps share, and each media worker schema, the tenant's account-media `ck_account_<tenant>` included) and their migration records:
 
@@ -28,7 +28,7 @@ Drop the ClickHouse database too, with its records (`app = 'contentkit_signal' A
 
 ## A version is addressed by its own id
 
-A version's entitlement key is `<tenant>:content:<version id>` (`access.VersionKey(tenant, version)`). A key in the retired form `<tenant>:content:<content id>/<version id>` opens nothing, and neither does a content's id in that keyspace: re-key each OpenRails product's `entitlements` to the new form before the release serves readers. Its routes move to `/v1/versions/{id}/…` (edit, delete, segments, entities, images, reader plan and metadata, page notices, download, archive), a version's comments, reactions and favorites to the same family, and the `version` query of the content routes is gone. Media refs, copy sources, `Client.IngestMedia` and `/v1/media/{kind}/{id}` name a content kind's item by the version's id alone; `DownloadPolicy.Mark` takes the version id. Migration `0009` (and the account schema's `0002`) re-keys the media cache in place: version ids and bucket folders are unchanged, so nothing is re-imported. It also rewrites this catalog's queued work in every River schema of the database (release jobs, media and collection jobs, video runs) to name the version alone, under the unique key River gives the new form: a job that now duplicates a waiting one is dropped, and one that duplicates a running one follows it. A schema the migrating role may not change is left alone. Stop the hosts and media workers of the previous release before migrating, so none queues work in the old form after it. A frame whose source named another item's version beside its content reads as naming the version; `media-worker migrate` stores that form in the bucket's manifests, at any time after the upgrade, and reports any manifest it could not write (run it again). Manifests no longer name their item (its folder does); one written earlier keeps reading. A version id equal to a content's id is refused (import and create), since a key names one id.
+A version's entitlement key is `<tenant>:content:<version id>` (`access.VersionKey(tenant, version)`); the form `<tenant>:content:<content id>/<version id>` opens nothing, and neither does a content's id in that keyspace, so re-key each OpenRails product's `entitlements` before the release serves readers. Its routes are `/v1/versions/{id}/…` (edit, delete, segments, entities, images, reader plan and metadata, page notices, download, archive), and a version's comments, reactions and favorites are the same family; the content routes take no `version` query. Media refs, copy sources, `Client.IngestMedia` and `/v1/media/{kind}/{id}` name a content kind's item by the version's id alone, and `DownloadPolicy.Mark` takes the version id. A version id equal to a content's id is refused (import and create), since a key names one id. The database is rebuilt and the content and media re-imported ([rebuilding](#rebuilding-a-database-from-before-01470)); nothing queued before is drained or carried over.
 
 ## Content model configuration
 
@@ -43,15 +43,9 @@ public `GET /kinds` discovery response or any HTTP query parameters.
 The publication job is `contentkit_publication` in the queue
 `contentkit_publication_<catalog hash>`, formerly `contentkit_version_release`
 in `contentkit_versions_<catalog hash>`. The stock media worker inserts these
-jobs, so deploy it from the same release as the host. A database from the
-earlier migration history is recreated and re-imported; the import schedules
-every publication again, and old jobs name requests that no longer exist. If the
-host's River schema is kept, delete them after the old workers stop:
-
-```sql
-DELETE FROM <river_schema>.river_job
-WHERE kind = 'contentkit_version_release' AND finalized_at IS NULL;
-```
+jobs, so deploy it from the same release as the host. The rebuild drops the
+host's River schema with the catalog, and the import schedules every
+publication again.
 
 ## Event retention
 

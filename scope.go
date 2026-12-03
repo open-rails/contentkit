@@ -153,9 +153,7 @@ func (e *Engine) scopeBindings(ctx context.Context, write bool) error {
 		if !write {
 			return errors.New("contentkit: app scope binding is missing")
 		}
-		// catalog_key is written, never read, for the previous release's pods
-		// until a later release drops it.
-		_, err = tx.Exec(ctx, `INSERT INTO `+table+` (tenant_id, app_id, catalog_key) VALUES ($1, $2, $3)`, e.scope.TenantID.String(), e.scope.AppID.String(), e.scope.AppID.String())
+		_, err = tx.Exec(ctx, `INSERT INTO `+table+` (tenant_id, app_id) VALUES ($1, $2)`, e.scope.TenantID.String(), e.scope.AppID.String())
 	case err != nil:
 		return err
 	case tenant != e.scope.TenantID.String():

@@ -442,7 +442,9 @@ func (s *Store) eraseInteractions(ctx context.Context, tx pgx.Tx, kinds, ids, vi
 	// Favorites are keyed by app_id and uuids.
 	favorites := `app_id = $1::text::uuid AND (content_kind, content_id) IN (SELECT k, i::uuid FROM unnest($2::text[], $3::text[]) u(k, i))`
 	args := []any{s.tenant, kinds, ids}
-	history, historyArgs := `content_id = ANY($2)`, []any{s.tenant, ids}
+	// History is found by version: a whole item's are its versions', which
+	// its purge deletes after this.
+	history, historyArgs := `version_id IN (SELECT id FROM `+s.t.versions+` WHERE tenant_id = $1 AND content_id = ANY($2))`, []any{s.tenant, ids}
 	if vids != nil {
 		target = `(content_kind, content_id, content_version_id) IN (SELECT * FROM unnest($2::text[], $3::text[], $4::text[]))`
 		favorites = `app_id = $1::text::uuid AND (content_kind, content_id, content_version_id) IN

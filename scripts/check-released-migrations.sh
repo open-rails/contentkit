@@ -6,8 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 dirs=(internal/migrations/postgres internal/migrations/accounts internal/migrations/clickhouse internal/media/workqueue/migrations)
-# v0.141.0's baselines replaced every earlier chain; older releases are not compared.
-first=v0.141.0
+# v0.147.0's baselines replaced every earlier chain; older releases are not compared.
+first=v0.147.0
 
 # The latest release is the nearest release tag this commit descends from.
 if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
