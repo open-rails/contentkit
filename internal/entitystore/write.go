@@ -16,6 +16,14 @@ import (
 	"github.com/open-rails/contentkit/kinds"
 )
 
+const (
+	maxEntityNames     = 100  // names and aliases per entity write
+	maxCreateEntities  = 100  // entities in one create request
+	maxLinkedNames     = 50   // names to resolve or create per content set
+	maxMemberships     = 1000 // memberships per request or content set
+	maxChannelEntities = 100  // metadata entities per channel
+)
+
 // staffOnlyFields names the fields of u only staff change.
 func staffOnlyFields(u entities.EntityUpdate) string {
 	switch {
@@ -66,6 +74,9 @@ func validateText(id entities.EntityID, text []entities.Text) ([]textRow, error)
 	rows := make([]textRow, 0, len(text))
 	seen := map[string]bool{}
 	for _, t := range text {
+		if !textValue(t.Description) || !textValue(t.SortKey) {
+			return nil, fmt.Errorf("%w: description and sort_key must be valid UTF-8 without NUL", entities.ErrInvalid)
+		}
 		lang, err := normalizeLanguage(t.Language)
 		if err != nil {
 			return nil, err
@@ -242,6 +253,14 @@ func hierarchyKey(schema, tenant string) string {
 // ErrForbidden. An auth_scope kind's entity gets its AuthKit scope (Scopes)
 // synchronously after commit; provider failures are returned for caller retry.
 func (s *Store) CreateEntities(ctx context.Context, inputs []entities.EntityInput) ([]entities.Entity, error) {
+	if len(inputs) > maxCreateEntities {
+		return nil, fmt.Errorf("%w: entities: at most %d per create", entities.ErrInvalid, maxCreateEntities)
+	}
+	for _, in := range inputs {
+		if len(in.Names) > maxEntityNames {
+			return nil, fmt.Errorf("%w: names: at most %d per entity", entities.ErrInvalid, maxEntityNames)
+		}
+	}
 	if len(inputs) == 0 {
 		return []entities.Entity{}, nil
 	}
@@ -455,6 +474,11 @@ func (s *Store) Entities(ctx context.Context, ids []entities.EntityID) ([]entiti
 // a restore stays within the kind's MaxPerOwner (ErrLimit); anything else is
 // ErrForbidden.
 func (s *Store) UpdateEntities(ctx context.Context, updates []entities.EntityUpdate) ([]entities.Entity, error) {
+	for _, u := range updates {
+		if len(u.Names) > maxEntityNames {
+			return nil, fmt.Errorf("%w: names: at most %d per entity", entities.ErrInvalid, maxEntityNames)
+		}
+	}
 	if len(updates) == 0 {
 		return []entities.Entity{}, nil
 	}

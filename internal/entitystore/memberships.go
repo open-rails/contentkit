@@ -144,8 +144,8 @@ func (s *Store) prepare(ctx context.Context, q Querier, ms []entities.Membership
 		if row.Role != "" && !slices.Contains(gk.Roles, row.Role) {
 			return nil, f, fmt.Errorf("%w: %s groups have no role %q", entities.ErrInvalid, g.Kind, row.Role)
 		}
-		if row.Position != nil && (!gk.Ordered || *row.Position < 0) {
-			return nil, f, fmt.Errorf("%w: positions belong to ordered groups and are not negative", entities.ErrInvalid)
+		if row.Position != nil && (!gk.Ordered || *row.Position < 0 || *row.Position > math.MaxInt32) {
+			return nil, f, fmt.Errorf("%w: positions belong to ordered groups and are between 0 and %d", entities.ErrInvalid, math.MaxInt32)
 		}
 		switch entities.MembershipState(row.State) {
 		case "":
@@ -208,6 +208,9 @@ func (s *Store) positions(ctx context.Context, q Querier, rows []memberRow, f fa
 		p, ok := existing[k]
 		if !ok {
 			p = max(next[r.EntityID], 1)
+			if p > math.MaxInt32 {
+				return fmt.Errorf("%w: position exceeds %d", entities.ErrInvalid, math.MaxInt32)
+			}
 			next[r.EntityID], existing[k] = p+1, p
 		}
 		r.Position = &p
@@ -245,6 +248,9 @@ func contentIDsOf(rows []memberRow) []string {
 // AddMemberships adds memberships, or updates the position and state
 // of existing ones (same entity, content, version and role).
 func (s *Store) AddMemberships(ctx context.Context, ms []entities.Membership) error {
+	if len(ms) > maxMemberships {
+		return fmt.Errorf("%w: memberships: at most %d per request", entities.ErrInvalid, maxMemberships)
+	}
 	if len(ms) == 0 {
 		return nil
 	}
@@ -266,6 +272,9 @@ func (s *Store) AddMemberships(ctx context.Context, ms []entities.Membership) er
 // RemoveMemberships deletes memberships matched by entity, content, version
 // and role; unknown ones are ignored.
 func (s *Store) RemoveMemberships(ctx context.Context, ms []entities.Membership) error {
+	if len(ms) > maxMemberships {
+		return fmt.Errorf("%w: memberships: at most %d per request", entities.ErrInvalid, maxMemberships)
+	}
 	if len(ms) == 0 {
 		return nil
 	}
@@ -278,6 +287,9 @@ func (s *Store) RemoveMemberships(ctx context.Context, ms []entities.Membership)
 		for _, m := range ms {
 			if err := validateID(m.EntityID); err != nil {
 				return err
+			}
+			if !textValue(m.Role) {
+				return fmt.Errorf("%w: role must be valid UTF-8 without NUL", entities.ErrInvalid)
 			}
 			if err := contentref.ValidateID(m.ContentID); err != nil {
 				return fmt.Errorf("%w: content id: %w", entities.ErrInvalid, err)
@@ -306,6 +318,14 @@ func (s *Store) RemoveMemberships(ctx context.Context, ms []entities.Membership)
 // memberships in the entity kinds the set names; memberships in other kinds
 // are untouched. Positions omitted for existing memberships are kept.
 func (s *Store) SetContentEntities(ctx context.Context, sets []entities.ContentEntities) error {
+	for _, set := range sets {
+		if len(set.Create) > maxLinkedNames {
+			return fmt.Errorf("%w: create: at most %d names per request", entities.ErrInvalid, maxLinkedNames)
+		}
+		if len(set.Memberships) > maxMemberships {
+			return fmt.Errorf("%w: memberships: at most %d per request", entities.ErrInvalid, maxMemberships)
+		}
+	}
 	if len(sets) == 0 {
 		return nil
 	}
@@ -621,6 +641,9 @@ func (s *Store) versionMembers(ctx context.Context, q Querier, ms []entities.Mem
 	var vids []string
 	for _, m := range ms {
 		if m.VersionID != "" {
+			if !textValue(m.VersionID) {
+				return nil, fmt.Errorf("%w: version id must be valid UTF-8 without NUL", entities.ErrInvalid)
+			}
 			vids = append(vids, m.VersionID)
 		}
 	}
@@ -654,6 +677,11 @@ func (s *Store) versionMembers(ctx context.Context, q Querier, ms []entities.Mem
 }
 
 func (s *Store) Reorder(ctx context.Context, orders []entities.Order) error {
+	for _, o := range orders {
+		if len(o.Members) > maxMemberships {
+			return fmt.Errorf("%w: members: at most %d per order", entities.ErrInvalid, maxMemberships)
+		}
+	}
 	if len(orders) == 0 {
 		return nil
 	}

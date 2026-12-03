@@ -31,6 +31,9 @@ func (s *Store) MatchNames(ctx context.Context, m entities.MatchQuery) ([]entiti
 		return nil, fmt.Errorf("%w: match 1 to %d names", entities.ErrInvalid, entities.MaxMatchNames)
 	}
 	for _, name := range m.Names {
+		if !textValue(name) {
+			return nil, fmt.Errorf("%w: name must be valid UTF-8 without NUL", entities.ErrInvalid)
+		}
 		if strings.TrimSpace(name) == "" {
 			return nil, fmt.Errorf("%w: a name is empty", entities.ErrInvalid)
 		}

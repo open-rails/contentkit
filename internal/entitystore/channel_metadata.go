@@ -45,6 +45,9 @@ func (s *Store) ChannelMetadata(ctx context.Context, id entities.EntityID, manag
 }
 
 func (s *Store) SetChannelMetadata(ctx context.Context, id entities.EntityID, ids []entities.EntityID) error {
+	if len(ids) > maxChannelEntities {
+		return fmt.Errorf("%w: entities: at most %d per channel", entities.ErrInvalid, maxChannelEntities)
+	}
 	if !s.channels || s.cfg.Channels == nil {
 		return ErrForbidden
 	}
