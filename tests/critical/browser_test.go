@@ -30,7 +30,8 @@ func TestShippedBrowserClient(t *testing.T) {
 	attachMedia(t, w, a)
 	alice, aliceToken := w.person(t, 0)
 	bob, bobToken := w.person(t, 0)
-	authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(alice.ID), w.writer)
+	// CK-J29-S11 creates and edits a tag, which takes root:entities:write.
+	authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(alice.ID), w.editor)
 	base, err := url.Parse(a.server.URL)
 	must(t, err)
 	mux := http.NewServeMux()

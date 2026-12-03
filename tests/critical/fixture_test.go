@@ -45,6 +45,7 @@ type world struct {
 	auth               *authkit.Client
 	roles              *authkit.Roles
 	writer             iam.Role
+	editor             iam.Role // writer who also edits entities
 	contributor        iam.Role
 	submitter          iam.Role
 	ownEditor          iam.Role
@@ -134,6 +135,7 @@ func newWorldAuth(t *testing.T, configureAuth func(*authkit.Config), configure .
 	write := permissions[access.ContentWrite]
 	moderate := permissions[access.CommentsModerate]
 	w.writer = appPersona.Role("writer", write)
+	w.editor = appPersona.Role("editor", write, permissions[access.EntitiesWrite])
 	w.contributor = appPersona.Role("contributor", permissions[access.ContentCreate], permissions[access.ContentEditOwn])
 	w.submitter = appPersona.Role("submitter", permissions[access.ContentCreate])
 	w.ownEditor = appPersona.Role("own-editor", permissions[access.ContentEditOwn])
