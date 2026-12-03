@@ -20,6 +20,7 @@ import (
 	"github.com/open-rails/contentkit/kinds"
 	"github.com/open-rails/openrails"
 	"github.com/open-rails/openrails/billing"
+	orcatalog "github.com/open-rails/openrails/catalog"
 )
 
 // All grants go through the public OpenRails merchant client. A grant is real
@@ -84,26 +85,31 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 	entityKey := keyOf(access.ChannelKey(a.cfg.Scope.AppID.String(), channel.ID))
 	metadataKey := keyOf(access.ChannelKey(a.cfg.Scope.AppID.String(), string(tags[0].ID)))
 	product := func(key string) billing.Product {
-		p, err := b.merchant.CreateProduct(t.Context(), billing.CreateProductParams{Key: "critical-" + uuid.NewString(), DisplayName: "Critical access", Entitlements: []string{key}})
-		must(t, err)
-		return *p
+		return b.product(t, "critical-"+uuid.NewString(), "Critical access", key)
 	}
 	products := map[string]billing.Product{"content": product(contentKey), "version": product(versionKey), "entity": product(entityKey), "tier": product("gold"), "metadata": product(metadataKey)}
 	newReader := func(t *testing.T) (*ck.Client, billing.CustomerID) {
 		u, credential := w.person(t, 0)
 		id, err := billing.ParseCustomerID(u.ID)
 		must(t, err)
-		_, err = b.merchant.UpdateCustomer(t.Context(), id, billing.UpdateCustomerParams{})
-		must(t, err)
+		must(t, b.merchant.Customers().Ensure(t.Context(), []billing.CustomerID{id}))
 		return a.client(credential), id
 	}
 	grant := func(t *testing.T, customer billing.CustomerID, p billing.Product, hours *int) billing.ProductAccessGrant {
-		rows, err := b.merchant.CreateProductAccess(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: p.ID, Hours: hours}})
+		rows, err := b.merchant.Access().Grant(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: p.ID, Hours: hours}})
 		must(t, err)
 		if len(rows) != 1 {
 			t.Fatalf("grant returned %d windows", len(rows))
 		}
 		return rows[0]
+	}
+	grantsByID := func(t *testing.T, id billing.ProductAccessID) []billing.ProductAccessGrant {
+		var rows []billing.ProductAccessGrant
+		for row, err := range b.merchant.Access().ListGrants(t.Context(), billing.ProductAccessListParams{IDs: []billing.ProductAccessID{id}}) {
+			must(t, err)
+			rows = append(rows, row)
+		}
+		return rows
 	}
 	assertVersion := func(t *testing.T, reader *ck.Client, item catalog.Content, index int, allowed bool) {
 		t.Helper()
@@ -152,7 +158,7 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 		if first.EndsAt == nil || !future.StartsAt.Equal(*first.EndsAt) {
 			t.Fatal("public grants did not create consecutive access windows")
 		}
-		must(t, b.merchant.RevokeProductAccess(t.Context(), first.ID, billing.RevokeProductAccessParams{Reason: "Keep only the future window"}))
+		must(t, b.merchant.Access().Revoke(t.Context(), first.ID, billing.RevokeProductAccessParams{Reason: "Keep only the future window"}))
 		before := future.StartsAt.Add(-time.Microsecond)
 		b.clock.Advance(before.Sub(b.clock.Now()))
 		w.clock.set(before)
@@ -169,7 +175,7 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 				window := grant(t, id, products["version"], &hours)
 				assertVersion(t, reader, one, 0, true)
 				if mode == "revoke" {
-					must(t, b.merchant.RevokeProductAccess(t.Context(), window.ID, billing.RevokeProductAccessParams{Reason: "Revoke access"}))
+					must(t, b.merchant.Access().Revoke(t.Context(), window.ID, billing.RevokeProductAccessParams{Reason: "Revoke access"}))
 				} else {
 					b.clock.Advance(window.EndsAt.Sub(b.clock.Now()))
 					w.clock.set(*window.EndsAt)
@@ -187,18 +193,17 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 		reader, id := newReader(t)
 		window := grant(t, id, products["version"], nil)
 		p := products["version"]
-		_, err := b.merchant.CreatePrice(t.Context(), billing.CreatePriceParams{ProductID: p.ID, Key: "purchase", UnitAmount: 10_000_000, Currency: "USD"})
-		must(t, err)
-		_, err = b.merchant.CreatePrice(t.Context(), billing.CreatePriceParams{ProductID: p.ID, Key: "purchase", UnitAmount: 20_000_000, Currency: "USD"})
-		must(t, err)
-		current, err := b.merchant.GetProduct(t.Context(), p.ID)
-		must(t, err)
+		first := b.price(t, p.Key, "purchase", orcatalog.ApplyFixedPrice{UnitAmount: orcatalog.Value(int64(10_000_000))})
+		second := b.price(t, p.Key, "purchase", orcatalog.ApplyFixedPrice{UnitAmount: orcatalog.Value(int64(20_000_000))})
+		if second.ID == first.ID || second.UnitAmount != 20_000_000 {
+			t.Fatalf("new terms did not replace the price: %+v, then %+v", first, second)
+		}
+		current := b.read(t, billing.ProductListParams{IDs: []billing.ProductID{p.ID}})
 		if !reflect.DeepEqual(current.Entitlements, []string{versionKey}) {
 			t.Fatalf("price replacement changed product rights: %+v", current)
 		}
-		rows, err := b.merchant.ListProductAccess(t.Context(), billing.ProductAccessListParams{IDs: []billing.ProductAccessID{window.ID}})
-		must(t, err)
-		if len(rows.Items) != 1 || rows.Items[0].ID != window.ID || rows.Items[0].ProductID != p.ID {
+		rows := grantsByID(t, window.ID)
+		if len(rows) != 1 || rows[0].ID != window.ID || rows[0].ProductID != p.ID {
 			t.Fatalf("price replacement changed prior grant: %+v", rows)
 		}
 		assertVersion(t, reader, one, 0, true)
@@ -219,9 +224,8 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 		must(t, err)
 		_, err = reader.GetContent(t.Context(), one.ID, ck.GetContentQuery{})
 		requireError(t, err, 404, "not_found")
-		rows, err := b.merchant.ListProductAccess(t.Context(), billing.ProductAccessListParams{IDs: []billing.ProductAccessID{window.ID}})
-		must(t, err)
-		if len(rows.Items) != 1 || rows.Items[0].RevokedAt != nil || rows.Items[0].ProductID != products["version"].ID {
+		rows := grantsByID(t, window.ID)
+		if len(rows) != 1 || rows[0].RevokedAt != nil || rows[0].ProductID != products["version"].ID {
 			t.Fatal("unpublishing revoked or replaced the independent purchase right")
 		}
 		b.clock.Advance(at.Sub(b.clock.Now()))
@@ -231,9 +235,8 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 		wakeDuePublicationJobs(t, a)
 		awaitEditionPublication(t, a, admin, one.ID, one.Versions[0].ID)
 		assertVersion(t, reader, one, 0, true)
-		rows, err = b.merchant.ListProductAccess(t.Context(), billing.ProductAccessListParams{IDs: []billing.ProductAccessID{window.ID}})
-		must(t, err)
-		if len(rows.Items) != 1 || rows.Items[0].ID != window.ID {
+		rows = grantsByID(t, window.ID)
+		if len(rows) != 1 || rows[0].ID != window.ID {
 			t.Fatal("runtime re-release replaced the customer's existing grant")
 		}
 	})
@@ -241,8 +244,7 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 		user, credential := w.person(t, 0)
 		customer, err := billing.ParseCustomerID(user.ID)
 		must(t, err)
-		_, err = b.merchant.UpdateCustomer(t.Context(), customer, billing.UpdateCustomerParams{})
-		must(t, err)
+		must(t, b.merchant.Customers().Ensure(t.Context(), []billing.CustomerID{customer}))
 		foreign := publishedArticle(t, w.apps[1], "Purchased sibling app item")
 		foreignKey := keyOf(access.VersionKey(w.apps[1].cfg.Scope.AppID.String(), foreign.Versions[0].ID))
 		otherKey := keyOf(access.VersionKey(a.cfg.Scope.AppID.String(), other.Versions[0].ID))
@@ -291,7 +293,7 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 		sibling := w.apps[1]
 		siblingConfig, deps := sibling.cfg, sibling.deps
 		siblingConfig.Database.SkipMigrations = true
-		deps.Billing = ckbilling.Billing(b.merchant)
+		deps.Billing = ckbilling.Billing(b.merchant.Access())
 		siblingEngine, err := ck.New(t.Context(), siblingConfig, deps)
 		must(t, err)
 		defer func() { must(t, siblingEngine.Close(context.Background())) }()
@@ -317,7 +319,7 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 			}
 		}
 		// The purchase itself is untouched and stays in the buyer's library.
-		rights, err := b.merchant.CheckEntitlements(t.Context(), billing.CheckEntitlementsParams{CustomerID: customer, Entitlements: []string{exact}})
+		rights, err := b.merchant.Access().Check(t.Context(), billing.CheckEntitlementsParams{CustomerID: customer, Entitlements: []string{exact}})
 		must(t, err)
 		if !rights.Entitlements[exact] {
 			t.Fatal("deleting the channel revoked an exact-edition purchase")
@@ -328,6 +330,28 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 			t.Fatalf("library lost the deleted purchase: %+v", library)
 		}
 	})
+	t.Run("CK-J06-S09_account_statistics_count_tier_access_from_billing", func(t *testing.T) {
+		reader, id := newReader(t)
+		stats, err := reader.GetMeStats(t.Context())
+		must(t, err)
+		if seconds, ok := stats.AccessSeconds["gold"]; !ok || seconds != 0 {
+			t.Fatalf("tier access before any grant = %v", stats.AccessSeconds)
+		}
+		hours := 1
+		window := grant(t, id, products["tier"], &hours)
+		for _, sample := range []struct {
+			at      time.Time
+			seconds int64
+		}{{window.StartsAt.Add(30 * time.Minute), 1800}, {window.EndsAt.Add(time.Hour), 3600}} {
+			b.clock.Advance(sample.at.Sub(b.clock.Now()))
+			w.clock.set(sample.at)
+			stats, err := reader.GetMeStats(t.Context())
+			must(t, err)
+			if seconds, ok := stats.AccessSeconds["gold"]; !ok || seconds != sample.seconds {
+				t.Fatalf("tier access at %s = %v; want %d seconds", sample.at, stats.AccessSeconds, sample.seconds)
+			}
+		}
+	})
 	t.Run("CK-J06-S05_unavailable_entitlement_authority_refuses_protected_access", func(t *testing.T) {
 		reader, id := newReader(t)
 		grant(t, id, products["version"], nil)
@@ -335,7 +359,7 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 		wire.cut()
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
-		if _, err := b.merchant.CheckEntitlements(ctx, billing.CheckEntitlementsParams{CustomerID: id, Entitlements: []string{versionKey}}); err == nil {
+		if _, err := b.merchant.Access().Check(ctx, billing.CheckEntitlementsParams{CustomerID: id, Entitlements: []string{versionKey}}); err == nil {
 			t.Fatal("fault did not disconnect the real entitlement store")
 		}
 		locked, err := reader.GetContent(ctx, one.ID, ck.GetContentQuery{})

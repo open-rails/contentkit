@@ -47,16 +47,15 @@ func attachBilling(t *testing.T, w *world, a *application, configure ...func(*op
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		_, err := w.pool.Exec(ctx, "DROP SCHEMA IF EXISTS "+pgx.Identifier{schema}.Sanitize()+" CASCADE")
+		// OpenRails' River queue is the schema beside its own.
+		_, err := w.pool.Exec(ctx, "DROP SCHEMA IF EXISTS "+pgx.Identifier{schema}.Sanitize()+", "+pgx.Identifier{schema + "_river"}.Sanitize()+" CASCADE")
 		must(t, err)
 	})
-	// A declared merchant's provider writes are full unless an operator lowers them.
-	cfg := openrails.Config{Database: billing.DatabaseConfig{Schema: schema, RiverSchema: schema},
+	cfg := openrails.Config{Database: billing.DatabaseConfig{Schema: schema},
 		Merchants: []billing.MerchantDeclaration{{Issuer: authtest.Issuer, MerchantDocument: billing.MerchantDocument{Slug: "reader", DisplayName: "Reader",
 			PSPs: billing.PSPs{
 				"stripe": openrails.StripePSP{AccountID: "acct_ckcritical", Environment: billing.EnvironmentTest, SecretKey: "sk_test_critical", WebhookSigningSecret: "whsec_critical", PublishableKey: "pk_test_critical"}.PSPConfig(),
-			},
-			MerchantSettings: billing.MerchantSettings{CardVault: "stripe"}}}}}
+			}}}}}
 	var err error
 	deps := openrails.Deps{Postgres: w.pool, Clock: b.clock, FXTransport: fixedFXWire(t), StripeTransport: b.stripe.Transport(), UserInfo: w.tenant[0].UserInfo()}
 	for _, apply := range configure {
@@ -69,6 +68,10 @@ func attachBilling(t *testing.T, w *world, a *application, configure ...func(*op
 	must(t, err)
 	b.merchant, err = b.engine.Merchant(id)
 	must(t, err)
+	// A merchant is created readonly; this one charges its customers' cards.
+	_, err = b.merchant.Merchant().UpdateControls(t.Context(), billing.UpdateMerchantControlsParams{
+		Writes: orcatalog.Value(billing.ProviderWritesFull), RebillsHeld: orcatalog.Value(false), Reason: "ContentKit critical fixture"})
+	must(t, err)
 	mux := http.NewServeMux()
 	must(t, openrailshttp.Mount(mux, b.engine, openrails.Routes{Prefix: "/billing", Auth: w.auth.Authenticator()}))
 	b.server = httptest.NewServer(mux)
@@ -77,7 +80,7 @@ func attachBilling(t *testing.T, w *world, a *application, configure ...func(*op
 	// real identity directory remain the same borrowed dependencies.
 	a.server.Close()
 	must(t, a.engine.Close(t.Context()))
-	a.deps.Billing = ckbilling.Billing(b.merchant)
+	a.deps.Billing = ckbilling.Billing(b.merchant.Access())
 	a.cfg.Database.SkipMigrations = true
 	a.engine, err = ck.New(t.Context(), a.cfg, a.deps)
 	must(t, err)
@@ -89,6 +92,101 @@ func attachBilling(t *testing.T, w *world, a *application, configure ...func(*op
 	}
 	a.server = httptest.NewServer(withSessionProofs(t, mux))
 	return b
+}
+
+// product declares a product granting keys, as an operator's catalog
+// document does, and reads it back.
+func (b *realBilling) product(t *testing.T, key, name string, keys ...string) billing.Product {
+	t.Helper()
+	return b.declare(t, key, orcatalog.ApplyProduct{DisplayName: orcatalog.Value(name), Entitlements: orcatalog.Value(keys)})
+}
+
+// price declares USD terms at a product's price key, over the key's current
+// price when it has one, and reads the price back.
+func (b *realBilling) price(t *testing.T, product, key string, terms orcatalog.ApplyFixedPrice) billing.Price {
+	t.Helper()
+	declared := orcatalog.ApplyPrice{Kind: orcatalog.PriceFixed, Currency: orcatalog.Value(orcatalog.Currency("USD")), ApplyFixedPrice: &terms}
+	if current, ok := priceAt(b.read(t, billing.ProductListParams{Keys: []string{product}}), key); ok {
+		declared.ExpectedRevision = &current.Revision
+	}
+	price, ok := priceAt(b.declare(t, product, orcatalog.ApplyProduct{Prices: map[string]orcatalog.ApplyPrice{key: declared}}), key)
+	if !ok {
+		t.Fatalf("product %s has no current price %s", product, key)
+	}
+	return price
+}
+
+func priceAt(p billing.Product, key string) (billing.Price, bool) {
+	for _, price := range p.Prices {
+		if price.Key == key {
+			return price, true
+		}
+	}
+	return billing.Price{}, false
+}
+
+// declare applies a one-product document whole and reads the product back.
+func (b *realBilling) declare(t *testing.T, key string, p orcatalog.ApplyProduct) billing.Product {
+	t.Helper()
+	receipt, err := b.merchant.Catalog().Apply(t.Context(), &orcatalog.Application{SchemaVersion: orcatalog.ApplicationSchemaVersion, Products: map[string]orcatalog.ApplyProduct{key: p}})
+	must(t, err)
+	for _, warning := range receipt.Warnings {
+		if warning.Refused {
+			t.Fatalf("catalog document refused a price:\n%s", receipt)
+		}
+	}
+	if len(receipt.Conflicts) != 0 {
+		t.Fatalf("catalog document conflicted:\n%s", receipt)
+	}
+	return b.read(t, billing.ProductListParams{Keys: []string{key}})
+}
+
+// read is the one product params names.
+func (b *realBilling) read(t *testing.T, params billing.ProductListParams) billing.Product {
+	t.Helper()
+	var found []billing.Product
+	for p, err := range b.merchant.Catalog().ListProducts(t.Context(), params) {
+		must(t, err)
+		found = append(found, p)
+	}
+	if len(found) != 1 {
+		t.Fatalf("%+v read %d products", params, len(found))
+	}
+	return found[0]
+}
+
+// buy is the signed-in customer's own purchase of price, paid with a new
+// Stripe card in the same request, and the paid invoice it issued.
+func (b *realBilling) buy(t *testing.T, w *world, credential string, price billing.PriceID, total int64, key string) billing.Invoice {
+	t.Helper()
+	reusable := true
+	body, err := json.Marshal(billing.CreateMyCheckoutSessionParams{Lines: []billing.LineParams{{PriceID: price}}, ExpectedTotal: &total, Reusable: &reusable,
+		Payment: &billing.PaymentParams{Token: b.stripe.NewPaymentMethod(stripemock.Card{Brand: "visa", Last4: "4242"})}})
+	must(t, err)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, b.server.URL+"/billing/v1/me/checkout-sessions", bytes.NewReader(body))
+	must(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Idempotency-Key", key)
+	authtest.Authorize(t, w.tenant[0], req, credential)
+	res, err := b.server.Client().Do(req)
+	must(t, err)
+	data, err := io.ReadAll(res.Body)
+	res.Body.Close()
+	must(t, err)
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("customer purchase returned %d: %s", res.StatusCode, data)
+	}
+	var session billing.CheckoutSession
+	must(t, json.Unmarshal(data, &session))
+	if session.Status != billing.CheckoutSessionComplete || session.InvoiceID == nil {
+		t.Fatalf("purchase did not complete: %s", data)
+	}
+	invoice, err := b.merchant.Invoices().Get(t.Context(), *session.InvoiceID)
+	must(t, err)
+	if invoice.Status != billing.InvoicePaid || invoice.Payment.PaymentID == nil {
+		t.Fatalf("purchase did not settle: %+v", invoice)
+	}
+	return *invoice
 }
 
 type localFX struct {
@@ -130,45 +228,24 @@ func TestCommerceControlsContentAccess(t *testing.T) {
 	_, err = a.engine.Client().PostContentPublish(t.Context(), item.ID, catalog.PublishInput{})
 	must(t, err)
 	awaitEditionPublication(t, a, a.engine.Client(), item.ID, item.Versions[0].ID)
-	product, err := b.merchant.CreateProduct(t.Context(), billing.CreateProductParams{Key: "gold", DisplayName: "Gold access", Entitlements: []string{"gold"}})
-	must(t, err)
+	b.product(t, "gold", "Gold access", "gold")
 	t.Run("CK-J06-S03_paid_through_cancellation_preserves_access_until_expiry", func(t *testing.T) {
 		locked, err := viewer.GetContent(t.Context(), item.ID, ck.GetContentQuery{})
 		must(t, err)
 		if locked.Decision.Allowed || locked.Body != "" {
 			t.Fatal("unpurchased content was already open")
 		}
-		hours := 24
-		price, err := b.merchant.CreatePrice(t.Context(), billing.CreatePriceParams{ProductID: product.ID, Key: "gold-day", UnitAmount: 10_000_000, Currency: "USD", BillingIntervalHours: &hours, AccessDurationHours: &hours})
-		must(t, err)
-		total, reusable := int64(10_000_000), true
-		paymentMethod := b.stripe.NewPaymentMethod(stripemock.Card{Brand: "visa", Last4: "4242"})
-		body, err := json.Marshal(billing.CreateMyInvoiceParams{Lines: []billing.InvoiceLineParams{{PriceID: price.ID}}, ExpectedTotal: &total, Reusable: &reusable, Payment: &billing.InvoicePaymentParams{Token: paymentMethod}})
-		must(t, err)
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, b.server.URL+"/billing/v1/me/invoices", bytes.NewReader(body))
-		must(t, err)
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Idempotency-Key", "ck-paid-membership")
-		authtest.Authorize(t, w.tenant[0], req, credential)
-		res, err := b.server.Client().Do(req)
-		must(t, err)
-		data, err := io.ReadAll(res.Body)
-		res.Body.Close()
-		must(t, err)
-		if res.StatusCode != 201 {
-			t.Fatalf("real customer purchase returned %d: %s", res.StatusCode, data)
-		}
-		var invoice billing.Invoice
-		must(t, json.Unmarshal(data, &invoice))
-		if invoice.Status != billing.InvoiceComplete || len(invoice.Lines) != 1 || invoice.Lines[0].SubscriptionID == nil || invoice.Payment.PaymentID == nil {
+		price := b.price(t, "gold", "gold-day", orcatalog.ApplyFixedPrice{UnitAmount: orcatalog.Value(int64(10_000_000)), BillingIntervalHours: orcatalog.Value(24), AccessDurationHours: orcatalog.Value(24)})
+		invoice := b.buy(t, w, credential, price.ID, 10_000_000, "ck-paid-membership")
+		if len(invoice.Lines) != 1 || invoice.Lines[0].SubscriptionID == nil {
 			t.Fatalf("purchase did not settle an actual subscription: %+v", invoice)
 		}
-		payment, err := b.merchant.GetPayment(t.Context(), *invoice.Payment.PaymentID)
+		payment, err := b.merchant.Payments().Get(t.Context(), *invoice.Payment.PaymentID)
 		must(t, err)
 		if payment.Status != billing.PaymentSucceeded || payment.Amount != 10_000_000 {
 			t.Fatalf("unexpected settled payment: %+v", payment)
 		}
-		sub, err := b.merchant.CancelSubscription(t.Context(), *invoice.Lines[0].SubscriptionID, billing.CancelSubscriptionParams{Reason: "Stop renewal; keep paid access", RevokeAccess: false})
+		sub, err := b.merchant.Subscriptions().Cancel(t.Context(), *invoice.Lines[0].SubscriptionID, billing.CancelSubscriptionParams{Reason: "Stop renewal; keep paid access", RevokeAccess: false})
 		must(t, err)
 		if sub.CurrentPeriodEndsAt == nil {
 			t.Fatal("cancel lost the purchased access deadline")

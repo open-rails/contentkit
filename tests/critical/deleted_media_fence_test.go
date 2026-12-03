@@ -69,11 +69,9 @@ func TestDeletedMediaFence(t *testing.T) {
 	person, credential := w.person(t, 0)
 	customer, err := billing.ParseCustomerID(person.ID)
 	must(t, err)
-	_, err = b.merchant.UpdateCustomer(t.Context(), customer, billing.UpdateCustomerParams{})
-	must(t, err)
-	product, err := b.merchant.CreateProduct(t.Context(), billing.CreateProductParams{Key: uuid.NewString(), DisplayName: "Fenced edition", Entitlements: []string{key.String()}})
-	must(t, err)
-	purchase, err := b.merchant.CreateProductAccess(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: product.ID}})
+	must(t, b.merchant.Customers().Ensure(t.Context(), []billing.CustomerID{customer}))
+	product := b.product(t, uuid.NewString(), "Fenced edition", key.String())
+	purchase, err := b.merchant.Access().Grant(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: product.ID}})
 	must(t, err)
 	if len(purchase) != 1 {
 		t.Fatalf("purchase returned %d grants", len(purchase))
@@ -147,14 +145,12 @@ func TestDeletedMediaFence(t *testing.T) {
 	}
 	purchased := func() {
 		t.Helper()
-		rights, err := b.merchant.CheckEntitlements(t.Context(), billing.CheckEntitlementsParams{CustomerID: customer, Entitlements: []string{key.String()}})
+		rights, err := b.merchant.Access().Check(t.Context(), billing.CheckEntitlementsParams{CustomerID: customer, Entitlements: []string{key.String()}})
 		must(t, err)
 		if !rights.Entitlements[key.String()] {
 			t.Fatal("deletion changed the purchase")
 		}
-		kept, err := b.merchant.GetProduct(t.Context(), product.ID)
-		must(t, err)
-		if kept.ID != product.ID {
+		if kept := b.read(t, billing.ProductListParams{IDs: []billing.ProductID{product.ID}}); kept.ID != product.ID {
 			t.Fatal("deletion removed the purchased product")
 		}
 	}

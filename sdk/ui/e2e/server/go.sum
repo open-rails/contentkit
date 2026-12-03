@@ -124,8 +124,8 @@ github.com/muhlemmer/httpforwarded v0.1.0 h1:x4DLrzXdliq8mprgUMR0olDvHGkou5BJsK/
 github.com/muhlemmer/httpforwarded v0.1.0/go.mod h1:yo9czKedo2pdZhoXe+yDkGVbU0TJ0q9oQ90BVoDEtw0=
 github.com/nyaruka/phonenumbers v1.8.1 h1:2K9YMQuv1dCGqjjzB1DwmdCe89khT4KPBQb2CxAMMlU=
 github.com/nyaruka/phonenumbers v1.8.1/go.mod h1:fsKPJ70O9JetEA4ggnJadYTFWwtGPvu/lETTXNXq6Cs=
-github.com/open-rails/authkit v1.57.0 h1:Y6yebJW11Js5wFXTrX8GmXj458ECtM3KHKkNO4SOr6U=
-github.com/open-rails/authkit v1.57.0/go.mod h1:G4gfpS95panM0Il2eZd3IxtMDvmjRlTjE5ut92vF7NI=
+github.com/open-rails/authkit v1.63.0 h1:J0Rq616kQCcpA8U02PWcdDT4wLgQ1LXb+RGXml0ljhE=
+github.com/open-rails/authkit v1.63.0/go.mod h1:xL1L+UNwKpLwMW6LWZ3pQ++oKkaJk9LjTRHSWPC6+ds=
 github.com/open-rails/helpers v1.23.1 h1:kq3HMFyXKFfmmA6ork6sJZ2wp41xh7AIkREtWoSqNeU=
 github.com/open-rails/helpers v1.23.1/go.mod h1:m1SkZLm3sGRcuZoq65CWXGk33goXW3IoKeJ9M62cbYY=
 github.com/open-rails/migratekit v1.13.0 h1:9IYOZpvbszlWewiXTdD4MjuJ5beDwjdecw72xomUUog=

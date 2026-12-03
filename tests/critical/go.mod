@@ -10,7 +10,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.97.3
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.11.0
-	github.com/open-rails/authkit v1.57.0
+	github.com/open-rails/authkit v1.63.0
 	github.com/open-rails/contentkit v0.147.0
 	github.com/open-rails/contentkit/adapters/authkit v0.14.0
 	github.com/open-rails/user-intelligence v0.4.1-0.20261202195647-81e11f4e16c6
@@ -114,7 +114,7 @@ require (
 	github.com/open-rails/contentkit/server v0.11.0
 	github.com/open-rails/helpers v1.23.1
 	github.com/open-rails/migratekit v1.13.0 // indirect
-	github.com/open-rails/openrails v0.284.0
+	github.com/open-rails/openrails v0.287.1-0.20261203051302-9657e3636b71
 	github.com/paulmach/orb v0.14.0 // indirect
 	github.com/philhofer/fwd v1.2.0 // indirect
 	github.com/pierrec/lz4/v4 v4.1.33 // indirect

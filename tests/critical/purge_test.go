@@ -25,7 +25,6 @@ import (
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/open-rails/authkit/authtest"
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/access"
 	"github.com/open-rails/contentkit/catalog"
@@ -33,7 +32,7 @@ import (
 	"github.com/open-rails/contentkit/media/layout"
 	medias3 "github.com/open-rails/contentkit/media/s3"
 	"github.com/open-rails/openrails/billing"
-	"github.com/open-rails/openrails/openrailstest/stripemock"
+	orcatalog "github.com/open-rails/openrails/catalog"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivertype"
@@ -54,33 +53,10 @@ func TestDeletedContentPurgeOwnsMedia(t *testing.T) {
 	awaitEditionPublication(t, a, admin, ref.ID, ref.Version)
 	contentKey, err := access.VersionKey(a.cfg.Scope.AppID.String(), ref.Version)
 	must(t, err)
-	product, err := b.merchant.CreateProduct(t.Context(), billing.CreateProductParams{Key: "purge-history", DisplayName: "Retained billing product", Entitlements: []string{contentKey.String()}})
-	must(t, err)
-	price, err := b.merchant.CreatePrice(t.Context(), billing.CreatePriceParams{ProductID: product.ID, Key: "purchase", UnitAmount: 5_000_000, Currency: "USD"})
-	must(t, err)
+	product := b.product(t, "purge-history", "Retained billing product", contentKey.String())
+	price := b.price(t, product.Key, "purchase", orcatalog.ApplyFixedPrice{UnitAmount: orcatalog.Value(int64(5_000_000))})
 	_, credential := w.person(t, 0)
-	total := int64(5_000_000)
-	method := b.stripe.NewPaymentMethod(stripemock.Card{Brand: "visa", Last4: "4242"})
-	body, err := json.Marshal(billing.CreateMyInvoiceParams{Lines: []billing.InvoiceLineParams{{PriceID: price.ID}}, ExpectedTotal: &total, Payment: &billing.InvoicePaymentParams{Token: method}})
-	must(t, err)
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, b.server.URL+"/billing/v1/me/invoices", bytes.NewReader(body))
-	must(t, err)
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Idempotency-Key", uuid.NewString())
-	authtest.Authorize(t, w.tenant[0], request, credential)
-	response, err := b.server.Client().Do(request)
-	must(t, err)
-	data, err := io.ReadAll(response.Body)
-	response.Body.Close()
-	must(t, err)
-	if response.StatusCode != 201 {
-		t.Fatalf("purchase failed: %d %s", response.StatusCode, data)
-	}
-	var purchase billing.Invoice
-	must(t, json.Unmarshal(data, &purchase))
-	if purchase.Status != billing.InvoiceComplete || purchase.Payment.PaymentID == nil {
-		t.Fatalf("purchase did not settle: %+v", purchase)
-	}
+	purchase := b.buy(t, w, credential, price.ID, 5_000_000, uuid.NewString())
 	// Reopen only this app's engine through a controllable real S3 wire. The
 	// storage service and bytes stay real; the outage rejects deletion and the
 	// fresh bucket health check, while catalog reads remain available.
@@ -260,18 +236,17 @@ func TestDeletedContentPurgeOwnsMedia(t *testing.T) {
 		}
 		_, err = getVersion(t.Context(), admin, ref.Version)
 		requireError(t, err, 404, "not_found")
-		payment, err := b.merchant.GetPayment(t.Context(), *purchase.Payment.PaymentID)
+		payment, err := b.merchant.Payments().Get(t.Context(), *purchase.Payment.PaymentID)
 		must(t, err)
 		if payment.Status != billing.PaymentSucceeded || payment.Amount != 5_000_000 {
 			t.Fatalf("content purge changed settled payment: %+v", payment)
 		}
-		invoice, err := b.merchant.GetInvoice(t.Context(), purchase.ID)
+		invoice, err := b.merchant.Invoices().Get(t.Context(), purchase.ID)
 		must(t, err)
-		if invoice.ID != purchase.ID || invoice.Status != billing.InvoiceComplete {
+		if invoice.ID != purchase.ID || invoice.Status != billing.InvoicePaid {
 			t.Fatal("content purge erased purchase history")
 		}
-		_, err = b.merchant.GetProduct(t.Context(), product.ID)
-		must(t, err)
+		b.read(t, billing.ProductListParams{IDs: []billing.ProductID{product.ID}})
 	})
 	t.Run("CK-J08-S06_restore_and_durable_purge_claim_have_one_winner", func(t *testing.T) {
 		makeDeleted := func(title string) versionRef {

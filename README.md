@@ -101,7 +101,7 @@ ck, _ := contentkit.New(ctx, contentkit.Config{
 	Media:      &contentkit.MediaConfig{Config: registry, Delivery: contentkit.DeliveryConfig{SigningKey: key}},
 	ClickHouse: contentkit.ClickHouseConfig{Database: "analytics", Addr: chAddr},
 }, contentkit.Deps{Postgres: pool, Auth: ak.Authenticator(), Users: ak.UserInfo(),
-	Billing: ckopenrails.Billing(merchant), Store: bucket})
+	Billing: ckopenrails.Billing(merchant.Access()), Store: bucket})
 _ = ck.Start(ctx)     // API process: serve; requests enqueue jobs
 _ = ck.StartJobs(ctx) // worker process: work ContentKit's jobs on its own River
 routes, _ := ck.Routes(contentkit.Routes{Prefix: "/api/contentkit", Groups: contentkit.AllRoutes})
@@ -304,7 +304,7 @@ through `access.Billing.Held`; optional `access.TenureReader` supplies account
 statistics. Access decisions expose `Sell` entitlement keys and `Requires` as
 hints for the host's OpenRails checkout integration, never copied prices.
 
-The host passes `Deps.Billing` (`ckopenrails.Billing(client)`); the gate is
+The host passes `Deps.Billing` (`ckopenrails.Billing(merchant.Access())`); the gate is
 the engine's own. Each request reads entitlements once. Verified token
 claims can supply configured tiers; revocation then has the token's lifetime.
 Billing read failures fail closed for protected content, while public content
