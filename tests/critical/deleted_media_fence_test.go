@@ -2,6 +2,8 @@ package critical_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/url"
 	"slices"
@@ -300,12 +302,15 @@ func TestDeletedMediaFence(t *testing.T) {
 		if content != item.ID || version != second {
 			t.Fatalf("before the write the version's media status names %s/%s, want %s/%s", content, version, item.ID, second)
 		}
-		// A write after the purge (a collection, say) records the erased
-		// manifest once more.
-		_, err = manifests.EditWith(t.Context(), ref, mediastore.EditOptions{Existing: true, Lifecycle: true}, func(m *mediastore.Manifest) error {
-			m.Meta = map[string]any{"written": "after the purge"}
-			return nil
-		})
+		// A worker's late output lands in the erased folder: the item's next
+		// collection retires and deletes it, writing the tombstone again.
+		late := []byte("a worker's late output")
+		sum := sha256.Sum256(late)
+		_, err = m.store.Put(t.Context(), folder(second)+layout.AreaPrivate+"/"+hex.EncodeToString(sum[:]), bytes.NewReader(late), int64(len(late)), media.PutOptions{ContentType: "application/octet-stream"})
+		must(t, err)
+		jobs, err := mediastore.NewJobs(mediastore.JobsConfig{Manifests: manifests})
+		must(t, err)
+		_, err = jobs.Collect(t.Context(), ref)
 		must(t, err)
 		after, content, version := recorded()
 		if after <= before {
