@@ -1,11 +1,8 @@
 package critical_test
 
 import (
-	"encoding/base64"
 	"encoding/csv"
 	"encoding/json"
-	"github.com/open-rails/authkit/iam"
-	ck "github.com/open-rails/contentkit"
 	"io"
 	"net/http"
 	"os"
@@ -15,6 +12,8 @@ import (
 	"time"
 
 	"github.com/open-rails/authkit/authtest"
+	"github.com/open-rails/authkit/iam"
+	ck "github.com/open-rails/contentkit"
 )
 
 // The route data is the approved plan's current inventory, not discovered
@@ -35,21 +34,9 @@ func TestHTTPAuthenticationMatrix(t *testing.T) {
 	_, err := a.client(member).GetContents(t.Context(), ck.GetContentsQuery{})
 	must(t, err)
 	signed := func(change func(map[string]any)) string {
-		parts := strings.Split(member, ".")
-		if len(parts) != 3 {
-			t.Fatal("issuer did not return a JWT")
-		}
-		raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+		token, err := w.resign(t.Context(), member, change)
 		must(t, err)
-		var claims map[string]any
-		must(t, json.Unmarshal(raw, &claims))
-		change(claims)
-		raw, err = json.Marshal(claims)
-		must(t, err)
-		input := parts[0] + "." + base64.RawURLEncoding.EncodeToString(raw)
-		signature, err := w.signer.Sign(t.Context(), []byte(input))
-		must(t, err)
-		return input + "." + base64.RawURLEncoding.EncodeToString(signature)
+		return token
 	}
 	expired := signed(func(claims map[string]any) {
 		claims["iat"] = time.Now().Add(-time.Hour).Unix()
