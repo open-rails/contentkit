@@ -355,11 +355,8 @@ func (o *opRun) put(op media.Op) error {
 	if err := o.fileIn(&f, dir); err != nil {
 		return err
 	}
-	legacy := false
 	if i >= 0 {
 		old := m.Files[i]
-		page, _ := pageMetadata(old.Meta)
-		legacy = page["schema_version"] == nil && page["name"] == nil
 		if old.Source() == f.Source() {
 			f.W, f.H, f.Dur, f.Range = old.W, old.H, old.Dur, old.Range
 		}
@@ -387,7 +384,7 @@ func (o *opRun) put(op media.Op) error {
 		}
 		f.Unattached = old.Unattached && op.Unattached
 	}
-	if k.IsPageUpload(f) && !legacy {
+	if k.IsPageUpload(f) {
 		named := k.NameOf(f.Path)
 		if elsewhere {
 			named = wanted // its name in its directory; only its path differs

@@ -123,7 +123,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -295,7 +295,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -465,7 +465,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -619,7 +619,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -815,7 +815,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -1400,7 +1400,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -1617,7 +1617,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -1833,7 +1833,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -2049,7 +2049,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -2206,7 +2206,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -2363,7 +2363,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -2520,7 +2520,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -2612,7 +2612,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -2817,7 +2817,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -3962,7 +3962,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -4030,7 +4030,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -4097,7 +4097,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -5225,7 +5225,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -5407,7 +5407,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -5644,7 +5644,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -5789,7 +5789,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -5891,7 +5891,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -6210,7 +6210,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -7318,7 +7318,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -7428,7 +7428,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -7506,7 +7506,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -7707,7 +7707,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -7827,7 +7827,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -9181,7 +9181,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -9294,7 +9294,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -9602,7 +9602,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -9894,7 +9894,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -9963,7 +9963,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -10080,7 +10080,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -10248,7 +10248,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -10364,7 +10364,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -10821,7 +10821,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -10936,7 +10936,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -11222,7 +11222,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -11334,7 +11334,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -11580,7 +11580,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -12045,7 +12045,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -12104,7 +12104,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -12632,7 +12632,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192
@@ -12812,7 +12812,7 @@
             "name": "ContentKit-Reader-Preferences",
             "in": "header",
             "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
             "schema": {
               "type": "string",
               "maxLength": 8192

@@ -194,7 +194,7 @@ func (m *model) operation(r httpapi.Spec) *obj {
 	}
 	if r.Auth == httpapi.Public && r.Method == http.MethodGet {
 		params = append(params, newObj("name", readerprefs.Header, "in", "header", "required", false,
-			"description", "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"group_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
+			"description", "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
 			"schema", newObj("type", "string", "maxLength", 8192)))
 	}
 	if len(params) > 0 {

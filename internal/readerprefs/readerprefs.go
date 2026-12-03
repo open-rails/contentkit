@@ -14,48 +14,16 @@ const Header = "ContentKit-Reader-Preferences"
 const Show = "show"
 const Hide = "hide"
 
-// Default follows the current domain while suppressing every legacy choice.
+// Default follows the current domain.
 const Default = "default"
-
-// A colon cannot occur in the legacy <kind>/<UUID> key grammar, including
-// when an application has a content kind literally named "entity".
-const sharedPrefix = "entity:"
 
 type key struct{}
 
-func Key(entity string) string { return sharedPrefix + entity }
+func Key(entity string) string { return "entity:" + entity }
 
-// Stored reads a canonical shared choice first. For old per-kind data, hiding
-// wins conflicting explicit choices; scoped defaults suppress the older global
-// fallback. Reading never rewrites or discards the original account document.
+// Stored reads the saved choice for entity.
 func Stored(values map[string]string, entity string) (visible, overridden bool) {
-	value, exists := values[Key(entity)]
-	if !exists {
-		rank := 0
-		for k, v := range values {
-			kind, id, scoped := strings.Cut(k, "/")
-			if !scoped || kind == "" || id != entity {
-				continue
-			}
-			n := 0
-			switch v {
-			case Default:
-				n = 1
-			case Show:
-				n = 2
-			case Hide:
-				n = 3
-			}
-			if n > rank {
-				rank = n
-				value = v
-			}
-		}
-		if rank == 0 {
-			value = values[entity]
-		}
-	}
-	switch value {
+	switch values[Key(entity)] {
 	case Show:
 		return true, true
 	case Hide:
