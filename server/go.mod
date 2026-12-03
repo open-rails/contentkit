@@ -9,7 +9,7 @@ require (
 	github.com/open-rails/contentkit v0.135.0
 	github.com/open-rails/contentkit/adapters/authkit v0.14.0
 	github.com/open-rails/contentkit/adapters/openrails v0.11.0
-	github.com/open-rails/helpers v1.23.2-0.20261203065523-f4e606decad4
+	github.com/open-rails/helpers v1.25.0
 	github.com/open-rails/openrails v0.287.1-0.20261203092026-df8dd5d68662
 	github.com/redis/go-redis/v9 v9.23.0
 )

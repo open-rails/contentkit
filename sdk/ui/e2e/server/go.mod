@@ -12,7 +12,7 @@ require (
 	github.com/open-rails/authkit v1.64.1-0.20261203091722-1b871004d565
 	github.com/open-rails/contentkit v0.147.0
 	github.com/open-rails/contentkit/adapters/authkit v0.14.0
-	github.com/open-rails/helpers v1.23.2-0.20261203065523-f4e606decad4
+	github.com/open-rails/helpers v1.25.0
 )
 
 require (

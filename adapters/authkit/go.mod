@@ -35,7 +35,7 @@ require (
 	github.com/mr-tron/base58 v1.3.0 // indirect
 	github.com/muhlemmer/gu v0.3.1 // indirect
 	github.com/nyaruka/phonenumbers v1.8.1 // indirect
-	github.com/open-rails/helpers v1.23.2-0.20261203065523-f4e606decad4 // indirect
+	github.com/open-rails/helpers v1.25.0 // indirect
 	github.com/open-rails/migratekit v1.13.0 // indirect
 	github.com/open-rails/user-intelligence v0.4.1-0.20261203050502-7d5d87fa1d7e // indirect
 	github.com/oschwald/geoip2-golang v1.13.0 // indirect

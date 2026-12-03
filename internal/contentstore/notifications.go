@@ -87,13 +87,8 @@ func (c *comments) publishNotice(ctx context.Context, tx pgx.Tx, recipient, kind
 	if err != nil {
 		return fmt.Errorf("content: record notification identity: %w", err)
 	}
-	err = c.rt.notifier.Publish(ctx, []notify.Publication{{RecipientID: recipient, ID: eventID, Sequence: sequence, Kind: kind, Data: data, CreatedAt: createdAt}}, tx)
-	// Erased recipients cannot receive new notices; their old published comments
-	// can remain under host policy without blocking someone else's interaction.
-	if errors.Is(err, notify.ErrRecipientErased) {
-		return nil
-	}
-	if err != nil {
+	// The inbox drops an erased recipient's notices without failing the batch.
+	if err := c.rt.notifier.Publish(ctx, []notify.Publication{{RecipientID: recipient, ID: eventID, Sequence: sequence, Kind: kind, Data: data, CreatedAt: createdAt}}, tx); err != nil {
 		return fmt.Errorf("content: publish notification: %w", err)
 	}
 	return nil
@@ -252,8 +247,7 @@ RETURNING recipient,source_id,greatest(sequence+1,`+clockMicros+`),withdrawn`, c
 		if n.withdrawn {
 			continue
 		}
-		err := c.rt.notifier.Withdraw(ctx, []notify.Withdrawal{n.Withdrawal}, tx)
-		if err != nil && !errors.Is(err, notify.ErrRecipientErased) {
+		if err := c.rt.notifier.Withdraw(ctx, []notify.Withdrawal{n.Withdrawal}, tx); err != nil {
 			return fmt.Errorf("content: withdraw erased liker's notices: %w", err)
 		}
 	}

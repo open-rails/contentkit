@@ -1357,7 +1357,7 @@ Every item's current public images are cached in Postgres (`content_media_items`
 
 ## Upgrading to 0.148
 
-Every ContentKit module is on Go 1.27.4 and requires AuthKit 1.65, OpenRails 0.288, User Intelligence 0.5 and the Helpers that has `message`. A host takes AuthKit 1.65's own changes with it: `keys.json` holds `signing_keys` and `verify_keys` (the old shape is refused; `cmd/keygen` writes the new one), and `Deps.Email` and `Deps.SMS` are `helpers/message.Sender`s.
+Every ContentKit module is on Go 1.27.4 and requires AuthKit 1.65, OpenRails 0.288, User Intelligence 0.5 and Helpers v1.25.0. A host takes AuthKit 1.65's own changes with it: `keys.json` holds `signing_keys` and `verify_keys` (the old shape is refused; `cmd/keygen` writes the new one), and `Deps.Email` and `Deps.SMS` are `helpers/message.Sender`s.
 
 `adapters/openrails` targets OpenRails 0.288's grouped client. `ckopenrails.Billing` takes the merchant's access operations, `ckopenrails.Billing(merchant.Access())`, for an embedded `Engine.Merchant(id)` and a remote `Remote.Merchant(id)` alike. Its port is `ckopenrails.Access`, `Check` alone: account statistics read tenure through it (`CheckEntitlementsParams.Tenure`), so a custom port no longer implements `GetAccessTenure`.
 

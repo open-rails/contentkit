@@ -20,7 +20,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/open-rails/authkit v1.64.1-0.20261203091722-1b871004d565
-	github.com/open-rails/helpers v1.23.2-0.20261203065523-f4e606decad4
+	github.com/open-rails/helpers v1.25.0
 	github.com/open-rails/migratekit v1.13.0
 	github.com/open-rails/user-intelligence v0.4.1-0.20261203050502-7d5d87fa1d7e
 	github.com/oschwald/geoip2-golang v1.13.0
