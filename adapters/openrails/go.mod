@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/open-rails/contentkit v0.149.0
-	github.com/open-rails/openrails v0.288.0
+	github.com/open-rails/openrails v0.289.0
 )
 
 require (
@@ -58,8 +58,8 @@ require (
 	github.com/mitchellh/mapstructure v1.5.0 // indirect
 	github.com/mostynb/zstdpool-freelist v0.0.0-20201229113212-927304c0c3b1 // indirect
 	github.com/oasisprotocol/curve25519-voi v0.0.0-20251114093237-2ab5a27a1729 // indirect
-	github.com/open-rails/authkit v1.65.0 // indirect
-	github.com/open-rails/helpers v1.26.0 // indirect
+	github.com/open-rails/authkit v1.66.0 // indirect
+	github.com/open-rails/helpers v1.28.0 // indirect
 	github.com/open-rails/migratekit v1.13.0 // indirect
 	github.com/paulmach/orb v0.14.0 // indirect
 	github.com/pierrec/lz4/v4 v4.1.33 // indirect

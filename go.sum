@@ -84,10 +84,10 @@ github.com/maypok86/otter/v2 v2.3.1-0.20261012174237-6b4979235160/go.mod h1:NknZ
 github.com/montanaflynn/stats v0.0.0-20171201202039-1bf9dbcd8cbe/go.mod h1:wL8QJuTMNUDYhXwkmfOly8iTdp5TEcJFWZD2D7SIkUc=
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 h1:C3w9PqII01/Oq1c1nUAm88MOHcQC9l5mIlSMApZMrHA=
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822/go.mod h1:+n7T8mK8HuQTcFwEeznm/DIxMOiR9yIdICNftLE1DvQ=
-github.com/open-rails/authkit v1.65.0 h1:HgQtS9Sy5AZdKM+7y11wXgpIIU1h625RARxKvRQDWkk=
-github.com/open-rails/authkit v1.65.0/go.mod h1:VU9H9g0ZLu0SbyC58UxfTjVCQv9a51ye24RbLzwpHRk=
-github.com/open-rails/helpers v1.26.0 h1:ues5QJNZ5O+hk/bUFeU4WtBj/KaMCBf9PK+3Tmy3hmA=
-github.com/open-rails/helpers v1.26.0/go.mod h1:G61bW1m3jkFdkMFkZJHI5lJtq+35w17J7/6Y+JENylQ=
+github.com/open-rails/authkit v1.66.0 h1:Q8WHUvZ1yG+B84BJU5LISEDW/MM+qTyM1FWzdjODwt8=
+github.com/open-rails/authkit v1.66.0/go.mod h1:M00L7HQ1zxbPBdTSQN+ssFttrzEWlqgpDrf3iezsuyk=
+github.com/open-rails/helpers v1.28.0 h1:wzwSQU6veopxgXP/j6xxBk61tazdoX96L2BHLU9OGcU=
+github.com/open-rails/helpers v1.28.0/go.mod h1:G61bW1m3jkFdkMFkZJHI5lJtq+35w17J7/6Y+JENylQ=
 github.com/open-rails/migratekit v1.13.0 h1:9IYOZpvbszlWewiXTdD4MjuJ5beDwjdecw72xomUUog=
 github.com/open-rails/migratekit v1.13.0/go.mod h1:ONDMUycRcwAB+eKlPvho6mnNAZf9gf9+yqwCKDRuO9g=
 github.com/oschwald/geoip2-golang v1.13.0 h1:Q44/Ldc703pasJeP5V9+aFSZFmBN7DKHbNsSFzQATJI=
