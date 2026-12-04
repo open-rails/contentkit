@@ -78,6 +78,12 @@ func TestCopiedPageChapterPlacement(t *testing.T) {
 		if notice.Kind == "removed" {
 			_, err = admin.PostVersionPageNoticeRestore(t.Context(), ref.Version, notice.ID)
 			must(t, err)
+			// A retried restore succeeds again.
+			retried, err := admin.PostVersionPageNoticeRestore(t.Context(), ref.Version, notice.ID)
+			must(t, err)
+			if slices.ContainsFunc(retried.Notices, func(n versions.PageNotice) bool { return n.ID == notice.ID }) {
+				t.Fatalf("retried restore returned notice %q", notice.ID)
+			}
 		}
 	}
 	future := w.clock.now().Add(time.Hour)

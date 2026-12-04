@@ -475,22 +475,12 @@ func (s *Service) DismissPageNotice(ctx context.Context, actor access.Actor, t v
 // RestorePageNotice puts a removed notice's pages back where they were (an
 // excluded source keeps its place) and clears the notice. The manifest
 // records when, not who: media stores no account id for erasure to find.
+// The notice is read under the lock; a retried restore that already
+// succeeded, its notice gone and recorded as cleared, answers the notices.
 func (s *Service) RestorePageNotice(ctx context.Context, actor access.Actor, t versions.Target, id string) (versions.PageNotices, error) {
-	k, current, ref, err := s.pageEditorAccess(ctx, actor, t)
+	k, _, ref, err := s.pageEditorAccess(ctx, actor, t)
 	if err != nil {
 		return versions.PageNotices{}, err
-	}
-	notices := noticesOf(k, current, nil)
-	i := slices.IndexFunc(notices, func(n versions.PageNotice) bool { return n.ID == id })
-	if i < 0 {
-		return versions.PageNotices{}, ErrNotFound
-	}
-	if notices[i].Kind != "removed" {
-		return versions.PageNotices{}, fmt.Errorf("%w: only removed pages can be restored", ErrInvalid)
-	}
-	restore := map[string]bool{}
-	for _, p := range notices[i].Pages {
-		restore[p.ID] = true
 	}
 	unlock, err := s.lockSource(ctx, t)
 	if err != nil {
@@ -507,6 +497,25 @@ func (s *Service) RestorePageNotice(ctx context.Context, actor access.Actor, t v
 	}
 	m = m.Clone()
 	guardSegmentedPages(k, m, legacyPageRanges(segments[t.Version]))
+	notices := noticesOf(k, m, nil)
+	i := slices.IndexFunc(notices, func(n versions.PageNotice) bool { return n.ID == id })
+	if i < 0 {
+		dismissed, err := s.dismissedNotices(ctx, t)
+		if err != nil {
+			return versions.PageNotices{}, err
+		}
+		if dismissed[id] {
+			return s.PageNotices(ctx, actor, t)
+		}
+		return versions.PageNotices{}, ErrNotFound
+	}
+	if notices[i].Kind != "removed" {
+		return versions.PageNotices{}, fmt.Errorf("%w: only removed pages can be restored", ErrInvalid)
+	}
+	restore := map[string]bool{}
+	for _, p := range notices[i].Pages {
+		restore[p.ID] = true
+	}
 	for i, f := range m.Files {
 		if !k.IsPageUpload(f) || f.Unattached || !restore[pageID(k, f)] {
 			continue
