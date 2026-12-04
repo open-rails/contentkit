@@ -439,7 +439,7 @@ func (r *Registry) editorViews(m *Manifest) map[string]bool {
 // uploads' (Upload.Named) first private images, by name: how an opened
 // content's body shows images that have no public files. Names without one,
 // and every name for a viewer the item does not open to, are absent. The URLs
-// carry the applicable exact-file or item token (cookie mode is not assumed).
+// carry the item token as ?t= in either delivery mode.
 func (r *Reader) NamedURLs(ctx context.Context, ref contentref.ContentRef, actor access.Actor, names []string) (map[string]string, error) {
 	out := map[string]string{}
 	if len(names) == 0 {

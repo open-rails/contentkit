@@ -32,8 +32,8 @@ type Delivery struct {
 	// required in cookie mode, because a host-only cookie never reaches media.
 	CookieDomain string
 	// Keys is the ring the media gateway verifies: grants and tickets are
-	// signed with its current key, and tickets and receipts signed with the
-	// previous one still verify while it rotates out.
+	// signed with its current key, and ZIP download and multipart upload
+	// tickets signed with the previous key still verify while it rotates out.
 	Keys token.Ring
 	// TTL is the minimum token lifetime (default 1h); expiries round up to
 	// Window (default token.DefaultWindow, whole seconds).
