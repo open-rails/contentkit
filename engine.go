@@ -178,6 +178,13 @@ func newEngine(ctx context.Context, cfg Config, deps Deps, recovery bool) (_ *En
 	if e.geo, err = locationpolicy.Open(cfg.GeoIPCityPath, e.log); err != nil {
 		return nil, fmt.Errorf("contentkit: GeoIP City database: %w", err)
 	}
+	if cfg.GeoIPCityPath == "" {
+		if geoRules, err := locationpolicy.GeoRules(ctx, e.pool, e.schema, cfg.Scope.AppID.String()); err != nil {
+			e.log.Warn("contentkit: check enabled country and subdivision location rules", "err", err)
+		} else if geoRules {
+			e.log.Warn("contentkit: country and subdivision rules match nobody because no GeoIP City database is configured (geoip_city_path)")
+		}
+	}
 	e.signals = e.newSignals(deps)
 	if e.hub, err = hub.New(hub.Config{PG: e.pool, PGSchema: e.schema, Tenant: cfg.Scope.AppID.String(), DefaultLanguage: cfg.Content.Languages[0],
 		SignalPlane: e.signals != nil}); err != nil {

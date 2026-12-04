@@ -2,6 +2,7 @@ package locationpolicy
 
 import (
 	"context"
+	"expvar"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -12,6 +13,12 @@ import (
 	"github.com/open-rails/contentkit/content"
 	"github.com/oschwald/geoip2-golang"
 )
+
+// GeoIPErrors counts failed GeoIP City lookups.
+var GeoIPErrors = expvar.NewInt("contentkit_location_geoip_errors")
+
+// GeoIPMisses counts GeoIP lookups that found no country, including failures.
+var GeoIPMisses = expvar.NewInt("contentkit_location_geoip_misses")
 
 // Geo owns the City reader and checks for a replaced database once a minute.
 // The lock also prevents closing an mmap while another request reads it.
@@ -64,9 +71,12 @@ func (g *Geo) Lookup(ctx context.Context, ip netip.Addr) content.VisitorLocation
 				l.Subdivision = l.Country + "-" + city.Subdivisions[0].IsoCode
 				l.SubdivisionName = city.Subdivisions[0].Names["en"]
 			}
+		} else {
+			GeoIPErrors.Add(1)
 		}
 	}
 	if l.Country == "" {
+		GeoIPMisses.Add(1)
 		g.log.DebugContext(ctx, "location: GeoIP lookup miss")
 	}
 	return l

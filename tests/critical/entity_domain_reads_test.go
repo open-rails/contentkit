@@ -1,11 +1,15 @@
 package critical_test
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -343,6 +347,16 @@ func TestAdminLocationRules(t *testing.T) {
 	must(t, err)
 	if yes {
 		t.Fatal("rule crossed tenant")
+	}
+	var logs bytes.Buffer
+	cfg, deps := a.cfg, a.deps
+	cfg.GeoIPCityPath = ""
+	deps.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+	engine, err := ck.New(t.Context(), cfg, deps)
+	must(t, err)
+	must(t, engine.Close(context.Background()))
+	if !strings.Contains(logs.String(), "no GeoIP City database is configured") {
+		t.Fatalf("missing GeoIP startup warning: %s", logs.String())
 	}
 	_, err = a.engine.VisitorClient(netip.MustParseAddr("81.2.69.142"), "main.invalid").GetContent(t.Context(), items[2], ck.GetContentQuery{})
 	requireError(t, err, 404, "not_found")
