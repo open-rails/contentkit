@@ -508,6 +508,10 @@ func TestCommentModerationBoundaries(t *testing.T) {
 		old := postComment(t, client, mine.ID, "Existing contribution stays")
 		ban, err := a.client(ownerToken).PutCommentBan(t.Context(), writer.ID, content.BanInput{Reason: "Owner boundary"})
 		must(t, err)
+		for _, id := range []string{"no-such-user", strings.ToUpper(writer.ID)} {
+			_, err := a.client(ownerToken).PutCommentBan(t.Context(), id, content.BanInput{})
+			requireError(t, err, 400, "invalid_request")
+		}
 		if ban.Scope != contentstore.OwnerScope(owner.ID) || ban.BannedBy != owner.ID {
 			t.Fatalf("wrong owner ban: %+v", ban)
 		}

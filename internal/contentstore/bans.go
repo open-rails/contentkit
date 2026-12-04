@@ -79,6 +79,9 @@ func (rt *Runtime) banCommenter(ctx context.Context, actor access.Actor, scope, 
 	if userID == "" || len(userID) > maxBanUserID {
 		return content.CommentBan{}, badRequest("invalid user id")
 	}
+	if strings.HasPrefix(scope, ownerScope) && !canonicalUUID(userID) {
+		return content.CommentBan{}, badRequest("invalid user id")
+	}
 	if self := actor.AccountID(); self != "" && userID == self {
 		return content.CommentBan{}, badRequest("you cannot ban yourself")
 	}

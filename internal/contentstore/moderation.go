@@ -205,6 +205,12 @@ var (
 	maxCursorMicros = time.Date(9999, 12, 31, 23, 59, 59, 999999000, time.UTC).UnixMicro()
 )
 
+// canonicalUUID reports whether s is a UUID in its canonical lower-case form.
+func canonicalUUID(s string) bool {
+	u, err := uuid.Parse(s)
+	return err == nil && u.String() == s
+}
+
 // parseTimeCursor decodes timeCursor; "" starts from the beginning.
 func parseTimeCursor(cursor string) (*time.Time, string, error) {
 	if cursor == "" {
@@ -214,7 +220,7 @@ func parseTimeCursor(cursor string) (*time.Time, string, error) {
 	if !ok || id == "" {
 		return nil, "", badRequest("invalid cursor")
 	}
-	if parsed, err := uuid.Parse(id); err != nil || parsed.String() != id {
+	if !canonicalUUID(id) {
 		return nil, "", badRequest("invalid cursor")
 	}
 	if micros == "" {
