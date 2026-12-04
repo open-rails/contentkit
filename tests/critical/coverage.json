@@ -3546,6 +3546,35 @@
       ]
     },
     {
+      "id": "CK-J16-S14",
+      "journey": "CK-J16",
+      "behavior": "A kind with free_text_roles credits a member in any one-line role of at most 100 characters as written, such as a voice actor as the character voiced: written, imported, read back, paged by a cursor that carries it, and replayed without writing",
+      "status": "verified",
+      "cases": [
+        "TestFreeTextMembershipRoles/CK-J16-S14_a_free_text_role_round_trips_as_written",
+        "TestFreeTextMembershipRoles/CK-J16-S14_an_imported_free_text_role_round_trips_and_replays_unchanged"
+      ],
+      "evidence": [
+        "contentkit#329: written against real PostgreSQL and AuthKit over HTTP and the importer, not executed locally; CI runs it. It fails before the change: the voice-actor write is refused with 'voice_actor groups have no role \"Little Sister\"', the error doujins' legacy import hit on 683 galleries.",
+        "Full run 47355703446: the write, read and member-paging case passed; the import case expected a no-op replay to report nothing written, but Written counts accepted records, so the replay now proves no write by the rows' unchanged xmin, with its role padded."
+      ]
+    },
+    {
+      "id": "CK-J16-S15",
+      "journey": "CK-J16",
+      "behavior": "A kind with declared roles still refuses an undeclared role; a free-text role over 100 characters or with a control character or line break is refused and changes nothing; a kind declaring both roles and free_text_roles is refused",
+      "status": "verified",
+      "cases": [
+        "TestFreeTextMembershipRoles/CK-J16-S15_a_declared_kind_still_refuses_an_undeclared_role",
+        "TestFreeTextMembershipRoles/CK-J16-S15_over_long_and_control_character_roles_are_refused",
+        "TestFreeTextMembershipRoles/CK-J16-S15_a_kind_declares_roles_or_free_text_roles_not_both"
+      ],
+      "evidence": [
+        "contentkit#329: written against real PostgreSQL and AuthKit over HTTP, not executed locally; CI runs it. Before the change the over-long and control-character roles are refused only as undeclared, and the kinds configuration has no free_text_roles key.",
+        "Full run 47355703446: all three cases passed."
+      ]
+    },
+    {
       "id": "CK-J02-S31",
       "journey": "CK-J02",
       "behavior": "A foreign identity issuer's user is admitted only with a verified tenant claim equal to the app's tenant",

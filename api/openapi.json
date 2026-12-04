@@ -15977,6 +15977,9 @@
               "type": "string"
             }
           },
+          "free_text_roles": {
+            "type": "boolean"
+          },
           "attributes": {
             "type": "object",
             "additionalProperties": {
