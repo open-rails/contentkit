@@ -10,7 +10,7 @@ require (
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/open-rails/authkit v1.66.0
-	github.com/open-rails/contentkit v0.149.0
+	github.com/open-rails/contentkit v0.151.0
 	github.com/open-rails/contentkit/adapters/authkit v0.14.0
 	github.com/open-rails/helpers v1.28.0
 )

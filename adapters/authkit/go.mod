@@ -6,7 +6,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/open-rails/authkit v1.66.0
-	github.com/open-rails/contentkit v0.149.0
+	github.com/open-rails/contentkit v0.151.0
 )
 
 require (
