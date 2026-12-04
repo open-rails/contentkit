@@ -352,6 +352,14 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 			}
 		}
 	})
+	t.Run("library_refuses_NUL_and_invalid_UTF-8_input", func(t *testing.T) {
+		reader, id := newReader(t)
+		grant(t, id, products["version"], nil)
+		for _, q := range []ck.GetMeLibraryQuery{{Cursor: "abc\x00"}, {Cursor: "\xff"}, {Language: "\x00"}, {Language: "xx-\xff"}} {
+			_, err := reader.GetMeLibrary(t.Context(), q)
+			requireError(t, err, 400, "invalid_request")
+		}
+	})
 	t.Run("CK-J06-S05_unavailable_entitlement_authority_refuses_protected_access", func(t *testing.T) {
 		reader, id := newReader(t)
 		grant(t, id, products["version"], nil)

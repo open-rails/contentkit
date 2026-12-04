@@ -2,6 +2,7 @@ package discoverystore
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
@@ -19,6 +20,9 @@ import (
 // billing read. Deleted content is listed too, as purchase history, within the
 // current domain's hard visibility boundary; it is not readable.
 func (s *Service) Library(ctx context.Context, actor access.Actor, q discovery.LibraryQuery) (discovery.LibraryPage, error) {
+	if !textValue(q.Cursor) || !textValue(q.Language) {
+		return discovery.LibraryPage{}, fmt.Errorf("%w: cursor and language must be valid UTF-8 without NUL", ErrInvalid)
+	}
 	if q.Limit <= 0 {
 		q.Limit = 20
 	}
