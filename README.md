@@ -329,7 +329,7 @@ Media is an app-defined file system in the app's own private bucket. The bucket 
 _accounts/{kind}/{id}/…          the tenant's account media (avatars) and their kind's _default, in the avatar primary's bucket
 ```
 
-**One bucket per app.** The bucket is the tenancy boundary: no key names a tenant or an app, and two apps never share a bucket. The tenant and app IDs (`Config.Scope`) name database partitions and refs, never objects. A hosted deployment gives each tenant app its own bucket and S3 credentials. Top-level names starting with `_` and `work/` are reserved, so no kind takes them.
+**One bucket per app.** The bucket is the tenancy boundary: no key names a tenant or an app, and two apps never share a bucket. The tenant and app IDs (`Config.Scope`) name database partitions and refs, never objects. A hosted deployment gives each tenant app its own bucket and S3 credentials. Top-level names starting with `_` are reserved, so no kind takes them.
 
 For versioned content, `id` is the version ID. Its parent content ID exists only in the database and has no media folder. Covers, pages and body images belong to the version. A version is addressed by its id alone everywhere: media refs (`{kind, id}`), routes (`/v1/versions/{id}/…`), entitlement keys and download tickets; the catalog reads its parent from `content_versions`. Other kinds use their own item ID. Media URLs add `/v1/` before the storage key.
 

@@ -49,7 +49,6 @@ func TestBucketKeyLayout(t *testing.T) {
 			"tenant/" + scope.TenantID + "/account/user/" + account + "/manifest.json":                false,
 			"_probe/x/manifest.json":                                                                  false,
 			"_accounts/_accounts/" + id + "/manifest.json":                                            false,
-			"work/" + id + "/manifest.json":                                                           false,
 		} {
 			if k, ok := layout.Parse(key); ok != want || ok && k.Folder()+layout.ManifestName != key && k.Folder()+k.Area+"/"+k.Name != key {
 				t.Errorf("Parse(%q) = %+v, %v; want %v", key, k, ok, want)
@@ -57,7 +56,7 @@ func TestBucketKeyLayout(t *testing.T) {
 		}
 	})
 	t.Run("CK-J13-S10_registries_refuse_reserved_kinds_and_a_missing_scope", func(t *testing.T) {
-		for _, name := range []string{"_accounts", "_probe", "work"} {
+		for _, name := range []string{"_accounts", "_probe"} {
 			kind := gallery
 			kind.Name = name
 			if _, err := mediastore.NewRegistry(media.Config{Scope: newMediaScope(), Kinds: []media.Kind{kind}}, mediastore.Hooks{}); err == nil {
