@@ -3,7 +3,7 @@ import { cn } from "cn";
 import { useCallback, useContext, useEffect, useId, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import type { ContentKitClient } from "../../client/client.js";
 import { humanize } from "../../client/entity-fields.js";
-import type { Avatar, EntityCard, EntitiesCover } from "../../client/generated/wire.js";
+import type { Avatar, EntityCard, EntitiesCover, EntityKind } from "../../client/generated/wire.js";
 import { useMessages } from "../../i18n/context.js";
 import { ContentKitContext } from "../../react/context.js";
 import { useTypeahead } from "../../react/discovery.js";
@@ -22,6 +22,12 @@ export const labelOf = (labels: Labels | undefined, id: string, form: "one" | "o
   const label = labels?.[id];
   return label === undefined ? humanize(id) : typeof label === "string" ? label : label[form];
 };
+
+/** Whether a kind's memberships take a role: a declared one or, with `free_text_roles`, any. */
+export const takesRoles = (spec: EntityKind) => !!spec.free_text_roles || !!spec.roles?.length;
+
+/** A membership role as shown: as written on a free-text kind, else its label. */
+export const roleLabel = (spec: EntityKind, labels: Labels | undefined, role: string) => (spec.free_text_roles ? role : labelOf(labels, role));
 
 
 export interface EntityCoverProps {

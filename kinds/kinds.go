@@ -353,8 +353,12 @@ type EntityKind struct {
 	// entity carries yet; never user-owned or authorization kinds.
 	Creatable bool `json:"creatable,omitempty" yaml:"creatable"`
 	// Roles are membership roles (publisher on an artist entity).
-	Roles      []string             `json:"roles,omitempty" yaml:"roles"`
-	Attributes map[string]Attribute `json:"attributes,omitempty" yaml:"attributes"`
+	Roles []string `json:"roles,omitempty" yaml:"roles"`
+	// FreeTextRoles takes any one-line role of at most 100 characters as
+	// written, instead of declared Roles: a voice actor's role is the
+	// character voiced.
+	FreeTextRoles bool                 `json:"free_text_roles,omitempty" yaml:"free_text_roles"`
+	Attributes    map[string]Attribute `json:"attributes,omitempty" yaml:"attributes"`
 	// Artist kinds name who made the content (artists, circles): similar
 	// lists weigh a shared artist and popular listings show its read-through
 	// rate.
@@ -456,6 +460,9 @@ func (c Config) Validate() error {
 		}
 		if gk.MaxPerOwner < 0 || gk.MaxPerOwner > 0 && gk.Owner != "user" {
 			return fmt.Errorf("%w: group kind %s: max_per_owner is a non-negative cap of user-owned groups", ErrInvalid, name)
+		}
+		if gk.FreeTextRoles && len(gk.Roles) > 0 {
+			return fmt.Errorf("%w: group kind %s declares roles and free_text_roles; keep one", ErrInvalid, name)
 		}
 		for _, r := range gk.Roles {
 			if !identRE.MatchString(r) {

@@ -384,10 +384,12 @@ Audio attachments are played as uploaded after verified placement, with no conve
 ## Entities
 
 Entity kinds come from `kinds.Config.EntityKinds` (ordered, parent, scoped_by,
-membership_scopes, roles, attributes, artist). They describe content; channel ownership and
+membership_scopes, roles, free_text_roles, attributes, artist). They describe content; channel ownership and
 authority are configured separately with `channels` and a content kind's `channel`
 policy. See [Posts and channels](docs/posts-and-channels.md) for fixed staff blogs,
 creator feeds and reposts.
+
+A membership's role is one of its kind's declared `roles`, or, on a kind with `free_text_roles: true`, any line of at most 100 characters without control characters, trimmed and otherwise stored and shown as written: a voice actor credited as the character voiced. A kind takes one or the other; empty is no role.
 
 A public listing of one kind defaults to `sort=popular`: the sum of its contents' popularity on the site over `window`. `artist: true` marks the kinds that name who made the content: similar lists weigh a shared artist and their cards show a read-through rate. See [Popularity](docs/popularity.md).
 

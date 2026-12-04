@@ -15,7 +15,7 @@ import { Button } from "#ckui/ui/button";
 import { Input } from "#ckui/ui/input";
 import { Label } from "#ckui/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#ckui/ui/select";
-import { labelOf, type Labels } from "./parts.js";
+import { labelOf, roleLabel, takesRoles, type Labels } from "./parts.js";
 
 export interface EntityChipsProps {
   /** The entity kind these links join. */
@@ -115,7 +115,7 @@ export function EntityChips(p: EntityChipsProps) {
   const listOpen = fragment !== "" && options.length > 0;
   useEffect(() => setActive(null), [fragment, suggestions]);
   const current = active ?? (exact ? options.indexOf(exact) : offerCreate ? 0 : -1);
-  const detailed = (m: Membership) => (allowsEntityScope(p.spec, "version") && p.allowVersionChange !== false) || !!p.spec.roles?.length || !!p.spec.ordered || m.state === "proposed";
+  const detailed = (m: Membership) => (allowsEntityScope(p.spec, "version") && p.allowVersionChange !== false) || takesRoles(p.spec) || !!p.spec.ordered || m.state === "proposed";
   const add = (card: EntityCard) => {
     if (plain.has(card.id)) return false;
     p.onAdd(card);
@@ -156,7 +156,7 @@ export function EntityChips(p: EntityChipsProps) {
   // One picked name with roles, versions or positions opens its details.
   const pick = (card: EntityCard) => {
     setText("");
-    if (add(card) && (allowsEntityScope(p.spec, "version") && p.allowVersionChange !== false || p.spec.roles?.length || p.spec.ordered)) setOpen(p.memberships.length);
+    if (add(card) && (allowsEntityScope(p.spec, "version") && p.allowVersionChange !== false || takesRoles(p.spec) || p.spec.ordered)) setOpen(p.memberships.length);
   };
   const removeLast = () => {
     if (missing.length) return setMissing((all) => all.slice(0, -1));
@@ -179,7 +179,7 @@ export function EntityChips(p: EntityChipsProps) {
         <ul className="contents" aria-label={p.label}>
           {p.memberships.map((m, i) => {
             const n = name(m);
-            const extra = [m.role && labelOf(p.labels, m.role), m.version_id && p.allowVersionChange !== false && p.versionLabel(m.version_id), m.position != null && `#${m.position}`].filter(Boolean).join(" · ");
+            const extra = [m.role && roleLabel(p.spec, p.labels, m.role), m.version_id && p.allowVersionChange !== false && p.versionLabel(m.version_id), m.position != null && `#${m.position}`].filter(Boolean).join(" · ");
             return (
               <li key={`${m.group_id}:${i}`} className={cn("inline-flex max-w-full items-center gap-1 rounded-md bg-muted py-0.5 ps-2 pe-1 text-sm", m.state === "proposed" && "border border-dashed border-primary", open === i && "ring-2 ring-ring")} data-ckui="entity-chip" data-entity={p.cards.get(m.group_id ?? "")?.slug}>
                 {detailed(m) ? (
@@ -396,21 +396,7 @@ export function MembershipRow({
           </SelectContent>
         </Select>
       )}
-      {!!spec.roles?.length && (
-        <Select value={x.role || NONE} onValueChange={(v) => onChange({ role: v === NONE ? undefined : String(v) })}>
-          <SelectTrigger size="sm" aria-label={t("memberships.roleOf", { name })}>
-            <SelectValue>{(v: string) => (v === NONE ? t("memberships.noRole") : labelOf(labels, v))}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={NONE}>{t("memberships.noRole")}</SelectItem>
-            {spec.roles.map((r) => (
-              <SelectItem key={r} value={r}>
-                {labelOf(labels, r)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      )}
+      <RoleField spec={spec} labels={labels} value={x.role ?? ""} label={t("memberships.roleOf", { name })} onChange={(role) => onChange({ role: role || undefined })} />
       {spec.ordered && (
         <div className="flex items-center gap-1">
           <Label htmlFor={`${id}-pos`} className="text-xs text-muted-foreground">
@@ -432,5 +418,28 @@ export function MembershipRow({
         {t("common.remove")}
       </Button>
     </li>
+  );
+}
+
+/** A membership's role: typed as written on a free-text kind, else one of the declared roles; nothing on a kind without roles. */
+export function RoleField({ spec, labels, value, label, onChange }: { spec: EntityKind; labels?: Labels; value: string; label: string; onChange: (role: string) => void }) {
+  const { t } = useMessages();
+  if (spec.free_text_roles)
+    return <Input className="h-8 w-44" value={value} aria-label={label} placeholder={t("memberships.role")} onChange={(e) => onChange(e.target.value)} data-ckui="role-text" />;
+  if (!spec.roles?.length) return null;
+  return (
+    <Select value={value || NONE} onValueChange={(v) => onChange(v === NONE ? "" : String(v))}>
+      <SelectTrigger size="sm" aria-label={label}>
+        <SelectValue>{(v: string) => (v === NONE ? t("memberships.noRole") : labelOf(labels, v))}</SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={NONE}>{t("memberships.noRole")}</SelectItem>
+        {spec.roles.map((r) => (
+          <SelectItem key={r} value={r}>
+            {labelOf(labels, r)}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
