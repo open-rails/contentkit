@@ -933,6 +933,10 @@ func TestCommentInputLimits(t *testing.T) {
 		public, admin := a.client(""), a.engine.Client()
 		_, err := public.GetCommentsLatest(t.Context(), ck.GetCommentsLatestQuery{Cursor: "not-a-position"})
 		requireError(t, err, 400, "invalid_request")
+		for _, cursor := range []string{"1:abc", ":abc", "1:" + strings.ToUpper(item.ID)} {
+			_, err = admin.GetModerationHeld(t.Context(), ck.GetModerationHeldQuery{Kind: content.KindComment, Cursor: cursor})
+			requireError(t, err, 400, "invalid_request")
+		}
 		_, err = public.GetContentComments(t.Context(), item.ID, ck.GetContentCommentsQuery{Offset: 10001})
 		requireError(t, err, 400, "invalid_request")
 		_, err = admin.GetCommentsAdmin(t.Context(), ck.GetCommentsAdminQuery{Offset: 10001})

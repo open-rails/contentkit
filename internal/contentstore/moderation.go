@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/open-rails/contentkit/access"
 	content "github.com/open-rails/contentkit/content"
@@ -125,19 +126,36 @@ func (rt *Runtime) ListHeld(ctx context.Context, kind, cursor string, limit int)
 
 // heldComments pages held comments, of g and the content it owns when set,
 // oldest first: an unknown creation time (an imported comment) after every
-// known one, by id.
+// known one, by id. Each branch reads content_comments_held_idx in order.
 func (rt *Runtime) heldComments(ctx context.Context, page *content.HeldPage, after *time.Time, afterID string, limit int, g *resolve.Channel) error {
 	var kind, id string
 	if g != nil {
 		kind, id = g.Kind, g.ID
 	}
-	rows, err := rt.store.pool.Query(ctx, `SELECT id::text, `+keyCols+`, coalesce(user_id, ''), coalesce(anon_name, ''), body,
+	args := []any{rt.tenant, limit, kind, id}
+	from := `SELECT id::text, ` + keyCols + `, coalesce(user_id, ''), coalesce(anon_name, ''), body,
 			coalesce(moderation_reason, ''), moderation_verdict, updated_at, created_at, moderation_revision
-			FROM `+rt.store.t.comments+` c WHERE tenant_id = $1 AND moderation = 'held' AND deleted_at IS NULL
-			AND ($3 = '' OR CASE WHEN $2::timestamptz IS NULL THEN created_at IS NULL AND id::text > $3 ELSE (created_at, id::text) > ($2, $3) OR created_at IS NULL END)
-			AND ($5 = '' OR c.content_kind = $5 AND c.content_id = $6 OR (c.content_kind, c.content_id) IN (
-			 SELECT i.kind, i.id FROM `+rt.store.t.items+` i WHERE i.tenant_id = $1 AND i.owner_entity_id = $6))
-			ORDER BY created_at NULLS LAST, id LIMIT $4`, rt.tenant, after, afterID, limit, kind, id)
+			FROM ` + rt.store.t.comments + ` c WHERE tenant_id = $1 AND moderation = 'held' AND deleted_at IS NULL
+			AND ($3 = '' OR c.content_kind = $3 AND c.content_id = $4 OR (c.content_kind, c.content_id) IN (
+			 SELECT i.kind, i.id FROM ` + rt.store.t.items + ` i WHERE i.tenant_id = $1 AND i.owner_entity_id = $4))`
+	undated := from + ` AND created_at IS NULL`
+	// Both branches order as content_comments_held_idx does; for the undated
+	// rows created_at is a constant NULL, which keeps the index's order on id.
+	const order = ` ORDER BY c.created_at, c.id LIMIT $2`
+	var query string
+	if after == nil && afterID != "" {
+		args = append(args, afterID)
+		query = undated + ` AND c.id > $5::uuid` + order
+	} else {
+		dated := from + ` AND created_at IS NOT NULL`
+		if after != nil {
+			args = append(args, *after, afterID)
+			dated += ` AND (created_at, c.id) > ($5, $6::uuid)`
+		}
+		query = `SELECT * FROM ((` + dated + order + `) UNION ALL (` + undated + order + `)) held
+		ORDER BY created_at NULLS LAST, id::uuid LIMIT $2`
+	}
+	rows, err := rt.store.pool.Query(ctx, query, args...)
 	if err != nil {
 		return err
 	}
@@ -194,6 +212,9 @@ func parseTimeCursor(cursor string) (*time.Time, string, error) {
 	}
 	micros, id, ok := strings.Cut(cursor, ":")
 	if !ok || id == "" {
+		return nil, "", badRequest("invalid cursor")
+	}
+	if parsed, err := uuid.Parse(id); err != nil || parsed.String() != id {
 		return nil, "", badRequest("invalid cursor")
 	}
 	if micros == "" {
