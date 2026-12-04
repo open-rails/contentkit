@@ -1357,6 +1357,12 @@ Every item's current public images are cached in Postgres (`content_media_items`
 - Configure the S3 adapter's lifecycle policy and allow `x-amz-tagging` in upload CORS. Worker credentials also need `s3:PutObjectTagging` and `s3:DeleteObjectTagging`. `Store.Configure` preserves unrelated lifecycle rules, expires what is left in `tmp/` (staged uploads, a killed encode's video chunks) and aborts multipart uploads after seven days. Use equivalent server settings where multipart lifecycle is unsupported.
 - Soft deletion records the deletion in the manifest and writes the item's gateway fence; restoring removes it. Erasure (`Jobs.Erase`) writes the permanent fence and an empty manifest whose files are all retired and due, then deletes everything else in the item's folder; restoring is refused from the tombstone on.
 
+## Upgrading to 0.153
+
+Public catalog reads return each membership's role: `Content.entities` and `Version.entities` hold one entry per membership, with `role` when it has one, so an entity in two roles is two entries (they were two identical ones). The UI SDK's `entitiesForVersion` merges by entity and role, an edition's entry replacing the shared one with the same role.
+
+Media: the read rate limit counts per app (its Redis keys name the app). An upload commit whose item kept changing answers 503 `unavailable` with `Retry-After` (it was 409 `conflict`): retry the same `operation_id`. A video whose source read fails (an HTTP error, a dropped connection, a 30 s stall) retries; a file that is not a readable video fails at once with `invalid`; an image over the processor's pixel or frame limit has its own message. HLS renditions drop the source's metadata and chapters. FFmpeg runs in its own process group and dies with the worker. `work/` is no longer a reserved top-level name and `s3.Store.Configure` no longer sets the `contentkit-video-work` rule. Presign and copy no longer list `conflict`, `rate_limited` or `too_many_files`, which they never sent. [Restore](docs/restore.md) documents restoring a bucket copy. No migration; only the root module is tagged.
+
 ## Upgrading to 0.152
 
 An entity kind with `free_text_roles: true` takes any membership role as written instead of declared `roles`: one line of at most 100 characters without control characters, trimmed. A kind declaring both is refused at startup, and kinds with declared `roles` are unchanged. The UI SDK's membership editors type such a role and show it as written. No migration; only the root module is tagged.
