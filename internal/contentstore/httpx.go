@@ -1,9 +1,11 @@
 package contentstore
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"strconv"
@@ -186,14 +188,34 @@ func orEmpty[T any](items []T) []T {
 	return items
 }
 
-// decodeJSON reads a JSON body with a sane size cap.
+// decodeJSON reads a JSON body with a sane size cap, refusing NUL, which
+// PostgreSQL text cannot hold.
 func decodeJSON(r *http.Request, dst any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
+	var body bytes.Buffer
+	dec := json.NewDecoder(io.TeeReader(http.MaxBytesReader(nil, r.Body, 1<<20), &body))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
 		return badRequest("%s", httpapi.BodyError(err))
 	}
+	if hasNULEscape(body.Bytes()) {
+		return badRequest("the body holds a NUL character")
+	}
 	return nil
+}
+
+// hasNULEscape finds a \u0000 escape in valid JSON. Each backslash skips the
+// byte it escapes, so an escaped backslash followed by u0000 is not one.
+func hasNULEscape(body []byte) bool {
+	for i := 0; i < len(body); i++ {
+		if body[i] != '\\' {
+			continue
+		}
+		if bytes.HasPrefix(body[i:], []byte(`\u0000`)) {
+			return true
+		}
+		i++
+	}
+	return false
 }
 
 // parsePage reads limit/offset with a default limit of 20 and a hard cap of 100.

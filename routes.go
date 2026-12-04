@@ -8,6 +8,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 
@@ -176,6 +177,10 @@ func (e *Engine) dispatch(prefix string, modules map[httpapi.Module]http.Handler
 			_, _ = w.Write([]byte(`{"error":"not found","code":"not_found"}` + "\n"))
 			return
 		}
+		if badText(r) {
+			fail(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, "the path or query holds a NUL character or invalid UTF-8", 0)
+			return
+		}
 		client, err := clientaddr.Resolve(r.RemoteAddr, r.Header, trusted)
 		if err != nil {
 			fail(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, "the forwarded client address is malformed", 0)
@@ -192,6 +197,21 @@ func (e *Engine) dispatch(prefix string, modules map[httpapi.Module]http.Handler
 			spec.Path != "/manage" && !strings.HasPrefix(spec.Path, "/manage/")
 		e.locationRequest(h, reader).ServeHTTP(w, r)
 	})
+}
+
+// badText reports NUL or invalid UTF-8 in the path or the query, text
+// PostgreSQL refuses.
+func badText(r *http.Request) bool {
+	bad := func(s string) bool { return !utf8.ValidString(s) || strings.ContainsRune(s, 0) }
+	if bad(r.URL.Path) {
+		return true
+	}
+	for key, values := range r.URL.Query() {
+		if bad(key) || slices.ContainsFunc(values, bad) {
+			return true
+		}
+	}
+	return false
 }
 
 // recoverPanic answers a handler's panic 500 internal_error, its stack

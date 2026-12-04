@@ -943,6 +943,123 @@ func TestCommentInputLimits(t *testing.T) {
 		_, err = public.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Text", AnonName: "forbidden"})
 		requireError(t, err, 422, "moderation_rejected")
 	})
+	t.Run("nul_and_invalid_utf8_are_refused", func(t *testing.T) {
+		w := newWorld(t, func(cfg *ck.Config) {
+			cfg.Interactions.Limits.Disabled = true
+			cfg.Interactions.Anonymous.Comments = true
+		})
+		a := w.apps[0]
+		_, token := w.person(t, 0)
+		other, _ := w.person(t, 0)
+		item := publishedArticle(t, a, "Text PostgreSQL refuses")
+		public, member, admin := a.client(""), a.client(token), a.engine.Client()
+		mine := postComment(t, member, item.ID, "Editable")
+		held := postComment(t, member, item.ID, "Held")
+		manager, managerToken := w.person(t, 0)
+		authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(manager.ID), w.commentManager)
+		must(t, a.client(managerToken).PostCommentHold(t.Context(), held.ID))
+		ctx := t.Context()
+		for _, c := range []struct {
+			name string
+			call func() error
+		}{
+			{"thread_language_nul", func() error {
+				_, err := public.GetContentComments(ctx, item.ID, ck.GetContentCommentsQuery{Language: "\x00"})
+				return err
+			}},
+			{"thread_language_invalid", func() error {
+				_, err := public.GetContentComments(ctx, item.ID, ck.GetContentCommentsQuery{Language: "\xff"})
+				return err
+			}},
+			{"can_comment_language", func() error {
+				_, err := public.GetContentCanComment(ctx, item.ID, ck.GetContentCanCommentQuery{Language: "\x00"})
+				return err
+			}},
+			{"latest_language", func() error {
+				_, err := public.GetCommentsLatest(ctx, ck.GetCommentsLatestQuery{Language: "\x00"})
+				return err
+			}},
+			{"anonymous_name", func() error {
+				_, err := public.PostContentComments(ctx, item.ID, content.CommentInput{Body: "Text", AnonName: "a\x00b"})
+				return err
+			}},
+			{"anonymous_body", func() error {
+				_, err := public.PostContentComments(ctx, item.ID, content.CommentInput{Body: "a\x00b", AnonName: "Guest"})
+				return err
+			}},
+			{"member_body", func() error {
+				_, err := member.PostContentComments(ctx, item.ID, content.CommentInput{Body: "a\x00b"})
+				return err
+			}},
+			{"edit_body", func() error {
+				_, err := member.PatchComment(ctx, mine.ID, content.CommentEdit{Body: "a\x00b"})
+				return err
+			}},
+			{"owner_ban_user_nul", func() error {
+				_, err := member.PutCommentBan(ctx, "a\x00b", content.BanInput{})
+				return err
+			}},
+			{"owner_ban_user_invalid", func() error {
+				_, err := member.PutCommentBan(ctx, "a\xffb", content.BanInput{})
+				return err
+			}},
+			{"owner_ban_reason", func() error {
+				_, err := member.PutCommentBan(ctx, other.ID, content.BanInput{Reason: "a\x00b"})
+				return err
+			}},
+			{"add_banned_word", func() error {
+				_, err := admin.PostModerationBannedWords(ctx, []content.BannedWordInput{{Word: "a\x00b"}})
+				return err
+			}},
+			{"remove_banned_word", func() error {
+				return admin.DeleteModerationBannedWords(ctx, []string{"a\x00b"})
+			}},
+			{"ip_ban_reason", func() error {
+				_, err := admin.PostModerationIpBans(ctx, []content.IPBanInput{{Network: "192.0.2.7", Reason: "a\x00b"}})
+				return err
+			}},
+			{"put_global_ban_user", func() error {
+				_, err := admin.PutGlobalCommentBan(ctx, "a\x00b", content.BanInput{})
+				return err
+			}},
+			{"get_global_ban_user", func() error {
+				_, err := admin.GetGlobalCommentBan(ctx, "a\x00b")
+				return err
+			}},
+			{"global_ban_reason", func() error {
+				_, err := admin.PutGlobalCommentBan(ctx, other.ID, content.BanInput{Reason: "a\x00b"})
+				return err
+			}},
+			{"admin_author_nul", func() error {
+				_, err := admin.GetCommentsAdmin(ctx, ck.GetCommentsAdminQuery{Author: "\x00"})
+				return err
+			}},
+			{"admin_author_invalid", func() error {
+				_, err := admin.GetCommentsAdmin(ctx, ck.GetCommentsAdminQuery{Author: "\xff"})
+				return err
+			}},
+			{"admin_content_kind", func() error {
+				_, err := admin.GetCommentsAdmin(ctx, ck.GetCommentsAdminQuery{ContentKind: "\x00"})
+				return err
+			}},
+			{"held_cursor", func() error {
+				_, err := admin.GetModerationHeld(ctx, ck.GetModerationHeldQuery{Kind: content.KindComment, Cursor: "1:\x00"})
+				return err
+			}},
+			{"resolve_reason", func() error {
+				_, err := admin.PostModerationResolve(ctx, content.KindComment, held.ID, content.ResolveInput{Decision: content.DecisionReject, Revision: 2, Reason: "a\x00b"})
+				return err
+			}},
+		} {
+			t.Run(c.name, func(t *testing.T) { requireError(t, c.call(), 400, "invalid_request") })
+		}
+		// An escaped backslash before u0000 is text, not NUL.
+		cm, err := member.PostContentComments(ctx, item.ID, content.CommentInput{Body: `a\u0000b`})
+		must(t, err)
+		if cm.Body != `a\u0000b` {
+			t.Fatalf("escaped backslash changed: %q", cm.Body)
+		}
+	})
 	t.Run("edits_share_create_allowance", func(t *testing.T) {
 		w := newWorld(t, func(cfg *ck.Config) {
 			cfg.Interactions.Limits.Disabled = false
