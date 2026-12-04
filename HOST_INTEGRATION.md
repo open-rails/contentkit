@@ -1530,7 +1530,8 @@ count available/running/retryable rows in these queues in `{schema}.river_job`.
 It is never the host's own River schema either: River elects one leader per
 schema, and only the leader enqueues periodic jobs and runs maintenance, from
 its own client's config. A media worker leading the host's schema would stop
-the host's periodic jobs. The worker migrates its schema itself.
+the host's periodic jobs. The worker runs no DDL: `MigratePostgres` creates and
+migrates its schema, and the worker refuses to start until it exists.
 
 ## Production media delivery
 

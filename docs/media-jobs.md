@@ -55,9 +55,8 @@ the version's release; no readiness relay or additional preparation job is neces
 Rendered images are recorded and reported one at a time. `PageGroup` (stock
 workers: `MEDIA_WORKER_PAGE_GROUP`) above 1 records up to that many in one
 manifest edit, or those finished within 5 s of the group's first, which bulk
-imports use to cut manifest edits. Bulk imports should set 50–100: every edit rewrites the whole manifest, and edits of one manifest queue behind each other within a process. An attempt after one that failed, timed out
-or died records one at a time again, so a page that kills the worker cannot keep
-the rest of its group unrecorded.
+imports use to cut manifest edits. Bulk imports should set 50–100: every edit rewrites the whole manifest, and edits of one manifest queue behind each other within a process. A retried attempt keeps
+recording in groups.
 
 A failed ingest or derivative attempt retries through that same durable job.
 Video attempts checkpoint bounded work so successful chunks/renditions are not

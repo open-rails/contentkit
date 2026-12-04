@@ -55,9 +55,12 @@ func TestMediaModernFallbackAndSoundtrack(t *testing.T) {
 		}
 	})
 
+	const titleMarker = "contentkit-source-title-f8-7c91"
+	const commentMarker = "contentkit-source-comment-f8-2e64"
 	source := filepath.Join(t.TempDir(), "source.mp4")
 	command := exec.CommandContext(t.Context(), "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=256x144:rate=12",
-		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "2", "-c:v", "libx264", "-threads", "1", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", source)
+		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "2", "-c:v", "libx264", "-threads", "1", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart",
+		"-metadata", "title="+titleMarker, "-metadata", "comment="+commentMarker, source)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("generate audiovisual source: %v\n%s", err, output)
 	}
@@ -108,6 +111,9 @@ func TestMediaModernFallbackAndSoundtrack(t *testing.T) {
 		must(t, err)
 		if response.StatusCode != 200 || len(body) == 0 {
 			t.Fatalf("delivered rendition %s: HTTP%d, %d bytes", file.Path, response.StatusCode, len(body))
+		}
+		if bytes.Contains(body, []byte(titleMarker)) || bytes.Contains(body, []byte(commentMarker)) {
+			t.Fatalf("delivered rendition %s contains source metadata", file.Path)
 		}
 		local := filepath.Join(t.TempDir(), "rendition.mp4")
 		must(t, os.WriteFile(local, body, 0600))

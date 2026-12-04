@@ -29,7 +29,7 @@ import (
 // Refuse actual object writes after successful work, then regenerate through
 // the public API. Both queue exhaustion and persisted media state are observed.
 func TestMediaVideoFailureRecovery(t *testing.T) {
-	for _, mode := range []string{"video", "subtitle", "poster", "image-before-video", "shutdown"} {
+	for _, mode := range []string{"video", "subtitle", "poster", "image-before-video", "shutdown", "source-read", "unreadable"} {
 		t.Run(mode, func(t *testing.T) {
 			m := newResilientMedia(t, func(c *ck.Config) {
 				k := &c.Media.Config.Kinds[0]
@@ -55,6 +55,9 @@ func TestMediaVideoFailureRecovery(t *testing.T) {
 			}
 			video, err := os.ReadFile(source)
 			must(t, err)
+			if mode == "unreadable" {
+				video = bytes.Repeat([]byte("not a video "), 1000)
+			}
 			const subtitle = "1\n00:00:00,000 --> 00:00:00,900\nHello\n"
 			files := []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}, {Path: "source.mp4", Type: "video/mp4", Body: bytes.NewReader(video)}}
 			if mode == "subtitle" {
@@ -92,6 +95,80 @@ func TestMediaVideoFailureRecovery(t *testing.T) {
 						t.Fatalf("shutdown consumed a failure attempt: %+v", job.Errors)
 					}
 				}
+				return
+			}
+
+			if mode == "source-read" {
+				var refused int
+				m.wire.mu.Lock()
+				m.wire.refuseOutput = func(r *http.Request) bool {
+					if refused == 0 && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, digestBytes(video)) {
+						refused++
+						return true
+					}
+					return false
+				}
+				m.wire.mu.Unlock()
+				startVideoFailureWorker(t, m)
+				queue := m.queue(t)
+				var retried bool
+				waitForWithin(t, 60*time.Second, func() bool {
+					jobs, err := queue.JobList(t.Context(), river.NewJobListParams().Kinds((workqueue.DerivativeArgs{}).Kind()))
+					must(t, err)
+					finished := len(jobs.Jobs) > 0
+					for _, job := range jobs.Jobs {
+						for _, e := range job.Errors {
+							retried = retried || strings.Contains(e.Error, "Server returned 403")
+						}
+						if job.State == rivertype.JobStateRetryable {
+							_, err := queue.JobRetry(t.Context(), job.ID)
+							must(t, err)
+						}
+						if job.State != rivertype.JobStateCompleted {
+							finished = false
+						}
+					}
+					return finished
+				})
+				awaitVideoRecovery(t, client, ref.Media())
+				m.wire.mu.Lock()
+				count := refused
+				m.wire.mu.Unlock()
+				if count != 1 || !retried {
+					t.Fatalf("source read: refusals=%d retried=%t", count, retried)
+				}
+				return
+			}
+			if mode == "unreadable" {
+				startVideoFailureWorker(t, m)
+				waitForWithin(t, 60*time.Second, func() bool {
+					read, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Status: true})
+					must(t, err)
+					if read.Status == nil || read.Status.State != media.StateFailed {
+						return false
+					}
+					if read.Status.FailureCount != 1 || len(read.Status.Failures) != 1 || read.Status.Failures[0].Path != "source.mp4" {
+						t.Fatalf("unreadable video status: %+v", read.Status)
+					}
+					failure := read.Status.Failures[0]
+					if failure.Code != media.CodeInvalid || failure.Message != "The uploaded file is invalid." {
+						t.Fatalf("unreadable video failure: %+v", failure)
+					}
+					jobs, err := m.queue(t).JobList(t.Context(), river.NewJobListParams().Kinds((workqueue.DerivativeArgs{}).Kind()))
+					must(t, err)
+					if len(jobs.Jobs) == 0 {
+						return false
+					}
+					for _, job := range jobs.Jobs {
+						if job.State != rivertype.JobStateCompleted {
+							return false
+						}
+						if job.Attempt != 1 || len(job.Errors) != 0 {
+							t.Fatalf("unreadable video retried: attempt=%d errors=%+v", job.Attempt, job.Errors)
+						}
+					}
+					return true
+				})
 				return
 			}
 

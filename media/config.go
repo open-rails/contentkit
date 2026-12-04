@@ -120,8 +120,7 @@ type Upload struct {
 	MaxPixels int `json:"max_pixels,omitempty"`
 	// Frames names the literal video upload this one may be grabbed from (the
 	// frame op); only such uploads take frames, from it or another item's
-	// video, and they accept image/png. A frame counts toward Max and is
-	// charged at its still's size.
+	// video, and they accept image/png. A frame counts toward Max.
 	Frames string `json:"frames,omitempty"`
 	Named  bool   `json:"named,omitempty"` // the server names it ({name} is "i-{uuid}"): inline images
 	// Video bounds a video upload as probed from its real stream;

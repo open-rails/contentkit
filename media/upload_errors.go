@@ -161,8 +161,7 @@ type ImageError struct {
 
 func (e *ImageError) Error() string { return e.Message }
 
-// UploadError is a refused upload request. UploadLimiter implementations
-// refuse with CodeRate.
+// UploadError is a refused upload request.
 type UploadError struct {
 	Code       string
 	Message    string

@@ -309,8 +309,8 @@ func TestMediaFailureRecovery(t *testing.T) {
 				t.Fatalf("failed worker not reported: %+v", status.Status)
 			}
 			failure := status.Status.Failures[0]
-			if failure.Path != "pages/one.png" || failure.Code != media.CodeImageTooLarge {
-				t.Fatalf("resource refusal lost its source/code: %+v", failure)
+			if failure.Path != "pages/one.png" || failure.Code != media.CodeImageTooLarge || failure.Message != "The image has more pixels or frames than the processor allows." {
+				t.Fatalf("resource refusal lost its source/code/message: %+v", failure)
 			}
 			if strings.Contains(failure.Message, m.schema) || strings.Contains(failure.Message, m.storage.bucket) || strings.Contains(failure.Message, "http://") {
 				t.Fatalf("editor status leaked storage internals: %+v", failure)

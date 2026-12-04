@@ -72,7 +72,7 @@ type Frame struct {
 type Failure struct {
 	Of      string        `json:"of"` // File.Key it was recorded for
 	Message string        `json:"message"`
-	Code    string        `json:"code,omitempty"` // an ImageError's code
+	Code    string        `json:"code,omitempty"` // an ImageError's or UploadError's code
 	Details *ErrorDetails `json:"details,omitempty"`
 }
 
