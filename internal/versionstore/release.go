@@ -19,6 +19,7 @@ import (
 	"github.com/open-rails/contentkit/media/layout"
 	versions "github.com/open-rails/contentkit/media/versions"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -108,7 +109,27 @@ func (w *releaseWorker) Work(ctx context.Context, job *river.Job[releaseArgs]) e
 	case next.IsZero():
 		return nil
 	}
-	return river.JobSnooze(max(time.Second, next.Sub(w.s.o.Now())))
+	wait := max(time.Second, next.Sub(w.s.o.Now()))
+	if job.Args.After != 0 {
+		// A follow-up hands its next deadline to the version's own job, so
+		// one job per version stays pending, unless that job would not run by
+		// then (running, or backing off after a failure).
+		client := river.ClientFromContext[pgx.Tx](ctx)
+		at := time.Now().Add(wait)
+		res, err := client.Insert(ctx, releaseArgs{Version: job.Args.Version}, &river.InsertOpts{Queue: QueueFor(w.s.o.Tenant), MaxAttempts: 25, ScheduledAt: at, UniqueOpts: mediastore.PendingOnce})
+		switch {
+		case err != nil:
+			return err
+		case !res.UniqueSkippedAsDuplicate, res.Job.State == rivertype.JobStateAvailable:
+			return nil
+		case res.Job.State == rivertype.JobStateScheduled:
+			if res.Job.ScheduledAt.After(at) {
+				_, err = client.JobRetry(ctx, res.Job.ID)
+			}
+			return err
+		}
+	}
+	return river.JobSnooze(wait)
 }
 
 // SchedulePublicationTx wakes the release of each target, a version by its

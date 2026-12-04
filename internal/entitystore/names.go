@@ -23,6 +23,9 @@ func validateNames(id entities.EntityID, names []entities.Name) ([]nameRow, erro
 	rows := make([]nameRow, 0, len(names))
 	canonical := map[string]string{}
 	for _, n := range names {
+		if !textValue(n.Name) {
+			return nil, fmt.Errorf("%w: name must be valid UTF-8 without NUL", entities.ErrInvalid)
+		}
 		lang, err := normalizeLanguage(n.Language)
 		if err != nil {
 			return nil, err
@@ -126,6 +129,9 @@ func (s *Store) editNames(ctx context.Context, op nameOp, edits []entities.Entit
 	var rows []nameRow
 	ids := make([]entities.EntityID, 0, len(edits))
 	for _, e := range edits {
+		if len(e.Names) > maxEntityNames {
+			return fmt.Errorf("%w: names: at most %d per entity", entities.ErrInvalid, maxEntityNames)
+		}
 		if err := validateID(e.ID); err != nil {
 			return err
 		}

@@ -8,14 +8,6 @@ import (
 	"github.com/open-rails/contentkit/internal/codes"
 )
 
-var (
-	ErrNotFound = codes.ErrNotFound
-)
-
-var (
-	ErrConflict = codes.ErrConflict
-)
-
 // parseCrockford reads n Crockford characters, at least one a letter.
 func parseCrockford(s string, n int) (string, bool) {
 	b := make([]byte, 0, n)
@@ -67,6 +59,3 @@ func Versioned(path string, code contenturl.VersionCode) string {
 	}
 	return path + sep + contenturl.VersionParam + "=" + string(code)
 }
-
-// ValidSlug reports whether s is a slug Slugify can produce ("" included).
-func ValidSlug(s string) bool { return codes.ValidSlug(s) }

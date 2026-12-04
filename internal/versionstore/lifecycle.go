@@ -99,10 +99,6 @@ func (s *Service) CheckRestorableTx(ctx context.Context, tx pgx.Tx, targets []ve
 	return nil
 }
 
-// ResumeDeletes has nothing to drain: each erased item's garbage collection
-// takes what lands after its erasure.
-func (s *Service) ResumeDeletes(ctx context.Context, limit int) (int, error) { return 0, nil }
-
 // itemRefs are targets' versions' media items, and their versions by kind.
 func (s *Service) itemRefs(ctx context.Context, q querier, targets []versions.Target) ([]contentref.ContentRef, map[string][]string, error) {
 	contents, vers := make([]string, len(targets)), make([]string, len(targets))

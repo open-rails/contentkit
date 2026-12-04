@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -97,7 +99,7 @@ func (s *Store) syncFences(ctx context.Context, targets []versions.Target) {
 		return
 	}
 	if err := s.media.Versions.SyncFences(ctx, targets); err != nil {
-		s.log.ErrorContext(ctx, "catalog: media fence sync failed; the publication job retries it", "err", err)
+		s.log.ErrorContext(ctx, "catalog: media fence sync failed; a released or published version's publication job retries it, a draft's next publish, delete or restore does", "err", err)
 	}
 }
 
@@ -182,6 +184,9 @@ func (s *Store) PrepareCreate(ctx context.Context, actor access.Actor, in []cata
 	preps := make([]preparedCreateContent, len(in))
 	var owners []string
 	for i, c := range in {
+		if len(c.Versions) > maxCreateVersions {
+			return nil, invalid("versions: at most %d per create", maxCreateVersions)
+		}
 		p := preparedCreateContent{ContentInput: c, id: contentref.NewID()}
 		var err error
 		if p.kind, err = s.kind(c.Kind); err != nil {
@@ -347,12 +352,19 @@ func (s *Store) Update(ctx context.Context, actor access.Actor, in []catalog.Upd
 			}
 			in[i].Restrictions = &rs
 		}
+		if u.Creators != nil {
+			cs, err := s.checkCreators(*u.Creators)
+			if err != nil {
+				return err
+			}
+			in[i].Creators = &cs
+		}
 	}
 	var accounts []string
 	for _, u := range in {
 		if u.Creators != nil {
 			for _, c := range *u.Creators {
-				accounts = append(accounts, strings.TrimSpace(c.UserID))
+				accounts = append(accounts, c.UserID)
 			}
 		}
 	}
@@ -412,14 +424,10 @@ func (s *Store) Update(ctx context.Context, actor access.Actor, in []catalog.Upd
 				return fx, err
 			}
 			if u.Creators != nil {
-				cs, err := s.checkCreators(*u.Creators)
-				if err != nil {
-					return fx, err
-				}
 				if _, err := tx.Exec(ctx, `DELETE FROM `+s.t.creators+` WHERE tenant_id = $1 AND content_id = $2`, s.tenant, u.ID); err != nil {
 					return fx, err
 				}
-				if err := s.writeCreators(ctx, tx, u.ID, cs); err != nil {
+				if err := s.writeCreators(ctx, tx, u.ID, *u.Creators); err != nil {
 					return fx, err
 				}
 			}
@@ -699,12 +707,37 @@ func (s *Store) DeleteOwned(ctx context.Context, entities []string) error {
 // RestoreOwned restores the content the active entities among entities (every
 // one with nil) deleted when they were deleted (entities.OwnedContent), as
 // Restore does; content deleted for another reason stays deleted, and
-// content purged since is gone.
+// content purged since is gone. Content the purge has already claimed stays
+// deleted and, once the rest is restored, is reported as entitystore.ErrConflict.
 func (s *Store) RestoreOwned(ctx context.Context, entities []string) error {
-	return s.followOwned(ctx, `SELECT c.id, c.kind, g.id FROM `+s.t.items+` c JOIN `+s.t.entities+` g ON g.tenant_id = c.tenant_id AND g.id = c.deleted_with_entity
+	if s.cfg.Channels == nil {
+		return nil
+	}
+	if err := s.followOwned(ctx, `SELECT c.id, c.kind, g.id FROM `+s.t.items+` c JOIN `+s.t.entities+` g ON g.tenant_id = c.tenant_id AND g.id = c.deleted_with_entity
  WHERE c.tenant_id = $1 AND g.state = 'active' AND g.kind = ANY($2) AND ($3::text[] IS NULL OR g.id = ANY($3)) AND c.state = 'deleted'
+ AND NOT EXISTS (SELECT 1 FROM `+s.t.versions+` v WHERE v.tenant_id = c.tenant_id AND v.content_id = c.id AND v.state <> 'deleted' AND v.purge_claimed_at IS NOT NULL)
  ORDER BY c.id LIMIT `+strconv.Itoa(ownedBatch)+` FOR UPDATE OF c FOR SHARE OF g`, entities, catalog.EventContentRestored,
-		func(ctx context.Context, tx pgx.Tx, ids, _ []string) error { return s.restoreRows(ctx, tx, ids) })
+		func(ctx context.Context, tx pgx.Tx, ids, _ []string) error { return s.restoreRows(ctx, tx, ids) }); err != nil {
+		if errors.Is(err, ErrConflict) {
+			return errors.Join(entitystore.ErrConflict, err)
+		}
+		return err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT c.id FROM `+s.t.items+` c JOIN `+s.t.entities+` g ON g.tenant_id = c.tenant_id AND g.id = c.deleted_with_entity
+ WHERE c.tenant_id = $1 AND g.state = 'active' AND g.kind = ANY($2) AND ($3::text[] IS NULL OR g.id = ANY($3)) AND c.state = 'deleted'
+ AND EXISTS (SELECT 1 FROM `+s.t.versions+` v WHERE v.tenant_id = c.tenant_id AND v.content_id = c.id AND v.state <> 'deleted' AND v.purge_claimed_at IS NOT NULL)
+ ORDER BY c.id`, s.tenant, []string{"channel"}, entities)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	if len(ids) > 0 {
+		return fmt.Errorf("%w: content %s is being permanently erased", entitystore.ErrConflict, strings.Join(ids, ", "))
+	}
+	return nil
 }
 
 // followOwned writes, a batch at a time, the content items query selects
@@ -921,6 +954,9 @@ func (s *Store) versionRow(k kinds.Kind, kind string, v catalog.VersionInput, cu
 		}
 	}
 	if v.Label != nil {
+		if !textValue(*v.Label) {
+			return r, invalid("label must be valid UTF-8 without NUL")
+		}
 		if r.label = strings.TrimSpace(*v.Label); len([]rune(r.label)) > maxLabel {
 			return r, invalid("label too long")
 		}
@@ -965,6 +1001,9 @@ func (s *Store) versionRow(k kinds.Kind, kind string, v catalog.VersionInput, cu
 		r.attributes, _ = json.Marshal(a)
 	}
 	if v.Ordinal != nil {
+		if *v.Ordinal < math.MinInt32 || *v.Ordinal > math.MaxInt32 {
+			return r, invalid("ordinal must be between %d and %d", math.MinInt32, math.MaxInt32)
+		}
 		r.ordinal = v.Ordinal
 	}
 	switch {

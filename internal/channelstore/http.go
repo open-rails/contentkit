@@ -7,10 +7,12 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/open-rails/authkit/auth"
 	"github.com/open-rails/contentkit/access"
 	channels "github.com/open-rails/contentkit/channels"
+	"github.com/open-rails/contentkit/contentref"
 	"github.com/open-rails/contentkit/entities"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	entitystore "github.com/open-rails/contentkit/internal/entitystore"
@@ -24,7 +26,19 @@ func (s *Store) Handler(a auth.Authenticator) (http.Handler, error) {
 	}
 	mux := http.NewServeMux()
 	g := &gate.Gate{Auth: a, Log: slog.Default()}
-	httpapi.Mount(mux, g.Guard, handler{s, a}, routes)
+	httpapi.Mount(mux, func(spec httpapi.Spec, next http.Handler) http.Handler {
+		if strings.HasPrefix(spec.Path, "/channels/{id}") || strings.HasPrefix(spec.Path, "/manage/channels/{id}") {
+			handler := next
+			next = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if contentref.ValidateID(r.PathValue("id")) != nil {
+					reply(w, 0, nil, entitystore.ErrNotFound)
+					return
+				}
+				handler.ServeHTTP(w, r)
+			})
+		}
+		return g.Guard(spec, next)
+	}, handler{s, a}, routes)
 	return mux, nil
 }
 
@@ -45,11 +59,11 @@ var routes = []httpapi.Route[handler]{
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/channels/{id}", Resource: "channels", Auth: httpapi.Public, Doc: "Reads a channel, its metadata and the viewer's membership standing.", Query: []httpapi.Param{httpapi.Text("language", "display language")}, Responses: []httpapi.Reply{httpapi.OK(channels.Channel{})}, Errors: []string{httpapi.CodeNotFound}}, Serve: httpapi.H(handler.get)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/manage/channels/{id}", Resource: "channels", Auth: httpapi.Staff, Perm: string(access.ChannelsWrite), Doc: "Reads channel administration identity, including a deleted channel during retention.", Query: []httpapi.Param{httpapi.Text("language", "display language")}, Responses: []httpapi.Reply{httpapi.OK(channels.Channel{})}, Errors: []string{httpapi.CodeNotFound}}, Serve: httpapi.H(handler.manage)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/me/channels", Resource: "channels", Auth: httpapi.User, Doc: "Lists the caller's channels and their current authoring permissions.", Query: listQuery, Responses: []httpapi.Reply{httpapi.OK(channels.MyPage{})}}, Serve: httpapi.H(handler.mine)},
-	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/channels", Resource: "channels", Auth: httpapi.Editor, Perm: string(access.ChannelsWrite), Doc: "Creates a channel under the configured staff or user creation policy.", Request: channels.Input{}, Responses: []httpapi.Reply{httpapi.Created(channels.Channel{})}, Errors: []string{httpapi.CodeConflict, httpapi.CodeLimitReached}}, Serve: httpapi.H(handler.create)},
-	{Spec: httpapi.Spec{Method: httpapi.PATCH, Path: "/channels/{id}", Resource: "channels", Auth: httpapi.Editor, Perm: string(access.ChannelsWrite), Doc: "Edits channel identity as staff or a current channel manager.", Request: channels.Update{}, Responses: []httpapi.Reply{httpapi.OK(channels.Channel{})}, Errors: []string{httpapi.CodeNotFound, httpapi.CodeConflict}}, Serve: httpapi.H(handler.update)},
+	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/channels", Resource: "channels", Auth: httpapi.Editor, Perm: string(access.ChannelsWrite), Doc: "Creates a channel under the configured staff or user creation policy. At most 100 names.", Request: channels.Input{}, Responses: []httpapi.Reply{httpapi.Created(channels.Channel{})}, Errors: []string{httpapi.CodeConflict, httpapi.CodeLimitReached}}, Serve: httpapi.H(handler.create)},
+	{Spec: httpapi.Spec{Method: httpapi.PATCH, Path: "/channels/{id}", Resource: "channels", Auth: httpapi.Editor, Perm: string(access.ChannelsWrite), Doc: "Edits channel identity as staff or a current channel manager. At most 100 names.", Request: channels.Update{}, Responses: []httpapi.Reply{httpapi.OK(channels.Channel{})}, Errors: []string{httpapi.CodeNotFound, httpapi.CodeConflict}}, Serve: httpapi.H(handler.update)},
 	{Spec: httpapi.Spec{Method: httpapi.DELETE, Path: "/channels/{id}", Resource: "channels", Auth: httpapi.Editor, Perm: string(access.ChannelsWrite), Doc: "Soft-deletes the channel and synchronously closes its media to everyone and retires its authoring group and original content; restoring reopens them, and purge erases its media after the deletion retention.", Responses: []httpapi.Reply{httpapi.NoContent}, Errors: []string{httpapi.CodeNotFound}}, Serve: httpapi.H(handler.remove)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/channels/{id}/entities", Resource: "channels", Auth: httpapi.Public, Doc: "Lists descriptive channel metadata; these associations confer no access or authoring authority.", Query: []httpapi.Param{httpapi.Text("language", "display language")}, Responses: []httpapi.Reply{httpapi.OK([]entities.EntityCard{})}, Errors: []string{httpapi.CodeNotFound}}, Serve: httpapi.H(handler.metadata)},
-	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/channels/{id}/entities", Resource: "channels", Auth: httpapi.Editor, Perm: string(access.ChannelsWrite), Doc: "Replaces channel metadata with the given entity IDs, as a channel manager.", Request: []string{}, Responses: []httpapi.Reply{httpapi.NoContent}, Errors: []string{httpapi.CodeNotFound, httpapi.CodeConflict}}, Serve: httpapi.H(handler.setMetadata)},
+	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/channels/{id}/entities", Resource: "channels", Auth: httpapi.Editor, Perm: string(access.ChannelsWrite), Doc: "Replaces channel metadata with the given entity IDs, as a channel manager. At most 100 entities per channel.", Request: []string{}, Responses: []httpapi.Reply{httpapi.NoContent}, Errors: []string{httpapi.CodeNotFound, httpapi.CodeConflict}}, Serve: httpapi.H(handler.setMetadata)},
 }
 
 func opts(r *http.Request) ListOptions {

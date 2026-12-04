@@ -424,6 +424,9 @@ func (s *Store) eraseVersionBatch(ctx context.Context, cutoff time.Time, after s
 	if _, err := tx.Exec(ctx, `DELETE FROM `+s.t.versions+` WHERE tenant_id = $1 AND id = ANY($2)`, s.tenant, vids); err != nil {
 		return 0, "", err
 	}
+	if _, err := tx.Exec(ctx, `DELETE FROM `+s.qs+`.content_release_receipts WHERE tenant_id = $1 AND version_id = ANY($2)`, s.tenant, vids); err != nil {
+		return 0, "", err
+	}
 	if err := s.purgeTx(ctx, tx, events); err != nil {
 		return 0, "", err
 	}

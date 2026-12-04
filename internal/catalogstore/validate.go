@@ -39,9 +39,19 @@ const (
 	maxLabel = 128
 )
 
+const (
+	maxCreators       = 50   // creators per content item
+	maxCreateVersions = 100  // versions in one create request
+	maxSegments       = 1000 // segments (chapters) per version
+	maxSortKey        = 512  // runes, the same cap entities use for their sort_key
+)
+
 func invalid(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
 }
+
+// textValue is text the database stores: valid UTF-8 without NUL.
+func textValue(s string) bool { return utf8.ValidString(s) && !strings.ContainsRune(s, 0) }
 
 func (s *Store) kind(name string) (kinds.Kind, error) {
 	k, ok := s.cfg.Kinds[name]
@@ -61,6 +71,18 @@ func (s *Store) checkLanguage(l string) error {
 // cleanText validates t and sanitizes its body; the slug defaults to the
 // title's.
 func (s *Store) cleanText(ctx context.Context, language string, t catalog.VersionText) (catalog.VersionText, error) {
+	for _, field := range []struct{ name, value string }{
+		{"title", t.Title}, {"description", t.Description}, {"body", t.Body}, {"sort_key", t.SortKey},
+	} {
+		if !textValue(field.value) {
+			return t, invalid("text %s: %s must be valid UTF-8 without NUL", language, field.name)
+		}
+	}
+	for _, alias := range t.Aliases {
+		if !textValue(alias) {
+			return t, invalid("text %s: aliases must be valid UTF-8 without NUL", language)
+		}
+	}
 	if err := s.checkLanguage(language); err != nil {
 		return t, err
 	}
@@ -68,6 +90,9 @@ func (s *Store) cleanText(ctx context.Context, language string, t catalog.Versio
 	if utf8.RuneCountInString(t.Title) > maxTitle || utf8.RuneCountInString(t.Description) > maxDescription ||
 		utf8.RuneCountInString(t.Body) > maxBody || len(t.Aliases) > maxAliases {
 		return t, invalid("text %s exceeds its limits", language)
+	}
+	if utf8.RuneCountInString(t.SortKey) > maxSortKey {
+		return t, invalid("text %s: sort_key exceeds %d characters", language, maxSortKey)
 	}
 	body, err := s.body.SanitizeHTML(ctx, t.Body)
 	if err != nil {
@@ -305,11 +330,17 @@ func checkAttributes(declared map[string]kinds.Attribute, attrs map[string]any) 
 }
 
 func (s *Store) checkCreators(cs []catalog.Creator) ([]catalog.Creator, error) {
+	if len(cs) > maxCreators {
+		return nil, invalid("creators: at most %d per item", maxCreators)
+	}
 	out := make([]catalog.Creator, 0, len(cs))
 	for i, c := range cs {
 		c.UserID = strings.TrimSpace(c.UserID)
 		if c.Role = strings.TrimSpace(c.Role); c.Role == "" {
 			c.Role = "author"
+		}
+		if !textValue(c.UserID) || !textValue(c.Role) {
+			return nil, invalid("creators: user_id and role must be valid UTF-8 without NUL")
 		}
 		if c.UserID == "" || len(c.UserID) > 255 || len(c.Role) > 64 {
 			return nil, invalid("a creator needs a user_id and a role of at most 64 bytes")
@@ -354,6 +385,9 @@ func checkSegments(ss []catalog.Segment) ([]catalog.Segment, error) {
 		}
 		if !anchored && i > 0 && sg.Start < out[i-1].End {
 			return nil, invalid("segment %d overlaps the one before", i)
+		}
+		if !textValue(sg.Title) {
+			return nil, invalid("segment %d: title must be valid UTF-8 without NUL", i)
 		}
 		if utf8.RuneCountInString(sg.Title) > maxTitle {
 			return nil, invalid("segment %d: title too long", i)

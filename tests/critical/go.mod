@@ -12,12 +12,12 @@ require (
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/jonboulle/clockwork v0.5.0
 	github.com/open-rails/authkit v1.65.0
-	github.com/open-rails/contentkit v0.147.0
+	github.com/open-rails/contentkit v0.149.0
 	github.com/open-rails/contentkit/adapters/authkit v0.14.0
 	github.com/open-rails/contentkit/adapters/openrails v0.11.0
 	github.com/open-rails/contentkit/server v0.11.0
-	github.com/open-rails/helpers v1.25.0
-	github.com/open-rails/openrails v0.287.1-0.20261203101251-dbad7fa09c21
+	github.com/open-rails/helpers v1.26.0
+	github.com/open-rails/openrails v0.288.0
 	github.com/open-rails/user-intelligence v0.4.1-0.20261203094409-d5ea63e57e2f
 	github.com/redis/go-redis/v9 v9.23.0
 	github.com/riverqueue/river v0.49.0

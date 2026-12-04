@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -36,6 +37,9 @@ type realBilling struct {
 	clock    *clockwork.FakeClock
 	stripe   *stripemock.Mock
 	server   *httptest.Server
+	// catalog is the merchant's catalog file, applied whole.
+	catalogMu sync.Mutex
+	catalog   map[string]orcatalog.ApplyProduct
 }
 
 func attachBilling(t *testing.T, w *world, a *application, configure ...func(*openrails.Deps)) *realBilling {
@@ -94,22 +98,25 @@ func attachBilling(t *testing.T, w *world, a *application, configure ...func(*op
 	return b
 }
 
-// product declares a product granting keys, as an operator's catalog
-// document does, and reads it back.
+// product declares a product granting keys in the merchant's catalog file
+// and reads it back.
 func (b *realBilling) product(t *testing.T, key, name string, keys ...string) billing.Product {
 	t.Helper()
-	return b.declare(t, key, orcatalog.ApplyProduct{DisplayName: orcatalog.Value(name), Entitlements: orcatalog.Value(keys)})
+	return b.declare(t, key, func(p *orcatalog.ApplyProduct) {
+		p.DisplayName, p.Entitlements = orcatalog.Value(name), orcatalog.Value(keys)
+	})
 }
 
-// price declares USD terms at a product's price key, over the key's current
-// price when it has one, and reads the price back.
+// price declares USD terms at a declared product's price key, and reads the
+// price back; new terms at a key write its next version.
 func (b *realBilling) price(t *testing.T, product, key string, terms orcatalog.ApplyFixedPrice) billing.Price {
 	t.Helper()
-	declared := orcatalog.ApplyPrice{Kind: orcatalog.PriceFixed, Currency: orcatalog.Value(orcatalog.Currency("USD")), ApplyFixedPrice: &terms}
-	if current, ok := priceAt(b.read(t, billing.ProductListParams{Keys: []string{product}}), key); ok {
-		declared.ExpectedRevision = &current.Revision
-	}
-	price, ok := priceAt(b.declare(t, product, orcatalog.ApplyProduct{Prices: map[string]orcatalog.ApplyPrice{key: declared}}), key)
+	price, ok := priceAt(b.declare(t, product, func(p *orcatalog.ApplyProduct) {
+		if p.Prices == nil {
+			p.Prices = map[string]orcatalog.ApplyPrice{}
+		}
+		p.Prices[key] = orcatalog.ApplyPrice{Kind: orcatalog.PriceFixed, Currency: orcatalog.Value(orcatalog.Currency("USD")), ApplyFixedPrice: &terms}
+	}), key)
 	if !ok {
 		t.Fatalf("product %s has no current price %s", product, key)
 	}
@@ -125,19 +132,21 @@ func priceAt(p billing.Product, key string) (billing.Price, bool) {
 	return billing.Price{}, false
 }
 
-// declare applies a one-product document whole and reads the product back.
-func (b *realBilling) declare(t *testing.T, key string, p orcatalog.ApplyProduct) billing.Product {
+// declare edits one product of the merchant's catalog file, applies the file
+// whole as an operator does (a product it leaves out is archived), and reads
+// the product back.
+func (b *realBilling) declare(t *testing.T, key string, edit func(*orcatalog.ApplyProduct)) billing.Product {
 	t.Helper()
-	receipt, err := b.merchant.Catalog().Apply(t.Context(), &orcatalog.Application{SchemaVersion: orcatalog.ApplicationSchemaVersion, Products: map[string]orcatalog.ApplyProduct{key: p}})
+	b.catalogMu.Lock()
+	defer b.catalogMu.Unlock()
+	if b.catalog == nil {
+		b.catalog = map[string]orcatalog.ApplyProduct{}
+	}
+	p := b.catalog[key]
+	edit(&p)
+	b.catalog[key] = p
+	_, err := b.merchant.Catalog().Apply(t.Context(), &orcatalog.Application{SchemaVersion: orcatalog.ApplicationSchemaVersion, Products: b.catalog})
 	must(t, err)
-	for _, warning := range receipt.Warnings {
-		if warning.Refused {
-			t.Fatalf("catalog document refused a price:\n%s", receipt)
-		}
-	}
-	if len(receipt.Conflicts) != 0 {
-		t.Fatalf("catalog document conflicted:\n%s", receipt)
-	}
 	return b.read(t, billing.ProductListParams{Keys: []string{key}})
 }
 

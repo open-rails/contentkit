@@ -82,11 +82,11 @@ var routes = []httpapi.Route[*Store]{
 		Responses: []httpapi.Reply{httpapi.OK(catalog.ManageCount{})}, Errors: []string{httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handleManageCount)},
 	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/contents", Resource: "contents", Auth: httpapi.Public,
-		Doc:     "Creates a content item as a draft, with one version serving its text's languages when it names none. Staff with root:content:write may create anywhere. Signed-in people with root:content:create may create their own unowned posts; channel posts require that channel's owner or {kind}:content:create/write grant. Creator credits are attribution, not editorship.",
+		Doc:     "Creates a content item as a draft, with one version serving its text's languages when it names none. Staff with root:content:write may create anywhere. Signed-in people with root:content:create may create their own unowned posts; channel posts require that channel's owner or {kind}:content:create/write grant. Creator credits are attribution, not editorship. At most 100 versions and 50 creators; a version takes at most 1,000 segments, a sort_key at most 512 characters, and a string attribute at most 10,000 characters.",
 		Request: catalog.ContentInput{}, Responses: []httpapi.Reply{httpapi.Created(catalog.Content{})}, Errors: []string{httpapi.CodeForbidden}},
 		Serve: httpapi.H((*Store).handleCreate)},
 	{Spec: httpapi.Spec{Method: httpapi.PATCH, Path: "/contents/{id}", Resource: "contents", Auth: httpapi.Public,
-		Doc:     "Edits a content item's access, restrictions, attributes or creators." + editorsDoc,
+		Doc:     "Edits a content item's access, restrictions, attributes or creators. At most 50 creators; a string attribute takes at most 10,000 characters." + editorsDoc,
 		Request: catalog.ContentPatch{}, Responses: []httpapi.Reply{httpapi.OK(catalog.Content{})},
 		Errors: []string{httpapi.CodeConflict, httpapi.CodeForbidden, httpapi.CodeNotFound, "not_configured"}},
 		Serve: httpapi.H((*Store).handleUpdate)},
@@ -104,7 +104,7 @@ var routes = []httpapi.Route[*Store]{
 		Responses: []httpapi.Reply{httpapi.OK(catalog.Content{})}, Errors: []string{httpapi.CodeConflict, httpapi.CodeForbidden, httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handleUnpublish)},
 	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/contents/{id}/creators", Resource: "contents", Auth: httpapi.Public,
-		Doc:     "Replaces a content item's creators." + editorsDoc,
+		Doc:     "Replaces a content item's creators: at most 50." + editorsDoc,
 		Request: catalog.CreatorsInput{}, Responses: []httpapi.Reply{httpapi.OK(catalog.Content{})}, Errors: []string{httpapi.CodeForbidden, httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handlePutCreators)},
 	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/versions/{id}/images", Resource: "contents", Auth: httpapi.Public,
@@ -112,7 +112,7 @@ var routes = []httpapi.Route[*Store]{
 		Request: catalog.BodyImageInput{}, Responses: []httpapi.Reply{httpapi.OK(catalog.InlineImage{})}, Errors: []string{httpapi.CodeForbidden, httpapi.CodeNotFound, "not_configured"}},
 		Serve: httpapi.H((*Store).handleImage)},
 	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/contents/{id}/versions", Resource: "contents", Auth: httpapi.Public,
-		Doc:     "Adds a version after the others, a draft unless state says otherwise." + editorsDoc,
+		Doc:     "Adds a version after the others, a draft unless state says otherwise. A version takes at most 1,000 segments, a sort_key at most 512 characters and a string attribute at most 10,000 characters." + editorsDoc,
 		Request: catalog.VersionInput{}, Responses: []httpapi.Reply{httpapi.Created(catalog.Version{})}, Errors: []string{httpapi.CodeForbidden, httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handleCreateVersion)},
 	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/contents/{id}/versions/order", Resource: "contents", Auth: httpapi.Public,
@@ -120,7 +120,7 @@ var routes = []httpapi.Route[*Store]{
 		Request: catalog.OrderInput{}, Responses: []httpapi.Reply{httpapi.OK(catalog.Content{})}, Errors: []string{httpapi.CodeForbidden, httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handleOrderVersions)},
 	{Spec: httpapi.Spec{Method: httpapi.PATCH, Path: "/versions/{id}", Resource: "contents", Auth: httpapi.Public,
-		Doc:     "Edits a version: languages, traits, label, state and schedule, access, attributes, text, segments and cover; a hidden version takes its cover, own access policy or state=published to restore it. Publication is durably accepted and remains pending while its media is processing. With revision, an edit of a version changed since is 409 conflict." + editorsDoc,
+		Doc:     "Edits a version: languages, traits, label, state and schedule, access, attributes, text, segments and cover; a hidden version takes its cover, own access policy or state=published to restore it. Publication is durably accepted and remains pending while its media is processing. With revision, an edit of a version changed since is 409 conflict. A version takes at most 1,000 segments, a sort_key at most 512 characters and a string attribute at most 10,000 characters." + editorsDoc,
 		Request: catalog.VersionInput{}, Responses: []httpapi.Reply{httpapi.OK(catalog.Version{})}, Errors: []string{httpapi.CodeConflict, httpapi.CodeForbidden, httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handleUpdateVersion)},
 	{Spec: httpapi.Spec{Method: httpapi.DELETE, Path: "/versions/{id}", Resource: "contents", Auth: httpapi.Public,
@@ -128,7 +128,7 @@ var routes = []httpapi.Route[*Store]{
 		Responses: []httpapi.Reply{httpapi.NoContent}, Errors: []string{httpapi.CodeConflict, httpapi.CodeForbidden, httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handleDeleteVersion)},
 	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/versions/{id}/segments", Resource: "contents", Auth: httpapi.Public,
-		Doc:     "Replaces a version's chapters: ordered start markers naming virtual manifest files, with optional publication schedules. A chapter becomes released only after its durable publication completes." + editorsDoc,
+		Doc:     "Replaces a version's chapters: ordered start markers naming virtual manifest files, with optional publication schedules. A chapter becomes released only after its durable publication completes. At most 1,000 chapters." + editorsDoc,
 		Request: catalog.SegmentsInput{}, Responses: []httpapi.Reply{httpapi.OK(catalog.Version{})}, Errors: []string{httpapi.CodeForbidden, httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handlePutSegments)},
 }
@@ -139,7 +139,19 @@ var routes = []httpapi.Route[*Store]{
 // prefix stripped.
 func (s *Store) Handler() http.Handler {
 	mux := http.NewServeMux()
-	httpapi.Mount(mux, s.guard.Guard, s, routes)
+	httpapi.Mount(mux, func(spec httpapi.Spec, next http.Handler) http.Handler {
+		if strings.HasPrefix(spec.Path, "/contents/{id}") || strings.HasPrefix(spec.Path, "/versions/{id}") {
+			handler := next
+			next = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if contentref.ValidateID(r.PathValue("id")) != nil {
+					writeErr(w, ErrNotFound)
+					return
+				}
+				handler.ServeHTTP(w, r)
+			})
+		}
+		return s.guard.Guard(spec, next)
+	}, s, routes)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		start := time.Now()
@@ -694,6 +706,12 @@ func (s *Store) Manage(ctx context.Context, actor access.Actor, q catalog.Manage
 
 // manageSelection keeps listing and counting on the same authorization and filters.
 func (s *Store) manageSelection(ctx context.Context, actor access.Actor, q catalog.ManageQuery) (string, []any, error) {
+	if !textValue(q.Text) {
+		return "", nil, invalid("q must be valid UTF-8 without NUL")
+	}
+	if !textValue(q.Channel) {
+		return "", nil, invalid("channel_id must be valid UTF-8 without NUL")
+	}
 	rights, err := s.staffRights(ctx, actor)
 	if err != nil {
 		return "", nil, err

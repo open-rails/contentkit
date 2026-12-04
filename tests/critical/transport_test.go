@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/netip"
@@ -13,12 +15,17 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/open-rails/authkit"
 	"github.com/open-rails/authkit/authtest"
 	"github.com/open-rails/authkit/iam"
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/catalog"
+	"github.com/open-rails/contentkit/channels"
 	"github.com/open-rails/contentkit/content"
+	"github.com/open-rails/contentkit/contentref"
+	"github.com/open-rails/contentkit/entities"
+	"github.com/open-rails/contentkit/kinds"
 	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/server"
 	"github.com/open-rails/openrails/billing"
@@ -353,3 +360,350 @@ func TestStartupRefusesUnsafeTransport(t *testing.T) {
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestCatalogInputLimits(t *testing.T) {
+	w := newWorld(t, func(cfg *ck.Config) {
+		cfg.Content.EntityKinds["tag"] = kinds.EntityKind{Route: "tags", Creatable: true}
+		cfg.Content.EntityKinds["series"] = kinds.EntityKind{Route: "series", Ordered: true}
+		cfg.Content.Channels.Entities = []string{"tag"}
+		k := cfg.Content.Kinds["gallery"]
+		k.Attributes = map[string]kinds.Attribute{"note": {Type: "string"}}
+		k.Entities = []string{"tag", "series"}
+		cfg.Content.Kinds["gallery"] = k
+	})
+	a := w.apps[0]
+	admin := a.engine.Client()
+	creators := func(n int) *[]catalog.Creator {
+		out := make([]catalog.Creator, n)
+		for i := range out {
+			out[i] = catalog.Creator{UserID: uuid.NewString(), Role: "author"}
+		}
+		return &out
+	}
+	versions := func(n int) []catalog.VersionInput {
+		out := make([]catalog.VersionInput, n)
+		for i := range out {
+			out[i] = catalog.VersionInput{Languages: []string{"en"}}
+		}
+		return out
+	}
+	items := func() int {
+		var n int
+		must(t, w.pool.QueryRow(t.Context(), "SELECT count(*) FROM "+pgx.Identifier{w.schema, "content_items"}.Sanitize()).Scan(&n))
+		return n
+	}
+	refused := func(t *testing.T, field string, write func(context.Context) error) {
+		t.Helper()
+		tx, err := w.pool.Begin(t.Context())
+		must(t, err)
+		defer tx.Rollback(context.Background())
+		tables := []string{"content_items", "content_versions", "content_creators", "content_version_text", "content_segments",
+			"content_entities", "content_entity_names", "content_entity_text", "content_memberships", "content_channel_entities"}
+		for i, table := range tables {
+			tables[i] = pgx.Identifier{w.schema, table}.Sanitize()
+		}
+		_, err = tx.Exec(t.Context(), "LOCK TABLE "+strings.Join(tables, ", ")+" IN ACCESS EXCLUSIVE MODE")
+		must(t, err)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		err = write(ctx)
+		requireError(t, err, http.StatusBadRequest, "invalid_request")
+		var got *ck.Error
+		if !errors.As(err, &got) || !strings.Contains(got.Message, field) {
+			t.Fatalf("got error %v; want message containing %q", err, field)
+		}
+	}
+	t.Run("creators_at_most_50", func(t *testing.T) {
+		ctx := t.Context()
+		item, err := admin.PostContents(ctx, catalog.ContentInput{Kind: "gallery", Creators: creators(50), Versions: versions(1)})
+		must(t, err)
+		if len(item.Creators) != 50 {
+			t.Fatalf("got %d creators; want 50", len(item.Creators))
+		}
+		before := items()
+		refused(t, "creators", func(ctx context.Context) error {
+			_, err := admin.PostContents(ctx, catalog.ContentInput{Kind: "gallery", Creators: creators(51), Versions: versions(1)})
+			return err
+		})
+		if got := items(); got != before {
+			t.Fatalf("refused create changed item count: %d -> %d", before, got)
+		}
+		refused(t, "creators", func(ctx context.Context) error {
+			_, err := admin.PutContentCreators(ctx, item.ID, catalog.CreatorsInput{Creators: *creators(51)})
+			return err
+		})
+		refused(t, "creators", func(ctx context.Context) error {
+			_, err := admin.PatchContent(ctx, item.ID, catalog.ContentPatch{Creators: creators(51)})
+			return err
+		})
+		item, err = admin.GetContent(ctx, item.ID, ck.GetContentQuery{})
+		must(t, err)
+		if len(item.Creators) != 50 {
+			t.Fatalf("refused edits left %d creators; want 50", len(item.Creators))
+		}
+	})
+	t.Run("versions_at_most_100_per_create", func(t *testing.T) {
+		before := items()
+		refused(t, "versions", func(ctx context.Context) error {
+			_, err := admin.PostContents(ctx, catalog.ContentInput{Kind: "gallery", Versions: versions(101)})
+			return err
+		})
+		if got := items(); got != before {
+			t.Fatalf("refused create changed item count: %d -> %d", before, got)
+		}
+		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "gallery", Versions: versions(100)})
+		must(t, err)
+		if len(item.Versions) != 100 {
+			t.Fatalf("got %d versions; want 100", len(item.Versions))
+		}
+	})
+	t.Run("sort_key_at_most_512", func(t *testing.T) {
+		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "gallery", Versions: versions(1)})
+		must(t, err)
+		refused(t, "sort_key", func(ctx context.Context) error {
+			_, err := admin.PatchVersion(ctx, item.Versions[0].ID, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Sorted", SortKey: strings.Repeat("s", 513)}}})
+			return err
+		})
+		_, err = admin.PatchVersion(t.Context(), item.Versions[0].ID, catalog.VersionInput{Text: map[string]catalog.VersionText{"en": {Title: "Sorted", SortKey: strings.Repeat("s", 512)}}})
+		must(t, err)
+	})
+	t.Run("string_attribute_at_most_10000", func(t *testing.T) {
+		before := items()
+		refused(t, "note", func(ctx context.Context) error {
+			_, err := admin.PostContents(ctx, catalog.ContentInput{Kind: "gallery", Attributes: map[string]any{"note": strings.Repeat("n", 10001)}})
+			return err
+		})
+		if got := items(); got != before {
+			t.Fatalf("refused create changed item count: %d -> %d", before, got)
+		}
+		_, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "gallery", Attributes: map[string]any{"note": strings.Repeat("n", 10000)}})
+		must(t, err)
+	})
+	t.Run("segments_at_most_1000", func(t *testing.T) {
+		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "gallery", Versions: versions(1)})
+		must(t, err)
+		segments := make([]catalog.SegmentInput, 1001)
+		for i := range segments {
+			segments[i] = catalog.SegmentInput{StartPage: fmt.Sprintf("p%d.png", i)}
+		}
+		refused(t, "segments", func(ctx context.Context) error {
+			_, err := admin.PutVersionSegments(ctx, item.Versions[0].ID, catalog.SegmentsInput{Segments: segments})
+			return err
+		})
+	})
+	names := func(n int) []entities.Name {
+		out := []entities.Name{{Language: "en", Kind: entities.NameCanonical, Name: "Limited"}}
+		for i := 1; i < n; i++ {
+			out = append(out, entities.Name{Language: "en", Kind: entities.NameAlias, Name: fmt.Sprintf("Alias %d", i)})
+		}
+		return out
+	}
+	tags := func(prefix string, n int) []entities.EntityInput {
+		out := make([]entities.EntityInput, n)
+		for i := range out {
+			out[i] = entities.EntityInput{Kind: "tag", Slug: fmt.Sprintf("%s-%d", prefix, i), Names: []entities.Name{{Language: "en", Kind: entities.NameCanonical, Name: fmt.Sprintf("%s %d", prefix, i)}}}
+		}
+		return out
+	}
+	memberships := func(n int) []entities.Membership {
+		out := make([]entities.Membership, n)
+		for i := range out {
+			out[i] = entities.Membership{EntityID: entities.EntityID(contentref.NewID())}
+		}
+		return out
+	}
+	t.Run("names_at_most_100_per_entity", func(t *testing.T) {
+		refused(t, "names", func(ctx context.Context) error {
+			_, err := admin.PostEntities(ctx, []entities.EntityInput{{Kind: "tag", Slug: "too-many-names", Names: names(101)}})
+			return err
+		})
+		made, err := admin.PostEntities(t.Context(), []entities.EntityInput{{Kind: "tag", Slug: "most-names", Names: names(100)}})
+		must(t, err)
+		id := string(made[0].ID)
+		refused(t, "names", func(ctx context.Context) error {
+			_, err := admin.PutEntityNames(ctx, id, names(101))
+			return err
+		})
+		refused(t, "names", func(ctx context.Context) error {
+			_, err := admin.PostEntityNames(ctx, id, names(101))
+			return err
+		})
+		refused(t, "names", func(ctx context.Context) error {
+			_, err := admin.PatchEntity(ctx, id, entities.EntityUpdate{Names: names(101)})
+			return err
+		})
+	})
+	t.Run("entities_at_most_100_per_create", func(t *testing.T) {
+		refused(t, "entities", func(ctx context.Context) error {
+			_, err := admin.PostEntities(ctx, tags("over", 101))
+			return err
+		})
+		made, err := admin.PostEntities(t.Context(), tags("full", 100))
+		must(t, err)
+		if len(made) != 100 {
+			t.Fatalf("got %d entities; want 100", len(made))
+		}
+	})
+	t.Run("created_names_at_most_50_per_request", func(t *testing.T) {
+		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "gallery", Versions: versions(1)})
+		must(t, err)
+		create := func(n int) []entities.NewEntity {
+			out := make([]entities.NewEntity, n)
+			for i := range out {
+				out[i] = entities.NewEntity{Kind: "tag", Name: fmt.Sprintf("Linked %d", i)}
+			}
+			return out
+		}
+		refused(t, "create", func(ctx context.Context) error {
+			_, err := admin.PutContentEntities(ctx, item.ID, entities.ContentEntities{Memberships: []entities.Membership{}, Create: create(51)}, ck.PutContentEntitiesQuery{})
+			return err
+		})
+		linked, err := admin.PutContentEntities(t.Context(), item.ID, entities.ContentEntities{Memberships: []entities.Membership{}, Create: create(50)}, ck.PutContentEntitiesQuery{})
+		must(t, err)
+		if len(linked.Memberships) != 50 {
+			t.Fatalf("got %d memberships; want 50", len(linked.Memberships))
+		}
+	})
+	t.Run("memberships_at_most_1000_per_request", func(t *testing.T) {
+		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "gallery", Versions: versions(1)})
+		must(t, err)
+		made, err := admin.PostEntities(t.Context(), []entities.EntityInput{{Kind: "series", Slug: "limited", Names: names(1)}})
+		must(t, err)
+		series := string(made[0].ID)
+		refused(t, "memberships", func(ctx context.Context) error {
+			_, err := admin.PutContentEntities(ctx, item.ID, entities.ContentEntities{Memberships: memberships(1001)}, ck.PutContentEntitiesQuery{})
+			return err
+		})
+		members := make([]entities.Membership, 1001)
+		refs := make([]entities.MemberRef, 1001)
+		for i := range members {
+			members[i] = entities.Membership{ContentID: contentref.NewID()}
+			refs[i] = entities.MemberRef{ContentID: members[i].ContentID}
+		}
+		refused(t, "memberships", func(ctx context.Context) error {
+			_, err := admin.PostEntityMembers(ctx, series, members)
+			return err
+		})
+		refused(t, "memberships", func(ctx context.Context) error {
+			_, err := admin.DeleteEntityMembers(ctx, series, members)
+			return err
+		})
+		refused(t, "members", func(ctx context.Context) error {
+			_, err := admin.PutEntityMembersOrder(ctx, series, entities.Order{Members: refs})
+			return err
+		})
+	})
+	t.Run("channel_entities_at_most_100", func(t *testing.T) {
+		owner := authtest.NewUser(t, a.tenant)
+		owner.TOTP = authtest.EnrollTOTP(t, a.tenant, owner)
+		authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(owner.ID), w.contributor)
+		client := a.client(authtest.SignIn(t, a.tenant, owner).AccessToken)
+		channel, err := client.PostChannels(t.Context(), channels.Input{Slug: "limited", Names: names(1)})
+		must(t, err)
+		made, err := admin.PostEntities(t.Context(), tags("described", 100))
+		must(t, err)
+		ids := make([]string, 0, 101)
+		for _, e := range made {
+			ids = append(ids, string(e.ID))
+		}
+		refused(t, "", func(ctx context.Context) error {
+			return client.PutChannelEntities(ctx, channel.ID, append(ids, contentref.NewID()))
+		})
+		must(t, client.PutChannelEntities(t.Context(), channel.ID, ids))
+	})
+}
+
+func TestCatalogBadInputIsNotAServerError(t *testing.T) {
+	w := newWorld(t, func(cfg *ck.Config) {
+		cfg.Content.EntityKinds["tag"] = kinds.EntityKind{Route: "tags", Creatable: true}
+		cfg.Content.EntityKinds["series"] = kinds.EntityKind{Route: "series", Ordered: true}
+		cfg.Content.Channels.Entities = []string{"tag"}
+		k := cfg.Content.Kinds["gallery"]
+		k.Entities = []string{"tag", "series"}
+		cfg.Content.Kinds["gallery"] = k
+	})
+	a := w.apps[0]
+	base := a.server.URL + "/content"
+	secret := staffKey(t, w, a)
+	admin := a.engine.Client()
+	gallery := func(title string) catalog.Content {
+		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "gallery", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: title}}}}})
+		must(t, err)
+		return item
+	}
+	item, last := gallery("Boundary"), gallery("After the last position")
+	version := item.Versions[0].ID
+	made, err := admin.PostEntities(t.Context(), []entities.EntityInput{
+		{Kind: "tag", Slug: "boundary", Names: []entities.Name{{Language: "en", Kind: entities.NameCanonical, Name: "Boundary"}}},
+		{Kind: "series", Slug: "boundary", Names: []entities.Name{{Language: "en", Kind: entities.NameCanonical, Name: "Boundary"}}},
+	})
+	must(t, err)
+	tag, series := string(made[0].ID), string(made[1].ID)
+	_, err = admin.PostEntityMembers(t.Context(), series, []entities.Membership{{ContentID: item.ID, Position: new(math.MaxInt32)}})
+	must(t, err)
+	owner := authtest.NewUser(t, a.tenant)
+	owner.TOTP = authtest.EnrollTOTP(t, a.tenant, owner)
+	authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(owner.ID), w.contributor)
+	channel, err := a.client(authtest.SignIn(t, a.tenant, owner).AccessToken).PostChannels(t.Context(), channels.Input{Slug: "boundary", Names: []entities.Name{{Language: "en", Kind: entities.NameCanonical, Name: "Boundary"}}})
+	must(t, err)
+	for _, c := range []struct {
+		name, method, path string
+		staff              bool
+		body               string
+		status             int
+		code               string
+	}{
+		{"anonymous_nul_content_id", http.MethodGet, "/contents/%00", false, "", http.StatusNotFound, "not_found"},
+		{"anonymous_invalid_utf8_content_id", http.MethodGet, "/contents/%FF", false, "", http.StatusNotFound, "not_found"},
+		{"nul_content_id_on_edit", http.MethodPatch, "/contents/%00zz", true, `{}`, http.StatusNotFound, "not_found"},
+		{"nul_version_id_on_edit", http.MethodPatch, "/versions/%00", true, `{}`, http.StatusNotFound, "not_found"},
+		{"nul_manage_text", http.MethodGet, "/manage?q=%00", true, "", http.StatusBadRequest, "invalid_request"},
+		{"invalid_utf8_manage_channel", http.MethodGet, "/manage?channel_id=%FF", true, "", http.StatusBadRequest, "invalid_request"},
+		{"nul_manage_channel", http.MethodGet, "/manage?channel_id=%00", true, "", http.StatusBadRequest, "invalid_request"},
+		{"nul_manage_count_text", http.MethodGet, "/manage/gallery/count?q=%00", true, "", http.StatusBadRequest, "invalid_request"},
+		{"nul_title", http.MethodPost, "/contents", true, `{"kind":"gallery","versions":[{"languages":["en"],"text":{"en":{"title":"a\u0000b"}}}]}`, http.StatusBadRequest, "invalid_request"},
+		{"nul_creator", http.MethodPost, "/contents", true, `{"kind":"gallery","creators":[{"user_id":"a\u0000b","role":"author"}]}`, http.StatusBadRequest, "invalid_request"},
+		{"nul_label", http.MethodPatch, "/versions/" + version, true, `{"label":"a\u0000b"}`, http.StatusBadRequest, "invalid_request"},
+		{"ordinal_above_int32", http.MethodPatch, "/versions/" + version, true, `{"ordinal":2147483648}`, http.StatusBadRequest, "invalid_request"},
+		{"ordinal_below_int32", http.MethodPatch, "/versions/" + version, true, `{"ordinal":-2147483649}`, http.StatusBadRequest, "invalid_request"},
+		{"ordinal_at_int32_max", http.MethodPatch, "/versions/" + version, true, `{"ordinal":2147483647}`, http.StatusOK, ""},
+		{"anonymous_nul_entity_slug", http.MethodGet, "/entities?kind=tag&slug=a%00b", false, "", http.StatusBadRequest, "invalid_request"},
+		{"anonymous_invalid_utf8_entity_language", http.MethodGet, "/entities?kind=tag&language=%FF", false, "", http.StatusBadRequest, "invalid_request"},
+		{"anonymous_nul_entity_id", http.MethodGet, "/entities/%00", false, "", http.StatusNotFound, "not_found"},
+		{"anonymous_invalid_utf8_entity_id", http.MethodGet, "/entities/%FF", false, "", http.StatusNotFound, "not_found"},
+		{"nul_manage_entities_text", http.MethodGet, "/manage/entities?q=%00", true, "", http.StatusBadRequest, "invalid_request"},
+		{"nul_entity_match_name", http.MethodGet, "/manage/entities/match?kind=tag&name=a%00b", true, "", http.StatusBadRequest, "invalid_request"},
+		{"nul_managed_entity_id", http.MethodGet, "/manage/entities/%00", true, "", http.StatusNotFound, "not_found"},
+		{"nul_entity_id_on_edit", http.MethodPatch, "/entities/%00", true, `{}`, http.StatusNotFound, "not_found"},
+		{"nul_entity_slug", http.MethodPost, "/entities", true, `[{"kind":"tag","slug":"a\u0000b","names":[{"language":"en","kind":"name","name":"Slug"}]}]`, http.StatusBadRequest, "invalid_request"},
+		{"nul_entity_name", http.MethodPost, "/entities", true, `[{"kind":"tag","slug":"nul-name","names":[{"language":"en","kind":"name","name":"a\u0000b"}]}]`, http.StatusBadRequest, "invalid_request"},
+		{"nul_entity_language", http.MethodPost, "/entities", true, `[{"kind":"tag","slug":"nul-language","names":[{"language":"e\u0000n","kind":"name","name":"Language"}]}]`, http.StatusBadRequest, "invalid_request"},
+		{"nul_entity_description", http.MethodPatch, "/entities/" + tag, true, `{"text":[{"language":"en","description":"a\u0000b"}]}`, http.StatusBadRequest, "invalid_request"},
+		{"nul_entity_sort_key", http.MethodPatch, "/entities/" + tag, true, `{"text":[{"language":"en","sort_key":"a\u0000b"}]}`, http.StatusBadRequest, "invalid_request"},
+		{"nul_added_entity_name", http.MethodPost, "/entities/" + tag + "/names", true, `[{"language":"en","name":"a\u0000b"}]`, http.StatusBadRequest, "invalid_request"},
+		{"nul_entity_id_on_members", http.MethodPost, "/entities/%00/members", true, `[]`, http.StatusNotFound, "not_found"},
+		{"position_above_int32", http.MethodPost, "/entities/" + series + "/members", true, `[{"content_id":"` + last.ID + `","position":2147483648}]`, http.StatusBadRequest, "invalid_request"},
+		{"append_after_int32_max", http.MethodPost, "/entities/" + series + "/members", true, `[{"content_id":"` + last.ID + `"}]`, http.StatusBadRequest, "invalid_request"},
+		{"nul_content_id_on_entities", http.MethodGet, "/contents/%00/entities", true, "", http.StatusNotFound, "not_found"},
+		{"nul_content_id_on_entity_edit", http.MethodPut, "/contents/%00/entities", true, `{"memberships":[]}`, http.StatusNotFound, "not_found"},
+		{"nul_version_id_on_entity_edit", http.MethodPut, "/versions/%00/entities", true, `{"memberships":[]}`, http.StatusNotFound, "not_found"},
+		{"nul_created_name", http.MethodPut, "/contents/" + item.ID + "/entities", true, `{"memberships":[],"create":[{"kind":"tag","name":"a\u0000b"}]}`, http.StatusBadRequest, "invalid_request"},
+		{"anonymous_nul_channel_slug", http.MethodGet, "/channels?slug=a%00b", false, "", http.StatusBadRequest, "invalid_request"},
+		{"anonymous_nul_channel_text", http.MethodGet, "/channels?q=%00", false, "", http.StatusBadRequest, "invalid_request"},
+		{"anonymous_nul_channel_id", http.MethodGet, "/channels/%00", false, "", http.StatusNotFound, "not_found"},
+		{"anonymous_nul_channel_id_on_metadata", http.MethodGet, "/channels/%00/entities", false, "", http.StatusNotFound, "not_found"},
+		{"nul_channel_id_on_edit", http.MethodPatch, "/channels/%00", true, `{}`, http.StatusNotFound, "not_found"},
+		{"nul_channel_name", http.MethodPatch, "/channels/" + channel.ID, true, `{"names":[{"language":"en","kind":"name","name":"a\u0000b"}]}`, http.StatusBadRequest, "invalid_request"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			header := http.Header{"Content-Type": {"application/json"}}
+			if c.staff {
+				header.Set("Authorization", "Bearer "+secret)
+			}
+			status, code, _ := answer(t, c.method, base+"/v1"+c.path, header, []byte(c.body))
+			if status != c.status || status >= 400 && code != c.code {
+				t.Fatalf("got %d %q; want %d %q", status, code, c.status, c.code)
+			}
+		})
+	}
+}

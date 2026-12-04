@@ -1,7 +1,6 @@
 package urlstore
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,11 +35,6 @@ func NewRouter(store *Store, opts contenturl.RouterOptions) (*Router, error) {
 	if opts.BaseURL != "" && !strings.HasPrefix(opts.BaseURL, "https://") && !strings.HasPrefix(opts.BaseURL, "http://") {
 		return nil, fmt.Errorf("%w: BaseURL %q must be an http(s) origin", contenturl.ErrInvalid, opts.BaseURL)
 	}
-	if opts.Gone == nil {
-		opts.Gone = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			http.Error(w, "gone", http.StatusGone)
-		})
-	}
 	log := opts.Logger
 	if log == nil {
 		log = slog.Default()
@@ -52,57 +46,6 @@ func NewRouter(store *Store, opts contenturl.RouterOptions) (*Router, error) {
 // its slug there; false when its kind has no route.
 func (r *Router) Path(link contenturl.Link, language string) (string, bool) {
 	return Canonical(r.opts.Routes, r.opts.Languages, language, link)
-}
-
-// Decide parses the request path, resolves its code and compares the path
-// with the canonical one. A missing language prefix, a wrong route, a
-// non-canonical code spelling, a merged code, a missing or stale slug and a
-// trailing slash all redirect; the query (?v= included) is kept.
-func (r *Router) Decide(req *http.Request) (contenturl.Decision, error) {
-	p, ok := contenturl.ParsePath(req.URL.Path, r.opts.Routes, r.opts.Languages)
-	if !ok {
-		return contenturl.Decision{}, nil
-	}
-	links, err := r.store.Resolve(req.Context(), []contenturl.Code{p.Code})
-	if err != nil {
-		return contenturl.Decision{}, err
-	}
-	link, ok := links[p.Code]
-	if !ok {
-		return contenturl.Decision{}, nil
-	}
-	language := p.Language
-	if language == "" {
-		language = Prefix(r.opts.Languages, contenturl.AcceptLanguage(r.opts.Languages, req.Header.Get("Accept-Language")))
-	}
-	d, err := r.decide(req, link, language)
-	if err != nil || !d.Matched {
-		return d, err
-	}
-	if req.URL.RawQuery != "" {
-		d.Location += "?" + req.URL.RawQuery
-	}
-	d.Redirect = req.URL.Path != d.Path
-	return d, nil
-}
-
-func (r *Router) decide(req *http.Request, link contenturl.Link, language string) (contenturl.Decision, error) {
-	path, ok := r.Path(link, language)
-	if !ok {
-		return contenturl.Decision{}, nil
-	}
-	v, err := r.visibility(req, []contenturl.Link{link})
-	if err != nil {
-		return contenturl.Decision{}, err
-	}
-	switch v[0] {
-	case contenturl.Visible, contenturl.Preview:
-		return contenturl.Decision{Matched: true, Private: v[0] == contenturl.Preview, Link: link, Language: language, Path: path, Location: path}, nil
-	case contenturl.Gone:
-		return contenturl.Decision{Gone: true}, nil
-	default:
-		return contenturl.Decision{}, nil
-	}
 }
 
 // visibility is the host's verdict on each link.
@@ -119,51 +62,6 @@ func (r *Router) visibility(req *http.Request, links []contenturl.Link) ([]conte
 		err = fmt.Errorf("contenturl: Visibility answered %d verdicts for %d links", len(v), len(links))
 	}
 	return v, err
-}
-
-type ctxKey struct{}
-
-// FromContext returns the decision Middleware matched for this request.
-func FromContext(ctx context.Context) (contenturl.Decision, bool) {
-	d, ok := ctx.Value(ctxKey{}).(contenturl.Decision)
-	return d, ok
-}
-
-// Middleware canonicalizes content page requests (GET and HEAD): a
-// non-canonical path is answered 301 with the canonical path and the query
-// unchanged, Gone content with RouterOptions.Gone, and a canonical path
-// reaches next with the Decision in its context (FromContext) and, when
-// BaseURL is set, a canonical Link header. Other requests pass through.
-func (r *Router) Middleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.Method != http.MethodGet && req.Method != http.MethodHead {
-			next.ServeHTTP(w, req)
-			return
-		}
-		d, err := r.Decide(req)
-		switch {
-		case err != nil:
-			r.log.ErrorContext(req.Context(), "contenturl: resolve", "path", req.URL.Path, "err", err)
-			http.Error(w, "internal error", http.StatusInternalServerError)
-		case d.Gone:
-			r.opts.Gone.ServeHTTP(w, req)
-		case !d.Matched:
-			next.ServeHTTP(w, req)
-		case d.Redirect:
-			if d.Private {
-				private(w)
-			}
-			http.Redirect(w, req, d.Location, http.StatusMovedPermanently)
-		default:
-			if d.Private {
-				private(w)
-			}
-			if r.opts.BaseURL != "" {
-				w.Header().Add("Link", "<"+r.opts.BaseURL+d.Path+`>; rel="canonical"`)
-			}
-			next.ServeHTTP(w, req.WithContext(context.WithValue(req.Context(), ctxKey{}, d)))
-		}
-	})
 }
 
 type errorBody struct {
