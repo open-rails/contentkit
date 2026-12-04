@@ -431,7 +431,8 @@ func run(ctx context.Context, stdout io.Writer, name string, args ...string) err
 // runTail runs a tool, returning the tail of its stderr.
 func runTail(ctx context.Context, stdout io.Writer, name string, args ...string) ([]byte, time.Duration, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.SysProcAttr = toolProcAttr()
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
 	cmd.WaitDelay = 10 * time.Second
 	var stderr tail
 	cmd.Stdout, cmd.Stderr = stdout, &stderr
