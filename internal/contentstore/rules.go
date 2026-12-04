@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -95,16 +96,16 @@ func (r *rules) invalidate() {
 }
 
 // foldWord is the form words and text match in: compatibility-folded, lower
-// case, without zero-width characters.
+// case, without format (Cf) characters or U+034F, with each whitespace run
+// collapsed to one space.
 func foldWord(s string) string {
 	s = strings.Map(func(r rune) rune {
-		switch r {
-		case '\u200B', '\u200C', '\u200D', '\uFEFF':
+		if unicode.Is(unicode.Cf, r) || r == '\u034F' {
 			return -1
 		}
 		return r
 	}, norm.NFKC.String(s))
-	return strings.ToLower(strings.TrimSpace(s))
+	return strings.ToLower(strings.Join(strings.Fields(s), " "))
 }
 
 var tokenRe = regexp.MustCompile(`\s+|\S+`)
@@ -198,6 +199,9 @@ func (rt *Runtime) addBannedWords(ctx context.Context, by string, in []content.B
 		}
 		if w.Action != content.WordMask && w.Action != content.WordReject {
 			return badRequest("action %q is mask or reject", w.Action)
+		}
+		if w.Action == content.WordMask && strings.Contains(words[i], " ") {
+			return badRequest("a mask word is one word; use reject for a phrase")
 		}
 		actions[i] = string(w.Action)
 	}

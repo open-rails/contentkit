@@ -696,6 +696,20 @@ func TestCommentModerationBoundaries(t *testing.T) {
 				requireError(t, err, 422, "moderation_rejected")
 			})
 		}
+		// Format characters and whitespace runs fold away; a mask word is one word.
+		_, err = admin.PostModerationBannedWords(t.Context(), []content.BannedWordInput{{Word: "bad  phrase", Action: content.WordReject}})
+		must(t, err)
+		for _, text := range []string{"for\u00adbidden", "for\u2060bidden", "for\u180ebidden", "for\u034fbidden", "a bad  phrase", "a bad\tphrase", "a bad\n\nphrase", "a bad \u00ad phrase"} {
+			t.Run(fmt.Sprintf("%q", text), func(t *testing.T) {
+				_, err := client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: text})
+				requireError(t, err, 422, "moderation_rejected")
+			})
+		}
+		for _, word := range []content.BannedWordInput{{Word: "mask phrase"}, {Word: "mask\tphrase", Action: content.WordMask}} {
+			_, err = admin.PostModerationBannedWords(t.Context(), []content.BannedWordInput{word})
+			requireError(t, err, 400, "invalid_request")
+		}
+		must(t, admin.DeleteModerationBannedWords(t.Context(), []string{"bad phrase"}))
 		masked, err := client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "A MASKED word"})
 		must(t, err)
 		if masked.Body != "A ****** word" {
