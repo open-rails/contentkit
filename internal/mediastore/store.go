@@ -80,8 +80,8 @@ func Probe(ctx context.Context, s media.Store, prefix string) (media.Capabilitie
 	}{
 		{createErr, []error{ErrPreconditionFailed, ErrNotImplemented}},
 		{staleErr, []error{ErrPreconditionFailed, ErrNotImplemented}},
-		// 412 is clean here too: a backend ignoring If-None-Match (Ceph RGW)
-		// overwrote the object above, so the first ETag no longer matches.
+		// 412 is clean here too: a backend ignoring If-None-Match overwrote
+		// the object above, so the first ETag no longer matches.
 		{matchErr, []error{ErrPreconditionFailed, ErrNotImplemented}},
 		{badErr, []error{ErrChecksumMismatch, ErrNotImplemented}},
 		{goodErr, nil},
