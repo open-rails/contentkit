@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -28,14 +29,17 @@ func TestMain(m *testing.M) {
 			os.Exit(2)
 		}
 		fmt.Println(d.Path())
-		select {}
+		sig := make(chan os.Signal, 1)
+		signal.Notify(sig, syscall.SIGTERM)
+		<-sig
 	}
 	os.Exit(m.Run())
 }
 
 type process struct {
-	cmd *exec.Cmd
-	dir string
+	cmd    *exec.Cmd
+	dir    string
+	exited chan struct{}
 }
 
 func start(t *testing.T, root string) *process {
@@ -50,7 +54,11 @@ func start(t *testing.T, root string) *process {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	p := &process{cmd: cmd}
+	p := &process{cmd: cmd, exited: make(chan struct{})}
+	go func() {
+		_ = cmd.Wait()
+		close(p.exited)
+	}()
 	t.Cleanup(func() { p.kill(t) })
 	line, err := bufio.NewReader(out).ReadString('\n')
 	if err != nil {
@@ -62,13 +70,15 @@ func start(t *testing.T, root string) *process {
 
 func (p *process) kill(t *testing.T) {
 	t.Helper()
-	if p.cmd.ProcessState != nil {
+	select {
+	case <-p.exited:
 		return
+	default:
 	}
 	if err := p.cmd.Process.Signal(syscall.SIGKILL); err != nil {
 		t.Fatal(err)
 	}
-	_ = p.cmd.Wait()
+	<-p.exited
 }
 
 func exists(t *testing.T, path string) bool {
@@ -98,6 +108,11 @@ func TestOpenReclaimsOnlyDeadProcesses(t *testing.T) {
 	}
 	if !exists(t, filepath.Join(live.dir, "job")) {
 		t.Fatalf("a start removed a live process's scratch: %s", live.dir)
+	}
+	select {
+	case <-live.exited:
+		t.Fatal("live child exited before its scratch could be checked after Open")
+	default:
 	}
 	second, err := Open(root)
 	if err != nil {
