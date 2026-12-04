@@ -251,6 +251,7 @@ func sourceClass(width, height int) string {
 
 func hlsArgs(segment, playlist string) []string {
 	return []string{"-fflags", "+bitexact", "-flags", "+bitexact", "-muxdelay", "0", "-muxpreload", "0",
+		"-map_metadata", "-1", "-map_chapters", "-1",
 		"-f", "hls", "-hls_time", strconv.Itoa(segmentSeconds), "-hls_playlist_type", "vod",
 		"-hls_segment_type", "fmp4", "-hls_flags", "single_file", "-hls_segment_filename", segment, playlist}
 }
