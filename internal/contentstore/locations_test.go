@@ -84,7 +84,7 @@ func TestLocationRulesFromPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := tx.Exec(t.Context(), `
-INSERT INTO content_items (tenant_id,id,kind,state) VALUES ('tenant','one','article','draft'),('tenant','two','gallery','draft'),('tenant','deleted','article','deleted'),('other','foreign','article','draft'),('other','one','article','draft');
+INSERT INTO content_items (tenant_id,id,kind,state,state_before_deletion) VALUES ('tenant','one','article','draft',NULL),('tenant','two','gallery','draft',NULL),('tenant','deleted','article','deleted','draft'),('other','foreign','article','draft',NULL),('other','one','article','draft',NULL);
 INSERT INTO content_versions (tenant_id,id,content_id,state,position,languages,access) VALUES ('tenant','v-de','one','draft',0,'{de}','{}'),('tenant','v-en','one','draft',1,'{en}','{}'),('tenant','fallback','two','draft',0,'{de}','{}'),('tenant','removed','two','deleted',0,'{en}','{}'),('other','v-foreign','one','draft',0,'{en}','{}');
 INSERT INTO content_version_text (tenant_id,version_id,language,title) VALUES ('tenant','v-de','de','German'),('tenant','v-en','en','English'),('tenant','fallback','de','Fallback'),('tenant','removed','en','Deleted version'),('other','v-foreign','en','Foreign title');
 INSERT INTO content_entities (tenant_id,id,kind,slug,state) VALUES ('tenant','tag','tag','tag','active'),('tenant','deleted-tag','tag','deleted-tag','deleted'),('other','foreign-tag','tag','foreign-tag','active'),('other','tag','tag','tag','active');
