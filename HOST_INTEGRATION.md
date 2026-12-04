@@ -1754,12 +1754,17 @@ exact job IDs; empty arguments on the shared queue do not establish app ownershi
 
 ### Location rules
 
+Rules name countries (ISO 3166-1 alpha-2) and US states (`US-TX`). Withdrawn or reserved country codes such as `UK`, other subdivisions and duplicate entries answer 400.
+
 Set `Config.GeoIPCityPath` (`geoip_city_path` in YAML/JSON) to a GeoLite2-City
 `.mmdb` file to enable country and subdivision matching. ContentKit opens it at
 construction and checks its modification time at most once a minute. Replace the
 file atomically when updating it. Missing location data leaves country and
 subdivision rules unmatched; IP/CIDR rules work without a database. Lookup misses
-are logged at debug level; the engine has no shared metrics registry.
+are logged at debug level and counted in expvar `contentkit_location_geoip_misses`
+(lookups that found no country, including private and loopback addresses). Failed
+lookups also count in `contentkit_location_geoip_errors`. The engine warns at
+startup when enabled rules name countries or subdivisions but no database is configured.
 
 Declare `access.LocationsWrite` (`root:locations:write`) for staff who manage
 `/v1/moderation/location-rules`. These routes include paginated rules and retained
