@@ -1355,6 +1355,10 @@ Every item's current public images are cached in Postgres (`content_media_items`
 - Configure the S3 adapter's lifecycle policy and allow `x-amz-tagging` in upload CORS. Worker credentials also need `s3:PutObjectTagging` and `s3:DeleteObjectTagging`. `Store.Configure` preserves unrelated lifecycle rules, expires what is left in `tmp/` (staged uploads, a killed encode's video chunks) and aborts multipart uploads after seven days. Use equivalent server settings where multipart lifecycle is unsupported.
 - Soft deletion records the deletion in the manifest and writes the item's gateway fence; restoring removes it. Erasure (`Jobs.Erase`) writes the permanent fence and an empty manifest whose files are all retired and due, then deletes everything else in the item's folder; restoring is refused from the tombstone on.
 
+## Upgrading to 0.152
+
+An entity kind with `free_text_roles: true` takes any membership role as written instead of declared `roles`: one line of at most 100 characters without control characters, trimmed. Declare it where the role is the credit's own wording, such as a `voice_actor` credited as the character voiced; a kind declaring both is refused at startup, and kinds with declared `roles` are unchanged. The UI SDK's membership editors type such a role and show it as written. No migration; only the root module is tagged.
+
 ## Upgrading to 0.151
 
 Every module requires OpenRails v0.289.0, AuthKit v1.66.0 and Helpers v1.28.0; `adapters/openrails` v0.17.0 and `adapters/authkit` v0.20.0 are tagged with this release. A host takes OpenRails 0.289's own changes with it: `github.com/open-rails/openrails/adapters/authkit` is gone (drop its require), merchants that share one issuer name their tenants in `MerchantDeclaration.Tenants`, and `Deps.Email` needs `Deps.Contacts` (AuthKit's `Client.Contacts()`). User Intelligence v0.5.0 folds marketing consent into its notification baseline: rebuild that schema.
