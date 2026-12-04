@@ -1017,11 +1017,11 @@ func TestCommentInputLimits(t *testing.T) {
 				_, err := member.PatchComment(ctx, mine.ID, content.CommentEdit{Body: "a\x00b"})
 				return err
 			}},
-			{"owner_ban_user_nul", func() error {
+			{"owner_ban_nul_user", func() error {
 				_, err := member.PutCommentBan(ctx, "a\x00b", content.BanInput{})
 				return err
 			}},
-			{"owner_ban_user_invalid", func() error {
+			{"owner_ban_invalid_user", func() error {
 				_, err := member.PutCommentBan(ctx, "a\xffb", content.BanInput{})
 				return err
 			}},
@@ -1073,7 +1073,13 @@ func TestCommentInputLimits(t *testing.T) {
 				return err
 			}},
 		} {
-			t.Run(c.name, func(t *testing.T) { requireError(t, c.call(), 400, "invalid_request") })
+			t.Run(c.name, func(t *testing.T) {
+				if strings.HasSuffix(c.name, "_user") {
+					requireError(t, c.call(), 404, "not_found") // a path id that cannot exist
+				} else {
+					requireError(t, c.call(), 400, "invalid_request")
+				}
+			})
 		}
 		// An escaped backslash before u0000 is text, not NUL.
 		cm, err := member.PostContentComments(ctx, item.ID, content.CommentInput{Body: `a\u0000b`})

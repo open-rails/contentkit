@@ -177,9 +177,17 @@ func (e *Engine) dispatch(prefix string, modules map[httpapi.Module]http.Handler
 			_, _ = w.Write([]byte(`{"error":"not found","code":"not_found"}` + "\n"))
 			return
 		}
-		if badText(r) {
-			fail(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, "the path or query holds a NUL character or invalid UTF-8", 0)
+		// PostgreSQL text holds neither NUL nor invalid UTF-8: a path with
+		// either names nothing, a query with either is malformed.
+		if badText(r.URL.Path) {
+			fail(w, http.StatusNotFound, httpapi.CodeNotFound, httpapi.Message(httpapi.CodeNotFound), 0)
 			return
+		}
+		for key, values := range r.URL.Query() {
+			if badText(key) || slices.ContainsFunc(values, badText) {
+				fail(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, "the query holds a NUL character or invalid UTF-8", 0)
+				return
+			}
 		}
 		client, err := clientaddr.Resolve(r.RemoteAddr, r.Header, trusted)
 		if err != nil {
@@ -199,20 +207,8 @@ func (e *Engine) dispatch(prefix string, modules map[httpapi.Module]http.Handler
 	})
 }
 
-// badText reports NUL or invalid UTF-8 in the path or the query, text
-// PostgreSQL refuses.
-func badText(r *http.Request) bool {
-	bad := func(s string) bool { return !utf8.ValidString(s) || strings.ContainsRune(s, 0) }
-	if bad(r.URL.Path) {
-		return true
-	}
-	for key, values := range r.URL.Query() {
-		if bad(key) || slices.ContainsFunc(values, bad) {
-			return true
-		}
-	}
-	return false
-}
+// badText reports NUL or invalid UTF-8.
+func badText(s string) bool { return !utf8.ValidString(s) || strings.ContainsRune(s, 0) }
 
 // recoverPanic answers a handler's panic 500 internal_error, its stack
 // logged. Once the answer has started it aborts the connection instead
