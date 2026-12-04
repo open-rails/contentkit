@@ -49,8 +49,8 @@ type HandlerOptions struct {
 // internal_error (a resolver error denies this way). The routes are readRoutes.
 //
 // Every response is "private, no-store"; playlists carry the item cookie
-// like reads. Signed responses log the viewer, item, access and expiry. Each
-// request runs in an access.WithMemo context.
+// like reads. Responses that sign URLs log the viewer, item, access and expiry.
+// Each request runs in an access.WithMemo context.
 func (r *Reader) Handler(o HandlerOptions) http.Handler {
 	log := o.Logger
 	if log == nil {
@@ -246,6 +246,9 @@ func (g *Grant) logIssued(req *http.Request, log *slog.Logger) {
 		access = media.AccessFull
 	} else if g.inspectionRead {
 		access = media.AccessPartial
+	}
+	if access == media.AccessNone {
+		return
 	}
 	attrs := []any{"viewer", g.actor.ID, "anonymous", g.actor.Anonymous, "ref", g.Item.Ref().String(),
 		"path", req.URL.Path, "access", access, "editor", g.Editor(), "expires", g.Expires.Unix()}
