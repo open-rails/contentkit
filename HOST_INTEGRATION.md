@@ -1359,7 +1359,7 @@ Every item's current public images are cached in Postgres (`content_media_items`
 
 Every module requires OpenRails v0.289.0, AuthKit v1.66.0 and Helpers v1.28.0; `adapters/openrails` v0.17.0 and `adapters/authkit` v0.20.0 are tagged with this release. A host takes OpenRails 0.289's own changes with it: `github.com/open-rails/openrails/adapters/authkit` is gone (drop its require), merchants that share one issuer name their tenants in `MerchantDeclaration.Tenants`, and `Deps.Email` needs `Deps.Contacts` (AuthKit's `Client.Contacts()`). User Intelligence v0.5.0 folds marketing consent into its notification baseline: rebuild that schema.
 
-Member downloads stay open while billing reads fail: the download quota uses the fail-closed filter (claimed tiers, else the user bucket), and a version route whose billing read fails answers 503 `unavailable`. The standalone server bounds its OpenRails calls at 10 s. A library cursor or language with NUL or invalid UTF-8 is 400. Migration `0002` replaces the event-log flush function, which appends a transaction's events in one pass; it changes no data.
+Member downloads stay open while billing reads fail: the download quota uses the fail-closed filter (claimed tiers, else the user bucket), and a version route whose billing read fails answers 503 `unavailable`. The standalone server bounds its OpenRails calls at 10 s. A library cursor or language with NUL or invalid UTF-8 is 400. A location rule accepts only countries the admin UI lists (plus `XK`) and US states, once each: anything else is 400, and stored rules are untouched ([Location rules](#location-rules)). Migration `0002` replaces the event-log flush function, which appends a transaction's events in one pass; it changes no data.
 
 ## Upgrading to 0.149
 
