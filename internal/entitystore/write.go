@@ -22,6 +22,7 @@ const (
 	maxLinkedNames     = 50   // names to resolve or create per content set
 	maxMemberships     = 1000 // memberships per request or content set
 	maxChannelEntities = 100  // metadata entities per channel
+	maxFreeTextRole    = 100  // characters in a free-text membership role
 )
 
 // staffOnlyFields names the fields of u only staff change.

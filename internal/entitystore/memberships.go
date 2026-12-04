@@ -10,6 +10,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/open-rails/contentkit/contentref"
@@ -141,8 +143,8 @@ func (s *Store) prepare(ctx context.Context, q Querier, ms []entities.Membership
 			v := m.VersionID
 			row.VersionID = &v
 		}
-		if row.Role != "" && !slices.Contains(gk.Roles, row.Role) {
-			return nil, f, fmt.Errorf("%w: %s groups have no role %q", entities.ErrInvalid, g.Kind, row.Role)
+		if err := checkRole(g.Kind, gk, row.Role); err != nil {
+			return nil, f, err
 		}
 		if row.Position != nil && (!gk.Ordered || *row.Position < 0 || *row.Position > math.MaxInt32) {
 			return nil, f, fmt.Errorf("%w: positions belong to ordered groups and are between 0 and %d", entities.ErrInvalid, math.MaxInt32)
@@ -162,6 +164,24 @@ func (s *Store) prepare(ctx context.Context, q Querier, ms []entities.Membership
 		rows = append(rows, row)
 	}
 	return rows, f, s.positions(ctx, q, rows, f)
+}
+
+// checkRole refuses a role kind does not take: one it does not declare, or, on
+// a free-text kind, one that is not a line of at most maxFreeTextRole
+// characters. Empty is no role.
+func checkRole(kind string, gk kinds.EntityKind, role string) error {
+	switch {
+	case role == "":
+	case !gk.FreeTextRoles:
+		if !slices.Contains(gk.Roles, role) {
+			return fmt.Errorf("%w: %s groups have no role %q", entities.ErrInvalid, kind, role)
+		}
+	case !utf8.ValidString(role) || strings.ContainsFunc(role, func(r rune) bool { return unicode.IsControl(r) || unicode.In(r, unicode.Zl, unicode.Zp) }):
+		return fmt.Errorf("%w: a %s role is valid UTF-8 on one line, without control characters", entities.ErrInvalid, kind)
+	case utf8.RuneCountInString(role) > maxFreeTextRole:
+		return fmt.Errorf("%w: a %s role is at most %d characters", entities.ErrInvalid, kind, maxFreeTextRole)
+	}
+	return nil
 }
 
 // positions fills omitted positions of ordered entities.
