@@ -772,6 +772,24 @@ func TestMediaZipDownload(t *testing.T) {
 		if got := store.reads.Load() - before; got != 0 {
 			t.Fatalf("HEAD ZIP range read %d objects, want 0", got)
 		}
+
+		// A link made stale by an edit is not found.
+		staleTarget := transferURL()
+		_, err = admin.PostMediaUploadCommit(t.Context(), media.CommitBody{
+			Ref:         g.ref.Media(),
+			OperationID: uuid.NewString(),
+			Ops:         []media.Op{{Op: media.OpRemove, Path: "pages/003.png"}},
+		})
+		must(t, err)
+		var status int
+		waitForWithin(t, 45*time.Second, func() bool {
+			res, _ := fetch(http.MethodGet, staleTarget, "")
+			status = res.StatusCode
+			return status != http.StatusOK
+		})
+		if status != http.StatusNotFound {
+			t.Fatalf("stale ZIP link: status %d, want 404", status)
+		}
 	})
 }
 

@@ -340,20 +340,22 @@ func (s *Service) Archive(ctx context.Context, request versions.ArchiveRequest) 
 	if err != nil {
 		return nil, err
 	}
-	allowed := downloadablePages(d, len(entries))
 	if request.Pages == 0 {
 		if !d.whole() {
 			return nil, ErrForbidden
 		}
 		request.Pages = len(entries)
 	}
-	if request.Pages < 0 || request.Pages > allowed {
+	if request.Pages < 0 {
+		return nil, ErrForbidden
+	}
+	if request.Pages > len(entries) || archiveRevision(entries[:request.Pages]) != revision {
+		return nil, ErrNotFound // obtain a fresh grant after any source edit
+	}
+	if request.Pages > downloadablePages(d, len(entries)) {
 		return nil, ErrForbidden
 	}
 	entries = entries[:request.Pages]
-	if archiveRevision(entries) != revision {
-		return nil, ErrNotFound // obtain a fresh grant after any source edit
-	}
 	title, _ := s.title(ctx, v)
 	g, err := s.ask(ctx, actor, v, title, d.res.Editor, len(entries))
 	if err != nil {
