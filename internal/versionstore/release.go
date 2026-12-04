@@ -175,6 +175,7 @@ type releaseState struct {
 	Kind, State, ParentState string
 	At, ParentAt             *time.Time
 	Rule                     access.Rule
+	Released                 bool // a release completed before this read
 }
 
 func (st releaseState) published() bool {
@@ -198,9 +199,9 @@ func (st releaseState) due(now time.Time) time.Time {
 
 func (s *Service) releaseStateOf(ctx context.Context, q querier, t versions.Target) (releaseState, error) {
 	var st releaseState
-	err := q.QueryRow(ctx, `SELECT c.kind,v.state,c.state,v.publish_at,c.publish_at,v.access
+	err := q.QueryRow(ctx, `SELECT c.kind,v.state,c.state,v.publish_at,c.publish_at,v.access,v.released
  FROM `+s.t.versions+` v JOIN `+s.t.items+` c ON c.tenant_id=v.tenant_id AND c.id=v.content_id
- WHERE v.tenant_id=$1 AND v.id=$2`, s.o.Tenant, t.Version).Scan(&st.Kind, &st.State, &st.ParentState, &st.At, &st.ParentAt, &st.Rule)
+ WHERE v.tenant_id=$1 AND v.id=$2`, s.o.Tenant, t.Version).Scan(&st.Kind, &st.State, &st.ParentState, &st.At, &st.ParentAt, &st.Rule, &st.Released)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return st, ErrNotFound
 	}
@@ -238,7 +239,8 @@ type releasePlan struct {
 	Chapters []string   // chapters released by this plan
 	Next     *time.Time // the next deadline that changes the plan
 	Access   access.Rule
-	Before   int // pages the manifest served before this release
+	Before   int  // pages the manifest served before this release
+	Prior    bool // a release completed before Before was counted
 }
 
 // releaseView is what a version's readers are shown: its released pages
@@ -516,6 +518,9 @@ func (s *Service) release(ctx context.Context, t versions.Target, retry bool) (t
 		if plan, err = s.planRelease(ctx, s.o.Pool, k, t, st, m); err != nil {
 			return time.Time{}, err
 		}
+		// Another job of this version may be releasing meanwhile: Before
+		// compares only once a completed release preceded its manifest read.
+		plan.Prior = st.Released
 		if k.Publish != nil {
 			for _, f := range sourcePages(k, m) {
 				if _, ok := servedPage(k, m, f.Path); ok {
@@ -704,7 +709,7 @@ func (s *Service) completeRelease(ctx context.Context, k *mediastore.RegisteredK
 				return err
 			}
 		}
-		if k != nil && k.Publish != nil && released && len(plan.View.Pages.Pages) > plan.Before {
+		if k != nil && k.Publish != nil && released && plan.Prior && len(plan.View.Pages.Pages) > plan.Before {
 			// More pages than the last release: cards mark the work updated.
 			if _, err := tx.Exec(ctx, `UPDATE `+s.t.versions+` SET pages_added_at=now() WHERE tenant_id=$1 AND id=$2`, s.o.Tenant, t.Version); err != nil {
 				return err
