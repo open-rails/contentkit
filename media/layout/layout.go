@@ -21,9 +21,9 @@
 // bucket's lifecycle expires what nothing deletes.
 //
 // A versioned kind's item is its version: {kind}/{version}/. Top-level names
-// starting with "_" are ContentKit's (_accounts/, the store's _probe/), and
-// work/ is the bucket's video-work lifecycle prefix: neither is a kind. The
-// URL of a served object is its key under /v1/ on the site's media host.
+// starting with "_" are ContentKit's (_accounts/, the store's _probe/) and
+// are not kinds. The URL of a served object is its key under /v1/ on the
+// site's media host.
 package layout
 
 import (
@@ -119,9 +119,9 @@ func ParseFolder(prefix string) (Key, bool) {
 }
 
 // ValidKind accepts a kind name: a segment that is not one of the bucket's
-// reserved top-level names ("_…" and "work").
+// reserved top-level names (those starting with "_").
 func ValidKind(name string) bool {
-	return ValidSegment(name) && !strings.HasPrefix(name, "_") && name != "work"
+	return ValidSegment(name) && !strings.HasPrefix(name, "_")
 }
 
 // ValidSegment keeps keys stable ASCII: [A-Za-z0-9._-]{1,128}, no leading dot.

@@ -1021,7 +1021,7 @@ layouts.
   a copy's `media.CopyFrom`, `Client.IngestMedia`, `/v1/media/{kind}/{id}`)
   names the item by that id alone; the folder, not the manifest, names it. Account media uses
   `_accounts/{kind}/{id}/` in the avatar primary's bucket. Top-level names
-  starting with `_` and `work/` are reserved: no kind takes them. An item holds
+  starting with `_` are reserved: no kind takes them. An item holds
   `manifest.json` (gzip JSON, never served), `private/` (hash-named blobs:
   uploads, derived files, editor views), `public/` (published renditions
   such as `cover-460-{generation}.webp`) and `temp/` (in-flight server-side
