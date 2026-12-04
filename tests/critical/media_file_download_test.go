@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"net"
@@ -200,6 +201,56 @@ func TestZIPDownloadRefusesUnreadablePagesBeforeCharging(t *testing.T) {
 	for range 2 {
 		_, err = reader.GetVersionDownload(t.Context(), ref.Version)
 		requireError(t, err, http.StatusConflict, "no_download")
+	}
+}
+
+// billingOff fails every read, as a host whose billing is down or switched off does.
+type billingOff struct{ reads atomic.Int32 }
+
+func (b *billingOff) Held(context.Context, string, access.Query) (access.Answer, error) {
+	b.reads.Add(1)
+	return access.Answer{}, errors.New("billing is off")
+}
+
+// With Doujins' tiers, quotas and download policy, a billing outage decides a
+// member's download as for a viewer holding no unclaimed tier: a free gallery
+// downloads and transfers on the user quota, a paid one stays refused.
+func TestMemberDownloadsWhileBillingIsDown(t *testing.T) {
+	w := newWorld(t, func(c *ck.Config) { c.Content.Tiers, c.Content.TokenClaims = []string{"premium"}, []string{"premium"} })
+	a := w.apps[0]
+	off := &billingOff{}
+	a.deps.Billing, a.deps.Downloads = off, &transferDownloadPolicy{}
+	attachMedia(t, w, a, func(c *ck.Config) {
+		c.Media.Kinds[0].Publish = &media.Publish{Pages: "pages/{name}", Renditions: []string{"reader"}}
+		c.Media.Downloads = versions.Downloads{
+			Anonymous: []versions.Quota{{Limit: 2, Per: 24 * time.Hour}},
+			User:      []versions.Quota{{Limit: 10, Per: 24 * time.Hour}},
+			Tiers:     []versions.TierQuota{{Tier: "premium", Quotas: []versions.Quota{{Limit: 200, Per: 24 * time.Hour}}}},
+		}
+	})
+	admin := a.engine.Client()
+	publish := func(title string, rule access.Rule) (content, version string) {
+		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "gallery", Access: &rule, Versions: []catalog.VersionInput{{Languages: []string{"en"}, Access: &rule, Text: map[string]catalog.VersionText{"en": {Title: title}}}}})
+		must(t, err)
+		ref := versionRef{Kind: "gallery", ID: item.ID, Version: item.Versions[0].ID}
+		_, err = admin.IngestMedia(t.Context(), http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "pages/01.png", Type: "image/png", Body: bytes.NewReader(chapterImage(t, 41))}})
+		must(t, err)
+		awaitMediaReady(t, admin, ref.Media())
+		_, err = admin.PostContentPublish(t.Context(), item.ID, catalog.PublishInput{})
+		must(t, err)
+		awaitEditionPublication(t, a, admin, item.ID, ref.Version)
+		return item.ID, ref.Version
+	}
+	freeContent, freeVersion := publish("Free while billing is down", access.Rule{Level: access.Public})
+	_, paidVersion := publish("Paid while billing is down", access.Rule{Level: access.TierLevel, Tiers: []string{"premium"}})
+	_, token := w.person(t, 0)
+	member := a.client(token)
+	d := versionDownloads{t: t, app: a, content: freeContent}
+	d.open(freeVersion, d.grant(member, freeVersion))
+	_, err := member.GetVersionDownload(t.Context(), paidVersion)
+	requireError(t, err, http.StatusForbidden, "forbidden")
+	if off.reads.Load() == 0 {
+		t.Fatal("the member's downloads never asked billing")
 	}
 }
 
