@@ -75,7 +75,8 @@ func inputOptions(demuxers []string) []string {
 // remoteInputOptions permit only the protocols needed to read the worker's
 // internally presigned object URL. The URL never comes from a job argument.
 func remoteInputOptions(demuxers []string) []string {
-	return []string{"-protocol_whitelist", "http,https,tcp,tls,crypto", "-format_whitelist", strings.Join(demuxers, ",")}
+	// Bound stalled storage reads so the job can retry.
+	return []string{"-protocol_whitelist", "http,https,tcp,tls,crypto", "-format_whitelist", strings.Join(demuxers, ","), "-rw_timeout", "30000000"}
 }
 
 const (

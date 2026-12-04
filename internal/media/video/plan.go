@@ -222,6 +222,9 @@ WHERE ref = $1 AND file_name = $2 AND source_name = $3 AND probe ? 'packets' ORD
 		if ctx.Err() != nil {
 			return pr, ctx.Err()
 		}
+		if storageRead(err) {
+			return pr, err
+		}
 		return pr, &PermanentError{err}
 	}
 	pl, err := newPlan(pr)
@@ -235,6 +238,9 @@ WHERE ref = $1 AND file_name = $2 AND source_name = $3 AND probe ? 'packets' ORD
 	case errors.Is(err, context.DeadlineExceeded):
 		return pr, fmt.Errorf("media/video: reading the source's packets took over %s", scanTimeout)
 	case err != nil:
+		if storageRead(err) {
+			return pr, err
+		}
 		return pr, &PermanentError{fmt.Errorf("unreadable video packets: %w", err)}
 	}
 	pr.Packets = &scan
@@ -242,6 +248,9 @@ WHERE ref = $1 AND file_name = $2 AND source_name = $3 AND probe ? 'packets' ORD
 		if pr.Frame, err = firstFrame(ctx, url, pl.video, remoteInputOptions(sourceDemuxers)); err != nil {
 			if ctx.Err() != nil {
 				return pr, ctx.Err()
+			}
+			if storageRead(err) {
+				return pr, err
 			}
 			return pr, &PermanentError{fmt.Errorf("unreadable first frame: %w", err)}
 		}

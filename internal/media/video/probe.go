@@ -158,6 +158,21 @@ func probeRemote(ctx context.Context, url string) (probeResult, error) {
 	return probeOptions(ctx, url, remoteInputOptions(sourceDemuxers))
 }
 
+// storageRead reports whether ffprobe or ffmpeg failed reading its presigned
+// input (an HTTP error status, a dropped connection, -rw_timeout) rather than
+// decoding it: the job retries. The tool's stderr is the only signal.
+func storageRead(err error) bool {
+	for _, message := range []string{
+		"Server returned", "Connection refused", "Connection reset", "timed out",
+		"Broken pipe", "Network is unreachable", "No route to host", "Failed to resolve hostname",
+	} {
+		if strings.Contains(err.Error(), message) {
+			return true
+		}
+	}
+	return false
+}
+
 func probeWith(ctx context.Context, path string, demuxers []string) (probeResult, error) {
 	return probeOptions(ctx, path, inputOptions(demuxers))
 }
