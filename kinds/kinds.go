@@ -355,8 +355,7 @@ type EntityKind struct {
 	// Roles are membership roles (publisher on an artist entity).
 	Roles []string `json:"roles,omitempty" yaml:"roles"`
 	// FreeTextRoles takes any one-line role of at most 100 characters as
-	// written, instead of declared Roles: a voice actor's role is the
-	// character voiced.
+	// written, instead of declared Roles.
 	FreeTextRoles bool                 `json:"free_text_roles,omitempty" yaml:"free_text_roles"`
 	Attributes    map[string]Attribute `json:"attributes,omitempty" yaml:"attributes"`
 	// Artist kinds name who made the content (artists, circles): similar

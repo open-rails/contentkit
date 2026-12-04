@@ -1359,7 +1359,7 @@ Every item's current public images are cached in Postgres (`content_media_items`
 
 ## Upgrading to 0.152
 
-An entity kind with `free_text_roles: true` takes any membership role as written instead of declared `roles`: one line of at most 100 characters without control characters, trimmed. Declare it where the role is the credit's own wording, such as a `voice_actor` credited as the character voiced; a kind declaring both is refused at startup, and kinds with declared `roles` are unchanged. The UI SDK's membership editors type such a role and show it as written. No migration; only the root module is tagged.
+An entity kind with `free_text_roles: true` takes any membership role as written instead of declared `roles`: one line of at most 100 characters without control characters, trimmed. A kind declaring both is refused at startup, and kinds with declared `roles` are unchanged. The UI SDK's membership editors type such a role and show it as written. No migration; only the root module is tagged.
 
 ## Upgrading to 0.151
 

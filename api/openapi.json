@@ -16117,6 +16117,9 @@
           },
           "path": {
             "type": "string"
+          },
+          "role": {
+            "type": "string"
           }
         },
         "required": [

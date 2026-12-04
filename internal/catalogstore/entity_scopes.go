@@ -1,6 +1,7 @@
 package catalogstore
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -9,40 +10,42 @@ import (
 
 type entityScope struct{ content, version string }
 
+// scopedMember is one active membership of a scope: an entity in a role.
+type scopedMember struct{ entity, role string }
+
 // entityScopes reads actual ownership once for the visible batch. Facet entity
 // IDs deliberately combine parent and version associations for access/search;
 // that union must not erase credit ownership in public content details.
-func (s *Store) entityScopes(ctx context.Context, ids []string) (map[entityScope][]string, error) {
-	rows, err := s.pool.Query(ctx, `SELECT content_id, COALESCE(version_id, ''), entity_id
+func (s *Store) entityScopes(ctx context.Context, ids []string) (map[entityScope][]scopedMember, error) {
+	rows, err := s.pool.Query(ctx, `SELECT content_id, COALESCE(version_id, ''), entity_id, role
 FROM `+s.t.memberships+` WHERE tenant_id=$1 AND content_id=ANY($2) AND state='active'`, s.tenant, ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[entityScope][]string{}
+	out := map[entityScope][]scopedMember{}
 	for rows.Next() {
 		var scope entityScope
-		var id string
-		if err := rows.Scan(&scope.content, &scope.version, &id); err != nil {
+		var m scopedMember
+		if err := rows.Scan(&scope.content, &scope.version, &m.entity, &m.role); err != nil {
 			return nil, err
 		}
-		out[scope] = append(out[scope], id)
+		out[scope] = append(out[scope], m)
 	}
 	return out, rows.Err()
 }
 
-func scopedEntities(ids []string, names map[string]catalog.EntitySummary) []catalog.EntitySummary {
-	out := make([]catalog.EntitySummary, 0, len(ids))
-	for _, id := range ids {
-		if n, ok := names[id]; ok {
+// scopedEntities is one summary per membership, each with its role.
+func scopedEntities(members []scopedMember, names map[string]catalog.EntitySummary) []catalog.EntitySummary {
+	out := make([]catalog.EntitySummary, 0, len(members))
+	for _, m := range members {
+		if n, ok := names[m.entity]; ok {
+			n.Role = m.role
 			out = append(out, n)
 		}
 	}
 	slices.SortFunc(out, func(a, b catalog.EntitySummary) int {
-		if a.Kind != b.Kind {
-			return compare(a.Kind, b.Kind)
-		}
-		return compare(a.Slug, b.Slug)
+		return cmp.Or(compare(a.Kind, b.Kind), compare(a.Slug, b.Slug), compare(a.Role, b.Role))
 	})
 	return out
 }
