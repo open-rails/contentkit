@@ -176,7 +176,7 @@ func (g *Gate) claimed(actor access.Actor) map[string]bool {
 // would have decided (Unknown) and returns an error wrapping ErrUnavailable.
 // An item with an invalid id or rule is denied with nothing offered and logged.
 func (g *Gate) Decide(ctx context.Context, actor access.Actor, items []access.Item) ([]Decision, error) {
-	return g.decide(ctx, actor, nil, g.plan(ctx, items))
+	return g.decide(ctx, actor, g.plan(ctx, items))
 }
 
 // Holds reports, per key in order, whether actor holds it: from the
@@ -232,39 +232,6 @@ func (g *Gate) Holds(ctx context.Context, actor access.Actor, keys []access.Key)
 		}
 	}
 	return out, nil
-}
-
-// Settle completes f's verdicts for a hide-mode page: items f decides keep
-// its answer, the rest (candidates of a truncated keyspace) are decided in
-// one exact read. keep[i] reports items[i] open; short reports a dropped
-// item, so the page may hold fewer rows than asked. It costs no read when f
-// decides every item. A failed read drops the undecided items and returns an
-// error wrapping ErrUnavailable.
-func (g *Gate) Settle(ctx context.Context, actor access.Actor, f *Filter, items []access.Item) (keep []bool, short bool, err error) {
-	if f == nil || f.g != g {
-		return nil, false, errors.New("access: Settle needs a Filter of this gate")
-	}
-	plans := g.plan(ctx, items)
-	keep = make([]bool, len(items))
-	var pending []itemPlan
-	var at []int
-	now := g.now()
-	for i, p := range plans {
-		d, unknown := verdict(p, &knowledge{filter: f}, now, false)
-		if len(unknown) == 0 {
-			keep[i] = d.Allowed
-		} else {
-			pending, at = append(pending, p), append(at, i)
-		}
-	}
-	if len(pending) > 0 {
-		var ds []Decision
-		ds, err = g.decide(ctx, actor, f, pending)
-		for j, d := range ds {
-			keep[at[j]] = d.Allowed
-		}
-	}
-	return keep, slices.Contains(keep, false), err
 }
 
 type releasePlan struct {
@@ -386,15 +353,12 @@ func (kn *knowledge) lookup(k access.Key) (held, known bool) {
 	return kn.memo.key(s)
 }
 
-func (g *Gate) decide(ctx context.Context, actor access.Actor, f *Filter, plans []itemPlan) ([]Decision, error) {
+func (g *Gate) decide(ctx context.Context, actor access.Actor, plans []itemPlan) ([]Decision, error) {
 	kn := &knowledge{anonymous: anonymous(actor)}
 	if !kn.anonymous {
 		kn.claimed = g.claimed(actor)
 		kn.memo = memoFor(ctx, g, accountSubject(actor))
-		kn.filter = f
-		if kn.filter == nil {
-			kn.filter = kn.memo.loadFilter()
-		}
+		kn.filter = kn.memo.loadFilter()
 	}
 	now := g.now()
 	out := make([]Decision, len(plans))

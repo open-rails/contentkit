@@ -24,13 +24,6 @@ type Filter struct {
 	contentsComplete, entitiesComplete bool
 }
 
-// Anonymous reports a filter of an anonymous viewer: it holds nothing.
-func (f *Filter) Anonymous() bool { return f.anonymous }
-
-// Unknown reports a failed billing read: only free rules and claimed tiers
-// open, and nothing is for sale.
-func (f *Filter) Unknown() bool { return f.unknown }
-
 // Tier reports whether the viewer holds the configured tier name.
 func (f *Filter) Tier(name string) bool { return f.tiers[name] }
 
@@ -48,7 +41,7 @@ func (f *Filter) Complete() bool {
 
 // Allows decides it from the filter alone. known is false when the answer
 // needs a key the filter did not read in full (a truncated keyspace, a failed
-// read); Gate.Settle and Gate.Decide resolve those. Allows and SQL(Hide)
+// read); Gate.Decide resolves those. Allows and SQL(Hide)
 // agree: the SQL admits exactly the rows Allows allows or does not know, and
 // on an Unknown filter only the allowed ones.
 func (f *Filter) Allows(it access.Item) (allowed, known bool) {
