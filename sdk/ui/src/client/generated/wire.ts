@@ -807,6 +807,7 @@ export interface EntityKind {
   membership_scopes?: ("content" | "version")[];
   creatable?: boolean;
   roles?: string[];
+  free_text_roles?: boolean;
   attributes?: Record<string, Attribute>;
   artist?: boolean;
 }

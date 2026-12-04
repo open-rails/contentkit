@@ -78,8 +78,8 @@ type harness struct {
 // site is the content model: the items tests create (/__test/items) and
 // blogs, each a content kind whose media live in its versions (kinds.json);
 // comics and movies with traits, segments and every group
-// kind; entity kinds that between them declare roles, attributes, order,
-// parents, scopes and version-level memberships; a tier and a
+// kind; entity kinds that between them declare roles, free-text roles,
+// attributes, order, parents, scopes and version-level memberships; a tier and a
 // content filter.
 var site = func() kinds.Config {
 	one := kinds.VersionRules{Languages: "one"}
@@ -104,7 +104,7 @@ var site = func() kinds.Config {
 				"active":      {Type: "bool"}, "works": {Type: "int"}, "debut": {Type: "time"}, "link": {Type: "string"}}},
 			"series":      {Route: "series", Ordered: true, Parent: "series"},
 			"character":   {Route: "characters", ScopedBy: "series"},
-			"voice_actor": {Route: "voice-actors", MembershipScopes: []kinds.MembershipScope{kinds.VersionScope}},
+			"voice_actor": {Route: "voice-actors", MembershipScopes: []kinds.MembershipScope{kinds.VersionScope}, FreeTextRoles: true},
 			"rail":        {Ordered: true},
 		}}
 }

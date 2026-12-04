@@ -675,7 +675,8 @@ const content = useContentEntities(contentId); // content.set(memberships, kinds
   version (`versions`), role, position and window each kind allows; one save.
   **`EntityMembers`**: an entity's members, reordered or used as cover.
 - `labels` names kinds, attributes, roles and values by identifier; others
-  show humanized. Covers render `cover.renditions`; `renderCover` stands in
+  show humanized. A free-text role (`free_text_roles`) is typed and shown as
+  written. Covers render `cover.renditions`; `renderCover` stands in
   until entity reads carry them.
 
 ## Channels and reposts

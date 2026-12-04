@@ -21,7 +21,8 @@ import { Skeleton } from "#ckui/ui/skeleton";
 import { accessLabel, contentStatus } from "../admin/content-manager.js";
 import { SortableList } from "../sortable-list.js";
 import { contentError, ErrorLine, useAction } from "../social/parts.js";
-import { labelOf, type Labels } from "./parts.js";
+import { RoleField } from "./entity-chips.js";
+import { labelOf, roleLabel, takesRoles, type Labels } from "./parts.js";
 import { editor, contentManager } from "../../locales/admin/en.js";
 
 // The admin namespaces this module shows, as English defaults.
@@ -116,7 +117,7 @@ export function EntityMembers(p: EntityMembersProps) {
         <Badge variant={c.state === "deleted" ? "destructive" : "outline"}>{t(c.state === "deleted" ? "contentManager.deleted" : `contentManager.${contentStatus(c)}`)}</Badge>
       )}
       {x.version_id && <Badge variant="outline">{t("memberships.version")}</Badge>}
-      {x.role && <Badge variant="secondary">{labelOf(p.labels, x.role)}</Badge>}
+      {x.role && <Badge variant="secondary">{roleLabel(spec, p.labels, x.role)}</Badge>}
       {x.state === "proposed" && <Badge variant="secondary">{t("memberships.proposed")}</Badge>}
     </>
   );
@@ -309,7 +310,7 @@ function AddContent({ spec, labels, client, onAdd }: { spec: EntityKind; labels?
   const results = found.contents;
   const listOpen = text.trim() !== "" && !picked && results.length > 0;
   useEffect(() => setActive(0), [text]);
-  const detailed = allowsEntityScope(spec, "version") || !!spec.roles?.length;
+  const detailed = allowsEntityScope(spec, "version") || takesRoles(spec);
   const reset = () => {
     setText("");
     setPicked(null);
@@ -403,21 +404,7 @@ function AddContent({ spec, labels, client, onAdd }: { spec: EntityKind; labels?
               </SelectContent>
             </Select>
           )}
-          {!!spec.roles?.length && (
-            <Select value={role || NONE} onValueChange={(v) => setRole(v === NONE ? "" : String(v))}>
-              <SelectTrigger size="sm" aria-label={t("memberships.role")}>
-                <SelectValue>{(v: string) => (v === NONE ? t("memberships.noRole") : labelOf(labels, v))}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NONE}>{t("memberships.noRole")}</SelectItem>
-                {spec.roles.map((r) => (
-                  <SelectItem key={r} value={r}>
-                    {labelOf(labels, r)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
+          <RoleField spec={spec} labels={labels} value={role} label={t("memberships.role")} onChange={setRole} />
           <Button size="sm" disabled={!allowsEntityScope(spec, "content") && !version} onClick={() => add(picked.card, version)}>
             {t("memberships.addMember")}
           </Button>

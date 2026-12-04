@@ -1,14 +1,20 @@
 package critical_test
 
 import (
+	"errors"
+	"maps"
+	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/goccy/go-yaml"
 	"github.com/jackc/pgx/v5"
 	"github.com/open-rails/authkit/iam"
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/access"
+	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/entities"
 	"github.com/open-rails/contentkit/importer"
 	"github.com/open-rails/contentkit/kinds"
@@ -172,4 +178,201 @@ func TestEntityMembershipsWithoutTimers(t *testing.T) {
 		assertCards(t, ancestors, one.ID, two.ID)
 	}
 	check()
+}
+
+// A kind with free_text_roles credits a member in any one-line role as
+// written, such as a voice actor as the character voiced; a kind with declared
+// roles keeps its list.
+func TestFreeTextMembershipRoles(t *testing.T) {
+	w := newWorld(t, func(cfg *ck.Config) {
+		cfg.Content.EntityKinds["voice_actor"] = kinds.EntityKind{Route: "voice-actors", MembershipScopes: []kinds.MembershipScope{kinds.VersionScope}, FreeTextRoles: true}
+		cfg.Content.EntityKinds["artist"] = kinds.EntityKind{Route: "artists", Roles: []string{"publisher"}}
+		gallery := cfg.Content.Kinds["gallery"]
+		gallery.Entities = []string{"voice_actor", "artist"}
+		cfg.Content.Kinds["gallery"] = gallery
+	})
+	a := w.apps[0]
+	ctx, admin := t.Context(), a.engine.Client()
+	persona, err := w.auth.Persona("app")
+	must(t, err)
+	key, err := w.tenant[0].CreateAPIKey(ctx, iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "Credits editor", Role: persona.OwnerRole()})
+	must(t, err)
+	staff := a.client(key.Secret)
+	created, err := staff.PostEntities(ctx, []entities.EntityInput{
+		{Kind: "voice_actor", Slug: "voice-one", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Voice One"}}},
+		{Kind: "artist", Slug: "artist-one", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Artist One"}}},
+	})
+	must(t, err)
+	byKind := map[string]entities.EntityID{}
+	for _, e := range created {
+		byKind[e.Kind] = e.ID
+	}
+	voice, artist := byKind["voice_actor"], byKind["artist"]
+	gallery, err := admin.PostContents(ctx, catalog.ContentInput{Kind: "gallery", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Credited gallery"}}}}})
+	must(t, err)
+	version := gallery.Versions[0].ID
+	// roles are the roles of version's credits, as read back.
+	roles := func(t *testing.T, content, version string) []string {
+		t.Helper()
+		got, err := staff.GetContentEntities(ctx, content, ck.GetContentEntitiesQuery{})
+		must(t, err)
+		out := []string{}
+		for _, m := range got.Memberships {
+			if m.VersionID == version {
+				out = append(out, m.Role)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	refused := func(t *testing.T, err error, rule string) {
+		t.Helper()
+		var got *ck.Error
+		if !errors.As(err, &got) || got.Status != http.StatusBadRequest || got.Code != "invalid_request" || !strings.Contains(got.Message, rule) {
+			t.Fatalf("got %v; want HTTP 400 invalid_request: %s", err, rule)
+		}
+	}
+	const sister = "Little Sister"
+	longest := strings.Repeat("声", 100)
+	written := []string{longest, sister, "レゼ"}
+	slices.Sort(written)
+
+	t.Run("CK-J16-S14_a_free_text_role_round_trips_as_written", func(t *testing.T) {
+		model, err := staff.GetKinds(ctx)
+		must(t, err)
+		if !model.EntityKinds["voice_actor"].FreeTextRoles || model.EntityKinds["artist"].FreeTextRoles {
+			t.Fatalf("content model entity kinds: %+v", model.EntityKinds)
+		}
+		_, err = staff.PutVersionEntities(ctx, version, entities.ContentEntities{Memberships: []entities.Membership{
+			{EntityID: voice, Role: " " + sister + "　"}, {EntityID: voice, Role: "レゼ"}, {EntityID: voice, Role: longest},
+		}}, ck.PutVersionEntitiesQuery{})
+		must(t, err)
+		if got := roles(t, gallery.ID, version); !reflect.DeepEqual(got, written) {
+			t.Fatalf("version credits = %q; want %q", got, written)
+		}
+		// One member per page: the cursor carries a free-text role.
+		members := []string{}
+		cursor := ""
+		for range len(written) + 1 {
+			page, err := staff.GetEntityMembers(ctx, string(voice), ck.GetEntityMembersQuery{Cursor: cursor, Limit: 1})
+			must(t, err)
+			for _, m := range page.Members {
+				members = append(members, m.Role)
+			}
+			if cursor = page.NextCursor; cursor == "" {
+				break
+			}
+		}
+		slices.Sort(members)
+		if !reflect.DeepEqual(members, written) {
+			t.Fatalf("entity members = %q; want %q", members, written)
+		}
+	})
+
+	t.Run("CK-J16-S14_an_imported_free_text_role_round_trips_and_replays_unchanged", func(t *testing.T) {
+		credit := func(role string) importer.MembershipRecord {
+			return importer.MembershipRecord{Entity: importer.Ref{ExternalID: "voice"}, Version: &importer.Ref{ExternalID: "gallery/en"}, Role: role}
+		}
+		batch := importer.Batch{Source: "free-text-roles",
+			Entities: []importer.EntityRecord{{ExternalID: "voice", Kind: "voice_actor", Slug: "voice-imported", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Voice Imported"}}}},
+			Contents: []importer.ContentRecord{{ExternalID: "gallery", Kind: "gallery", State: catalog.StateDraft, Access: &access.Rule{Level: access.Public},
+				Versions: []importer.VersionRecord{{ExternalID: "gallery/en", Languages: []string{"en"}, State: catalog.StateDraft, Text: map[string]catalog.VersionText{"en": {Title: "Imported credits"}}}}}},
+			Memberships: []importer.MembershipSet{{Content: importer.Ref{ExternalID: "gallery"}, Kinds: []string{"voice_actor"},
+				Memberships: []importer.MembershipRecord{credit(sister), credit("Reze")}}},
+		}
+		res, err := admin.PostImport(ctx, batch)
+		must(t, err)
+		if len(res.Failed) != 0 || res.Written[importer.SectionMemberships] != 1 {
+			t.Fatalf("import: %+v", res)
+		}
+		content, imported := res.IDs[importer.RecordContent]["gallery"], res.IDs[importer.RecordVersion]["gallery/en"]
+		want := []string{sister, "Reze"}
+		if got := roles(t, content, imported); !reflect.DeepEqual(got, want) {
+			t.Fatalf("imported credits = %q; want %q", got, want)
+		}
+		// Written counts accepted records; a replay equal to what is stored,
+		// padding trimmed, leaves the rows untouched (their xmin).
+		rowVersions := func(t *testing.T) string {
+			t.Helper()
+			var v string
+			must(t, w.pool.QueryRow(ctx, `SELECT coalesce(string_agg(xmin::text, ',' ORDER BY role), '') FROM `+
+				pgx.Identifier{w.schema, "content_memberships"}.Sanitize()+` WHERE version_id = $1`, imported).Scan(&v))
+			return v
+		}
+		before := rowVersions(t)
+		replay := importer.Batch{Source: batch.Source, Memberships: []importer.MembershipSet{{Content: importer.Ref{ExternalID: "gallery"}, Kinds: []string{"voice_actor"},
+			Memberships: []importer.MembershipRecord{credit("Reze"), credit(" " + sister + " ")}}}}
+		res, err = admin.PostImport(ctx, replay)
+		must(t, err)
+		if len(res.Failed) != 0 || res.Written[importer.SectionMemberships] != 1 {
+			t.Fatalf("replay: %+v", res)
+		}
+		if after := rowVersions(t); strings.Count(before, ",") != 1 || after != before {
+			t.Fatalf("replaying unchanged credits rewrote them: row versions %q, then %q", before, after)
+		}
+		replay.Memberships = []importer.MembershipSet{{Content: importer.Ref{ExternalID: "gallery"}, Kinds: []string{"voice_actor"},
+			Memberships: []importer.MembershipRecord{credit(sister), credit(longest + "声")}}}
+		res, err = admin.PostImport(ctx, replay)
+		must(t, err)
+		if got := importFailures(res); !reflect.DeepEqual(got, []importFailure{{importer.SectionMemberships, 0, importer.CodeInvalid}}) || !strings.Contains(res.Failed[0].Error, "at most 100 characters") {
+			t.Fatalf("over-long imported role: %+v", res)
+		}
+		if got := roles(t, content, imported); !reflect.DeepEqual(got, want) {
+			t.Fatalf("a refused import changed credits to %q", got)
+		}
+	})
+
+	t.Run("CK-J16-S15_a_declared_kind_still_refuses_an_undeclared_role", func(t *testing.T) {
+		_, err := staff.PostEntityMembers(ctx, string(artist), []entities.Membership{{ContentID: gallery.ID, Role: sister}})
+		refused(t, err, `artist groups have no role "Little Sister"`)
+		_, err = staff.PostEntityMembers(ctx, string(artist), []entities.Membership{{ContentID: gallery.ID, Role: "publisher"}})
+		must(t, err)
+		got, err := staff.GetContentEntities(ctx, gallery.ID, ck.GetContentEntitiesQuery{})
+		must(t, err)
+		var artistRoles []string
+		for _, m := range got.Memberships {
+			if m.EntityID == artist {
+				artistRoles = append(artistRoles, m.Role)
+			}
+		}
+		if !reflect.DeepEqual(artistRoles, []string{"publisher"}) {
+			t.Fatalf("artist roles = %q; want [publisher]", artistRoles)
+		}
+	})
+
+	t.Run("CK-J16-S15_over_long_and_control_character_roles_are_refused", func(t *testing.T) {
+		for role, rule := range map[string]string{
+			longest + "声":        "at most 100 characters",
+			"Little\nSister":     "without control characters",
+			"Little\tSister":     "without control characters",
+			"Little\x00Sister":   "without control characters",
+			"Little\u0085Sister": "without control characters",
+			"Little Sister":      "without control characters",
+			"Little Sister\x7f!": "without control characters",
+		} {
+			_, err := staff.PutVersionEntities(ctx, version, entities.ContentEntities{Memberships: []entities.Membership{{EntityID: voice, Role: sister}, {EntityID: voice, Role: role}}}, ck.PutVersionEntitiesQuery{})
+			refused(t, err, rule)
+			_, err = staff.PostEntityMembers(ctx, string(voice), []entities.Membership{{VersionID: version, Role: role}})
+			refused(t, err, rule)
+		}
+		if got := roles(t, gallery.ID, version); !reflect.DeepEqual(got, written) {
+			t.Fatalf("refused writes changed credits to %q", got)
+		}
+	})
+
+	t.Run("CK-J16-S15_a_kind_declares_roles_or_free_text_roles_not_both", func(t *testing.T) {
+		var decoded kinds.Config
+		must(t, yaml.Unmarshal([]byte("entity_kinds:\n  voice_actor: {route: voice-actors, membership_scopes: [version], free_text_roles: true}\n"), &decoded))
+		if !decoded.EntityKinds["voice_actor"].FreeTextRoles {
+			t.Fatalf("free_text_roles did not decode: %+v", decoded.EntityKinds)
+		}
+		both := a.cfg.Content
+		both.EntityKinds = maps.Clone(both.EntityKinds)
+		va := both.EntityKinds["voice_actor"]
+		va.Roles = []string{"lead"}
+		both.EntityKinds["voice_actor"] = va
+		if err := both.Validate(); !errors.Is(err, kinds.ErrInvalid) || !strings.Contains(err.Error(), "voice_actor declares roles and free_text_roles") {
+			t.Fatalf("roles with free_text_roles: %v", err)
+		}
+	})
 }
