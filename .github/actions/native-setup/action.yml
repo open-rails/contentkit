@@ -2,12 +2,32 @@ name: native-setup
 description: >-
   Readies a job that runs in the worker's build image (golang:…-trixie):
   installs Debian packages from the worker's snapshot
-  (cmd/media-worker/debian-snapshot.sh), lets git read the checkout and caches
-  Go modules and builds.
+  (cmd/media-worker/debian-snapshot.sh), lets git read the checkout and
+  restores Go modules and builds.
 inputs:
   packages:
     description: Space-separated Debian package names.
     required: true
+  cache:
+    description: The Go cache family; jobs that build the same way share one. Defaults to the job's id.
+    default: ''
+  save:
+    description: >-
+      'true' saves the family at the end of the job when it missed (a pull
+      request's run saves into that pull request's scope). 'false' only
+      restores: the cache workflow saves the family on master, which every
+      pull request can restore.
+    default: 'true'
+outputs:
+  paths:
+    description: The Go module and build caches.
+    value: ${{ steps.go.outputs.paths }}
+  key:
+    description: The family's key for this checkout's modules.
+    value: ${{ steps.go.outputs.key }}
+  prefix:
+    description: The family's key prefix.
+    value: ${{ steps.go.outputs.prefix }}
 runs:
   using: composite
   steps:
@@ -16,6 +36,10 @@ runs:
     shell: bash
     env:
       PACKAGES: ${{ inputs.packages }}
+      FAMILY: ${{ inputs.cache || github.job }}
+      OS: ${{ runner.os }}
+      ARCH: ${{ runner.arch }}
+      MODULES: ${{ hashFiles('**/go.mod', '**/go.sum') }}
     run: |
       read -r -a packages <<<"$PACKAGES"
       status=0
@@ -24,11 +48,21 @@ runs:
       [ "$status" -eq 0 ] || exit "$status"
       # The runner's user owns the checkout, not this container's root, and go build stamps it.
       git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      printf 'mod=%s\nbuild=%s\n' "$(go env GOMODCACHE)" "$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
-  - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      prefix="go-$OS-$ARCH-$FAMILY-"
+      printf 'paths<<EOF\n%s\n%s\nEOF\n' "$(go env GOMODCACHE)" "$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+      printf 'prefix=%s\nkey=%s\n' "$prefix" "$prefix$MODULES" >> "$GITHUB_OUTPUT"
+  - if: inputs.save == 'true'
+    uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
     with:
-      path: |
-        ${{ steps.go.outputs.mod }}
-        ${{ steps.go.outputs.build }}
-      key: go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('**/go.mod', '**/go.sum') }}
-      restore-keys: go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
+      path: ${{ steps.go.outputs.paths }}
+      key: ${{ steps.go.outputs.key }}
+      restore-keys: ${{ steps.go.outputs.prefix }}
+  # The cache workflow's entries are the key plus the commit: the newest wins.
+  - if: inputs.save != 'true'
+    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    with:
+      path: ${{ steps.go.outputs.paths }}
+      key: ${{ steps.go.outputs.key }}
+      restore-keys: |
+        ${{ steps.go.outputs.key }}
+        ${{ steps.go.outputs.prefix }}

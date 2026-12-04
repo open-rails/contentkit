@@ -1,0 +1,79 @@
+name: caches
+# Saves the caches the critical shards restore. A pull request's run restores
+# only its own, its base's and master's caches and saves nothing for later
+# pull requests, so master's push refreshes them: the shards' Go modules and
+# race build, the pnpm store and Playwright's browser. Each family keeps its
+# newest entry.
+'on':
+  push:
+    branches: [master]
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: caches-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  critical:
+    name: Critical shard caches
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: write # deletes the families' older entries on this branch
+    container:
+      image: golang:1.27.4-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 30
+    env:
+      GOWORK: 'off'
+      GOMAXPROCS: '4'
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: ./.github/actions/native-setup
+      id: go
+      with:
+        packages: libvips-dev python3
+        cache: critical
+        save: 'false'
+    - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      with:
+        package_json_file: sdk/ui/package.json
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      with:
+        node-version: 24
+    - name: Build as every shard does
+      run: |
+        python3 tests/critical/run.py --build --race --shard 1/1
+        cd sdk/ui
+        pnpm install --frozen-lockfile --ignore-scripts
+        pnpm exec playwright install chromium
+        printf 'JS_PATHS<<EOF\n%s\n%s\nEOF\n' "$(pnpm store path --silent)" "$HOME/.cache/ms-playwright" >> "$GITHUB_ENV"
+        echo "JS_KEY=js-$RUNNER_OS-$(sha256sum pnpm-lock.yaml | cut -c1-16)" >> "$GITHUB_ENV"
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.go.outputs.paths }}
+        key: ${{ steps.go.outputs.key }}-${{ github.sha }}
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ env.JS_PATHS }}
+        key: ${{ env.JS_KEY }}-${{ github.sha }}
+    - name: Delete the families' older entries on this branch
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GO_PREFIX: ${{ steps.go.outputs.prefix }}
+        KEEP: ${{ steps.go.outputs.key }}-${{ github.sha }} ${{ env.JS_KEY }}-${{ github.sha }}
+      run: |
+        api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/caches"
+        for prefix in "$GO_PREFIX" "js-$RUNNER_OS-"; do
+          curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "$api?ref=$GITHUB_REF&key=$prefix&per_page=100" |
+            python3 -c 'import json, os, sys; keep = os.environ["KEEP"].split(); print("\n".join(str(c["id"]) for c in json.load(sys.stdin)["actions_caches"] if c["key"] not in keep))' |
+            while read -r id; do
+              curl -fsS -X DELETE -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$api/$id" || echo "::warning::could not delete cache $id"
+            done
+        done

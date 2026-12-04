@@ -170,7 +170,7 @@ test("the tracker says when its next periodic report is due", () => {
   assert.equal(t.due(), 300_000, "a report starts the next five minutes");
 });
 
-test("an open's dedupe window holds only the opens inside it", () => {
+test("an open's dedupe window holds only the opens inside it", async () => {
   const client = { kinds: async () => ({ signals: true }) as never, discovery: { activity: async () => {} } as never };
   let now = 0;
   const r = new ActivityReporter(client, { delay: 60_000 }, () => now);
@@ -178,6 +178,7 @@ test("an open's dedupe window holds only the opens inside it", () => {
   now += 31_000;
   r.open("next");
   assert.equal((r as unknown as { opened: Map<string, number> }).opened.size, 1, "opens older than the window are forgotten");
+  await r.flush(); // clears the pending send, which would hold the process open for its delay
 });
 
 test("a guest's post read-marks are one bounded record, whatever the language or filters", (t) => {

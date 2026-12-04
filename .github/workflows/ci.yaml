@@ -114,10 +114,11 @@ jobs:
     uses: ./.github/workflows/go.yaml
     with:
       suite: ${{ needs.source.outputs.suite }}
+  # Also beside the critical shards: they build only what their tests run.
   build:
     name: Build and vet every module
     needs: source
-    if: needs.source.outputs.light == 'true'
+    if: needs.source.outputs.light == 'true' || needs.source.outputs.critical == 'true'
     runs-on: ubuntu-24.04
     # The worker's build image; native packages come from its Debian snapshot.
     container:
@@ -137,8 +138,11 @@ jobs:
         persist-credentials: false
     - uses: ./.github/actions/native-setup
       with:
-        packages: libvips-dev
+        packages: libvips-dev ${{ needs.source.outputs.critical == 'true' && 'ffmpeg' || '' }}
     - run: bash .github/scripts/build-and-vet.sh
+    - name: Video command lines and HDR filter graphs against FFmpeg
+      if: needs.source.outputs.critical == 'true'
+      run: go test -count=1 -p 1 ./internal/media/video
   security:
     name: Required Security
     needs: source
@@ -181,7 +185,7 @@ jobs:
         exit "$status"
   ui-package:
     needs: source
-    if: needs.source.outputs.light == 'true'
+    if: needs.source.outputs.light == 'true' || needs.source.outputs.critical == 'true'
     uses: ./.github/workflows/sdk-ui.yaml
   codec-free:
     name: Hosts link no media codecs
@@ -230,7 +234,7 @@ jobs:
         for area in ('scan', 'critical', 'images', 'security', 'light'):
             if plan.get(area) not in ('true', 'false'):
                 raise SystemExit(f'missing selection for {area}')
-        for name, areas in [('scan', ['scan']), ('critical', ['critical']), ('build', ['light']), ('security', ['security']), ('ui-package', ['light']),
+        for name, areas in [('scan', ['scan']), ('critical', ['critical']), ('build', ['critical', 'light']), ('security', ['security']), ('ui-package', ['critical', 'light']),
                             ('codec-free', ['critical', 'light']), ('image-definitions', ['images'])]:
             expected = 'success' if any(plan[area] == 'true' for area in areas) else 'skipped'
             if jobs[name]['result'] != expected:
