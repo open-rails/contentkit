@@ -92,9 +92,6 @@ func NewReader(o ReaderOptions) (*Reader, error) {
 		return nil, errors.New("media: Reader needs the registry's BaseURL and Hooks.Resolver")
 	}
 	d := &o.Delivery
-	if d.Mode == "" {
-		d.Mode = media.DeliverCookie
-	}
 	if d.Mode != media.DeliverCookie && d.Mode != media.DeliverURL {
 		return nil, fmt.Errorf("media: unknown delivery mode %q", d.Mode)
 	}
