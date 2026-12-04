@@ -178,6 +178,8 @@ DELETE FROM content_entities WHERE tenant_id='tenant' AND id='deleted-tag';`); e
 		{"empty-entities", "entities", "entities target needs entity ids only", nil, nil},
 		{"mixed-entities", "entities", "entities target needs entity ids only", []string{"one"}, []string{"tag"}},
 		{"unknown-target", "unknown", "target must be site, content or entities", nil, nil},
+		{"nul-content", "content", "target ids must be valid UTF-8 without NUL", []string{"a\x00b"}, nil},
+		{"nul-entity", "entities", "target ids must be valid UTF-8 without NUL", nil, []string{"a\x00b"}},
 		{"foreign-content", "content", "target ids must exist in this tenant", []string{"foreign"}, nil},
 		{"foreign-entity", "entities", "target ids must exist in this tenant", nil, []string{"foreign-tag"}},
 		{"missing-content", "content", "target ids must exist in this tenant", []string{"missing"}, nil},
@@ -189,6 +191,20 @@ DELETE FROM content_entities WHERE tenant_id='tenant' AND id='deleted-tag';`); e
 				t.Fatalf("save error: %v, want %q", err, tc.message)
 			}
 		})
+	}
+	if _, err := rt.saveLocationRule(ctx, "staff", "", &content.LocationRuleInput{Locations: []content.LocationEntry{{Country: "GB"}}, Target: "site", Domains: []string{"z"}, Note: "a\x00b"}, nil, false); err == nil || err.Error() != "note must be valid UTF-8 without NUL" {
+		t.Fatalf("NUL note: %v", err)
+	}
+	for _, id := range []string{"a\x00b", "\xff"} {
+		if _, err := rt.saveLocationRule(ctx, "staff", id, nil, &content.LocationRuleUpdate{}, false); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("patch id %q: %v", id, err)
+		}
+		if _, err := rt.saveLocationRule(ctx, "staff", id, nil, nil, true); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("delete id %q: %v", id, err)
+		}
+		if _, err := rt.locationHistory(ctx, id, 100, 0); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("history id %q: %v", id, err)
+		}
 	}
 	siteTarget := "site"
 	if _, err := rt.saveLocationRule(ctx, "staff", "first", nil, &content.LocationRuleUpdate{Target: &siteTarget}, false); err == nil || err.Error() != "site target has no content or entity ids" {

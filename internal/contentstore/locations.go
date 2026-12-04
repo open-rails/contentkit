@@ -30,6 +30,8 @@ func (rt *Runtime) locationTable(name string) string {
 
 var subdivisionCode = regexp.MustCompile(`^[A-Z]{2}-[A-Z0-9]{1,3}$`)
 
+func textValue(s string) bool { return utf8.ValidString(s) && !strings.ContainsRune(s, 0) }
+
 func validCountry(s string) bool {
 	r, err := language.ParseRegion(s)
 	return err == nil && len(s) == 2 && r.IsCountry() && r.String() == s
@@ -99,6 +101,11 @@ func (rt *Runtime) validateLocationRule(ctx context.Context, tx pgx.Tx, in *cont
 		if len(target.ids) == 0 {
 			continue
 		}
+		for _, id := range target.ids {
+			if !textValue(id) {
+				return badRequest("target ids must be valid UTF-8 without NUL")
+			}
+		}
 		var exists bool
 		err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM unnest($2::text[]) wanted(id) WHERE NOT EXISTS (SELECT 1 FROM `+pgx.Identifier{rt.schema, target.table}.Sanitize()+` t WHERE t.tenant_id=$1 AND t.id=wanted.id))`, rt.tenant, target.ids).Scan(&exists)
 		if err != nil {
@@ -119,6 +126,9 @@ func (rt *Runtime) validateLocationRule(ctx context.Context, tx pgx.Tx, in *cont
 		}
 	}
 	in.Note = strings.TrimSpace(in.Note)
+	if !textValue(in.Note) {
+		return badRequest("note must be valid UTF-8 without NUL")
+	}
 	if utf8.RuneCountInString(in.Note) > 2000 {
 		return badRequest("note exceeds 2000 characters")
 	}
@@ -287,6 +297,9 @@ func (rt *Runtime) locationTargets(ctx context.Context, q querier, rules []conte
 }
 func (rt *Runtime) saveLocationRule(ctx context.Context, by, id string, in *content.LocationRuleInput, patch *content.LocationRuleUpdate, remove bool) (content.LocationRule, error) {
 	var r content.LocationRule
+	if id != "" && !textValue(id) {
+		return r, ErrNotFound
+	}
 	tx, err := rt.store.beginMutation(ctx)
 	if err != nil {
 		return r, err
@@ -458,6 +471,9 @@ SELECT rule_id FROM moved ORDER BY rule_id`, rt.tenant, from, into)
 
 func (rt *Runtime) locationHistory(ctx context.Context, id string, limit, offset int) (content.LocationRuleHistoryPage, error) {
 	page := content.LocationRuleHistoryPage{Items: []content.LocationRuleHistory{}}
+	if id != "" && !textValue(id) {
+		return page, ErrNotFound
+	}
 	where := ` WHERE tenant_id=$1 AND ($2='' OR rule_id=$2)`
 	if err := rt.store.pool.QueryRow(ctx, `SELECT count(*) FROM `+rt.locationTable("rule_history")+where, rt.tenant, id).Scan(&page.Total); err != nil {
 		return page, err
