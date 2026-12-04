@@ -3555,7 +3555,8 @@
         "TestFreeTextMembershipRoles/CK-J16-S14_an_imported_free_text_role_round_trips_and_replays_unchanged"
       ],
       "evidence": [
-        "contentkit#329: written against real PostgreSQL and AuthKit over HTTP and the importer, not executed locally; CI runs it. It fails before the change: the voice-actor write is refused with 'voice_actor groups have no role \"Little Sister\"', the error doujins' legacy import hit on 683 galleries."
+        "contentkit#329: written against real PostgreSQL and AuthKit over HTTP and the importer, not executed locally; CI runs it. It fails before the change: the voice-actor write is refused with 'voice_actor groups have no role \"Little Sister\"', the error doujins' legacy import hit on 683 galleries.",
+        "Full run 47355703446: the write, read and member-paging case passed; the import case expected a no-op replay to report nothing written, but Written counts accepted records, so the replay now proves no write by the rows' unchanged xmin, with its role padded."
       ]
     },
     {
@@ -3569,7 +3570,8 @@
         "TestFreeTextMembershipRoles/CK-J16-S15_a_kind_declares_roles_or_free_text_roles_not_both"
       ],
       "evidence": [
-        "contentkit#329: written against real PostgreSQL and AuthKit over HTTP, not executed locally; CI runs it. Before the change the over-long and control-character roles are refused only as undeclared, and the kinds configuration has no free_text_roles key."
+        "contentkit#329: written against real PostgreSQL and AuthKit over HTTP, not executed locally; CI runs it. Before the change the over-long and control-character roles are refused only as undeclared, and the kinds configuration has no free_text_roles key.",
+        "Full run 47355703446: all three cases passed."
       ]
     },
     {

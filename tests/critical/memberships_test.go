@@ -290,11 +290,25 @@ func TestFreeTextMembershipRoles(t *testing.T) {
 		if got := roles(t, content, imported); !reflect.DeepEqual(got, want) {
 			t.Fatalf("imported credits = %q; want %q", got, want)
 		}
-		replay := importer.Batch{Source: batch.Source, Memberships: batch.Memberships}
+		// Written counts accepted records; a replay equal to what is stored,
+		// padding trimmed, leaves the rows untouched (their xmin).
+		rowVersions := func(t *testing.T) string {
+			t.Helper()
+			var v string
+			must(t, w.pool.QueryRow(ctx, `SELECT coalesce(string_agg(xmin::text, ',' ORDER BY role), '') FROM `+
+				pgx.Identifier{w.schema, "content_memberships"}.Sanitize()+` WHERE version_id = $1`, imported).Scan(&v))
+			return v
+		}
+		before := rowVersions(t)
+		replay := importer.Batch{Source: batch.Source, Memberships: []importer.MembershipSet{{Content: importer.Ref{ExternalID: "gallery"}, Kinds: []string{"voice_actor"},
+			Memberships: []importer.MembershipRecord{credit("Reze"), credit(" " + sister + " ")}}}}
 		res, err = admin.PostImport(ctx, replay)
 		must(t, err)
-		if len(res.Failed) != 0 || res.Written[importer.SectionMemberships] != 0 {
-			t.Fatalf("replay wrote unchanged credits: %+v", res)
+		if len(res.Failed) != 0 || res.Written[importer.SectionMemberships] != 1 {
+			t.Fatalf("replay: %+v", res)
+		}
+		if after := rowVersions(t); strings.Count(before, ",") != 1 || after != before {
+			t.Fatalf("replaying unchanged credits rewrote them: row versions %q, then %q", before, after)
 		}
 		replay.Memberships = []importer.MembershipSet{{Content: importer.Ref{ExternalID: "gallery"}, Kinds: []string{"voice_actor"},
 			Memberships: []importer.MembershipRecord{credit(sister), credit(longest + "声")}}}
