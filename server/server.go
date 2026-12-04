@@ -211,6 +211,7 @@ func New(ctx context.Context, cfg Config, d Deps) (_ *Server, err error) {
 		}
 		if s.billing, err = openrails.NewRemote(cfg.OpenRails.BaseURL, openrails.RemoteOptions{
 			Credentials: map[billing.MerchantID]openrails.RemoteCredential{id: {APIKey: cfg.OpenRails.APIKey}}, Logger: s.log,
+			Timeout: 10 * time.Second,
 		}); err != nil {
 			return nil, fmt.Errorf("server: OpenRails: %w", err)
 		}

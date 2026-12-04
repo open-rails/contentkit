@@ -2205,6 +2205,32 @@
       ]
     },
     {
+      "id": "CK-J26-S09",
+      "journey": "CK-J26",
+      "behavior": "The commit-time flush does work independent of its batch size and keeps its ID rules",
+      "status": "verified",
+      "cases": [
+        "TestRetainedLog/CK-J26-S09_commit_flush_work_does_not_grow_with_its_batch"
+      ],
+      "evidence": [
+        "Flushing 10 then 1,000 queued facts on the commit path moves the stream once each and reads the pending queue about as often; a retried ID records one fact within and after its batch, and a reused ID with a different fact fails with 23505.",
+        "Fails on v0.150.0 (about 30 then 3,000 pending reads, 10 then 1,000 stream moves) and passes with migration 0002."
+      ]
+    },
+    {
+      "id": "CK-J26-S10",
+      "journey": "CK-J26",
+      "behavior": "Entity merge and delete record each member's update, then the entity's facts, in order",
+      "status": "verified",
+      "cases": [
+        "TestRetainedLog/CK-J26-S10_entity_merge_and_delete_record_each_member_then_the_entity"
+      ],
+      "evidence": [
+        "A merge of a three-member collection records content.updated per member in content ID order, then entity.merged and the survivor's entity.updated; deleting the survivor records the members then entity.deleted. Facts have consecutive IDs, never earlier recording times and exact payloads.",
+        "Passes unchanged on v0.150.0 and with migration 0002."
+      ]
+    },
+    {
       "id": "CK-J29-S01",
       "journey": "CK-J29",
       "behavior": "Go remote and embedded clients preserve equivalent-principal results",

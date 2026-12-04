@@ -272,7 +272,7 @@ func (v *Viewer) WithoutContentFilters() *Viewer {
 // alias: the versions the viewer's listing shows. A list shows one card per
 // content item among its rows. In Hide mode,
 // rows a truncated keyspace may unlock are admitted as candidates: decide
-// them with Contents (or access.Gate.Settle) before showing. Args are pgx
+// them with Contents before showing. Args are pgx
 // named args prefixed cv_ and access_.
 func (v *Viewer) Listed(alias string) (string, pgx.NamedArgs) { return v.listed(alias, true) }
 
