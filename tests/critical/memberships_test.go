@@ -1,7 +1,10 @@
 package critical_test
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"reflect"
@@ -187,9 +190,13 @@ func TestFreeTextMembershipRoles(t *testing.T) {
 	w := newWorld(t, func(cfg *ck.Config) {
 		cfg.Content.EntityKinds["voice_actor"] = kinds.EntityKind{Route: "voice-actors", MembershipScopes: []kinds.MembershipScope{kinds.VersionScope}, FreeTextRoles: true}
 		cfg.Content.EntityKinds["artist"] = kinds.EntityKind{Route: "artists", Roles: []string{"publisher"}}
+		cfg.Content.EntityKinds["performer"] = kinds.EntityKind{Route: "performers", FreeTextRoles: true}
 		gallery := cfg.Content.Kinds["gallery"]
 		gallery.Entities = []string{"voice_actor", "artist"}
 		cfg.Content.Kinds["gallery"] = gallery
+		article := cfg.Content.Kinds["article"]
+		article.Entities = []string{"performer", "artist"}
+		cfg.Content.Kinds["article"] = article
 	})
 	a := w.apps[0]
 	ctx, admin := t.Context(), a.engine.Client()
@@ -357,6 +364,46 @@ func TestFreeTextMembershipRoles(t *testing.T) {
 		}
 		if got := roles(t, gallery.ID, version); !reflect.DeepEqual(got, written) {
 			t.Fatalf("refused writes changed credits to %q", got)
+		}
+	})
+
+	t.Run("CK-J16-S16_a_public_read_returns_each_memberships_role", func(t *testing.T) {
+		made, err := staff.PostEntities(ctx, []entities.EntityInput{
+			{Kind: "performer", Slug: "performer-one", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Performer One"}}},
+			{Kind: "performer", Slug: "performer-two", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Performer Two"}}},
+		})
+		must(t, err)
+		ids := map[string]entities.EntityID{}
+		for _, e := range made {
+			ids[e.Slug] = e.ID
+		}
+		item := publishedArticle(t, a, "Publicly credited")
+		_, err = admin.PutContentEntitiesShared(ctx, item.ID, entities.ContentEntities{Memberships: []entities.Membership{
+			{EntityID: ids["performer-one"], Role: "レゼ"}, {EntityID: ids["performer-one"], Role: sister},
+			{EntityID: ids["performer-two"]}, {EntityID: artist, Role: "publisher"},
+		}}, ck.PutContentEntitiesSharedQuery{})
+		must(t, err)
+		// Anonymous, raw: a membership without a role has no role field.
+		res, err := http.Get(a.server.URL + "/content/v1/contents/" + item.ID)
+		must(t, err)
+		defer res.Body.Close()
+		body, err := io.ReadAll(res.Body)
+		must(t, err)
+		var read struct {
+			Entities []map[string]any `json:"entities"`
+		}
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("public read: %d %s", res.StatusCode, body)
+		}
+		must(t, json.Unmarshal(body, &read))
+		got := []string{}
+		for _, e := range read.Entities {
+			role, has := e["role"]
+			got = append(got, fmt.Sprintf("%v %v %v", e["slug"], has, role))
+		}
+		want := []string{"artist-one true publisher", "performer-one true Little Sister", "performer-one true レゼ", "performer-two false <nil>"}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("public entities = %q; want %q", got, want)
 		}
 	})
 

@@ -165,6 +165,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	check.Header = make(http.Header)
 	status, err := h.fetch(check, o.bucket, o.folder+layout.AreaPublic+"/"+layout.FenceName)
 	if err != nil {
+		if r.Context().Err() == nil {
+			h.cfg.Logger.Error("media-gateway: fence check", "key", key, "err", err)
+		}
 		h.fail(w, http.StatusBadGateway)
 		return
 	}
@@ -174,6 +177,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if code == http.StatusOK {
 			h.fail(w, http.StatusNotFound)
 		} else {
+			h.cfg.Logger.Error("media-gateway: fence check", "key", key, "status", code)
 			h.fail(w, http.StatusBadGateway)
 		}
 		return

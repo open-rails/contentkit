@@ -389,7 +389,7 @@ authority are configured separately with `channels` and a content kind's `channe
 policy. See [Posts and channels](docs/posts-and-channels.md) for fixed staff blogs,
 creator feeds and reposts.
 
-A membership's role is one of its kind's declared `roles`, or, on a kind with `free_text_roles: true`, any line of at most 100 characters without control characters, trimmed and otherwise stored and shown as written: a voice actor credited as the character voiced. A kind takes one or the other; empty is no role.
+A membership's role is one of its kind's declared `roles`, or, on a kind with `free_text_roles: true`, any line of at most 100 characters without control characters, trimmed and otherwise stored and returned as written. A kind takes one or the other; empty is no role. Public catalog reads return it on each entity entry (`role`); how to show it is the host's.
 
 A public listing of one kind defaults to `sort=popular`: the sum of its contents' popularity on the site over `window`. `artist: true` marks the kinds that name who made the content: similar lists weigh a shared artist and their cards show a read-through rate. See [Popularity](docs/popularity.md).
 
@@ -397,9 +397,10 @@ Reader editors use one page per stable version code. Shared entity edits use
 `PUT /contents/{id}/entities/shared`; per-version credits use
 `PUT /versions/{id}/entities`. Catalog responses keep the same
 separation: `Content.entities` contains shared associations only, while each
-`Version.entities` contains that version's own associations. The UI SDK's
-`entitiesForVersion(content, version)` combines and deduplicates the two for
-public display without mixing credits from sibling versions.
+`Version.entities` contains that version's own associations. Each entry is one
+membership, with its `role` when it has one, so an entity in two roles is two
+entries. The UI SDK's `entitiesForVersion(content, version)` combines the two,
+one entry per entity and role, without mixing credits from sibling versions.
 These routes replace only their
 own scope in a transaction, including newly created entity names, and preserve
 sibling versions. The older all-scopes entity replacement remains available

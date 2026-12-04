@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/gateway"
 	"github.com/open-rails/contentkit/media/token"
+	"github.com/redis/go-redis/v9"
 )
 
 func TestMediaAdmissionBoundaries(t *testing.T) {
@@ -192,6 +194,14 @@ func TestMediaAdmissionBoundaries(t *testing.T) {
 	t.Run("CK-J03-S10_media_read_limit_is_per_viewer", func(t *testing.T) {
 		w := newWorld(t)
 		a := w.apps[0]
+		b := w.apps[1]
+		// Without Redis, each engine's limit is in-process, so the cross-app check cannot catch a shared counter.
+		if addr := os.Getenv("CONTENTKIT_CRITICAL_REDIS"); addr != "" {
+			rdb := redis.NewClient(&redis.Options{Addr: addr})
+			t.Cleanup(func() { _ = rdb.Close() })
+			a.deps.Redis = rdb
+			b.deps.Redis = rdb
+		}
 		attachMedia(t, w, a, func(c *ck.Config) {
 			c.Media.ReadLimit = ck.RateLimitConfig{PerSecond: 1, Burst: 2}
 		})
@@ -203,6 +213,27 @@ func TestMediaAdmissionBoundaries(t *testing.T) {
 		_, err = admin.PostContentPublish(t.Context(), ref.ID, catalog.PublishInput{})
 		must(t, err)
 		awaitEditionPublication(t, a, admin, ref.ID, ref.Version)
+
+		workerSchema := w.schema + "_other_worker"
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			_, err := w.pool.Exec(ctx, "DROP SCHEMA IF EXISTS "+pgx.Identifier{workerSchema}.Sanitize()+" CASCADE")
+			must(t, err)
+		})
+		attachMedia(t, w, b, func(c *ck.Config) {
+			c.Media.ReadLimit = ck.RateLimitConfig{PerSecond: 1, Burst: 2}
+			c.Media.WorkerSchema = workerSchema
+		})
+		otherAdmin := b.engine.Client()
+		otherRef := galleryRef(t, otherAdmin, "Per-viewer read limit on app B")
+		_, err = otherAdmin.IngestMedia(t.Context(), nil, otherRef.Media(), uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
+		must(t, err)
+		awaitMediaReady(t, otherAdmin, otherRef.Media())
+		_, err = otherAdmin.PostContentPublish(t.Context(), otherRef.ID, catalog.PublishInput{})
+		must(t, err)
+		awaitEditionPublication(t, b, otherAdmin, otherRef.ID, otherRef.Version)
+
 		_, firstToken := w.person(t, 0)
 		_, secondToken := w.person(t, 0)
 		first, second := a.client(firstToken), a.client(secondToken)
@@ -218,7 +249,10 @@ func TestMediaAdmissionBoundaries(t *testing.T) {
 		if !errors.As(err, &limited) || limited.RetryAfter < time.Second {
 			t.Fatalf("rate-limited read omitted a positive Retry-After: %v", err)
 		}
-		read, err := second.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
+		read, err := b.client(firstToken).GetMedia(t.Context(), otherRef.Kind, otherRef.Version, ck.GetMediaQuery{})
+		must(t, err)
+		requireMediaPaths(t, read, "reader/one.webp")
+		read, err = second.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 		must(t, err)
 		requireMediaPaths(t, read, "reader/one.webp")
 	})
