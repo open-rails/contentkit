@@ -68,7 +68,11 @@ func (r *rules) load(ctx context.Context) (mask, reject *regexp.Regexp, err erro
 			if err = rows.Scan(&w, &a); err != nil {
 				break
 			}
-			words[a] = append(words[a], regexp.QuoteMeta(foldWord(w)))
+			f := foldWord(w)
+			if f == "" {
+				continue
+			}
+			words[a] = append(words[a], regexp.QuoteMeta(f))
 		}
 		rows.Close()
 		if err == nil {
@@ -249,11 +253,14 @@ func (rt *Runtime) removeBannedWords(ctx context.Context, words []string) error 
 	if len(words) == 0 || len(words) > maxRuleBatch {
 		return badRequest("1-%d words", maxRuleBatch)
 	}
-	for i := range words {
-		words[i] = foldWord(words[i])
+	folded := make([]string, len(words))
+	for i, word := range words {
+		folded[i] = foldWord(word)
 	}
 	s := rt.store
-	_, err := s.pool.Exec(ctx, `DELETE FROM `+s.t.bannedWords+` WHERE tenant_id = $1 AND word = ANY($2)`, s.tenant, words)
+	// Match raw input too so words stored under older folding can be removed.
+	_, err := s.pool.Exec(ctx, `DELETE FROM `+s.t.bannedWords+`
+		WHERE tenant_id = $1 AND (word = ANY($2) OR word = ANY($3))`, s.tenant, folded, words)
 	rt.rules.invalidate()
 	return err
 }

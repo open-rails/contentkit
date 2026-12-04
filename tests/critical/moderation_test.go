@@ -740,6 +740,19 @@ func TestCommentModerationBoundaries(t *testing.T) {
 		}
 		must(t, admin.DeleteModerationBannedWords(t.Context(), []string{"forbidden", "masked"}))
 		postComment(t, client, item.ID, "forbidden")
+		// Words stored under the older folding: one now folds to nothing and
+		// must match nothing, one holds a tab and must still be deletable.
+		_, err = w.pool.Exec(t.Context(), `INSERT INTO `+pgx.Identifier{w.schema, "content_banned_words"}.Sanitize()+` (tenant_id, word, action, created_by)
+			VALUES ($1, $2, 'mask', ''), ($1, $3, 'reject', ''), ($1, $4, 'reject', '')`, a.cfg.Scope.AppID.String(), "\u00ad", "\u200e", "old\tword")
+		must(t, err)
+		must(t, admin.DeleteModerationBannedWords(t.Context(), []string{"old\tword"}))
+		if stored, err := admin.GetModerationBannedWords(t.Context()); err != nil || len(stored) != 2 {
+			t.Fatalf("old tab word not deleted: %+v %v", stored, err)
+		}
+		if plain := postComment(t, client, item.ID, "hello, world"); plain.Body != "hello, world" {
+			t.Fatalf("an empty folded word masked a plain comment: %q", plain.Body)
+		}
+		must(t, admin.DeleteModerationBannedWords(t.Context(), []string{"\u00ad", "\u200e"}))
 		bans, err := admin.PostModerationIpBans(t.Context(), []content.IPBanInput{{Network: "127.0.0.99/24", Reason: "Normalized subnet"}})
 		must(t, err)
 		if len(bans) != 1 || bans[0].Network != "127.0.0.0/24" {
