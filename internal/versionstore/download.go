@@ -41,7 +41,7 @@ type quotas struct {
 
 // newQuotas builds d's limiters; rdb shares the counts across replicas, nil
 // keeps them per process.
-func newQuotas(d versions.Downloads, rdb redis.UniversalClient, tiers []string, log *slog.Logger, now func() time.Time) (*quotas, error) {
+func newQuotas(d versions.Downloads, tenant string, rdb redis.UniversalClient, tiers []string, log *slog.Logger, now func() time.Time) (*quotas, error) {
 	build := func(name string, qs []versions.Quota) (*ratelimit.Limiter, error) {
 		if len(qs) == 0 {
 			return nil, nil
@@ -50,7 +50,7 @@ func newQuotas(d versions.Downloads, rdb redis.UniversalClient, tiers []string, 
 		for i, q := range qs {
 			ws[i] = ratelimit.Window{Limit: q.Limit, Per: q.Per}
 		}
-		l, err := ratelimit.New(ratelimit.Options{Windows: ws, Redis: rdb, Prefix: "contentkit:downloads:" + name + ":", Logger: log, Now: now})
+		l, err := ratelimit.New(ratelimit.Options{Windows: ws, Redis: rdb, Prefix: "contentkit:downloads:" + tenant + ":" + name + ":", Logger: log, Now: now})
 		if err != nil {
 			return nil, fmt.Errorf("versions: downloads %s: %w", name, err)
 		}
@@ -340,20 +340,22 @@ func (s *Service) Archive(ctx context.Context, request versions.ArchiveRequest) 
 	if err != nil {
 		return nil, err
 	}
-	allowed := downloadablePages(d, len(entries))
 	if request.Pages == 0 {
 		if !d.whole() {
 			return nil, ErrForbidden
 		}
 		request.Pages = len(entries)
 	}
-	if request.Pages < 0 || request.Pages > allowed {
+	if request.Pages < 0 {
+		return nil, ErrForbidden
+	}
+	if request.Pages > len(entries) || archiveRevision(entries[:request.Pages]) != revision {
+		return nil, ErrNotFound // obtain a fresh grant after any source edit
+	}
+	if request.Pages > downloadablePages(d, len(entries)) {
 		return nil, ErrForbidden
 	}
 	entries = entries[:request.Pages]
-	if archiveRevision(entries) != revision {
-		return nil, ErrNotFound // obtain a fresh grant after any source edit
-	}
 	title, _ := s.title(ctx, v)
 	g, err := s.ask(ctx, actor, v, title, d.res.Editor, len(entries))
 	if err != nil {
