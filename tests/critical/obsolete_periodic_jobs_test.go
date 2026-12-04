@@ -60,12 +60,19 @@ func TestObsoletePeriodicJobsDoNotBlockStartup(t *testing.T) {
 		}
 		must(t, a.engine.StartJobs(t.Context()))
 		waitForWithin(t, time.Minute, func() bool {
+			done := true
 			for id := range old {
 				job, err := producer.JobGet(t.Context(), id)
 				must(t, err)
-				if job.State != rivertype.JobStateDiscarded {
-					return false
+				// Each attempt still fails on its own; only River's backoff is skipped.
+				if job.State == rivertype.JobStateRetryable {
+					_, err = producer.JobRetry(t.Context(), id)
+					must(t, err)
 				}
+				done = done && job.State == rivertype.JobStateDiscarded
+			}
+			if !done {
+				return false
 			}
 			job, err := producer.JobGet(t.Context(), control)
 			must(t, err)

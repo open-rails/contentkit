@@ -333,12 +333,11 @@ func (g *hiddenStartGallery) readable(t *testing.T, want ...string) {
 		}
 		return slices.Equal(got, want)
 	})
-	for range 4 {
-		wakeDuePublicationJobs(t, g.a)
-		time.Sleep(500 * time.Millisecond)
-		if again, _ := g.paths(t, reader); !slices.Equal(again, want) {
-			t.Fatalf("readable changed to %v, want %v", again, want)
-		}
+	// It stays so once nothing that could change it is queued.
+	settleMedia(t, g.w.pool, g.a.cfg.Media.WorkerSchema)
+	awaitDuePublications(t, g.a)
+	if again, _ := g.paths(t, reader); !slices.Equal(again, want) {
+		t.Fatalf("readable changed to %v, want %v", again, want)
 	}
 	reply, err := g.viewer.GetContentReader(t.Context(), g.ref.ID, ck.GetContentReaderQuery{V: g.ref.Version})
 	must(t, err)
