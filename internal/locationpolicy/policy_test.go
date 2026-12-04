@@ -99,14 +99,21 @@ func TestGeoLookupAndReload(t *testing.T) {
 	}
 	defer g.Close()
 	ctx := t.Context()
+	misses, failures := GeoIPMisses.Value(), GeoIPErrors.Value()
 	l := g.Lookup(ctx, netip.MustParseAddr("81.2.69.142"))
 	if l.Country != "GB" || l.Subdivision != "GB-ENG" || l.CountryName != "United Kingdom" || l.SubdivisionName != "England" {
 		t.Fatalf("unexpected fixture location: %+v", l)
+	}
+	if got := GeoIPMisses.Value() - misses; got != 0 {
+		t.Fatalf("GB hit counted as %d misses", got)
 	}
 	for _, ip := range []string{"10.0.0.1", "127.0.0.1", "192.0.2.1", "::1"} {
 		if got := g.Lookup(ctx, netip.MustParseAddr(ip)); got.Country != "" {
 			t.Fatalf("%s should be unknown: %+v", ip, got)
 		}
+	}
+	if got := GeoIPMisses.Value() - misses; got != 4 {
+		t.Fatalf("no-country lookups counted as %d misses, want 4", got)
 	}
 	previous := g.reader
 	changed := time.Now().Add(time.Minute)
@@ -143,6 +150,15 @@ func TestGeoLookupAndReload(t *testing.T) {
 	}
 	if _, err := Open(filepath.Join(t.TempDir(), "missing"), log); err == nil {
 		t.Fatal("configured missing database accepted")
+	}
+	if err := g.reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.Lookup(ctx, netip.MustParseAddr("81.2.69.142")); got.Country != "" {
+		t.Fatal("failed lookup returned a location")
+	}
+	if m, e := GeoIPMisses.Value()-misses, GeoIPErrors.Value()-failures; m != 6 || e != 1 {
+		t.Fatalf("got %d misses and %d errors, want 6 and 1", m, e)
 	}
 }
 

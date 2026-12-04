@@ -147,6 +147,21 @@ func resolve(ctx context.Context, q Querier, schema, tenant, domain, ip string, 
 	return *r.block, nil
 }
 
+// GeoRules reports whether tenant has enabled country or subdivision rules.
+func GeoRules(ctx context.Context, q Querier, schema, tenant string) (bool, error) {
+	rules := pgx.Identifier{schema, "content_location_rules"}.Sanitize()
+	entries := pgx.Identifier{schema, "content_location_rule_entries"}.Sanitize()
+	rows, err := q.Query(ctx, `SELECT 1 FROM `+rules+` r
+ JOIN `+entries+` e ON e.tenant_id=r.tenant_id AND e.rule_id=r.id
+ WHERE r.tenant_id=$1 AND r.enabled AND (e.country<>'' OR e.subdivision<>'')
+ LIMIT 1`, tenant)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	return rows.Next(), rows.Err()
+}
+
 func read(ctx context.Context, q Querier, schema, tenant, domain, ip string, l content.VisitorLocation) (Block, error) {
 	b := Block{ContentIDs: []string{}, EntityIDs: []string{}, Matches: []content.LocationRuleMatch{}}
 	addr, _ := netip.ParseAddr(ip)

@@ -6,6 +6,7 @@ import (
 )
 
 // LocationEntry matches one country, subdivision, address or network.
+// Country is an ISO 3166-1 alpha-2 country code; Subdivision is a US state code (US-TX).
 // Exactly one field is set.
 type LocationEntry struct {
 	Country     string `json:"country,omitempty"`
