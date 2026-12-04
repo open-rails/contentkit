@@ -252,6 +252,9 @@ func (h handler) archive(w http.ResponseWriter, r *http.Request) {
 			hdr.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, a.Size))
 			hdr.Set("Content-Length", strconv.FormatInt(end-start+1, 10))
 			w.WriteHeader(http.StatusPartialContent)
+			if r.Method == http.MethodHead {
+				return
+			}
 			if _, err := a.WriteRange(w, start, end); err != nil && r.Context().Err() == nil {
 				h.log.ErrorContext(r.Context(), "versions: archive range failed", "version", r.PathValue("id"), "error", err)
 				panic(http.ErrAbortHandler)
@@ -260,6 +263,9 @@ func (h handler) archive(w http.ResponseWriter, r *http.Request) {
 		}
 		hdr.Set("Content-Length", strconv.FormatInt(a.Size, 10))
 		w.WriteHeader(http.StatusOK)
+	}
+	if r.Method == http.MethodHead {
+		return
 	}
 	if _, err := a.WriteTo(w); err != nil {
 		if r.Context().Err() == nil {

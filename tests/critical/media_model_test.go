@@ -37,13 +37,22 @@ import (
 	"github.com/riverqueue/river/rivertype"
 )
 
-// countingStore counts the conditional PUTs the bucket refused and every
-// object write, around the real bucket.
+// countingStore counts refused conditional PUTs, object writes, and non-manifest
+// reads around the real bucket.
 type countingStore struct {
 	media.Store
 	refused atomic.Int64
 	writes  atomic.Int64
+	reads   atomic.Int64
 	failPut func(key string) error // optional fault, before the write
+}
+
+func (s *countingStore) Get(ctx context.Context, key string, o media.GetOptions) (io.ReadCloser, media.Object, error) {
+	body, obj, err := s.Store.Get(ctx, key, o)
+	if err == nil && !strings.HasSuffix(key, layout.ManifestName) {
+		s.reads.Add(1)
+	}
+	return body, obj, err
 }
 
 func (s *countingStore) Put(ctx context.Context, key string, body io.Reader, size int64, o media.PutOptions) (media.Object, error) {
@@ -683,11 +692,12 @@ func equalKeys(a, b map[string]time.Time) bool {
 func TestMediaZipDownload(t *testing.T) {
 	t.Run("CK-J09-S45_the_zip_is_byte_identical_across_requests", func(t *testing.T) {
 		pages := [][]byte{chapterImage(t, 3), chapterImage(t, 5), chapterImage(t, 9)}
-		g := newReleasedGallery(t, nil, pages...)
+		store := &countingStore{}
+		g := newReleasedGallery(t, func(s media.Store) media.Store { store.Store = s; return store }, pages...)
 		g.publish(t)
 		g.awaitReleased(t)
 		admin := g.app.engine.Client()
-		fetch := func(rangeHeader string) (*http.Response, []byte) {
+		transferURL := func() string {
 			t.Helper()
 			reply, err := admin.GetVersionDownload(t.Context(), g.ref.Version)
 			must(t, err)
@@ -697,7 +707,11 @@ func TestMediaZipDownload(t *testing.T) {
 			must(t, err)
 			target, err := base.Parse(grant.URL)
 			must(t, err)
-			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, target.String(), nil)
+			return target.String()
+		}
+		fetch := func(method, target, rangeHeader string) (*http.Response, []byte) {
+			t.Helper()
+			req, err := http.NewRequestWithContext(t.Context(), method, target, nil)
 			must(t, err)
 			if rangeHeader != "" {
 				req.Header.Set("Range", rangeHeader)
@@ -709,8 +723,8 @@ func TestMediaZipDownload(t *testing.T) {
 			must(t, err)
 			return res, body
 		}
-		first, a := fetch("")
-		second, b := fetch("")
+		first, a := fetch(http.MethodGet, transferURL(), "")
+		second, b := fetch(http.MethodGet, transferURL(), "")
 		if first.StatusCode != 200 || !bytes.Equal(a, b) {
 			t.Fatalf("two downloads differ: %d, %d and %d bytes", first.StatusCode, len(a), len(b))
 		}
@@ -732,9 +746,31 @@ func TestMediaZipDownload(t *testing.T) {
 				t.Fatalf("entry %s is not the uploaded original", f.Name)
 			}
 		}
-		partial, slice := fetch("bytes=10-99")
+		partial, slice := fetch(http.MethodGet, transferURL(), "bytes=10-99")
 		if partial.StatusCode != http.StatusPartialContent || !bytes.Equal(slice, a[10:100]) {
 			t.Fatalf("range resume: %d with %d bytes", partial.StatusCode, len(slice))
+		}
+
+		target := transferURL()
+		before := store.reads.Load()
+		head, _ := fetch(http.MethodHead, target, "")
+		if head.StatusCode != http.StatusOK || head.Header.Get("Content-Length") != fmt.Sprint(len(a)) || head.Header.Get("ETag") != first.Header.Get("ETag") {
+			t.Fatalf("HEAD ZIP: status %d, length %q, ETag %q", head.StatusCode, head.Header.Get("Content-Length"), head.Header.Get("ETag"))
+		}
+		if got := store.reads.Load() - before; got != 0 {
+			t.Fatalf("HEAD ZIP read %d objects, want 0", got)
+		}
+		fetch(http.MethodGet, target, "")
+		if got := store.reads.Load() - before; got != int64(len(pages)) {
+			t.Fatalf("GET ZIP read %d objects, want %d", got, len(pages))
+		}
+		before = store.reads.Load()
+		head, _ = fetch(http.MethodHead, target, "bytes=10-99")
+		if head.StatusCode != http.StatusPartialContent || head.Header.Get("Content-Length") != "90" {
+			t.Fatalf("HEAD ZIP range: status %d, length %q", head.StatusCode, head.Header.Get("Content-Length"))
+		}
+		if got := store.reads.Load() - before; got != 0 {
+			t.Fatalf("HEAD ZIP range read %d objects, want 0", got)
 		}
 	})
 }
