@@ -243,6 +243,19 @@ check("otherLevels", async () => {
   assert.deepEqual(await sdk.otherLevels(sdr, -1, env(false, () => true)), [3, 1]);
   assert.equal(sdk.hdrDisplay(env(true, () => true)), true); assert.equal(sdk.hdrDisplay({}), false);
 });
+check("entitiesForVersion", () => {
+  // One entry per entity and role: the edition's own replace an equal shared one.
+  const shared = { id: "e-1", kind: "performer", slug: "one", name: "One" };
+  const merged = sdk.entitiesForVersion(
+    { entities: [shared, { ...shared, role: "Little Sister" }] },
+    { entities: [{ ...shared, role: "レゼ" }, { ...shared, role: "Little Sister", name: "Edition" }] },
+  );
+  assert.deepEqual(merged.map((e) => [e.role, e.name]), [[undefined, "One"], ["Little Sister", "Edition"], ["レゼ", "One"]]);
+  // One entity in two roles on one edition keeps both.
+  const edition = [{ ...shared, role: "Little Sister" }, { ...shared, role: "レゼ" }];
+  assert.deepEqual(sdk.entitiesForVersion({ entities: [] }, { entities: edition }), edition);
+  assert.deepEqual(sdk.entitiesForVersion({ entities: [shared] }, null), [shared]);
+});
 
 const results = [];
 for (const [name, run] of checks) {

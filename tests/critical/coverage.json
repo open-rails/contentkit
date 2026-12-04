@@ -3575,6 +3575,19 @@
       ]
     },
     {
+      "id": "CK-J16-S16",
+      "journey": "CK-J16",
+      "behavior": "A public catalog read returns each membership's role as written on its entity entry, a membership without a role has no role field, and an entity in two roles in one scope is two distinct entries; the UI SDK's entitiesForVersion merges by entity and role",
+      "status": "verified",
+      "cases": [
+        "TestFreeTextMembershipRoles/CK-J16-S16_a_public_read_returns_each_memberships_role",
+        "TestShippedTypeScriptValues"
+      ],
+      "evidence": [
+        "contentkit#330: written against real PostgreSQL and AuthKit with an anonymous HTTP read, not executed locally; CI runs it. It fails before the change: the public entries carry no role, and the entity in two roles is two identical entries; entitiesForVersion kept one entry per entity."
+      ]
+    },
+    {
       "id": "CK-J02-S31",
       "journey": "CK-J02",
       "behavior": "A foreign identity issuer's user is admitted only with a verified tenant claim equal to the app's tenant",

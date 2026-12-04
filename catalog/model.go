@@ -180,8 +180,9 @@ type ViewerState struct {
 	LastReadAt  *time.Time `json:"last_read_at,omitempty"`
 }
 
-// EntitySummary names one entity a content item belongs to; Code and Path are
-// its page, as content's are, when its kind has one.
+// EntitySummary is one membership of a content item: the entity, and its
+// role there when it has one (an entity in two roles is two summaries). Code
+// and Path are the entity's page, as content's are, when its kind has one.
 type EntitySummary struct {
 	ID   string `json:"id"`
 	Kind string `json:"kind"`
@@ -189,6 +190,7 @@ type EntitySummary struct {
 	Name string `json:"name"`
 	Code string `json:"code,omitempty"`
 	Path string `json:"path,omitempty"`
+	Role string `json:"role,omitempty"`
 }
 
 // Content is a resolved reader response. Text and media fields are read-only
