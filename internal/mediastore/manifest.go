@@ -307,6 +307,14 @@ func (m *Manifest) Clone() *Manifest {
 	return &out
 }
 
+// WithFiles is a read-only view of m holding only files: it shares m's
+// maps and slices, so neither the view nor files may be edited.
+func (m *Manifest) WithFiles(files []media.File) *Manifest {
+	out := *m
+	out.Files, out.index = files, nil
+	return &out
+}
+
 func cloneFile(f media.File) media.File {
 	f.Meta, f.Pending = cloneMap(f.Meta), slices.Clone(f.Pending)
 	if f.Admission != nil {
