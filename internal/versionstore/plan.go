@@ -29,8 +29,9 @@ type decision struct {
 	now      time.Time
 }
 
-// whole reports the whole version open: every segment released and the
-// version open, or to an editor. Its audio and downloads need it.
+// whole reports the version open to the viewer, or to an editor. Its audio
+// and downloads need it; a chapter not released yet does not close it, as a
+// download holds the released pages alone.
 func (d decision) whole() bool {
 	return d.res.Visible && (d.res.Editor || d.res.Accessible)
 }

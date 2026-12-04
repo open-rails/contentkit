@@ -383,9 +383,10 @@ are staff's. `GET /v1/kinds` spells out each kind's effective `locked`.
 ## Downloads (`kinds.Kind.Download`, `Deps.Downloads`)
 
 `GET /v1/versions/{id}/download` serves what the version's kind
-serves to viewers who open the whole version (every segment released;
-editors and staff always), as the host's policy allows, each granted
-download charged once to `media.downloads`:
+serves to viewers who open the version (editors and staff always), as
+the host's policy allows, each granted download charged once to
+`media.downloads`. A pages ZIP holds the pages released so far: a chapter
+still scheduled is left out, not waited for.
 
 ```yaml
 content:
