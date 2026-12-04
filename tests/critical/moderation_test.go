@@ -508,6 +508,10 @@ func TestCommentModerationBoundaries(t *testing.T) {
 		old := postComment(t, client, mine.ID, "Existing contribution stays")
 		ban, err := a.client(ownerToken).PutCommentBan(t.Context(), writer.ID, content.BanInput{Reason: "Owner boundary"})
 		must(t, err)
+		for _, id := range []string{"no-such-user", strings.ToUpper(writer.ID)} {
+			_, err := a.client(ownerToken).PutCommentBan(t.Context(), id, content.BanInput{})
+			requireError(t, err, 400, "invalid_request")
+		}
 		if ban.Scope != contentstore.OwnerScope(owner.ID) || ban.BannedBy != owner.ID {
 			t.Fatalf("wrong owner ban: %+v", ban)
 		}
@@ -696,6 +700,20 @@ func TestCommentModerationBoundaries(t *testing.T) {
 				requireError(t, err, 422, "moderation_rejected")
 			})
 		}
+		// Format characters and whitespace runs fold away; a mask word is one word.
+		_, err = admin.PostModerationBannedWords(t.Context(), []content.BannedWordInput{{Word: "bad  phrase", Action: content.WordReject}})
+		must(t, err)
+		for _, text := range []string{"for\u00adbidden", "for\u2060bidden", "for\u180ebidden", "for\u034fbidden", "a bad  phrase", "a bad\tphrase", "a bad\n\nphrase", "a bad \u00ad phrase"} {
+			t.Run(fmt.Sprintf("%q", text), func(t *testing.T) {
+				_, err := client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: text})
+				requireError(t, err, 422, "moderation_rejected")
+			})
+		}
+		for _, word := range []content.BannedWordInput{{Word: "mask phrase"}, {Word: "mask\tphrase", Action: content.WordMask}} {
+			_, err = admin.PostModerationBannedWords(t.Context(), []content.BannedWordInput{word})
+			requireError(t, err, 400, "invalid_request")
+		}
+		must(t, admin.DeleteModerationBannedWords(t.Context(), []string{"bad phrase"}))
 		masked, err := client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "A MASKED word"})
 		must(t, err)
 		if masked.Body != "A ****** word" {
@@ -722,6 +740,19 @@ func TestCommentModerationBoundaries(t *testing.T) {
 		}
 		must(t, admin.DeleteModerationBannedWords(t.Context(), []string{"forbidden", "masked"}))
 		postComment(t, client, item.ID, "forbidden")
+		// Words stored under the older folding: one now folds to nothing and
+		// must match nothing, one holds a tab and must still be deletable.
+		_, err = w.pool.Exec(t.Context(), `INSERT INTO `+pgx.Identifier{w.schema, "content_banned_words"}.Sanitize()+` (tenant_id, word, action, created_by)
+			VALUES ($1, $2, 'mask', ''), ($1, $3, 'reject', ''), ($1, $4, 'reject', '')`, a.cfg.Scope.AppID.String(), "\u00ad", "\u200e", "old\tword")
+		must(t, err)
+		must(t, admin.DeleteModerationBannedWords(t.Context(), []string{"old\tword"}))
+		if stored, err := admin.GetModerationBannedWords(t.Context()); err != nil || len(stored) != 2 {
+			t.Fatalf("old tab word not deleted: %+v %v", stored, err)
+		}
+		if plain := postComment(t, client, item.ID, "hello, world"); plain.Body != "hello, world" {
+			t.Fatalf("an empty folded word masked a plain comment: %q", plain.Body)
+		}
+		must(t, admin.DeleteModerationBannedWords(t.Context(), []string{"\u00ad", "\u200e"}))
 		bans, err := admin.PostModerationIpBans(t.Context(), []content.IPBanInput{{Network: "127.0.0.99/24", Reason: "Normalized subnet"}})
 		must(t, err)
 		if len(bans) != 1 || bans[0].Network != "127.0.0.0/24" {
@@ -919,6 +950,10 @@ func TestCommentInputLimits(t *testing.T) {
 		public, admin := a.client(""), a.engine.Client()
 		_, err := public.GetCommentsLatest(t.Context(), ck.GetCommentsLatestQuery{Cursor: "not-a-position"})
 		requireError(t, err, 400, "invalid_request")
+		for _, cursor := range []string{"1:abc", ":abc", "1:" + strings.ToUpper(item.ID)} {
+			_, err = admin.GetModerationHeld(t.Context(), ck.GetModerationHeldQuery{Kind: content.KindComment, Cursor: cursor})
+			requireError(t, err, 400, "invalid_request")
+		}
 		_, err = public.GetContentComments(t.Context(), item.ID, ck.GetContentCommentsQuery{Offset: 10001})
 		requireError(t, err, 400, "invalid_request")
 		_, err = admin.GetCommentsAdmin(t.Context(), ck.GetCommentsAdminQuery{Offset: 10001})
@@ -942,6 +977,149 @@ func TestCommentInputLimits(t *testing.T) {
 		}
 		_, err = public.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Text", AnonName: "forbidden"})
 		requireError(t, err, 422, "moderation_rejected")
+	})
+	t.Run("nul_and_invalid_utf8_are_refused", func(t *testing.T) {
+		w := newWorld(t, func(cfg *ck.Config) {
+			cfg.Interactions.Limits.Disabled = true
+			cfg.Interactions.Anonymous.Comments = true
+		})
+		a := w.apps[0]
+		_, token := w.person(t, 0)
+		other, _ := w.person(t, 0)
+		item := publishedArticle(t, a, "Text PostgreSQL refuses")
+		public, member, admin := a.client(""), a.client(token), a.engine.Client()
+		mine := postComment(t, member, item.ID, "Editable")
+		held := postComment(t, member, item.ID, "Held")
+		manager, managerToken := w.person(t, 0)
+		authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(manager.ID), w.commentManager)
+		must(t, a.client(managerToken).PostCommentHold(t.Context(), held.ID))
+		ctx := t.Context()
+		for _, c := range []struct {
+			name string
+			call func() error
+		}{
+			{"thread_language_nul", func() error {
+				_, err := public.GetContentComments(ctx, item.ID, ck.GetContentCommentsQuery{Language: "\x00"})
+				return err
+			}},
+			{"thread_language_invalid", func() error {
+				_, err := public.GetContentComments(ctx, item.ID, ck.GetContentCommentsQuery{Language: "\xff"})
+				return err
+			}},
+			{"can_comment_language", func() error {
+				_, err := public.GetContentCanComment(ctx, item.ID, ck.GetContentCanCommentQuery{Language: "\x00"})
+				return err
+			}},
+			{"latest_language", func() error {
+				_, err := public.GetCommentsLatest(ctx, ck.GetCommentsLatestQuery{Language: "\x00"})
+				return err
+			}},
+			{"anonymous_name", func() error {
+				_, err := public.PostContentComments(ctx, item.ID, content.CommentInput{Body: "Text", AnonName: "a\x00b"})
+				return err
+			}},
+			{"anonymous_body", func() error {
+				_, err := public.PostContentComments(ctx, item.ID, content.CommentInput{Body: "a\x00b", AnonName: "Guest"})
+				return err
+			}},
+			{"member_body", func() error {
+				_, err := member.PostContentComments(ctx, item.ID, content.CommentInput{Body: "a\x00b"})
+				return err
+			}},
+			{"edit_body", func() error {
+				_, err := member.PatchComment(ctx, mine.ID, content.CommentEdit{Body: "a\x00b"})
+				return err
+			}},
+			{"owner_ban_nul_user", func() error {
+				_, err := member.PutCommentBan(ctx, "a\x00b", content.BanInput{})
+				return err
+			}},
+			{"owner_ban_invalid_user", func() error {
+				_, err := member.PutCommentBan(ctx, "a\xffb", content.BanInput{})
+				return err
+			}},
+			{"owner_ban_reason", func() error {
+				_, err := member.PutCommentBan(ctx, other.ID, content.BanInput{Reason: "a\x00b"})
+				return err
+			}},
+			{"add_banned_word", func() error {
+				_, err := admin.PostModerationBannedWords(ctx, []content.BannedWordInput{{Word: "a\x00b"}})
+				return err
+			}},
+			{"remove_banned_word", func() error {
+				return admin.DeleteModerationBannedWords(ctx, []string{"a\x00b"})
+			}},
+			{"ip_ban_reason", func() error {
+				_, err := admin.PostModerationIpBans(ctx, []content.IPBanInput{{Network: "192.0.2.7", Reason: "a\x00b"}})
+				return err
+			}},
+			{"put_global_ban_user", func() error {
+				_, err := admin.PutGlobalCommentBan(ctx, "a\x00b", content.BanInput{})
+				return err
+			}},
+			{"get_global_ban_user", func() error {
+				_, err := admin.GetGlobalCommentBan(ctx, "a\x00b")
+				return err
+			}},
+			{"global_ban_reason", func() error {
+				_, err := admin.PutGlobalCommentBan(ctx, other.ID, content.BanInput{Reason: "a\x00b"})
+				return err
+			}},
+			{"admin_author_nul", func() error {
+				_, err := admin.GetCommentsAdmin(ctx, ck.GetCommentsAdminQuery{Author: "\x00"})
+				return err
+			}},
+			{"admin_author_invalid", func() error {
+				_, err := admin.GetCommentsAdmin(ctx, ck.GetCommentsAdminQuery{Author: "\xff"})
+				return err
+			}},
+			{"admin_content_kind", func() error {
+				_, err := admin.GetCommentsAdmin(ctx, ck.GetCommentsAdminQuery{ContentKind: "\x00"})
+				return err
+			}},
+			{"held_cursor", func() error {
+				_, err := admin.GetModerationHeld(ctx, ck.GetModerationHeldQuery{Kind: content.KindComment, Cursor: "1:\x00"})
+				return err
+			}},
+			{"resolve_reason", func() error {
+				_, err := admin.PostModerationResolve(ctx, content.KindComment, held.ID, content.ResolveInput{Decision: content.DecisionReject, Revision: 2, Reason: "a\x00b"})
+				return err
+			}},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				if strings.HasSuffix(c.name, "_user") {
+					requireError(t, c.call(), 404, "not_found") // a path id that cannot exist
+				} else {
+					requireError(t, c.call(), 400, "invalid_request")
+				}
+			})
+		}
+		// An escaped backslash before u0000 is text, not NUL.
+		cm, err := member.PostContentComments(ctx, item.ID, content.CommentInput{Body: `a\u0000b`})
+		must(t, err)
+		if cm.Body != `a\u0000b` {
+			t.Fatalf("escaped backslash changed: %q", cm.Body)
+		}
+	})
+	t.Run("banned_word_list_is_capped", func(t *testing.T) {
+		w := newWorld(t, func(cfg *ck.Config) { cfg.Interactions.Limits.Disabled = true })
+		a := w.apps[0]
+		_, token := w.person(t, 0)
+		item := publishedArticle(t, a, "Banned word cap")
+		admin, table := a.engine.Client(), pgx.Identifier{w.schema, "content_banned_words"}.Sanitize()
+		_, err := w.pool.Exec(t.Context(), `INSERT INTO `+table+` (tenant_id, word, action, created_by)
+			SELECT $1, 'word' || g, 'reject', '' FROM generate_series(1, 9999) g`, a.cfg.Scope.AppID.String())
+		must(t, err)
+		_, err = admin.PostModerationBannedWords(t.Context(), []content.BannedWordInput{{Word: "over"}, {Word: "cap"}})
+		requireError(t, err, 400, "invalid_request")
+		words, err := admin.PostModerationBannedWords(t.Context(), []content.BannedWordInput{{Word: "last", Action: content.WordReject}})
+		must(t, err)
+		if len(words) != 10000 {
+			t.Fatalf("banned words=%d; want 10000", len(words))
+		}
+		_, err = a.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "the last word"})
+		requireError(t, err, 422, "moderation_rejected")
+		postComment(t, a.client(token), item.ID, "a clean comment")
 	})
 	t.Run("edits_share_create_allowance", func(t *testing.T) {
 		w := newWorld(t, func(cfg *ck.Config) {

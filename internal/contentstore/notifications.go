@@ -253,3 +253,38 @@ RETURNING recipient,source_id,greatest(sequence+1,`+clockMicros+`),withdrawn`, c
 	}
 	return nil
 }
+
+// eraseReplyActor republishes the erased author's live reply notices without their id.
+func (c *comments) eraseReplyActor(ctx context.Context, tx pgx.Tx, actorID string) error {
+	if c.rt.notifier == nil {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `SELECT n.recipient,n.source_id,reply.id::text,reply.reply_to_id::text,reply.content_kind,reply.content_id,reply.content_version_id
+FROM `+c.noticeTable()+` n
+JOIN `+c.s.t.comments+` reply ON reply.tenant_id=n.tenant_id AND reply.id=n.comment_id
+WHERE n.tenant_id=$1 AND n.kind='comment.reply' AND NOT n.withdrawn AND reply.user_id=$2`, c.s.tenant, actorID)
+	if err != nil {
+		return err
+	}
+	type replyNotice struct {
+		recipient string
+		sourceID  string
+		notice    commentNotice
+	}
+	notices, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (replyNotice, error) {
+		var out replyNotice
+		n := &out.notice
+		n.TenantID = c.s.tenant
+		err := row.Scan(&out.recipient, &out.sourceID, &n.CommentID, &n.ReplyToID, &n.ContentKind, &n.ContentID, &n.ContentVersionID)
+		return out, err
+	})
+	if err != nil {
+		return err
+	}
+	for _, reply := range notices {
+		if err := c.publishNotice(ctx, tx, reply.recipient, "comment.reply", reply.sourceID, reply.notice); err != nil {
+			return err
+		}
+	}
+	return nil
+}
