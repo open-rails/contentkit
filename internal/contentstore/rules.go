@@ -21,6 +21,11 @@ import (
 
 const (
 	maxBannedWord = 100 // runes
+	// An app's list compiles into one regexp. At 10,000 maximum-length words
+	// it compiles in about 70 ms and stays well below Go's regexp size limit.
+	// A 10,000-character comment is checked in well under a second, and larger
+	// lists increase the per-comment cost linearly.
+	maxBannedWords = 10000
 )
 
 const (
@@ -70,13 +75,19 @@ func (r *rules) load(ctx context.Context) (mask, reject *regexp.Regexp, err erro
 			err = rows.Err()
 		}
 		if err == nil {
-			compile := func(ws []string) *regexp.Regexp {
+			compile := func(ws []string) (*regexp.Regexp, error) {
 				if len(ws) == 0 {
-					return nil
+					return nil, nil
 				}
-				return regexp.MustCompile(`(?:^|` + boundary + `)(?:` + strings.Join(ws, "|") + `)(?:$|` + boundary + `)`)
+				return regexp.Compile(`(?:^|` + boundary + `)(?:` + strings.Join(ws, "|") + `)(?:$|` + boundary + `)`)
 			}
-			r.mask, r.reject, r.loaded = compile(words[content.WordMask]), compile(words[content.WordReject]), true
+			mask, err = compile(words[content.WordMask])
+			if err == nil {
+				reject, err = compile(words[content.WordReject])
+			}
+			if err == nil {
+				r.mask, r.reject, r.loaded = mask, reject, true
+			}
 		}
 	}
 	r.fetched = time.Now()
@@ -221,6 +232,13 @@ func (rt *Runtime) addBannedWords(ctx context.Context, by string, in []content.B
 		SELECT DISTINCT ON (w) $1, w, a, $4 FROM unnest($2::text[], $3::text[]) AS x(w, a)
 		ON CONFLICT (tenant_id, word) DO UPDATE SET action = EXCLUDED.action`, s.tenant, words, actions, by); err != nil {
 		return err
+	}
+	var count int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM `+s.t.bannedWords+` WHERE tenant_id = $1`, s.tenant).Scan(&count); err != nil {
+		return err
+	}
+	if count > maxBannedWords {
+		return badRequest("an app holds at most %d banned words", maxBannedWords)
 	}
 	err = tx.Commit(ctx)
 	rt.rules.invalidate()

@@ -588,7 +588,8 @@ every comment body and anonymous name before the moderator; an IP-banned write
 answers `403 comment_banned` with ban scope `ip`, and moderators are exempt.
 Imported comments get the mask words too, but a reject word never refuses
 imported history. A banned-word change applies at once on the replica that made
-it and within 30 seconds on the others.
+it and within 30 seconds on the others. An app holds at most 10,000 banned
+words, and a write past that answers `400 invalid_request`.
 
 Doujins adapter (`moderator{svc}` on the old `Moderation` port): implement
 `Screen` instead of `Check`; return `Verdict{Decision: DecisionReject, Reason}`

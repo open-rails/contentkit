@@ -1078,6 +1078,26 @@ func TestCommentInputLimits(t *testing.T) {
 			t.Fatalf("escaped backslash changed: %q", cm.Body)
 		}
 	})
+	t.Run("banned_word_list_is_capped", func(t *testing.T) {
+		w := newWorld(t, func(cfg *ck.Config) { cfg.Interactions.Limits.Disabled = true })
+		a := w.apps[0]
+		_, token := w.person(t, 0)
+		item := publishedArticle(t, a, "Banned word cap")
+		admin, table := a.engine.Client(), pgx.Identifier{w.schema, "content_banned_words"}.Sanitize()
+		_, err := w.pool.Exec(t.Context(), `INSERT INTO `+table+` (tenant_id, word, action, created_by)
+			SELECT $1, 'word' || g, 'reject', '' FROM generate_series(1, 9999) g`, a.cfg.Scope.AppID.String())
+		must(t, err)
+		_, err = admin.PostModerationBannedWords(t.Context(), []content.BannedWordInput{{Word: "over"}, {Word: "cap"}})
+		requireError(t, err, 400, "invalid_request")
+		words, err := admin.PostModerationBannedWords(t.Context(), []content.BannedWordInput{{Word: "last", Action: content.WordReject}})
+		must(t, err)
+		if len(words) != 10000 {
+			t.Fatalf("banned words=%d; want 10000", len(words))
+		}
+		_, err = a.client(token).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "the last word"})
+		requireError(t, err, 422, "moderation_rejected")
+		postComment(t, a.client(token), item.ID, "a clean comment")
+	})
 	t.Run("edits_share_create_allowance", func(t *testing.T) {
 		w := newWorld(t, func(cfg *ck.Config) {
 			cfg.Interactions.Limits.Disabled = false
