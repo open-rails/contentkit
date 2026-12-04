@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/http"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -21,38 +20,46 @@ import (
 	"github.com/open-rails/contentkit/internal/httpapi"
 	"github.com/open-rails/contentkit/internal/locationpolicy"
 	"github.com/open-rails/contentkit/kinds"
-	"golang.org/x/text/language"
 )
 
 func (rt *Runtime) locationTable(name string) string {
 	return pgx.Identifier{rt.schema, "content_location_" + name}.Sanitize()
 }
 
-var subdivisionCode = regexp.MustCompile(`^[A-Z]{2}-[A-Z0-9]{1,3}$`)
+// The codes a visitor can match: the admin UI's COUNTRIES plus XK (Kosovo),
+// which GeoIP also returns, and its US_STATES (GeoIP's first subdivision level).
+var (
+	locationCountries = codeSet("", "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW XK")
+	locationUSStates  = codeSet("US-", "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY")
+)
+
+func codeSet(prefix, codes string) map[string]bool {
+	set := map[string]bool{}
+	for _, code := range strings.Fields(codes) {
+		set[prefix+code] = true
+	}
+	return set
+}
 
 func textValue(s string) bool { return utf8.ValidString(s) && !strings.ContainsRune(s, 0) }
-
-func validCountry(s string) bool {
-	r, err := language.ParseRegion(s)
-	return err == nil && len(s) == 2 && r.IsCountry() && r.String() == s
-}
 
 func (rt *Runtime) validateLocationRule(ctx context.Context, tx pgx.Tx, in *content.LocationRuleInput) error {
 	if len(in.Locations) == 0 || len(in.Locations) > maxRuleBatch {
 		return badRequest("locations needs 1-%d entries", maxRuleBatch)
 	}
+	seen := make(map[string]bool, len(in.Locations))
 	for i, e := range in.Locations {
 		n := 0
 		if e.Country != "" {
 			n++
-			if !validCountry(e.Country) {
-				return badRequest("country must be an ISO 3166-1 alpha-2 code")
+			if !locationCountries[e.Country] {
+				return badRequest("unknown country %q", e.Country)
 			}
 		}
 		if e.Subdivision != "" {
 			n++
-			if !subdivisionCode.MatchString(e.Subdivision) || !validCountry(e.Subdivision[:2]) {
-				return badRequest("subdivision must be an ISO 3166-2 code")
+			if !locationUSStates[e.Subdivision] {
+				return badRequest("subdivision %q must be a US state code such as US-TX", e.Subdivision)
 			}
 		}
 		if e.Network != "" {
@@ -66,6 +73,11 @@ func (rt *Runtime) validateLocationRule(ctx context.Context, tx pgx.Tx, in *cont
 		if n != 1 {
 			return badRequest("each location needs exactly one of country, subdivision or network")
 		}
+		code := cmp.Or(e.Country, e.Subdivision, in.Locations[i].Network)
+		if seen[code] {
+			return badRequest("duplicate location %q", code)
+		}
+		seen[code] = true
 	}
 	if len(in.Domains) == 0 || len(in.Domains) > 100 {
 		return badRequest("domains needs 1-100 configured domain names")

@@ -206,6 +206,22 @@ DELETE FROM content_entities WHERE tenant_id='tenant' AND id='deleted-tag';`); e
 			t.Fatalf("history id %q: %v", id, err)
 		}
 	}
+	for _, tc := range []struct {
+		message   string
+		locations []content.LocationEntry
+	}{
+		{`unknown country "UK"`, []content.LocationEntry{{Country: "UK"}}},
+		{`unknown country "SU"`, []content.LocationEntry{{Country: "SU"}}},
+		{`unknown country "YU"`, []content.LocationEntry{{Country: "YU"}}},
+		{`subdivision "GB-ENG" must be a US state code such as US-TX`, []content.LocationEntry{{Subdivision: "GB-ENG"}}},
+		{`subdivision "US-CAL" must be a US state code such as US-TX`, []content.LocationEntry{{Subdivision: "US-CAL"}}},
+		{`duplicate location "GB"`, []content.LocationEntry{{Country: "GB"}, {Country: "GB"}}},
+		{`duplicate location "203.0.113.0/24"`, []content.LocationEntry{{Network: "203.0.113.0/24"}, {Network: "203.0.113.7/24"}}},
+	} {
+		if _, err := rt.saveLocationRule(ctx, "staff", "", &content.LocationRuleInput{Locations: tc.locations, Target: "content", ContentIDs: []string{"one"}, Domains: []string{"z"}}, nil, false); err == nil || err.Error() != tc.message {
+			t.Fatalf("save %+v: %v, want %q", tc.locations, err, tc.message)
+		}
+	}
 	siteTarget := "site"
 	if _, err := rt.saveLocationRule(ctx, "staff", "first", nil, &content.LocationRuleUpdate{Target: &siteTarget}, false); err == nil || err.Error() != "site target has no content or entity ids" {
 		t.Fatalf("invalid patch: %v", err)
@@ -222,6 +238,13 @@ DELETE FROM content_entities WHERE tenant_id='tenant' AND id='deleted-tag';`); e
 	failedHistory, err := rt.locationHistory(ctx, "", 100, 0)
 	if err != nil || failedHistory.Total != 0 {
 		t.Fatalf("invalid saves wrote history: %+v, err=%v", failedHistory, err)
+	}
+	valid, err := rt.saveLocationRule(ctx, "staff", "", &content.LocationRuleInput{Locations: []content.LocationEntry{{Country: "XK"}, {Subdivision: "US-DC"}}, Target: "content", ContentIDs: []string{"one"}, Domains: []string{"z"}}, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rt.saveLocationRule(ctx, "staff", valid.ID, nil, nil, true); err != nil {
+		t.Fatal(err)
 	}
 	// Mutation responses use the same labels; snapshots retain the old shape.
 	lookupCalls = 0

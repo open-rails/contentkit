@@ -327,7 +327,7 @@ func TestAdminLocationRules(t *testing.T) {
 	}
 	must(t, admin.DeleteModerationLocationRule(t.Context(), tagRule.ID))
 	// Countries/subdivisions use the real published synthetic MaxMind fixture.
-	geoRule := create(content.LocationRuleInput{Locations: []content.LocationEntry{{Country: "GB"}, {Subdivision: "GB-ENG"}}, Target: "site", Domains: []string{"main"}, Enabled: true})
+	geoRule := create(content.LocationRuleInput{Locations: []content.LocationEntry{{Country: "GB"}, {Subdivision: "US-WA"}}, Target: "site", Domains: []string{"main"}, Enabled: true})
 	site, yes, err := a.engine.SiteBlock(t.Context(), netip.MustParseAddr("81.2.69.142"), "main.invalid")
 	must(t, err)
 	if !yes || site.Country != "GB" || site.Subdivision != "GB-ENG" || site.CountryName != "United Kingdom" || site.Kind != "country" || site.RuleID != geoRule.ID {

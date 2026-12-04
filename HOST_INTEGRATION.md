@@ -1748,6 +1748,8 @@ exact job IDs; empty arguments on the shared queue do not establish app ownershi
 
 ### Location rules
 
+Rules name countries (ISO 3166-1 alpha-2) and US states (`US-TX`). Withdrawn or reserved country codes such as `UK`, other subdivisions and duplicate entries answer 400.
+
 Set `Config.GeoIPCityPath` (`geoip_city_path` in YAML/JSON) to a GeoLite2-City
 `.mmdb` file to enable country and subdivision matching. ContentKit opens it at
 construction and checks its modification time at most once a minute. Replace the
