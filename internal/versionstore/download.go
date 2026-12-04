@@ -41,7 +41,7 @@ type quotas struct {
 
 // newQuotas builds d's limiters; rdb shares the counts across replicas, nil
 // keeps them per process.
-func newQuotas(d versions.Downloads, rdb redis.UniversalClient, tiers []string, log *slog.Logger, now func() time.Time) (*quotas, error) {
+func newQuotas(d versions.Downloads, tenant string, rdb redis.UniversalClient, tiers []string, log *slog.Logger, now func() time.Time) (*quotas, error) {
 	build := func(name string, qs []versions.Quota) (*ratelimit.Limiter, error) {
 		if len(qs) == 0 {
 			return nil, nil
@@ -50,7 +50,7 @@ func newQuotas(d versions.Downloads, rdb redis.UniversalClient, tiers []string, 
 		for i, q := range qs {
 			ws[i] = ratelimit.Window{Limit: q.Limit, Per: q.Per}
 		}
-		l, err := ratelimit.New(ratelimit.Options{Windows: ws, Redis: rdb, Prefix: "contentkit:downloads:" + name + ":", Logger: log, Now: now})
+		l, err := ratelimit.New(ratelimit.Options{Windows: ws, Redis: rdb, Prefix: "contentkit:downloads:" + tenant + ":" + name + ":", Logger: log, Now: now})
 		if err != nil {
 			return nil, fmt.Errorf("versions: downloads %s: %w", name, err)
 		}

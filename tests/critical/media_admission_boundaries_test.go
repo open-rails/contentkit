@@ -21,6 +21,7 @@ import (
 	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/gateway"
 	"github.com/open-rails/contentkit/media/token"
+	"github.com/open-rails/contentkit/media/versions"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -204,6 +205,8 @@ func TestMediaAdmissionBoundaries(t *testing.T) {
 		}
 		attachMedia(t, w, a, func(c *ck.Config) {
 			c.Media.ReadLimit = ck.RateLimitConfig{PerSecond: 1, Burst: 2}
+			c.Media.Kinds[0].Publish = &media.Publish{Pages: "pages/{name}", Renditions: []string{"reader"}}
+			c.Media.Downloads = versions.Downloads{Anonymous: []versions.Quota{{Limit: 1, Per: 24 * time.Hour}}}
 		})
 		admin := a.engine.Client()
 		ref := galleryRef(t, admin, "Per-viewer read limit")
@@ -224,6 +227,8 @@ func TestMediaAdmissionBoundaries(t *testing.T) {
 		attachMedia(t, w, b, func(c *ck.Config) {
 			c.Media.ReadLimit = ck.RateLimitConfig{PerSecond: 1, Burst: 2}
 			c.Media.WorkerSchema = workerSchema
+			c.Media.Kinds[0].Publish = &media.Publish{Pages: "pages/{name}", Renditions: []string{"reader"}}
+			c.Media.Downloads = versions.Downloads{Anonymous: []versions.Quota{{Limit: 1, Per: 24 * time.Hour}}}
 		})
 		otherAdmin := b.engine.Client()
 		otherRef := galleryRef(t, otherAdmin, "Per-viewer read limit on app B")
@@ -255,5 +260,12 @@ func TestMediaAdmissionBoundaries(t *testing.T) {
 		read, err = second.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{})
 		must(t, err)
 		requireMediaPaths(t, read, "reader/one.webp")
+
+		// The apps keep separate download quotas for the same anonymous viewer.
+		anonymous := a.client("")
+		versionDownloads{t: t, app: a}.grant(anonymous, ref.Version)
+		versionDownloads{t: t, app: b}.grant(b.client(""), otherRef.Version)
+		_, err = anonymous.GetVersionDownload(t.Context(), ref.Version)
+		requireError(t, err, 429, "rate_limited")
 	})
 }
