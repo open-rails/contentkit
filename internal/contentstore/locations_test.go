@@ -84,7 +84,7 @@ func TestLocationRulesFromPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := tx.Exec(t.Context(), `
-INSERT INTO content_items (tenant_id,id,kind,state) VALUES ('tenant','one','article','draft'),('tenant','two','gallery','draft'),('tenant','deleted','article','deleted'),('other','foreign','article','draft'),('other','one','article','draft');
+INSERT INTO content_items (tenant_id,id,kind,state,state_before_deletion) VALUES ('tenant','one','article','draft',NULL),('tenant','two','gallery','draft',NULL),('tenant','deleted','article','deleted','draft'),('other','foreign','article','draft',NULL),('other','one','article','draft',NULL);
 INSERT INTO content_versions (tenant_id,id,content_id,state,position,languages,access) VALUES ('tenant','v-de','one','draft',0,'{de}','{}'),('tenant','v-en','one','draft',1,'{en}','{}'),('tenant','fallback','two','draft',0,'{de}','{}'),('tenant','removed','two','deleted',0,'{en}','{}'),('other','v-foreign','one','draft',0,'{en}','{}');
 INSERT INTO content_version_text (tenant_id,version_id,language,title) VALUES ('tenant','v-de','de','German'),('tenant','v-en','en','English'),('tenant','fallback','de','Fallback'),('tenant','removed','en','Deleted version'),('other','v-foreign','en','Foreign title');
 INSERT INTO content_entities (tenant_id,id,kind,slug,state) VALUES ('tenant','tag','tag','tag','active'),('tenant','deleted-tag','tag','deleted-tag','deleted'),('other','foreign-tag','tag','foreign-tag','active'),('other','tag','tag','tag','active');
@@ -178,6 +178,8 @@ DELETE FROM content_entities WHERE tenant_id='tenant' AND id='deleted-tag';`); e
 		{"empty-entities", "entities", "entities target needs entity ids only", nil, nil},
 		{"mixed-entities", "entities", "entities target needs entity ids only", []string{"one"}, []string{"tag"}},
 		{"unknown-target", "unknown", "target must be site, content or entities", nil, nil},
+		{"nul-content", "content", "target ids must be valid UTF-8 without NUL", []string{"a\x00b"}, nil},
+		{"nul-entity", "entities", "target ids must be valid UTF-8 without NUL", nil, []string{"a\x00b"}},
 		{"foreign-content", "content", "target ids must exist in this tenant", []string{"foreign"}, nil},
 		{"foreign-entity", "entities", "target ids must exist in this tenant", nil, []string{"foreign-tag"}},
 		{"missing-content", "content", "target ids must exist in this tenant", []string{"missing"}, nil},
@@ -189,6 +191,36 @@ DELETE FROM content_entities WHERE tenant_id='tenant' AND id='deleted-tag';`); e
 				t.Fatalf("save error: %v, want %q", err, tc.message)
 			}
 		})
+	}
+	if _, err := rt.saveLocationRule(ctx, "staff", "", &content.LocationRuleInput{Locations: []content.LocationEntry{{Country: "GB"}}, Target: "site", Domains: []string{"z"}, Note: "a\x00b"}, nil, false); err == nil || err.Error() != "note must be valid UTF-8 without NUL" {
+		t.Fatalf("NUL note: %v", err)
+	}
+	for _, id := range []string{"a\x00b", "\xff"} {
+		if _, err := rt.saveLocationRule(ctx, "staff", id, nil, &content.LocationRuleUpdate{}, false); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("patch id %q: %v", id, err)
+		}
+		if _, err := rt.saveLocationRule(ctx, "staff", id, nil, nil, true); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("delete id %q: %v", id, err)
+		}
+		if _, err := rt.locationHistory(ctx, id, 100, 0); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("history id %q: %v", id, err)
+		}
+	}
+	for _, tc := range []struct {
+		message   string
+		locations []content.LocationEntry
+	}{
+		{`unknown country "UK"`, []content.LocationEntry{{Country: "UK"}}},
+		{`unknown country "SU"`, []content.LocationEntry{{Country: "SU"}}},
+		{`unknown country "YU"`, []content.LocationEntry{{Country: "YU"}}},
+		{`subdivision "GB-ENG" must be a US state code such as US-TX`, []content.LocationEntry{{Subdivision: "GB-ENG"}}},
+		{`subdivision "US-CAL" must be a US state code such as US-TX`, []content.LocationEntry{{Subdivision: "US-CAL"}}},
+		{`duplicate location "GB"`, []content.LocationEntry{{Country: "GB"}, {Country: "GB"}}},
+		{`duplicate location "203.0.113.0/24"`, []content.LocationEntry{{Network: "203.0.113.0/24"}, {Network: "203.0.113.7/24"}}},
+	} {
+		if _, err := rt.saveLocationRule(ctx, "staff", "", &content.LocationRuleInput{Locations: tc.locations, Target: "content", ContentIDs: []string{"one"}, Domains: []string{"z"}}, nil, false); err == nil || err.Error() != tc.message {
+			t.Fatalf("save %+v: %v, want %q", tc.locations, err, tc.message)
+		}
 	}
 	siteTarget := "site"
 	if _, err := rt.saveLocationRule(ctx, "staff", "first", nil, &content.LocationRuleUpdate{Target: &siteTarget}, false); err == nil || err.Error() != "site target has no content or entity ids" {
@@ -206,6 +238,13 @@ DELETE FROM content_entities WHERE tenant_id='tenant' AND id='deleted-tag';`); e
 	failedHistory, err := rt.locationHistory(ctx, "", 100, 0)
 	if err != nil || failedHistory.Total != 0 {
 		t.Fatalf("invalid saves wrote history: %+v, err=%v", failedHistory, err)
+	}
+	valid, err := rt.saveLocationRule(ctx, "staff", "", &content.LocationRuleInput{Locations: []content.LocationEntry{{Country: "XK"}, {Subdivision: "US-DC"}}, Target: "content", ContentIDs: []string{"one"}, Domains: []string{"z"}}, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rt.saveLocationRule(ctx, "staff", valid.ID, nil, nil, true); err != nil {
+		t.Fatal(err)
 	}
 	// Mutation responses use the same labels; snapshots retain the old shape.
 	lookupCalls = 0

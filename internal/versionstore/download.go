@@ -83,10 +83,8 @@ func (s *Service) charge(ctx context.Context, actor access.Actor) error {
 	if actor.Member() {
 		bucket, key, l = "user", "user:"+actor.AccountID(), s.dl.user
 		if len(s.dl.tiers) > 0 && s.o.Gate != nil {
-			f, err := s.o.Gate.Filter(ctx, actor)
-			if err != nil {
-				return err
-			}
+			// A failed read is the fail-closed filter: claimed tiers, else the user bucket.
+			f, _ := s.o.Gate.Filter(ctx, actor)
 			if i := slices.IndexFunc(s.dl.tiers, f.Tier); i >= 0 {
 				bucket, l = s.dl.tiers[i], s.dl.byTier[s.dl.tiers[i]]
 			}
@@ -616,10 +614,8 @@ func (s *Service) ask(ctx context.Context, actor access.Actor, v version, title 
 	}
 	r := versions.DownloadRequest{Actor: actor, Editor: editor, Version: v.Version, Content: v.Content, Kind: v.Kind, Language: v.Language, Title: title, Pages: pages}
 	if !actor.Anonymous && actor.ID != "" && s.o.Gate != nil {
-		f, err := s.o.Gate.Filter(ctx, actor)
-		if err != nil {
-			return grant{}, err
-		}
+		// A failed read is the fail-closed filter: claimed tiers only.
+		f, _ := s.o.Gate.Filter(ctx, actor)
 		r.Tiers = slices.DeleteFunc(slices.Clone(s.o.Kinds.Tiers), func(t string) bool { return !f.Tier(t) })
 	}
 	var content access.Rule

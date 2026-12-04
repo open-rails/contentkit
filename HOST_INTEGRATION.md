@@ -1355,6 +1355,12 @@ Every item's current public images are cached in Postgres (`content_media_items`
 - Configure the S3 adapter's lifecycle policy and allow `x-amz-tagging` in upload CORS. Worker credentials also need `s3:PutObjectTagging` and `s3:DeleteObjectTagging`. `Store.Configure` preserves unrelated lifecycle rules, expires what is left in `tmp/` (staged uploads, a killed encode's video chunks) and aborts multipart uploads after seven days. Use equivalent server settings where multipart lifecycle is unsupported.
 - Soft deletion records the deletion in the manifest and writes the item's gateway fence; restoring removes it. Erasure (`Jobs.Erase`) writes the permanent fence and an empty manifest whose files are all retired and due, then deletes everything else in the item's folder; restoring is refused from the tombstone on.
 
+## Upgrading to 0.151
+
+Every module requires OpenRails v0.289.0, AuthKit v1.66.0 and Helpers v1.28.0; `adapters/openrails` v0.17.0 and `adapters/authkit` v0.20.0 are tagged with this release. A host takes OpenRails 0.289's own changes with it: `github.com/open-rails/openrails/adapters/authkit` is gone (drop its require), merchants that share one issuer name their tenants in `MerchantDeclaration.Tenants`, and `Deps.Email` needs `Deps.Contacts` (AuthKit's `Client.Contacts()`). User Intelligence v0.5.0 folds marketing consent into its notification baseline: rebuild that schema.
+
+Member downloads stay open while billing reads fail: the download quota uses the fail-closed filter (claimed tiers, else the user bucket), and a version route whose billing read fails answers 503 `unavailable`. The standalone server bounds its OpenRails calls at 10 s. A library cursor or language with NUL or invalid UTF-8 is 400. A location rule accepts only countries the admin UI lists (plus `XK`) and US states, once each: anything else is 400, and stored rules are untouched ([Location rules](#location-rules)). Migration `0002` replaces the event-log flush function, which appends a transaction's events in one pass; it changes no data.
+
 ## Upgrading to 0.149
 
 Every module requires OpenRails v0.288.0 and Helpers v1.26.0; `adapters/openrails` v0.16.0 and `adapters/authkit` v0.19.0 are tagged with this release. Catalog, entity and channel writes now refuse oversized input with 400 before any database work: 100 versions per created content item, 50 creators per item, 1,000 segments per version, a 512-character `sort_key`, a 10,000-character string attribute, 100 names per entity, 100 entities per create, 50 names created per content set, 1,000 memberships per request and 100 metadata entities per channel. NUL or invalid UTF-8 in text is 400, and a malformed id in a route path is 404. An importer that sends more splits its writes.
@@ -1748,12 +1754,17 @@ exact job IDs; empty arguments on the shared queue do not establish app ownershi
 
 ### Location rules
 
+Rules name countries (ISO 3166-1 alpha-2) and US states (`US-TX`). Withdrawn or reserved country codes such as `UK`, other subdivisions and duplicate entries answer 400.
+
 Set `Config.GeoIPCityPath` (`geoip_city_path` in YAML/JSON) to a GeoLite2-City
 `.mmdb` file to enable country and subdivision matching. ContentKit opens it at
 construction and checks its modification time at most once a minute. Replace the
 file atomically when updating it. Missing location data leaves country and
 subdivision rules unmatched; IP/CIDR rules work without a database. Lookup misses
-are logged at debug level; the engine has no shared metrics registry.
+are logged at debug level and counted in expvar `contentkit_location_geoip_misses`
+(lookups that found no country, including private and loopback addresses). Failed
+lookups also count in `contentkit_location_geoip_errors`. The engine warns at
+startup when enabled rules name countries or subdivisions but no database is configured.
 
 Declare `access.LocationsWrite` (`root:locations:write`) for staff who manage
 `/v1/moderation/location-rules`. These routes include paginated rules and retained

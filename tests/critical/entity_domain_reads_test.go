@@ -1,11 +1,15 @@
 package critical_test
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -323,7 +327,7 @@ func TestAdminLocationRules(t *testing.T) {
 	}
 	must(t, admin.DeleteModerationLocationRule(t.Context(), tagRule.ID))
 	// Countries/subdivisions use the real published synthetic MaxMind fixture.
-	geoRule := create(content.LocationRuleInput{Locations: []content.LocationEntry{{Country: "GB"}, {Subdivision: "GB-ENG"}}, Target: "site", Domains: []string{"main"}, Enabled: true})
+	geoRule := create(content.LocationRuleInput{Locations: []content.LocationEntry{{Country: "GB"}, {Subdivision: "US-WA"}}, Target: "site", Domains: []string{"main"}, Enabled: true})
 	site, yes, err := a.engine.SiteBlock(t.Context(), netip.MustParseAddr("81.2.69.142"), "main.invalid")
 	must(t, err)
 	if !yes || site.Country != "GB" || site.Subdivision != "GB-ENG" || site.CountryName != "United Kingdom" || site.Kind != "country" || site.RuleID != geoRule.ID {
@@ -343,6 +347,16 @@ func TestAdminLocationRules(t *testing.T) {
 	must(t, err)
 	if yes {
 		t.Fatal("rule crossed tenant")
+	}
+	var logs bytes.Buffer
+	cfg, deps := a.cfg, a.deps
+	cfg.GeoIPCityPath = ""
+	deps.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+	engine, err := ck.New(t.Context(), cfg, deps)
+	must(t, err)
+	must(t, engine.Close(context.Background()))
+	if !strings.Contains(logs.String(), "no GeoIP City database is configured") {
+		t.Fatalf("missing GeoIP startup warning: %s", logs.String())
 	}
 	_, err = a.engine.VisitorClient(netip.MustParseAddr("81.2.69.142"), "main.invalid").GetContent(t.Context(), items[2], ck.GetContentQuery{})
 	requireError(t, err, 404, "not_found")

@@ -14,7 +14,7 @@ var aliasRe = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
 // viewer opens: free, a held tier the rule names, a held key of the rule's
 // channel, or an exact held version
 // key; plus, while a keyspace is truncated, its candidates, which
-// Gate.Settle decides. An Unknown filter admits no candidates. Lock admits
+// Gate.Decide decides. An Unknown filter admits no candidates. Lock admits
 // every row. The text depends only on alias and mode, so one prepared
 // statement serves every viewer. Lock mode retains inaccessible items for
 // a locked preview; Hide mode excludes them.

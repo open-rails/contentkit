@@ -2,22 +2,34 @@ package critical_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/open-rails/authkit/iam"
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/catalog"
+	"github.com/open-rails/contentkit/entities"
+	"github.com/open-rails/contentkit/kinds"
 	"github.com/open-rails/helpers/eventlog"
 )
 
 func TestRetainedLog(t *testing.T) {
-	w := newWorld(t)
+	w := newWorld(t, func(cfg *ck.Config) {
+		cfg.Content.EntityKinds["collection"] = kinds.EntityKind{Route: "collections"}
+		article := cfg.Content.Kinds["article"]
+		article.Entities = []string{"collection"}
+		cfg.Content.Kinds["article"] = article
+	})
 	a := w.apps[0]
 	admin := a.engine.Client()
 	baseTime := w.clock.now()
@@ -210,6 +222,128 @@ CREATE CONSTRAINT TRIGGER zzz_critical_delay AFTER INSERT ON %s.eventlog_pending
 		_, err = w.pool.Exec(ctx, `DROP TRIGGER zzz_critical_delay ON `+qs+`.eventlog_pending; DROP FUNCTION `+qs+`.critical_delay()`)
 		must(t, err)
 	})
+	t.Run("CK-J26-S09_commit_flush_work_does_not_grow_with_its_batch", func(t *testing.T) {
+		qs := pgx.Identifier{w.schema}.Sanitize()
+		tx, err := w.pool.Begin(t.Context())
+		must(t, err)
+		defer func() { _ = tx.Rollback(context.Background()) }()
+		// queue n facts as the catalog does, then fire the commit-time flush
+		// now, on the path COMMIT takes; the transaction is rolled back.
+		queue := func(n int, id, eventType string) {
+			t.Helper()
+			_, err := tx.Exec(t.Context(), `INSERT INTO `+qs+`.eventlog_pending (source,scope,id,event_source,event_type,version,occurred_at,data)
+ SELECT 'contentkit',$1,coalesce(nullif($2,''),nextval($3::regclass)::text),'contentkit',$4,1,'2026-01-01Z','{}' FROM generate_series(1,$5)`,
+				a.cfg.Scope.AppID.String(), id, qs+".content_event_ids", eventType, n)
+			must(t, err)
+		}
+		flush := func() error {
+			_, err := tx.Exec(t.Context(), `SET CONSTRAINTS `+qs+`.eventlog_flush_at_commit IMMEDIATE; SET CONSTRAINTS `+qs+`.eventlog_flush_at_commit DEFERRED`)
+			return err
+		}
+		// work is how often this transaction has read the pending queue and
+		// moved a stream, and how many facts the probe type has. Plans vary,
+		// so reads are compared loosely; a flush per fact reads per fact.
+		work := func() (reads, moves, facts int64) {
+			t.Helper()
+			must(t, tx.QueryRow(t.Context(), `SELECT
+ (SELECT seq_scan+coalesce(idx_scan,0) FROM pg_stat_xact_user_tables WHERE schemaname=$1 AND relname='eventlog_pending'),
+ (SELECT n_tup_upd FROM pg_stat_xact_user_tables WHERE schemaname=$1 AND relname='eventlog_streams'),
+ (SELECT count(*) FROM `+qs+`.eventlog_events WHERE event_type='critical.flush')`, w.schema).Scan(&reads, &moves, &facts))
+			return
+		}
+		// These counts can still hold the connection's earlier transactions.
+		startReads, startMoves, _ := work()
+		queue(10, "", "critical.flush")
+		must(t, flush())
+		reads, moves, facts := work()
+		reads, moves = reads-startReads, moves-startMoves
+		queue(1000, "", "critical.flush")
+		must(t, flush())
+		moreReads, moreMoves, moreFacts := work()
+		moreReads, moreMoves = moreReads-startReads, moreMoves-startMoves
+		if facts != 10 || moreFacts != 1010 || moves != 1 || moreMoves-moves != 1 || moreReads-reads > 2*reads {
+			t.Fatalf("flushing 10 then 1000 facts: %d then %d facts, %d then %d pending reads, %d then %d stream moves; want 10/1010 facts, about as many reads, one move each",
+				facts, moreFacts, reads, moreReads-reads, moves, moreMoves-moves)
+		}
+		// A retried ID is a no-op in its batch and after it is retained; one
+		// that records a different fact fails the transaction.
+		queue(2, "critical-retried", "critical.flush")
+		must(t, flush())
+		queue(1, "critical-retried", "critical.flush")
+		must(t, flush())
+		if _, _, retried := work(); retried != 1011 {
+			t.Fatalf("a retried ID recorded %d facts; want 1", retried-1010)
+		}
+		queue(1, "critical-retried", "critical.other")
+		var pgErr *pgconn.PgError
+		if err := flush(); !errors.As(err, &pgErr) || pgErr.Code != "23505" {
+			t.Fatalf("a reused ID with a different fact: %v; want 23505", err)
+		}
+	})
+	t.Run("CK-J26-S10_entity_merge_and_delete_record_each_member_then_the_entity", func(t *testing.T) {
+		members := []string{publishedArticle(t, a, "member one").ID, publishedArticle(t, a, "member two").ID, publishedArticle(t, a, "member three").ID}
+		slices.Sort(members)
+		made, err := admin.PostEntities(t.Context(), []entities.EntityInput{
+			{Kind: "collection", Slug: "merged-away", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Merged away"}}},
+			{Kind: "collection", Slug: "survivor", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Survivor"}}},
+		})
+		must(t, err)
+		from, into := made[0].ID, made[1].ID
+		memberships := []entities.Membership{}
+		for _, id := range members {
+			memberships = append(memberships, entities.Membership{ContentID: id})
+		}
+		_, err = admin.PostEntityMembers(t.Context(), string(from), memberships)
+		must(t, err)
+		// facts reads what act recorded: type, subject and payload, in order,
+		// under consecutive IDs and never earlier recording times.
+		facts := func(act func()) []string {
+			t.Helper()
+			before, err := admin.ListEvents(t.Context(), catalog.EventQuery{})
+			must(t, err)
+			act()
+			page, err := admin.ListEvents(t.Context(), catalog.EventQuery{After: before.NextCursor})
+			must(t, err)
+			got := []string{}
+			for i, e := range page.Events {
+				if i > 0 && (!consecutive(page.Events[i-1].ID, e.ID) || e.RecordedAt.Before(page.Events[i-1].RecordedAt)) {
+					t.Fatalf("facts are not consecutive in recording order: %+v", page.Events)
+				}
+				data, err := json.Marshal(e.Data)
+				must(t, err)
+				got = append(got, e.Type+" "+e.Kind+" "+e.ContentID+e.EntityID+" "+string(data))
+			}
+			return got
+		}
+		member := func(id string) string {
+			return `content.updated article ` + id + ` {"kind":"article","content_id":"` + id + `"}`
+		}
+		merged := facts(func() {
+			_, err := admin.PostEntityMerge(t.Context(), string(from), entities.MergeInput{Into: into})
+			must(t, err)
+		})
+		want := []string{member(members[0]), member(members[1]), member(members[2]),
+			`entity.merged collection ` + string(from) + ` {"kind":"collection","entity_id":"` + string(from) + `","merged_into":"` + string(into) + `"}`,
+			`entity.updated collection ` + string(into) + ` {"kind":"collection","entity_id":"` + string(into) + `"}`}
+		if !reflect.DeepEqual(merged, want) {
+			t.Fatalf("merge recorded\n%s\nwant\n%s", strings.Join(merged, "\n"), strings.Join(want, "\n"))
+		}
+		deleted := facts(func() {
+			_, err := admin.DeleteEntity(t.Context(), string(into))
+			must(t, err)
+		})
+		want = []string{member(members[0]), member(members[1]), member(members[2]),
+			`entity.deleted collection ` + string(into) + ` {"kind":"collection","entity_id":"` + string(into) + `"}`}
+		if !reflect.DeepEqual(deleted, want) {
+			t.Fatalf("delete recorded\n%s\nwant\n%s", strings.Join(deleted, "\n"), strings.Join(want, "\n"))
+		}
+	})
+}
+
+func consecutive(previous, next string) bool {
+	p, err := strconv.ParseInt(previous, 10, 64)
+	n, err2 := strconv.ParseInt(next, 10, 64)
+	return err == nil && err2 == nil && n == p+1
 }
 
 // ownConnection is a database connection outside every fixture pool.
