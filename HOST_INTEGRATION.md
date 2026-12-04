@@ -1355,6 +1355,10 @@ Every item's current public images are cached in Postgres (`content_media_items`
 - Configure the S3 adapter's lifecycle policy and allow `x-amz-tagging` in upload CORS. Worker credentials also need `s3:PutObjectTagging` and `s3:DeleteObjectTagging`. `Store.Configure` preserves unrelated lifecycle rules, expires what is left in `tmp/` (staged uploads, a killed encode's video chunks) and aborts multipart uploads after seven days. Use equivalent server settings where multipart lifecycle is unsupported.
 - Soft deletion records the deletion in the manifest and writes the item's gateway fence; restoring removes it. Erasure (`Jobs.Erase`) writes the permanent fence and an empty manifest whose files are all retired and due, then deletes everything else in the item's folder; restoring is refused from the tombstone on.
 
+## Upgrading to 0.149
+
+Every module requires OpenRails v0.288.0 and Helpers v1.26.0; `adapters/openrails` v0.16.0 and `adapters/authkit` v0.19.0 are tagged with this release. Catalog, entity and channel writes now refuse oversized input with 400 before any database work: 100 versions per created content item, 50 creators per item, 1,000 segments per version, a 512-character `sort_key`, a 10,000-character string attribute, 100 names per entity, 100 entities per create, 50 names created per content set, 1,000 memberships per request and 100 metadata entities per channel. NUL or invalid UTF-8 in text is 400, and a malformed id in a route path is 404. An importer that sends more splits its writes.
+
 ## Upgrading to 0.148
 
 Every ContentKit module is on Go 1.27.4 and requires AuthKit 1.65, OpenRails 0.288, User Intelligence 0.5 and Helpers v1.25.0. A host takes AuthKit 1.65's own changes with it: `keys.json` holds `signing_keys` and `verify_keys` (the old shape is refused; `cmd/keygen` writes the new one), and `Deps.Email` and `Deps.SMS` are `helpers/message.Sender`s. `Deps.Notifications` is a `helpers/notify.Publisher`: User Intelligence's inbox publisher returns one from `rc/0.5.0` `d5ea63e` on, and its own producer types are gone.

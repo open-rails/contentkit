@@ -3,7 +3,7 @@ module github.com/open-rails/contentkit/adapters/openrails
 go 1.27.4
 
 require (
-	github.com/open-rails/contentkit v0.147.0
+	github.com/open-rails/contentkit v0.149.0
 	github.com/open-rails/openrails v0.288.0
 )
 
