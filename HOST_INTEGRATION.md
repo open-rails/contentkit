@@ -139,7 +139,7 @@ ContentKit names its staff permissions, always the full
 | `access.ContentViewRestricted` | `root:content:view-restricted` | see every content item in any state, listing, site or filter |
 | `access.PollsWrite` | `root:polls:write` | write and delete polls, options and images; see scheduled ones |
 | `access.CommentsModerate` | `root:comments:moderate` | edit, delete and restore anyone's comments; list every comment |
-| `access.CommentsBan` | `root:comments:ban` | ban users from commenting anywhere in the tenant |
+| `access.CommentsBan` | `root:comments:ban` | ban users from commenting anywhere in the app |
 | `access.ModerationReview` | `root:moderation:review` | list and resolve held comments and content |
 | `access.EntitiesWrite` | `root:entities:write` | create, edit, merge and delete entities, and set memberships |
 | `access.AccountsLifecycle` | `root:accounts:lifecycle` | deliver AuthKit's account lifecycle over HTTP (a host service) |
@@ -579,11 +579,13 @@ transactions, then a short source-revision CAS transaction commits the verdict;
 a concurrent edit returns `409` for retry. Provider waits never hold row or
 subject locks.
 
-Banned words and IP bans are data staff edit (`root:comments:moderate`):
+Banned words and IP bans are data staff edit (`root:comments:moderate`) for one
+app; like global comment bans, sibling apps in a tenant do not share them:
 `GET|POST|DELETE /v1/moderation/banned-words` (`{"word", "action"}`: `mask`,
 the default, replaces each word containing it with asterisks; `reject`
 refuses the text) and `GET|POST|DELETE /v1/moderation/ip-bans`
-(`{"network", "reason", "until"}`: an address or CIDR network). They apply to
+(`{"network", "reason", "until"}`: an address or CIDR network; a bare IPv6
+address bans that one address, so ban its `/64` to cover a subscriber). They apply to
 every comment body and anonymous name before the moderator; an IP-banned write
 answers `403 comment_banned` with ban scope `ip`, and moderators are exempt.
 Imported comments get the mask words too, but a reject word never refuses
@@ -648,7 +650,9 @@ in any `Per`"; an action with two must pass both.
 under `Limits.KeyPrefix` (default `contentkit:content:rl:`) plus the tenant;
 without it each process counts alone (logged at start). A Redis error falls
 back to the per-process count for a second and adds to the expvar
-`contentkit_content_ratelimit_redis_errors`. A refusal is `429 rate_limited`
+`contentkit_content_ratelimit_redis_errors`. The limiter gives Redis 100 ms per
+check, which holds only if the client honours the context: give it short dial,
+read and write timeouts, as helpers' `deps.NewRedis` does. A refusal is `429 rate_limited`
 with `Retry-After` and `{"action", "retry_after"}` in the body
 (`*content.RateLimitError`, `errors.Is(err, content.ErrRateLimited)`).
 
