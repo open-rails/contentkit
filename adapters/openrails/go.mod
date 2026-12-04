@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/open-rails/contentkit v0.147.0
-	github.com/open-rails/openrails v0.287.1-0.20261203101251-dbad7fa09c21
+	github.com/open-rails/openrails v0.288.0
 )
 
 require (
@@ -59,7 +59,7 @@ require (
 	github.com/mostynb/zstdpool-freelist v0.0.0-20201229113212-927304c0c3b1 // indirect
 	github.com/oasisprotocol/curve25519-voi v0.0.0-20251114093237-2ab5a27a1729 // indirect
 	github.com/open-rails/authkit v1.65.0 // indirect
-	github.com/open-rails/helpers v1.25.0 // indirect
+	github.com/open-rails/helpers v1.26.0 // indirect
 	github.com/open-rails/migratekit v1.13.0 // indirect
 	github.com/paulmach/orb v0.14.0 // indirect
 	github.com/pierrec/lz4/v4 v4.1.33 // indirect
@@ -79,6 +79,7 @@ require (
 	github.com/tidwall/sjson v1.2.5 // indirect
 	go.mongodb.org/mongo-driver/v2 v2.5.0 // indirect
 	go.opentelemetry.io/otel v1.47.0 // indirect
+	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.uber.org/atomic v1.12.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
