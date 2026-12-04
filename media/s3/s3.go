@@ -492,10 +492,10 @@ func (s *Store) Versioning(ctx context.Context) (string, error) {
 	return string(out.Status), nil
 }
 
-// Configure sets ContentKit's lifecycle rules: tagged temporary objects and
-// video work expire after seven days, incomplete multipart uploads are
-// aborted after seven. It never enables versioning: the media bucket must
-// never have it. Other applications' rules are preserved.
+// Configure sets ContentKit's lifecycle rules: tagged temporary objects
+// expire after seven days, incomplete multipart uploads are aborted after
+// seven. It never enables versioning: the media bucket must never have it.
+// Other applications' rules are preserved.
 func (s *Store) Configure(ctx context.Context) error {
 	current, err := s.client.GetBucketLifecycleConfiguration(ctx, &s3.GetBucketLifecycleConfigurationInput{Bucket: &s.bucket})
 	if err != nil {
@@ -519,11 +519,6 @@ func (s *Store) Configure(ctx context.Context) error {
 		Status:                         types.ExpirationStatusEnabled,
 		Filter:                         &types.LifecycleRuleFilter{Prefix: aws.String("")},
 		AbortIncompleteMultipartUpload: &types.AbortIncompleteMultipartUpload{DaysAfterInitiation: aws.Int32(7)},
-	}, {
-		ID:         aws.String("contentkit-video-work"),
-		Status:     types.ExpirationStatusEnabled,
-		Filter:     &types.LifecycleRuleFilter{Prefix: aws.String("work/")},
-		Expiration: &types.LifecycleExpiration{Days: aws.Int32(7)},
 	}, {
 		ID: aws.String("contentkit-temp"), Status: types.ExpirationStatusEnabled,
 		Filter:     &types.LifecycleRuleFilter{Tag: &types.Tag{Key: aws.String("contentkit-temp"), Value: aws.String("true")}},

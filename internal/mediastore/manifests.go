@@ -33,8 +33,11 @@ type ManifestOptions struct {
 	// Settle is how long a hash GC stamped deleting stays fenced against
 	// re-reference. GC sends its DELETEs only in the first half (each one
 	// attempt; a proxy may still run one whose answer timed out), so the
-	// other half must exceed the bucket's worst-case op latency. Default
-	// 15 minutes.
+	// other half must exceed the bucket's worst-case op latency. GC stamps
+	// and writers check the period by their own clocks, so a writer whose
+	// clock runs more than Settle/2 ahead of GC's can reference a hash
+	// whose DELETE is still being sent: pods' clocks must agree (NTP).
+	// Default 15 minutes.
 	Settle time.Duration
 	// Written runs after every write that lands, and after an edit finds its
 	// own write landed or nothing to change, with the stored manifest: the

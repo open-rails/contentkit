@@ -48,12 +48,9 @@ func (w *GCWorker) Work(ctx context.Context, job *river.Job[GCArgs]) error {
 		return err
 	}
 	next, err := w.Jobs.Collect(ctx, job.Args.Ref)
-	var settling *SettlingError
 	switch {
 	case errors.Is(err, ErrUnknownKind), errors.Is(err, ErrInvalidManifest):
 		return river.JobCancel(err)
-	case errors.As(err, &settling):
-		return river.JobSnooze(time.Until(settling.Until))
 	case err != nil:
 		return err
 	case next.IsZero():

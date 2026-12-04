@@ -75,7 +75,8 @@ func inputOptions(demuxers []string) []string {
 // remoteInputOptions permit only the protocols needed to read the worker's
 // internally presigned object URL. The URL never comes from a job argument.
 func remoteInputOptions(demuxers []string) []string {
-	return []string{"-protocol_whitelist", "http,https,tcp,tls,crypto", "-format_whitelist", strings.Join(demuxers, ",")}
+	// Bound stalled storage reads so the job can retry.
+	return []string{"-protocol_whitelist", "http,https,tcp,tls,crypto", "-format_whitelist", strings.Join(demuxers, ","), "-rw_timeout", "30000000"}
 }
 
 const (
@@ -250,6 +251,7 @@ func sourceClass(width, height int) string {
 
 func hlsArgs(segment, playlist string) []string {
 	return []string{"-fflags", "+bitexact", "-flags", "+bitexact", "-muxdelay", "0", "-muxpreload", "0",
+		"-map_metadata", "-1", "-map_chapters", "-1",
 		"-f", "hls", "-hls_time", strconv.Itoa(segmentSeconds), "-hls_playlist_type", "vod",
 		"-hls_segment_type", "fmp4", "-hls_flags", "single_file", "-hls_segment_filename", segment, playlist}
 }
@@ -429,7 +431,8 @@ func run(ctx context.Context, stdout io.Writer, name string, args ...string) err
 // runTail runs a tool, returning the tail of its stderr.
 func runTail(ctx context.Context, stdout io.Writer, name string, args ...string) ([]byte, time.Duration, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.SysProcAttr = toolProcAttr()
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
 	cmd.WaitDelay = 10 * time.Second
 	var stderr tail
 	cmd.Stdout, cmd.Stderr = stdout, &stderr

@@ -1684,8 +1684,8 @@
       "behavior": "The bucket is the tenancy boundary: keys name no tenant or app, account media is under _accounts/, and no kind takes a reserved top-level name",
       "status": "verified",
       "evidence": [
-        "A scoped registry places an app item at {kind}/{id}/ in its app partition and an account item at _accounts/{kind}/{id}/ in the tenant partition; preset roots are \"\" and _accounts/. Keys under a tenant/app or tenant/account prefix, _probe/, _accounts/_accounts/ and work/ parse as nothing.",
-        "Registries refuse kinds named _accounts, _probe and work, and a zero or app-less scope. Engine scenarios (deleted media fence, imported avatar, account resilience, purge) list the real bucket at these keys."
+        "A scoped registry places an app item at {kind}/{id}/ in its app partition and an account item at _accounts/{kind}/{id}/ in the tenant partition; preset roots are \"\" and _accounts/. Keys under a tenant/app or tenant/account prefix, _probe/ and _accounts/_accounts/ parse as nothing.",
+        "Registries refuse kinds named _accounts and _probe, and a zero or app-less scope. Engine scenarios (deleted media fence, imported avatar, account resilience, purge) list the real bucket at these keys."
       ],
       "cases": [
         "TestBucketKeyLayout",
@@ -3572,6 +3572,19 @@
       "evidence": [
         "contentkit#329: written against real PostgreSQL and AuthKit over HTTP, not executed locally; CI runs it. Before the change the over-long and control-character roles are refused only as undeclared, and the kinds configuration has no free_text_roles key.",
         "Full run 47355703446: all three cases passed."
+      ]
+    },
+    {
+      "id": "CK-J16-S16",
+      "journey": "CK-J16",
+      "behavior": "A public catalog read returns each membership's role as written on its entity entry, a membership without a role has no role field, and an entity in two roles in one scope is two distinct entries; the UI SDK's entitiesForVersion merges by entity and role",
+      "status": "verified",
+      "cases": [
+        "TestFreeTextMembershipRoles/CK-J16-S16_a_public_read_returns_each_memberships_role",
+        "TestShippedTypeScriptValues"
+      ],
+      "evidence": [
+        "contentkit#330: written against real PostgreSQL and AuthKit with an anonymous HTTP read, not executed locally; CI runs it. It fails before the change: the public entries carry no role, and the entity in two roles is two identical entries; entitiesForVersion kept one entry per entity."
       ]
     },
     {

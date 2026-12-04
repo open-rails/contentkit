@@ -96,12 +96,15 @@ type Retired struct {
 	Deleting *time.Time `json:"deleting,omitempty"`
 }
 
-// NewFailure records err for upload f: an ImageError keeps its code and
-// details; the message is capped at maxFailureBytes.
+// NewFailure records err for upload f: an ImageError or UploadError keeps
+// its code and details; the message is capped at maxFailureBytes.
 func NewFailure(f media.File, err error) *media.Failure {
 	out := &media.Failure{Of: f.Key(), Message: err.Error()}
+	var ue *media.UploadError
 	if ie := AsImageError(err); ie != nil {
 		out.Message, out.Code, out.Details = ie.Message, ie.Code, &ie.Details
+	} else if errors.As(err, &ue) {
+		out.Code, out.Details = ue.Code, ue.Details
 	}
 	// A tool's diagnostics can run to kilobytes: the manifest keeps the gist.
 	for n := 0; jsonLen(out.Message) > maxFailureBytes; n++ {

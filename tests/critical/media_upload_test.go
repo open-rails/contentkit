@@ -3,11 +3,13 @@ package critical_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -17,13 +19,25 @@ import (
 	"github.com/open-rails/authkit/iam"
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/catalog"
+	"github.com/open-rails/contentkit/internal/mediastore"
 	"github.com/open-rails/contentkit/media"
+	"github.com/open-rails/contentkit/media/layout"
 )
 
 func TestUploadAcceptanceAndRetry(t *testing.T) {
 	w := newWorld(t)
 	a := w.apps[0]
-	attachMedia(t, w, a)
+	// contended names a version whose manifest writes the bucket refuses as
+	// if another writer always won.
+	var contended atomic.Value
+	attachMediaWith(t, w, a, func(store media.Store) media.Store {
+		return &countingStore{Store: store, failPut: func(key string) error {
+			if v, _ := contended.Load().(string); v != "" && strings.Contains(key, v) && strings.HasSuffix(key, layout.ManifestName) {
+				return mediastore.ErrPreconditionFailed
+			}
+			return nil
+		}}
+	})
 	owner, credential := w.person(t, 0)
 	authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(owner.ID), w.writer)
 	client := a.client(credential)
@@ -218,6 +232,19 @@ func TestUploadAcceptanceAndRetry(t *testing.T) {
 		requireError(t, err, 409, "conflict")
 		read := awaitMediaReady(t, client, ref.Media())
 		requireMediaPaths(t, read, "pages/one.png", "reader/one.webp")
+		// An item that keeps changing is not a reused id: the same batch is
+		// worth retrying.
+		contended.Store(ref.Version)
+		retried := media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpRemove, Path: op.Path}}}
+		_, err = client.PostMediaUploadCommit(t.Context(), retried)
+		contended.Store("")
+		requireError(t, err, 503, "unavailable")
+		var got *ck.Error
+		if errors.As(err, &got) && got.RetryAfter <= 0 {
+			t.Fatalf("contention answered no Retry-After: %+v", got)
+		}
+		_, err = client.PostMediaUploadCommit(t.Context(), retried)
+		must(t, err)
 	})
 	t.Run("CK-J09-S06_image_edit_preserves_published_access_and_source_bytes", func(t *testing.T) {
 		ref := galleryRef(t, client, "immutable image edit")

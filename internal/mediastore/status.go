@@ -212,7 +212,9 @@ func statusFailure(path, code string) media.ProcessingFailure {
 		message = "The uploaded file is missing or changed; upload it again."
 	case media.CodeImageUnreadable:
 		message = "The image could not be decoded."
-	case media.CodeImageTooLarge, media.CodeTooLarge:
+	case media.CodeImageTooLarge:
+		message = "The image has more pixels or frames than the processor allows."
+	case media.CodeTooLarge:
 		message = "The file exceeds the configured size limit."
 	case media.CodeChecksum:
 		message = "The uploaded file did not match its checksum."
