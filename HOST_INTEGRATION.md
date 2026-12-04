@@ -1602,8 +1602,8 @@ migrates its schema, and the worker refuses to start until it exists.
   Signed-URL logs name the viewer.
 - **Multiple replicas**: the limit is per process unless `Limit.Redis` is set
   (logged at startup), so N replicas allow N times it. Pass the host's
-  go-redis client for Redis or Microsoft Garnet (`Limit.KeyPrefix`, default
-  `contentkit:media:rl:`); replicas then share one sliding window per viewer
+  go-redis client for Redis or Microsoft Garnet (keys under
+  `contentkit:media:rl:<app id>:`); replicas then share one sliding window per viewer
   (sorted-set commands in MULTI, no Lua, keys expire a window after their last
   request; replica clocks need NTP).
   A Redis error fails open to the per-process limit for 1 s, logs a warning
