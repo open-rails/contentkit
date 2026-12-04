@@ -53,7 +53,7 @@ jobs:
             # candidate; a release needs the run whose critical suite passed.
             passed="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" \
               --jq '.jobs[] | select(.conclusion == "success") | .name')"
-            if grep -qx 'CI Gate' <<<"$passed" && grep -q 'Critical backend and browser$' <<<"$passed"; then qualified=true; break; fi
+            if grep -qx 'CI Gate' <<<"$passed" && grep -q 'Critical coverage$' <<<"$passed"; then qualified=true; break; fi
           done
           [[ "$qualified" == true ]] || { echo 'UI prerelease source has no CI run with a successful critical suite and CI Gate.' >&2; exit 1; }
         else
