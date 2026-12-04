@@ -37,9 +37,14 @@ total is therefore not a count of independent end-to-end journeys. Use the
 inventories to inspect behavioral coverage and the execution log to inspect what
 actually ran.
 
-CI builds and checks the shipped SDK, public Go modules and native commands
-before running the suite with race detection. It uploads execution results and
-browser screenshots even when the run fails.
+CI runs the suite with race detection in shards: `--shard K/N` runs the
+top-level tests [`durations.json`](durations.json) balances onto shard K, and
+`--verify` over every shard's results directory proves they were one complete
+run. A watchdog stops a test past three times its measured seconds (at least
+two minutes, ten unmeasured) with a goroutine dump, fails it and runs the rest.
+Each shard uploads its execution results and browser screenshots even when it
+fails; the coverage job's `contentkit-critical-durations` artifact refreshes
+`durations.json`.
 
 ## Owned fixtures
 
