@@ -33,7 +33,7 @@ type UploadOptions struct {
 	Processes ProcessQueue // places and processes committed uploads; optional
 	Tickets   *token.Ring  // signs multipart tickets (domain-separated from access tokens); required above MaxSinglePut
 	// PresignTTL bounds PUT and part URLs; default 15m. TicketTTL bounds a
-	// multipart ticket; default 24h, the bucket's abort-incomplete rule.
+	// multipart ticket; default 24h; at most TemporaryRetention.
 	PresignTTL, TicketTTL time.Duration
 	// ProcessOnUpload tells the SDK to commit each upload unattached as
 	// soon as it lands, so the worker processes it while the user arranges
@@ -577,8 +577,8 @@ func removesPending(m *Manifest, ops []media.Op) bool {
 	return false
 }
 
-// authorizeOps checks every op's target once; the grants must agree on the
-// quota owner. A copy, or a frame of another item's video, also needs the
+// authorizeOps checks every op's target once; the grants must agree on
+// exemption. A copy, or a frame of another item's video, also needs the
 // right to write its source.
 func (u *Uploads) authorizeOps(ctx context.Context, actor access.Actor, item Item, ops []media.Op) (media.UploadGrant, error) {
 	type target struct {

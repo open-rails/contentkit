@@ -124,9 +124,6 @@ type opRun struct {
 	archiveAllowed func(string, string) error // verified source policy, only resolved when admitting a ZIP
 	// authorizePath rechecks a collision allocation against host path policy.
 	authorizePath func(string) error
-	// charge is the commit's quota policy, recorded on each frame so the
-	// worker charges the still it grabs as this commit would.
-	charge func() (*media.SourceAdmission, error)
 }
 
 func (o *opRun) apply(n int, op media.Op) error {
@@ -494,9 +491,7 @@ func (o *opRun) place(g, i int, f media.File, index *int) error {
 	}
 	m.index = nil
 	if old.Source() != f.Source() {
-		if err := o.regrab(old.Path); err != nil {
-			return err
-		}
+		o.regrab(old.Path)
 		// Retired producers cannot refresh retained legacy outputs. Keep them
 		// only while the original source bytes stay unchanged.
 		m.Files = slices.DeleteFunc(m.Files, func(out media.File) bool {
@@ -507,13 +502,12 @@ func (o *opRun) place(g, i int, f media.File, index *int) error {
 	return nil
 }
 
-// regrab resets the frames grabbed from the video upload at path, charged
-// to this commit's owner.
-func (o *opRun) regrab(path string) error {
+// regrab resets the frames grabbed from the video upload at path.
+func (o *opRun) regrab(path string) {
 	k, m := o.k, o.m
 	g, _, _, _, ok := k.upload(path)
 	if !ok {
-		return nil
+		return
 	}
 	for j := range m.Files {
 		f := &m.Files[j]
@@ -524,26 +518,8 @@ func (o *opRun) regrab(path string) error {
 			f.Blob, f.W, f.H, f.Size, f.Failed = "", 0, 0, 0, nil
 			f.Frame = &media.Frame{T: f.Frame.T, Auto: f.Frame.Auto}
 			f.Pending = k.Presets(f.Path, false)
-			if err := o.chargeFrame(f); err != nil {
-				return err
-			}
 		}
 	}
-	return nil
-}
-
-// chargeFrame records the commit's quota policy on frame f; trusted runs
-// without one keep f's.
-func (o *opRun) chargeFrame(f *media.File) error {
-	if o.charge == nil {
-		return nil
-	}
-	admission, err := o.charge()
-	if err != nil {
-		return err
-	}
-	f.Admission = admission
-	return nil
 }
 
 // frame sets an upload declaring Upload.Frames to a frame grab of that
@@ -593,9 +569,6 @@ func (o *opRun) placeFrame(g int, stem string, op media.Op, frame *media.Frame) 
 		f.Meta, f.Unattached = o.m.Files[i].Meta, o.m.Files[i].Unattached
 	}
 	f.Pending = o.k.Presets(f.Path, false)
-	if err := o.chargeFrame(&f); err != nil {
-		return err
-	}
 	return o.place(g, i, f, nil)
 }
 

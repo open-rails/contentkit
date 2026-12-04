@@ -6849,12 +6849,9 @@
         "x-contentkit-auth": "editor",
         "x-contentkit-permission": "root:content:write",
         "x-contentkit-errors": [
-          "conflict",
           "forbidden",
           "not_found",
-          "rate_limited",
           "too_large",
-          "too_many_files",
           "type_not_allowed"
         ],
         "x-contentkit-error-sets": [
@@ -6906,7 +6903,6 @@
         "x-contentkit-errors": [
           "forbidden",
           "not_found",
-          "rate_limited",
           "too_large",
           "type_not_allowed"
         ],
