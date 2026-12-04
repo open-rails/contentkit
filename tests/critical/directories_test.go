@@ -528,15 +528,20 @@ func TestVersionDirectories(t *testing.T) {
 			ref := galleryRef(t, admin, "Refused ZIP: "+name)
 			_, err := admin.IngestMedia(t.Context(), nil, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "import/refused.zip", Type: "application/zip", Body: bytes.NewReader(body.Bytes())}})
 			must(t, err)
+			var status *media.MediaStatus
 			waitForWithin(t, 45*time.Second, func() bool {
 				read, err := admin.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Status: true})
 				must(t, err)
 				if read.Status != nil && read.Status.State == media.StateReady {
 					t.Fatalf("%s: the ZIP was ingested", name)
 				}
+				status = read.Status
 				return read.Status != nil && read.Status.FailureCount > 0
 			})
-			// The status names a failure; the ZIP's own record says why.
+			// The status carries the refusal's code; the ZIP's own record says why.
+			if got := status.Failures; len(got) != 1 || got[0].Code != media.CodeInvalid || got[0].Message != "The uploaded file is invalid." {
+				t.Fatalf("%s: status failures %+v, want one %s", name, got, media.CodeInvalid)
+			}
 			var failed *media.Failure
 			for _, f := range editor(ref).Files {
 				if f.Path == "import/refused.zip" {
