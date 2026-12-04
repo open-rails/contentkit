@@ -3,6 +3,7 @@ package mediastore
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/open-rails/contentkit/contentref"
 	media "github.com/open-rails/contentkit/media"
@@ -57,7 +58,7 @@ func AsUploadError(err error) (*media.UploadError, bool) {
 	case errors.As(err, new(*SettlingError)):
 		return &media.UploadError{Code: media.CodeConflict, Message: "the file is being deleted; upload it again later"}, true
 	case errors.Is(err, ErrManifestConflict):
-		return &media.UploadError{Code: media.CodeConflict, Message: "the item kept changing; try again"}, true
+		return &media.UploadError{Code: media.CodeUnavailable, Message: "the item kept changing; retry the same operation_id", RetryAfter: time.Second}, true
 	}
 	return nil, false
 }
