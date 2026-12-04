@@ -105,9 +105,9 @@ type Decision struct {
 // Filter reads the viewer's access in one billing read: the configured tiers
 // a token claim does not answer and the tenant's content and entity
 // keyspaces. Within WithMemo it is read once per request. An anonymous viewer
-// costs no read. On a failed read Filter returns the fail-closed filter
-// (Unknown) and an error wrapping ErrUnavailable: serve that filter or
-// answer 503.
+// costs no read. A failed read is final for the request and returns the
+// fail-closed filter (Unknown) and an error wrapping ErrUnavailable: serve
+// that filter or answer 503.
 func (g *Gate) Filter(ctx context.Context, actor access.Actor) (*Filter, error) {
 	if anonymous(actor) {
 		return g.anon, nil
@@ -145,11 +145,16 @@ func (g *Gate) read(ctx context.Context, actor access.Actor) *Filter {
 	}
 	if err != nil {
 		g.log.ErrorContext(ctx, "access: entitlements read failed; failing closed", "subject", actor.ID, "err", err)
-		f = &Filter{g: g, unknown: true, err: fmt.Errorf("%w: %w", ErrUnavailable, err), tiers: map[string]bool{},
-			contentsComplete: true, entitiesComplete: true}
-		for t := range claimed {
-			f.tiers[t] = true
-		}
+		return g.unavailable(claimed, err)
+	}
+	return f
+}
+
+func (g *Gate) unavailable(claimed map[string]bool, err error) *Filter {
+	f := &Filter{g: g, unknown: true, err: fmt.Errorf("%w: %w", ErrUnavailable, err), tiers: map[string]bool{},
+		contentsComplete: true, entitiesComplete: true}
+	for t := range claimed {
+		f.tiers[t] = true
 	}
 	return f
 }
@@ -167,9 +172,9 @@ func (g *Gate) claimed(actor access.Actor) map[string]bool {
 
 // Decide decides items for actor in order. It answers from the request's
 // memoized Filter and keys where they suffice and reads every other key in
-// one billing read. A failed read denies what it would have decided
-// (Unknown) and returns an error wrapping ErrUnavailable. An item with an
-// invalid id or rule is denied with nothing offered and logged.
+// one billing read. A failed read is final for the request, denies what it
+// would have decided (Unknown) and returns an error wrapping ErrUnavailable.
+// An item with an invalid id or rule is denied with nothing offered and logged.
 func (g *Gate) Decide(ctx context.Context, actor access.Actor, items []access.Item) ([]Decision, error) {
 	return g.decide(ctx, actor, nil, g.plan(ctx, items))
 }
@@ -177,8 +182,8 @@ func (g *Gate) Decide(ctx context.Context, actor access.Actor, items []access.It
 // Holds reports, per key in order, whether actor holds it: from the
 // request's memoized Filter and keys where they suffice, the rest in one
 // billing read. An anonymous actor holds nothing and costs no read. A failed
-// read answers false for what it would have decided and returns an error
-// wrapping ErrUnavailable.
+// read is final for the request, answers false for what it would have
+// decided and returns an error wrapping ErrUnavailable.
 // Non-tier keys outside this gate's tenant are refused without a billing read.
 func (g *Gate) Holds(ctx context.Context, actor access.Actor, keys []access.Key) ([]bool, error) {
 	out := make([]bool, len(keys))
@@ -201,6 +206,9 @@ func (g *Gate) Holds(ctx context.Context, actor access.Actor, keys []access.Key)
 	if len(need) == 0 {
 		return out, nil
 	}
+	if kn.filter != nil && kn.filter.unknown {
+		return out, kn.filter.err
+	}
 	ask := slices.Sorted(maps.Keys(need))
 	var ans access.Answer
 	var err error
@@ -209,7 +217,9 @@ func (g *Gate) Holds(ctx context.Context, actor access.Actor, keys []access.Key)
 	}
 	if err != nil {
 		g.log.ErrorContext(ctx, "access: entitlements read failed; failing closed", "subject", actor.ID, "err", err)
-		return out, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		failed := g.unavailable(kn.claimed, err)
+		kn.memo.storeFilter(failed)
+		return out, failed.err
 	}
 	read := make(map[string]bool, len(ask))
 	for _, k := range ask {
@@ -399,6 +409,9 @@ func (g *Gate) decide(ctx context.Context, actor access.Actor, f *Filter, plans 
 	if len(need) == 0 {
 		return out, nil
 	}
+	if kn.filter != nil && kn.filter.unknown {
+		return out, kn.filter.err
+	}
 	keys := make([]string, 0, len(need))
 	for k := range need {
 		keys = append(keys, k)
@@ -411,7 +424,9 @@ func (g *Gate) decide(ctx context.Context, actor access.Actor, f *Filter, plans 
 	}
 	if err != nil {
 		g.log.ErrorContext(ctx, "access: entitlements read failed; failing closed", "subject", actor.ID, "err", err)
-		return out, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		failed := g.unavailable(kn.claimed, err)
+		kn.memo.storeFilter(failed)
+		return out, failed.err
 	}
 	kn.read = make(map[string]bool, len(keys))
 	for _, k := range keys {

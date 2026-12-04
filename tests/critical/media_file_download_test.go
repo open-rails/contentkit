@@ -214,8 +214,9 @@ func (b *billingOff) Held(context.Context, string, access.Query) (access.Answer,
 
 // With Doujins' tiers, quotas and download policy, a billing outage decides a
 // member's download as for a viewer holding no unclaimed tier: a free gallery
-// downloads and transfers on the user quota, a paid one stays refused.
-func TestMemberDownloadsWhileBillingIsDown(t *testing.T) {
+// downloads and transfers on the user quota, a paid one stays refused,
+// and a paid gallery's page costs one billing read.
+func TestMemberReadsWhileBillingIsDown(t *testing.T) {
 	w := newWorld(t, func(c *ck.Config) { c.Content.Tiers, c.Content.TokenClaims = []string{"premium"}, []string{"premium"} })
 	a := w.apps[0]
 	off := &billingOff{}
@@ -242,7 +243,7 @@ func TestMemberDownloadsWhileBillingIsDown(t *testing.T) {
 		return item.ID, ref.Version
 	}
 	freeContent, freeVersion := publish("Free while billing is down", access.Rule{Level: access.Public})
-	_, paidVersion := publish("Paid while billing is down", access.Rule{Level: access.TierLevel, Tiers: []string{"premium"}})
+	paidContent, paidVersion := publish("Paid while billing is down", access.Rule{Level: access.TierLevel, Tiers: []string{"premium"}})
 	_, token := w.person(t, 0)
 	member := a.client(token)
 	d := versionDownloads{t: t, app: a, content: freeContent}
@@ -251,6 +252,15 @@ func TestMemberDownloadsWhileBillingIsDown(t *testing.T) {
 	requireError(t, err, http.StatusForbidden, "forbidden")
 	if off.reads.Load() == 0 {
 		t.Fatal("the member's downloads never asked billing")
+	}
+	off.reads.Store(0)
+	locked, err := member.GetContent(t.Context(), paidContent, ck.GetContentQuery{})
+	must(t, err)
+	if locked.Decision.Allowed || !locked.Decision.Unknown {
+		t.Fatalf("a paid page must stay locked with an unknown decision during the outage: %+v", locked.Decision)
+	}
+	if n := off.reads.Load(); n != 1 {
+		t.Fatalf("a paid page asked billing %d times during the outage, want once", n)
 	}
 }
 
