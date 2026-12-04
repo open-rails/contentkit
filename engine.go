@@ -555,6 +555,7 @@ func (e *Engine) newMedia(ctx context.Context, deps Deps, now func() time.Time) 
 		return nil, err
 	}
 	m.limit = rate(mc.ReadLimit)
+	m.limit.KeyPrefix = "contentkit:media:rl:" + e.cfg.Scope.AppID.String() + ":"
 	if err := m.versions.Bind(versionstore.Media{Manifests: m.jobs.Manifests(), Cache: m.cache, Uploads: m.uploads, Jobs: m.jobs, Reader: m.reader}); err != nil {
 		return nil, err
 	}

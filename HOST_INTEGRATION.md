@@ -1261,9 +1261,11 @@ The media route group serves the read API at `/v1/media`
 
 - `GET /{kind}/{id}?prefix=low-res/&offset=&limit=&download&editor` answers
   `{access, expires, meta, public, locked, total, hls, files: [{path, type, size, w, h, url}]}`
-  in manifest order. `access` is `full` or `none`. With access every listed
+  in manifest order. `access` is `full`, `partial` (a read-only staff
+  `editor` inspection: exact, short-lived URLs to ready files, no cookie) or
+  `none`. With full access every listed
   file has a URL: plain under the item cookie
-  (`Path=/v1/{ns}/{kind}/{id}/private/`) in cookie mode, with `?t={item
+  (`Path=/v1/{kind}/{id}/private/`) in cookie mode, with `?t={item
   token}` in URL mode. Without it there is no token, cookie or meta, and the
   only files listed are public ones: a locked version's free preview pages,
   delivered publicly at release. Nothing else tells what a locked item holds,
@@ -1547,7 +1549,8 @@ migrates its schema, and the worker refuses to start until it exists.
   is bound to its bucket, so one gateway key serves many apps without one
   app's token opening another's item. `origins` are exactly your sites' origins
   (`https://<domain>`, `https://www.<domain>`; no wildcards, no third
-  parties). `Cross-Origin-Resource-Policy` is always `same-site`.
+  parties). `Cross-Origin-Resource-Policy` is `cross-origin` on `public/`
+  files and `same-site` on everything else.
 - **Bucket**: one per app, private (no public ACL or policy), and never versioned: media writes refuse a bucket that ever had versioning. The gateway's key reads only `*/private/*` and `*/public/*` of each; only the hosts write.
 - **CDN**: may cache `public/` in a shared cache. Every name is a hash, so public files answer `public, max-age=31536000, immutable`. ContentKit does not enqueue CDN invalidation jobs. Never cache `private/` in a shared cache: the token is not part of a cache key the CDN checks, so a cached object would be served without one. Private blobs are hash-named and answer `private, max-age=31536000, immutable` with `CDN-Cache-Control: no-store`, so a CDN that ignores `private` still stores none: tokens guard new reads, not copies a browser already holds, so expiry, key rotation and deletion don't reach those. Every media answer carries `Referrer-Policy: no-referrer`, so a page a media file links to never sees its tokened URL. The gateway sets these headers itself and ignores any `Cache-Control` stored on the object. A CDN hit skips the deletion fence, so a deleted `public/` file can stay served until that copy expires.
 - **Denials are 404 by design**: a missing, malformed, expired, wrong-scope
@@ -1557,7 +1560,7 @@ migrates its schema, and the worker refuses to start until it exists.
   content exists. The reason is logged at debug (`media-gateway: denied`).
   Clients that re-grant on expiry must treat 404 on these URLs as "refresh
   and retry once"; the SDK player's `refresh` does.
-- **Key rotation**: add the new key to every access worker as `MEDIA_GATEWAY_TOKEN_KEY` with the old one as `_TOKEN_KEY_PREVIOUS`, then switch the hosts' `Delivery.SigningKey` with the old key as `Delivery.PreviousKey`, so download tickets and activity receipts signed before the switch still verify, then drop the previous key everywhere after the longest token lifetime (TTL rounded up to the window, about 5 h by default) and, on hosts, after a day, the activity receipts' lifetime. A scope change does not revoke already-issued item tokens: they remain valid until expiry while their signing key is accepted. If immediate revocation is required, coordinate a key replacement without accepting the old key and have clients refresh their media grants.
+- **Key rotation**: add the new key to every media gateway as `MEDIA_GATEWAY_TOKEN_KEY` with the old one as `_TOKEN_KEY_PREVIOUS`, then switch the hosts' `Delivery.SigningKey` with the old key as `Delivery.PreviousKey`, so ZIP download tickets (5 min) and multipart upload tickets (24 h) signed before the switch still verify, then drop the previous key everywhere after the longest token lifetime (TTL rounded up to the window, about 5 h by default) and, on hosts, after a day, the multipart upload tickets' lifetime. A scope change does not revoke already-issued item tokens: they remain valid until expiry while their signing key is accepted. If immediate revocation is required, coordinate a key replacement without accepting the old key and have clients refresh their media grants.
 - **Scraping** is limited in three places, none of them the media gateway
   (it keeps no state):
   - `ReaderOptions.Issuance` bounds the distinct items a viewer is given the
