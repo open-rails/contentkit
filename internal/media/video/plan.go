@@ -167,7 +167,7 @@ func (c WorkerConfig) planUpload(ctx context.Context, item mediastore.Item, f me
 	pr.MaxFPS = limits.MaxFPS
 	pl, err := newPlan(pr)
 	if err != nil {
-		return &PermanentError{err}
+		return invalidSource(err)
 	}
 	// Plan from the manifest measured returns, not the caller's snapshot: the
 	// item's encodes run outside the plan lock, so it can predate a publish.
@@ -225,11 +225,11 @@ WHERE ref = $1 AND file_name = $2 AND source_name = $3 AND probe ? 'packets' ORD
 		if storageRead(err) {
 			return pr, err
 		}
-		return pr, &PermanentError{err}
+		return pr, invalidSource(err)
 	}
 	pl, err := newPlan(pr)
 	if err != nil {
-		return pr, &PermanentError{err}
+		return pr, invalidSource(err)
 	}
 	scan, err := scanPackets(ctx, url, pl.video, remoteInputOptions(sourceDemuxers))
 	switch {
@@ -241,7 +241,7 @@ WHERE ref = $1 AND file_name = $2 AND source_name = $3 AND probe ? 'packets' ORD
 		if storageRead(err) {
 			return pr, err
 		}
-		return pr, &PermanentError{fmt.Errorf("unreadable video packets: %w", err)}
+		return pr, invalidSource(fmt.Errorf("unreadable video packets: %w", err))
 	}
 	pr.Packets = &scan
 	if pl.color.hdr() {
@@ -252,11 +252,20 @@ WHERE ref = $1 AND file_name = $2 AND source_name = $3 AND probe ? 'packets' ORD
 			if storageRead(err) {
 				return pr, err
 			}
-			return pr, &PermanentError{fmt.Errorf("unreadable first frame: %w", err)}
+			return pr, invalidSource(fmt.Errorf("unreadable first frame: %w", err))
 		}
 	}
 	pr.Version = probeVersion
 	return pr, nil
+}
+
+// invalidSource is the permanent failure of a source that is not a readable
+// video; a refusal with its own code (video_over_budget) keeps it.
+func invalidSource(err error) error {
+	if mediastore.AsImageError(err) != nil {
+		return &PermanentError{err}
+	}
+	return &PermanentError{&media.UploadError{Code: media.CodeInvalid, Message: err.Error()}}
 }
 
 // checkLimits refuses a source past its upload's limits: its running time,

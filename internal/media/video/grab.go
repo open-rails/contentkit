@@ -211,11 +211,11 @@ func (e *Encoder) measure(ctx context.Context, item mediastore.Item, v media.Fil
 		if storageRead(err) {
 			return v, err
 		}
-		return v, &PermanentError{err}
+		return v, invalidSource(err)
 	}
 	pl, err := newPlan(pr)
 	if err != nil {
-		return v, &PermanentError{err}
+		return v, invalidSource(err)
 	}
 	if record {
 		if _, err := e.measured(ctx, item, v, pl, nil); err != nil {
@@ -236,11 +236,11 @@ func sourceToSDR(ctx context.Context, url string) (string, error) {
 		if storageRead(err) {
 			return "", err
 		}
-		return "", &PermanentError{err}
+		return "", invalidSource(err)
 	}
 	pl, err := newPlan(pr)
 	if err != nil {
-		return "", &PermanentError{err}
+		return "", invalidSource(err)
 	}
 	return pl.color.toSDR(), nil
 }

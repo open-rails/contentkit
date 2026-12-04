@@ -150,6 +150,10 @@ func TestMediaVideoFailureRecovery(t *testing.T) {
 					if read.Status.FailureCount != 1 || len(read.Status.Failures) != 1 || read.Status.Failures[0].Path != "source.mp4" {
 						t.Fatalf("unreadable video status: %+v", read.Status)
 					}
+					failure := read.Status.Failures[0]
+					if failure.Code != media.CodeInvalid || failure.Message != "The uploaded file is invalid." {
+						t.Fatalf("unreadable video failure: %+v", failure)
+					}
 					jobs, err := m.queue(t).JobList(t.Context(), river.NewJobListParams().Kinds((workqueue.DerivativeArgs{}).Kind()))
 					must(t, err)
 					if len(jobs.Jobs) == 0 {
