@@ -82,6 +82,7 @@ func (s *Service) settledListingSummary(ctx context.Context, filter Filter, sele
 		return nil, false, err
 	}
 	for _, entity := range entities {
+		entity.Cover = nil
 		out.FilteredEntities = append(out.FilteredEntities, discovery.ReleaseFilteredEntity{Entity: entity})
 	}
 	slices.SortFunc(out.FilteredEntities, func(a, b discovery.ReleaseFilteredEntity) int {

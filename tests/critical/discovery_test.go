@@ -459,6 +459,22 @@ func TestDiscoveryVisibility(t *testing.T) {
 			if entry.ID == string(internal.ID) {
 				t.Fatal("sitemap exposed an internal entity")
 			}
+			if entry.ID != string(required.ID) && entry.ID != string(optional.ID) || len(entry.Languages) != 1 || entry.Languages[0].Language != "en" {
+				t.Fatalf("entity sitemap entry: %+v", entry)
+			}
+		}
+		// Page by page, the feed names the same entries in the same order.
+		paged := []discovery.SitemapEntry{}
+		for cursor := ""; ; {
+			page, err := public.GetSitemapEntities(t.Context(), ck.GetSitemapEntitiesQuery{Kind: "tag", Limit: 1, Cursor: cursor})
+			must(t, err)
+			paged = append(paged, page.Entries...)
+			if cursor = page.NextCursor; cursor == "" {
+				break
+			}
+		}
+		if !reflect.DeepEqual(paged, entityMap.Entries) {
+			t.Fatalf("paged entity sitemap=%+v want=%+v", paged, entityMap.Entries)
 		}
 		calendar, err := public.GetReleases(t.Context(), ck.GetReleasesQuery{Kind: "article", Mode: "hide", Days: 1})
 		must(t, err)
@@ -519,6 +535,16 @@ func TestDiscoveryVisibility(t *testing.T) {
 		unnamed, err := filterReader.GetSearch(t.Context(), ck.GetSearchQuery{Q: "CriticalVis", Kind: "article", Mode: "hide"})
 		must(t, err)
 		assertCards(t, unnamed.ContentPage, one.ID)
+		// The list summary names the hidden tag but not the member it hides as its cover.
+		summary := true
+		listed, err := filterReader.GetContents(t.Context(), ck.GetContentsQuery{Kind: "article", Mode: "hide", Summary: &summary})
+		must(t, err)
+		if listed.Summary == nil || len(listed.Summary.FilteredEntities) != 1 {
+			t.Fatalf("summary lost the hidden tag: %+v", listed.Summary)
+		}
+		if filtered := listed.Summary.FilteredEntities[0]; filtered.Entity.ID != optional.ID || filtered.Count != 1 || filtered.Entity.Cover != nil {
+			t.Fatalf("summary's hidden tag: %+v", filtered)
+		}
 	})
 	t.Run("CK-J07-S12_search_tolerates_one_edit_per_word", func(t *testing.T) {
 		for q, want := range map[string][]string{

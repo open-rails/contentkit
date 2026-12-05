@@ -364,6 +364,8 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 		reader, id := newReader(t)
 		grant(t, id, products["version"], nil)
 		assertVersion(t, reader, one, 0, true)
+		dates, err := reader.GetReleaseDates(t.Context(), ck.GetReleaseDatesQuery{Kind: "article", By: "day"})
+		must(t, err)
 		wire.cut()
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
@@ -377,6 +379,12 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 		}
 		_, err = reader.GetMeLibrary(ctx, ck.GetMeLibraryQuery{})
 		requireError(t, err, 503, "unavailable")
+		// Lock mode lists without consulting holdings, so its date index is unchanged.
+		during, err := reader.GetReleaseDates(ctx, ck.GetReleaseDatesQuery{Kind: "article", By: "day"})
+		must(t, err)
+		if len(dates.Dates) == 0 || !reflect.DeepEqual(during, dates) {
+			t.Fatalf("lock-mode release dates during the outage=%+v want=%+v", during, dates)
+		}
 	})
 }
 
