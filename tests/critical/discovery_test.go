@@ -459,6 +459,22 @@ func TestDiscoveryVisibility(t *testing.T) {
 			if entry.ID == string(internal.ID) {
 				t.Fatal("sitemap exposed an internal entity")
 			}
+			if entry.ID != string(required.ID) && entry.ID != string(optional.ID) || len(entry.Languages) != 1 || entry.Languages[0].Language != "en" {
+				t.Fatalf("entity sitemap entry: %+v", entry)
+			}
+		}
+		// Page by page, the feed names the same entries in the same order.
+		paged := []discovery.SitemapEntry{}
+		for cursor := ""; ; {
+			page, err := public.GetSitemapEntities(t.Context(), ck.GetSitemapEntitiesQuery{Kind: "tag", Limit: 1, Cursor: cursor})
+			must(t, err)
+			paged = append(paged, page.Entries...)
+			if cursor = page.NextCursor; cursor == "" {
+				break
+			}
+		}
+		if !reflect.DeepEqual(paged, entityMap.Entries) {
+			t.Fatalf("paged entity sitemap=%+v want=%+v", paged, entityMap.Entries)
 		}
 		calendar, err := public.GetReleases(t.Context(), ck.GetReleasesQuery{Kind: "article", Mode: "hide", Days: 1})
 		must(t, err)

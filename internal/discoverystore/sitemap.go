@@ -118,12 +118,21 @@ func (s *Service) SitemapEntities(ctx context.Context, o discovery.SitemapOption
 		return discovery.SitemapPage{Entries: []discovery.SitemapEntry{}}, fmt.Errorf("%w: kind %q is no group kind with pages", ErrInvalid, o.Kind)
 	}
 	return s.sitemap(ctx, o, k.Route, func(pred string) string {
-		return fmt.Sprintf(`SELECT g.id, coalesce(cd.code, ''), coalesce(cd.slug, g.slug), coalesce(cd.slugs, '{}'), g.updated_at, l.languages
+		return fmt.Sprintf(`WITH entity_languages AS (
+ SELECT g.id, array_agg(DISTINCT lang.language) AS languages
+ FROM %[2]s f
+ CROSS JOIN LATERAL unnest(f.entity_ids) AS e(entity_id)
+ JOIN %[1]s g ON g.tenant_id = f.tenant_id AND g.id = e.entity_id
+ CROSS JOIN LATERAL unnest(f.languages) AS lang(language)
+ WHERE f.tenant_id = @d_tenant AND g.kind = @d_kind AND g.state = 'active' AND NOT g.internal AND g.id > @d_after
+   AND lang.language = ANY(@d_langs::text[]) AND %[4]s
+ GROUP BY g.id
+)
+SELECT g.id, coalesce(cd.code, ''), coalesce(cd.slug, g.slug), coalesce(cd.slugs, '{}'), g.updated_at, l.languages
 FROM %[1]s g
-CROSS JOIN LATERAL (SELECT ARRAY(SELECT x.l FROM unnest(@d_langs::text[]) AS x(l) WHERE EXISTS (SELECT 1 FROM %[2]s f
- WHERE f.tenant_id = g.tenant_id AND f.entity_ids @> ARRAY[g.id] AND f.languages @> ARRAY[x.l] AND %[4]s)) AS languages) l
+JOIN entity_languages l ON l.id = g.id
 JOIN %[3]s cd ON cd.tenant_id = g.tenant_id AND cd.content_kind = g.kind AND cd.content_id = g.id
-WHERE g.tenant_id = @d_tenant AND g.kind = @d_kind AND g.state = 'active' AND NOT g.internal AND g.id > @d_after AND cardinality(l.languages) > 0
+WHERE g.tenant_id = @d_tenant AND g.kind = @d_kind AND g.state = 'active' AND NOT g.internal AND g.id > @d_after
 ORDER BY g.id LIMIT @d_limit`, s.t.entities, s.t.facets, s.t.codes, pred)
 	})
 }
