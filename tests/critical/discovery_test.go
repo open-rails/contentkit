@@ -382,6 +382,26 @@ func TestDiscoveryVisibility(t *testing.T) {
 		must(t, tx.Rollback(t.Context()))
 		_, err = public.GetSearch(t.Context(), query)
 		must(t, err)
+		// Retrieval and typeahead stop at their own two seconds too.
+		tx, err = w.pool.Begin(t.Context())
+		must(t, err)
+		defer tx.Rollback(context.Background())
+		_, err = tx.Exec(t.Context(), "LOCK TABLE "+pgx.Identifier{w.schema, "content_search_documents"}.Sanitize()+" IN ACCESS EXCLUSIVE MODE")
+		must(t, err)
+		paths := []string{"/v1/search?q=CriticalVis", "/v1/typeahead?q=CriticalVis"}
+		for _, path := range paths {
+			start := time.Now()
+			response, body := rawGet(t, "", path)
+			if response.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(body), `"unavailable"`) || time.Since(start) > 2500*time.Millisecond {
+				t.Fatalf("%s with search documents locked answered %d after %s, want 503 unavailable within 2.5 s: %s", path, response.StatusCode, time.Since(start), body)
+			}
+		}
+		must(t, tx.Rollback(t.Context()))
+		for _, path := range paths {
+			if response, body := rawGet(t, "", path); response.StatusCode != http.StatusOK {
+				t.Fatalf("%s after the lock answered %d: %s", path, response.StatusCode, body)
+			}
+		}
 	})
 	t.Run("CK-J07-S30_codes_of_unknown_kinds_resolve_nothing", func(t *testing.T) {
 		_, err := w.pool.Exec(t.Context(), `INSERT INTO `+pgx.Identifier{w.schema, "content_codes"}.Sanitize()+` (tenant_id, code, content_kind, content_id, slug, slugs)

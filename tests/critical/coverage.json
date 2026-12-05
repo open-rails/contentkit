@@ -4961,10 +4961,10 @@
     {
       "id": "CK-J07-S70",
       "journey": "CK-J07",
-      "behavior": "A search whose result-count summary runs past two seconds answers 503 unavailable, and the same search succeeds once the database answers again",
+      "behavior": "A search whose retrieval, typeahead or result-count summary runs past its two seconds answers 503 unavailable, and the same request succeeds once the database answers again",
       "status": "verified",
       "evidence": [
-        "With content_creators locked, a signed-out search with summary=true for a query matching nothing answers 503 unavailable within the ten-second client deadline; after the lock is released it answers 200."
+        "With content_creators locked, a signed-out search with summary=true for a query matching nothing answers 503 unavailable within the ten-second client deadline; after the lock is released it answers 200. With content_search_documents locked, /search and /typeahead each answer 503 unavailable within 2.5 s, then 200 once released."
       ],
       "cases": [
         "TestDiscoveryVisibility/CK-J07-S70_a_search_summary_past_two_seconds_answers_503"

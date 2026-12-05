@@ -36,6 +36,7 @@ func (s *Service) ManagementSuggestions(ctx context.Context, o discovery.Managem
 	if err != nil {
 		return out, err
 	}
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	names, err := manager.ManagementSearch(ctx, o.Actor, catalog.ManagementSearchQuery{Query: o.Query, Language: language,
@@ -52,7 +53,7 @@ func (s *Service) ManagementSuggestions(ctx context.Context, o discovery.Managem
 		case errors.As(err, &authErr):
 			return out, errors.Join(auth.ErrUnavailable, err)
 		default:
-			return out, err
+			return out, search.Timeout(parent, ctx, err)
 		}
 	}
 	for _, name := range names.Contents {

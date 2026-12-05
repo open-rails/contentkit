@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/open-rails/authkit/auth"
 	"github.com/open-rails/contentkit/access"
 	"github.com/open-rails/contentkit/contenturl"
@@ -558,7 +557,6 @@ func (h handler) done(w http.ResponseWriter, r *http.Request, err error) {
 
 func (h handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	code, msg, failed := httpapi.CodeInternal, "", true
-	var pgErr *pgconn.PgError
 	switch {
 	case errors.Is(err, auth.ErrUnauthenticated):
 		code, failed = httpapi.CodeUnauthorized, false
@@ -575,7 +573,7 @@ func (h handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		code, msg, failed = "not_configured", "This site records no signals.", false
 	case errors.Is(err, entitlement.ErrUnavailable), errors.Is(err, auth.ErrUnavailable):
 		code = httpapi.CodeUnavailable
-	case errors.As(err, &pgErr) && pgErr.Code == "57014":
+	case errors.Is(err, search.ErrTimeout):
 		code, failed = httpapi.CodeUnavailable, false
 	}
 	if msg == "" {

@@ -161,11 +161,11 @@ func (s *Service) summaryRows(ctx context.Context, q *sel, sort order, counted [
 	if timeout {
 		tx, err = s.o.Pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 		if err != nil {
-			return false, false, err
+			return false, false, search.Timeout(ctx, ctx, err)
 		}
 		defer tx.Rollback(ctx)
 		if _, err = tx.Exec(ctx, `SET LOCAL statement_timeout=2000`); err != nil {
-			return false, false, err
+			return false, false, search.Timeout(ctx, ctx, err)
 		}
 		query = tx.Query
 	}
@@ -176,6 +176,9 @@ func (s *Service) summaryRows(ctx context.Context, q *sel, sort order, counted [
  JOIN %[1]s f ON f.tenant_id = v.tenant_id AND f.version_id = v.id
  JOIN %[2]s c ON c.tenant_id = f.tenant_id AND c.id = f.content_id`, s.t.facets, s.t.items, s.t.versions, s.t.creators, pickSQL, entityIDs), args)
 	if err != nil {
+		if timeout {
+			err = search.Timeout(ctx, ctx, err)
+		}
 		return false, false, err
 	}
 	all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (cardRow, error) {
@@ -184,6 +187,9 @@ func (s *Service) summaryRows(ctx context.Context, q *sel, sort order, counted [
 		return c, err
 	})
 	if err != nil {
+		if timeout {
+			err = search.Timeout(ctx, ctx, err)
+		}
 		return false, false, err
 	}
 	if timeout {

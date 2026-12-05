@@ -159,9 +159,11 @@ func (c *Client) search(ctx context.Context, userText string, opts SearchOptions
 
 // searchGroups retrieves and groups the complete bounded document windows,
 // before either ordinary pagination or personalized ranking.
-func (c *Client) searchGroups(ctx context.Context, userText string, opts SearchOptions) ([]group, bool, error) {
+func (c *Client) searchGroups(ctx context.Context, userText string, opts SearchOptions) (_ []group, _ bool, err error) {
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
+	defer func() { err = search.Timeout(parent, ctx, err) }()
 	var truncated bool
 	q := normalize.Query(userText)
 	if opts.Offset < 0 {
@@ -259,9 +261,11 @@ type TypeaheadHit struct {
 // Typeahead returns literal title/alias substrings while a user is typing,
 // biased toward exact names and prefixes, one per content item before Limit.
 // Common English fillers are ignored; contextual matching belongs to Search.
-func (c *Client) Typeahead(ctx context.Context, userText string, opts TypeaheadOptions) ([]TypeaheadHit, error) {
+func (c *Client) Typeahead(ctx context.Context, userText string, opts TypeaheadOptions) (_ []TypeaheadHit, err error) {
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
+	defer func() { err = search.Timeout(parent, ctx, err) }()
 	q := strings.TrimSpace(userText)
 	if q == "" || !normalize.HasAnyLetterOrNumber(q) {
 		return []TypeaheadHit{}, nil
