@@ -11,7 +11,15 @@ From 0.147.0 each migration set is one baseline, and later schema changes are nu
 
 Released migrations are immutable: a schema change is a new migration, and CI refuses a change to any migration the latest release shipped (`scripts/check-released-migrations.sh`). A version id is NULL for the work itself in PostgreSQL and `''` in ClickHouse, whose sorting keys hold it.
 
-A database built before 0.147.0, or whose ledger records a migration this release does not ship byte for byte, is never converted: `MigratePostgres` and a `SkipMigrations` start refuse it, naming the schema and the rebuild. That refusal is not `ErrMigrationsRequired`, since migrating cannot fix it.
+A database built before 0.147.0, or by an unreleased build whose migration was later edited, is never converted: `MigratePostgres` and a `SkipMigrations` start refuse it, naming the schema, which of the two it is and the rebuild. That refusal is not `ErrMigrationsRequired`, since migrating cannot fix it.
+
+## Rolling updates and rollbacks
+
+A release keeps running on a schema a newer release migrated further, so an old pod in a rolling update, a job on an older image and a rollback all start and serve. Its `MigratePostgres` and `New` then apply nothing and leave the ledger as it is; they log the newer migrations. This holds for the catalog, account and media worker ledgers.
+
+Schema changes are therefore expand/contract. A migration adds what the new code needs and keeps what the previous release uses. One that removes or changes something an older release may use (a dropped or renamed table or column, a changed type, a new `NOT NULL`) is a contract migration: its name ends in `_contract` (`0007_drop_legacy_rank_contract.up.sql`), it ships a release after no code uses what it removes, and an older release logs it as a warning.
+
+A ledger that records a newer release's migrations but not one of this release's is refused: that history does not continue this one. Run a release at least as new as the schema.
 
 ## Rebuilding a database from before 0.147.0
 
