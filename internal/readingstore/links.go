@@ -95,17 +95,24 @@ ON CONFLICT (app_id, subject, content_id) DO UPDATE SET `+mergeSet+`, hidden = r
 			if err := s.foldHistory(ctx, tx, l); err != nil {
 				return err
 			}
+			lockedCommentIDs := []string{}
 			if hidden {
-				// Comment reactions lock the comment before changing the reaction.
-				if _, err := tx.Exec(ctx, `SELECT 1 FROM `+s.t.comments+` WHERE tenant_id = $1 AND id IN (
+				// Signed-out reactions hold no subject lock, so only touch comments locked in id order.
+				rows, err := tx.Query(ctx, `SELECT id::text FROM `+s.t.comments+` WHERE tenant_id = $1 AND id IN (
  SELECT CASE WHEN content_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN content_id::uuid END
  FROM `+s.t.reactions+` WHERE tenant_id = $1 AND anonymous_subject = $2 AND content_kind = 'comment' AND content_version_id IS NULL
-) ORDER BY id FOR UPDATE`, s.tenant, l.Anonymous); err != nil {
+) ORDER BY id FOR UPDATE`, s.tenant, l.Anonymous)
+				if err != nil {
+					return fmt.Errorf("readingstore: lock fold comments: %w", err)
+				}
+				lockedCommentIDs, err = pgx.CollectRows(rows, pgx.RowTo[string])
+				if err != nil {
 					return fmt.Errorf("readingstore: lock fold comments: %w", err)
 				}
 			}
 			rows, err := tx.Query(ctx, `WITH moved AS (
  UPDATE `+s.t.reactions+` r SET user_id = $3, anonymous_subject = NULL, author_hidden = $4 WHERE r.tenant_id = $1 AND r.anonymous_subject = $2
+ AND (NOT $4 OR r.content_kind <> 'comment' OR r.content_version_id IS NOT NULL OR r.content_id = ANY($5::text[]))
  AND NOT EXISTS (SELECT 1 FROM `+s.t.reactions+` a WHERE a.tenant_id = r.tenant_id AND a.user_id = $3 AND a.content_kind = r.content_kind
   AND a.content_id = r.content_id AND a.content_version_id IS NOT DISTINCT FROM r.content_version_id)
  RETURNING r.content_kind, r.content_id, r.content_version_id, r.value
@@ -113,7 +120,7 @@ ON CONFLICT (app_id, subject, content_id) DO UPDATE SET `+mergeSet+`, hidden = r
 SELECT content_kind, content_id, content_version_id, count(*) FILTER (WHERE value = 1), count(*) FILTER (WHERE value = -1)
 FROM moved WHERE $4 AND value IN (1, -1)
 GROUP BY content_kind, content_id, content_version_id
-ORDER BY content_kind COLLATE "C", content_id COLLATE "C", content_version_id COLLATE "C" NULLS FIRST`, s.tenant, l.Anonymous, account, hidden)
+ORDER BY content_kind COLLATE "C", content_id COLLATE "C", content_version_id COLLATE "C" NULLS FIRST`, s.tenant, l.Anonymous, account, hidden, lockedCommentIDs)
 			if err != nil {
 				return fmt.Errorf("readingstore: re-key reactions: %w", err)
 			}
