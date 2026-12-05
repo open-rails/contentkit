@@ -535,6 +535,16 @@ func TestDiscoveryVisibility(t *testing.T) {
 		unnamed, err := filterReader.GetSearch(t.Context(), ck.GetSearchQuery{Q: "CriticalVis", Kind: "article", Mode: "hide"})
 		must(t, err)
 		assertCards(t, unnamed.ContentPage, one.ID)
+		// The list summary names the hidden tag but not the member it hides as its cover.
+		summary := true
+		listed, err := filterReader.GetContents(t.Context(), ck.GetContentsQuery{Kind: "article", Mode: "hide", Summary: &summary})
+		must(t, err)
+		if listed.Summary == nil || len(listed.Summary.FilteredEntities) != 1 {
+			t.Fatalf("summary lost the hidden tag: %+v", listed.Summary)
+		}
+		if filtered := listed.Summary.FilteredEntities[0]; filtered.Entity.ID != optional.ID || filtered.Count != 1 || filtered.Entity.Cover != nil {
+			t.Fatalf("summary's hidden tag: %+v", filtered)
+		}
 	})
 	t.Run("CK-J07-S12_search_tolerates_one_edit_per_word", func(t *testing.T) {
 		for q, want := range map[string][]string{
