@@ -557,7 +557,14 @@ func (p *polls) lockChoices(ctx context.Context, tx pgx.Tx, id string) error {
 		return err
 	}
 	var voted bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM `+p.s.t.pollVotes+` WHERE tenant_id = $1 AND question_id = $2)`, p.s.tenant, id).Scan(&voted); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (
+		SELECT 1 FROM `+p.s.t.pollOptions+` o
+		WHERE o.tenant_id = $1 AND o.question_id = $2
+		AND EXISTS (
+			SELECT 1 FROM `+p.s.t.pollVotes+` v
+			WHERE v.tenant_id = o.tenant_id AND v.option_id = o.id
+		)
+	)`, p.s.tenant, id).Scan(&voted); err != nil {
 		return err
 	}
 	if voted {
