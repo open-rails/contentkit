@@ -864,7 +864,7 @@
       "behavior": "Cursors whose value, id or seed is malformed and the server's Local time zone are refused with 400; a served cursor continues its list",
       "status": "verified",
       "evidence": [
-        "Newest and most_favorited cursors with values of another type, a cursor naming no content id, a 64-character random seed, and tz=Local on lists and release dates answer 400 invalid_request.",
+        "Newest and most_favorited cursors with values of another type, a cursor naming no content id, a 64-character random seed, a relevance search cursor past the first 10,000 results, and tz=Local on lists and release dates answer 400 invalid_request.",
         "A served newest cursor still continues to the next page.",
         "Reviewed executable contract mapping for ContentKit #286; final combined qualification must execute every selected case. This is not an execution receipt."
       ],

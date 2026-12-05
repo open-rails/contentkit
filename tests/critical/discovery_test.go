@@ -346,6 +346,7 @@ func TestDiscoveryVisibility(t *testing.T) {
 			"/v1/contents?kind=article&sort=random&cursor=" + cursor(map[string]string{"s": "random", "v": "0", "id": one.ID, "r": strings.Repeat("f", 64)}),
 			"/v1/contents?kind=article&released_on=2026-11&tz=Local",
 			"/v1/release-dates?kind=article&tz=Local",
+			"/v1/search?q=CriticalVis&cursor=" + cursor(map[string]string{"s": "relevance", "v": "9990", "id": one.ID}),
 		} {
 			refused(t, path)
 		}

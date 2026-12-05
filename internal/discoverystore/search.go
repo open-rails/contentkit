@@ -139,7 +139,7 @@ func (s *Service) Search(ctx context.Context, o SearchOptions) (result discovery
 		return empty, err
 	}
 	if cur.ID != "" {
-		if offset, err = strconv.Atoi(cur.Value); err != nil || offset < 0 {
+		if offset, err = strconv.Atoi(cur.Value); err != nil || offset < 0 || offset > maxPageOffset-limit {
 			return empty, fmt.Errorf("%w: cursor", ErrInvalid)
 		}
 	}

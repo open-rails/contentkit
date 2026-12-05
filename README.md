@@ -207,7 +207,8 @@ of at most 128 normalized characters and two seconds (a search past it,
 its result counts included, answers 503 `unavailable`); typos are tried only
 in tokens of up to 16 characters. Each search document stores its normalized terms, so a bounded candidate window keeps the strongest
 name matches. A search sorted by newest, title or popularity orders every
-literal match; typo matches come from the nearest-distance window.
+literal match; typo matches come from the nearest-distance window. Relevance
+pages reach the first 10,000 results; a cursor past them answers 400.
 
 `GET /v1/manage/search-suggestions` (tier `editor`) is private quick navigation to editors.
 Explicitly request `include_contents` and/or `include_entities`, optionally
