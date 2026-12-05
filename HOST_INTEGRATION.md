@@ -1363,6 +1363,10 @@ Every item's current public images are cached in Postgres (`content_media_items`
 - Configure the S3 adapter's lifecycle policy and allow `x-amz-tagging` in upload CORS. Worker credentials also need `s3:PutObjectTagging` and `s3:DeleteObjectTagging`. `Store.Configure` preserves unrelated lifecycle rules, expires what is left in `tmp/` (staged uploads, a killed encode's video chunks) and aborts multipart uploads after seven days. Use equivalent server settings where multipart lifecycle is unsupported.
 - Soft deletion records the deletion in the manifest and writes the item's gateway fence; restoring removes it. Erasure (`Jobs.Erase`) writes the permanent fence and an empty manifest whose files are all retired and due, then deletes everything else in the item's folder; restoring is refused from the tombstone on.
 
+## Upgrading to 0.155
+
+Migrations: a release keeps running on a schema a newer release migrated further, for the catalog, account and media worker ledgers. An old pod in a rolling update, a job on an older image and a rollback start and serve; `MigratePostgres` and `New` apply nothing, leave the ledger as it is and log the newer migrations (a `_contract` migration as a warning). A ledger with an edited migration, one built before 0.147.0's baselines, or one that records a newer release's migrations without all of this release's is refused, naming which, and the refusal is not `ErrMigrationsRequired`. Schema changes are expand/contract ([docs/migration.md](docs/migration.md#rolling-updates-and-rollbacks)). No migration; only the root module is tagged.
+
 ## Upgrading to 0.154
 
 Readers and downloads: a version's reader plan, download grant and transfer, and its publication, no longer copy the item's manifest once per page (a 2,000-page gallery's plan fell from about 10 s to 0.3 s). The download quota counts per app (its Redis keys name the app), so counts start over once on upgrade. HEAD on a download transfer answers headers only, without reading pages or the original. A download link made stale by an edit answers 404 (it was 403). A retried page-notice restore that already succeeded answers 200.

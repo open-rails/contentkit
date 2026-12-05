@@ -1,6 +1,6 @@
 # Open release candidate
 
-`rc/0.155.0`: an older release keeps running on a schema a newer release migrated further.
+`rc/0.156.0`: search timeouts and deep paging from the search audit.
 
 Feature pull requests target the open release candidate, never `master`. A release candidate's first commit names its
 `rc/<version>` branch and purpose here; its last commit before it merges into `master` resets this file. So on `master`, and
