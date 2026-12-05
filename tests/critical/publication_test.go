@@ -127,10 +127,19 @@ func TestPublicationWithoutWorkers(t *testing.T) {
 		_, err := admin.PostContentPublish(t.Context(), item.ID, catalog.PublishInput{})
 		must(t, err)
 		runPublicationWorker(t, fleet, a)
+		_, token := w.person(t, 0)
+		member := a.client(token)
+		_, err = member.PostContentLike(t.Context(), item.ID)
+		must(t, err)
 		_, err = admin.PostContentUnpublish(t.Context(), item.ID)
 		must(t, err)
 		_, err = reader.GetContent(t.Context(), item.ID, ck.GetContentQuery{})
 		requireError(t, err, 404, "not_found")
+		cleared, err := member.DeleteContentReaction(t.Context(), item.ID)
+		must(t, err)
+		if cleared.Mine != 0 || cleared.Likes != nil {
+			t.Fatalf("clear on unpublished content returned %+v, want mine=0 with no like count", cleared)
+		}
 		runPublicationWorker(t, fleet, a)
 		at := base.Add(2 * time.Hour)
 		_, err = admin.PostContentPublish(t.Context(), item.ID, catalog.PublishInput{PublishAt: &at})
@@ -143,6 +152,11 @@ func TestPublicationWithoutWorkers(t *testing.T) {
 		runPublicationWorker(t, fleet, a)
 		_, err = reader.GetContent(t.Context(), item.ID, ck.GetContentQuery{})
 		must(t, err)
+		counts, err := reader.GetContentReaction(t.Context(), item.ID)
+		must(t, err)
+		if counts.Likes == nil || *counts.Likes != 0 {
+			t.Fatalf("republished content returned %+v, want zero likes", counts)
+		}
 	})
 	t.Run("default_clock_retains_wall_time_audience_behavior", func(t *testing.T) {
 		cfg, deps := a.cfg, a.deps

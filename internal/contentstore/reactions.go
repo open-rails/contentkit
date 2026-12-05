@@ -12,6 +12,7 @@ import (
 	content "github.com/open-rails/contentkit/content"
 	"github.com/open-rails/contentkit/contentref"
 	"github.com/open-rails/contentkit/internal/httpapi"
+	"github.com/open-rails/contentkit/internal/resolve"
 	"github.com/open-rails/contentkit/internal/signalstore"
 	"github.com/open-rails/contentkit/internal/subject"
 	"github.com/open-rails/contentkit/kinds"
@@ -193,33 +194,40 @@ func (r *reactions) lockExisting(ctx context.Context, tx pgx.Tx, who reactor, ke
 
 // react applies the reaction under the canonical reference, which it
 // returns. The actor must see the target's reactions: content they open, or
-// whose kind's locked view shows reactions.
-func (r *reactions) react(ctx context.Context, actor access.Actor, who reactor, target contentref.ContentRef, value int16) (contentref.ContentRef, error) {
+// whose kind's locked view shows reactions. A clear needs no visibility, like unfavoriting.
+func (r *reactions) react(ctx context.Context, actor access.Actor, who reactor, target contentref.ContentRef, value int16) (contentref.ContentRef, resolve.Resolution, error) {
 	if actor.Account != nil && !actor.Member() {
-		return contentref.ContentRef{}, errForbidden
+		return contentref.ContentRef{}, resolve.Resolution{}, errForbidden
 	}
-	ref, res, err := r.rt.resolveTarget(ctx, target, actor, false)
-	if err == nil && !r.rt.shows(ref, res, kinds.ShowReactions) {
-		err = ErrForbidden
+	var ref contentref.ContentRef
+	var res resolve.Resolution
+	var err error
+	if value == 0 {
+		ref, res = r.rt.canonical(ctx, target, actor)
+	} else {
+		ref, res, err = r.rt.resolveTarget(ctx, target, actor, false)
+		if err == nil && !r.rt.shows(ref, res, kinds.ShowReactions) {
+			err = ErrForbidden
+		}
 	}
 	if err == nil {
 		err = r.rt.limitBallot(ctx, actor, who, ref.Key())
 	}
 	if err != nil {
-		return contentref.ContentRef{}, err
+		return contentref.ContentRef{}, res, err
 	}
 	tx, err := r.s.beginMutation(ctx)
 	if err != nil {
-		return contentref.ContentRef{}, err
+		return contentref.ContentRef{}, res, err
 	}
 	defer tx.Rollback(ctx)
 	if err := r.rt.guardErasedSubject(ctx, tx, viewerID(actor)); err != nil {
-		return contentref.ContentRef{}, err
+		return contentref.ContentRef{}, res, err
 	}
 	if _, _, err := r.applyTx(ctx, tx, who, ref.Key(), value); err != nil {
-		return contentref.ContentRef{}, err
+		return contentref.ContentRef{}, res, err
 	}
-	return ref, tx.Commit(ctx)
+	return ref, res, tx.Commit(ctx)
 }
 
 // counts returns the caller's own reaction and, when tally, the split tally:
@@ -307,15 +315,16 @@ func (r *reactions) handleSet(typ content.TargetType, value int16) http.HandlerF
 			target, err = r.rt.target(req, typ)
 		}
 		var ref contentref.ContentRef
+		var res resolve.Resolution
 		if err == nil {
-			ref, err = r.react(req.Context(), actor, who, target, value)
+			ref, res, err = r.react(req.Context(), actor, who, target, value)
 		}
 		if err == nil {
 			r.rt.logActivity(req, actor, signalstore.ActionReaction, ref, value)
 		}
 		var cnt content.ReactionCounts
 		if err == nil {
-			cnt, err = r.counts(req.Context(), r.s.pool, who, ref.Key(), true)
+			cnt, err = r.counts(req.Context(), r.s.pool, who, ref.Key(), r.rt.shows(ref, res, kinds.ShowReactions))
 		}
 		if err != nil {
 			writeErr(w, err)

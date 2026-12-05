@@ -3,6 +3,7 @@ package contentstore
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -77,6 +78,9 @@ func (p *polls) create(ctx context.Context, actor access.Actor, in content.PollI
 		}
 		if utf8.RuneCountInString(in.Options[i].Label) > maxPollOptionLength {
 			return content.Poll{}, badRequest("option %d label is longer than %d characters", i, maxPollOptionLength)
+		}
+		if position := in.Options[i].Position; position < 0 || position > math.MaxInt32 {
+			return content.Poll{}, badRequest("option %d position must be between 0 and %d", i, math.MaxInt32)
 		}
 	}
 
@@ -553,7 +557,14 @@ func (p *polls) lockChoices(ctx context.Context, tx pgx.Tx, id string) error {
 		return err
 	}
 	var voted bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM `+p.s.t.pollVotes+` WHERE tenant_id = $1 AND question_id = $2)`, p.s.tenant, id).Scan(&voted); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (
+		SELECT 1 FROM `+p.s.t.pollOptions+` o
+		WHERE o.tenant_id = $1 AND o.question_id = $2
+		AND EXISTS (
+			SELECT 1 FROM `+p.s.t.pollVotes+` v
+			WHERE v.tenant_id = o.tenant_id AND v.option_id = o.id
+		)
+	)`, p.s.tenant, id).Scan(&voted); err != nil {
 		return err
 	}
 	if voted {
@@ -665,6 +676,10 @@ func (p *polls) handleAddOption(w http.ResponseWriter, req *http.Request) {
 		writeErr(w, badRequest("label is longer than %d characters", maxPollOptionLength))
 		return
 	}
+	if in.Position != nil && (*in.Position < 0 || *in.Position > math.MaxInt32) {
+		writeErr(w, badRequest("position must be between 0 and %d", math.MaxInt32))
+		return
+	}
 	ctx := req.Context()
 	tx, err := p.s.beginMutation(ctx)
 	if err != nil {
@@ -676,9 +691,9 @@ func (p *polls) handleAddOption(w http.ResponseWriter, req *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	var options int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM `+p.s.t.pollOptions+`
-		WHERE tenant_id = $1 AND question_id = $2`, p.s.tenant, id).Scan(&options); err != nil {
+	var options, lastPosition int
+	if err := tx.QueryRow(ctx, `SELECT count(*), COALESCE(MAX(position), -1) FROM `+p.s.t.pollOptions+`
+		WHERE tenant_id = $1 AND question_id = $2`, p.s.tenant, id).Scan(&options, &lastPosition); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -686,12 +701,19 @@ func (p *polls) handleAddOption(w http.ResponseWriter, req *http.Request) {
 		writeErr(w, badRequest("a poll has at most %d options", maxPollOptions))
 		return
 	}
+	position := lastPosition + 1
+	if in.Position != nil {
+		position = *in.Position
+	} else if lastPosition == math.MaxInt32 {
+		writeErr(w, badRequest("the last position is taken, so give a position"))
+		return
+	}
 	var o content.PollOption
 	err = tx.QueryRow(ctx, `INSERT INTO `+p.s.t.pollOptions+`
 		(tenant_id, question_id, label, position)
-		VALUES ($4, $1, $2, COALESCE($3, (SELECT COALESCE(MAX(position)+1, 0) FROM `+p.s.t.pollOptions+` WHERE tenant_id = $4 AND question_id = $1)))
+		VALUES ($4, $1, $2, $3)
 		RETURNING id::text, label, position, vote_count`,
-		id, label, in.Position, p.s.tenant).
+		id, label, position, p.s.tenant).
 		Scan(&o.ID, &o.Label, &o.Position, &o.VoteCount)
 	if err != nil {
 		writeErr(w, err)
@@ -732,6 +754,10 @@ func (p *polls) handleUpdateOption(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 		in.Label = &l
+	}
+	if in.Position != nil && (*in.Position < 0 || *in.Position > math.MaxInt32) {
+		writeErr(w, badRequest("position must be between 0 and %d", math.MaxInt32))
+		return
 	}
 	ctx := req.Context()
 	tx, err := p.s.beginMutation(ctx)
