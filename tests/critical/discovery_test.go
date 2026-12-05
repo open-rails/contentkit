@@ -346,9 +346,14 @@ func TestDiscoveryVisibility(t *testing.T) {
 			"/v1/contents?kind=article&sort=random&cursor=" + cursor(map[string]string{"s": "random", "v": "0", "id": one.ID, "r": strings.Repeat("f", 64)}),
 			"/v1/contents?kind=article&released_on=2026-11&tz=Local",
 			"/v1/release-dates?kind=article&tz=Local",
-			"/v1/search?q=CriticalVis&cursor=" + cursor(map[string]string{"s": "relevance", "v": "9990", "id": one.ID}),
+			"/v1/search?q=CriticalVis&cursor=" + cursor(map[string]string{"s": "relevance", "v": "10000", "id": one.ID}),
 		} {
 			refused(t, path)
+		}
+		edge, err := public.GetSearch(t.Context(), ck.GetSearchQuery{Q: "CriticalVis", Limit: 20, Cursor: cursor(map[string]string{"s": "relevance", "v": "9990", "id": one.ID})})
+		must(t, err)
+		if len(edge.Contents) > 10 || edge.NextCursor != "" {
+			t.Fatalf("the last relevance page past offset 9,990 returned %d contents and cursor %q", len(edge.Contents), edge.NextCursor)
 		}
 		first, err := public.GetContents(t.Context(), ck.GetContentsQuery{Kind: "article", Sort: "newest", Limit: 1, Mode: "hide"})
 		must(t, err)

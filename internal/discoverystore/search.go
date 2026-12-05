@@ -139,10 +139,11 @@ func (s *Service) Search(ctx context.Context, o SearchOptions) (result discovery
 		return empty, err
 	}
 	if cur.ID != "" {
-		if offset, err = strconv.Atoi(cur.Value); err != nil || offset < 0 || offset > maxPageOffset-limit {
+		if offset, err = strconv.Atoi(cur.Value); err != nil || offset < 0 || offset >= maxPageOffset {
 			return empty, fmt.Errorf("%w: cursor", ErrInvalid)
 		}
 	}
+	limit = min(limit, maxPageOffset-offset)
 	base.Limit, base.Offset = limit, offset
 	opts := hub.HubSearchOptions{SearchOptions: base}
 	if who, known := s.reader(o.Reader); known && !o.Unpersonalized {
@@ -170,8 +171,8 @@ func (s *Service) Search(ctx context.Context, o SearchOptions) (result discovery
 	}
 	cards, err := s.cards(ctx, q, picks, cardOptions{chips: o.CardEntities})
 	out := discovery.SearchPage{ContentPage: discovery.ContentPage{Contents: cards}}
-	if res.HasMore && len(res.Hits) > 0 {
-		out.NextCursor = cursor{Sort: discovery.SortRelevance, Value: strconv.Itoa(offset + len(res.Hits)), ID: ids[len(ids)-1]}.encode()
+	if nextOffset := offset + len(res.Hits); res.HasMore && len(res.Hits) > 0 && nextOffset < maxPageOffset {
+		out.NextCursor = cursor{Sort: discovery.SortRelevance, Value: strconv.Itoa(nextOffset), ID: ids[len(ids)-1]}.encode()
 	}
 	return out, err
 }
