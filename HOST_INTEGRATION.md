@@ -1363,6 +1363,16 @@ Every item's current public images are cached in Postgres (`content_media_items`
 - Configure the S3 adapter's lifecycle policy and allow `x-amz-tagging` in upload CORS. Worker credentials also need `s3:PutObjectTagging` and `s3:DeleteObjectTagging`. `Store.Configure` preserves unrelated lifecycle rules, expires what is left in `tmp/` (staged uploads, a killed encode's video chunks) and aborts multipart uploads after seven days. Use equivalent server settings where multipart lifecycle is unsupported.
 - Soft deletion records the deletion in the manifest and writes the item's gateway fence; restoring removes it. Erasure (`Jobs.Erase`) writes the permanent fence and an empty manifest whose files are all retired and due, then deletes everything else in the item's folder; restoring is refused from the tombstone on.
 
+## Upgrading to 0.154
+
+Readers and downloads: a version's reader plan, download grant and transfer, and its publication, no longer copy the item's manifest once per page (a 2,000-page gallery's plan fell from about 10 s to 0.3 s). The download quota counts per app (its Redis keys name the app), so counts start over once on upgrade. HEAD on a download transfer answers headers only, without reading pages or the original. A download link made stale by an edit answers 404 (it was 403). A retried page-notice restore that already succeeded answers 200.
+
+Requests: NUL or invalid UTF-8 in a query or JSON body answers 400, and in a path 404, on every route (several answered 500).
+
+Comments: banned words match ignoring format characters (such as soft hyphens and zero-width joiners) and runs of whitespace; a mask word containing whitespace is refused; an app holds at most 10,000 banned words; a stored word that folds to nothing is ignored, and a word can be removed by its stored value. Erasing an account republishes the reply notices its replies caused, without its id. A malformed held-queue cursor answers 400. An owner comment ban needs a canonical account id. Global bans, banned words and IP bans apply to the app that set them; an IPv6 address bans that address only.
+
+Reactions and polls: folding a signed-in browser's earlier reactions into a hidden account keeps them uncounted, and hiding or unhiding adjusts counts only for rows that change. A reaction or favorite on any of an item's versions earns the item's feedback prompt. A member can clear their reaction on content no longer visible; the response then omits counts. A poll choice `position` outside 0 to 2,147,483,647 answers 400 (it was 500). No migration; only the root module is tagged.
+
 ## Upgrading to 0.153
 
 Public catalog reads return each membership's role: `Content.entities` and `Version.entities` hold one entry per membership, with `role` when it has one, so an entity in two roles is two entries (they were two identical ones). The UI SDK's `entitiesForVersion` merges by entity and role, an edition's entry replacing the shared one with the same role.
