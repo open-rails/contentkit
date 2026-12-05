@@ -20,6 +20,7 @@ import (
 // Store is one app's reading state.
 type Store struct {
 	pool   *pgxpool.Pool
+	schema string
 	app    uuid.UUID
 	tenant string // the app id as the catalog's text tenant_id
 	now    func() time.Time
@@ -28,15 +29,17 @@ type Store struct {
 
 type tables struct {
 	state, history, links, active, job, erased, reactions, searches, items, memberships, favorites, feedback string
+	hiddenAuthors, counts, comments                                                                          string
 }
 
 // New is app's store in schema; now is the engine's clock.
 func New(pool *pgxpool.Pool, schema string, app uuid.UUID, now func() time.Time) *Store {
 	q := func(t string) string { return pgx.Identifier{schema, t}.Sanitize() }
-	return &Store{pool: pool, app: app, tenant: app.String(), now: now, t: tables{state: q("reading_state"), history: q("interaction_history"),
+	return &Store{pool: pool, schema: schema, app: app, tenant: app.String(), now: now, t: tables{state: q("reading_state"), history: q("interaction_history"),
 		links: q("anonymous_links"), active: q("anonymous_activity"), job: q("analytics_job"), erased: q("content_erased_subjects"),
 		reactions: q("content_reactions"), searches: q("content_searches"), items: q("content_items"), memberships: q("content_memberships"),
-		favorites: q("content_favorites"), feedback: q("content_reaction_feedback")}}
+		favorites: q("content_favorites"), feedback: q("content_reaction_feedback"), hiddenAuthors: q("content_hidden_authors"),
+		counts: q("content_interaction_counts"), comments: q("content_comments")}}
 }
 
 // Outcome ordinals of reading_state.best_outcome.

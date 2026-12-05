@@ -122,7 +122,7 @@ WHERE tenant_id=$1 AND id=$2 RETURNING reply_to_id::text,deleted_at,moderation,`
 		}
 		if tag.RowsAffected() != 0 {
 			rows, err := tx.Query(ctx, `UPDATE `+c.s.t.reactions+` SET author_hidden=$3
-WHERE tenant_id=$1 AND user_id=$2 RETURNING `+keyCols+`,value`, rt.tenant, actorID, hidden)
+WHERE tenant_id=$1 AND user_id=$2 AND author_hidden<>$3 RETURNING `+keyCols+`,value`, rt.tenant, actorID, hidden)
 			if err != nil {
 				return err
 			}

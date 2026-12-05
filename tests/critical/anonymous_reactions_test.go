@@ -97,6 +97,7 @@ func TestAnonymousReactions(t *testing.T) {
 	a := x.a
 	replaced, shared, limited, other := x.article(t, "Browser reaction", 4), x.article(t, "Shared address", 4), x.article(t, "Ballot limit", 4), x.article(t, "Ballot elsewhere", 4)
 	folded, owned, expiring := x.article(t, "Folded reaction", 4), x.article(t, "Account reaction wins", 4), x.article(t, "Expiring reactions", 4)
+	hiddenFold := x.article(t, "Hidden fold", 4)
 
 	t.Run("CK-J41-S01_a_signed_out_reaction_is_its_browsers_and_replaces_its_own", func(t *testing.T) {
 		id := uuid.NewString()
@@ -226,6 +227,70 @@ func TestAnonymousReactions(t *testing.T) {
 				}
 			}
 		}
+
+		// The account is banned before the fold runs.
+		cm := postComment(t, a.client(token), hiddenFold.ID, "Liked before the fold")
+		checkLikes := func(step string, want int) {
+			t.Helper()
+			public := x.likes(t, hiddenFold.ID)
+			var stored int
+			must(t, x.pool.QueryRow(t.Context(), `SELECT count(*) FROM `+x.schema+`.content_reactions WHERE tenant_id = $1 AND content_kind = 'article' AND content_id = $2 AND value = 1 AND NOT author_hidden`,
+				x.tenant(), hiddenFold.ID).Scan(&stored))
+			if public != stored || public != want {
+				t.Fatalf("%s: public likes %d, stored visible likes %d, want %d", step, public, stored, want)
+			}
+		}
+		commentLikes := func(step string, want int) {
+			t.Helper()
+			list, err := a.client("").GetContentComments(t.Context(), hiddenFold.ID, ck.GetContentCommentsQuery{})
+			must(t, err)
+			for _, comment := range list {
+				if comment.ID == cm.ID {
+					if comment.Likes != want {
+						t.Fatalf("%s: public comment likes %d, want %d", step, comment.Likes, want)
+					}
+					return
+				}
+			}
+			t.Fatalf("%s: comment %s missing from public comments", step, cm.ID)
+		}
+		id := uuid.NewString()
+		browser := browserAt(a, id, "")
+		_, err = browser.PostContentLike(t.Context(), hiddenFold.ID)
+		must(t, err)
+		_, err = browser.PostCommentLike(t.Context(), cm.ID)
+		must(t, err)
+		checkLikes("after anonymous like", 1)
+		commentLikes("after anonymous like", 1)
+		hiddenUser, hiddenToken := x.person(t, 0)
+		hiddenMember := x.reader(t, hiddenToken, "")
+		must(t, hiddenMember.PostMeAnonymousLink(t.Context(), discovery.AnonymousLink{AnonymousID: id}))
+		must(t, a.engine.SetAccountHidden(t.Context(), hiddenUser.ID, true))
+		x.runJob(t)
+		checkLikes("after fold", 0)
+		commentLikes("after fold", 0)
+		must(t, a.engine.SetAccountHidden(t.Context(), hiddenUser.ID, false))
+		checkLikes("after unhide", 1)
+		commentLikes("after unhide", 1)
+		must(t, a.engine.SetAccountHidden(t.Context(), hiddenUser.ID, true))
+		checkLikes("after rehiding", 0)
+		commentLikes("after rehiding", 0)
+		must(t, a.engine.SetAccountHidden(t.Context(), hiddenUser.ID, false))
+		checkLikes("after second unhide", 1)
+		commentLikes("after second unhide", 1)
+
+		must(t, a.engine.SetAccountHidden(t.Context(), hiddenUser.ID, true))
+		checkLikes("hidden again", 0)
+		// Reproduce a row that a pre-fix fold left counted while the account was hidden.
+		_, err = x.pool.Exec(t.Context(), `UPDATE `+x.schema+`.content_reactions SET author_hidden = false WHERE tenant_id=$1 AND user_id=$2 AND content_kind='article'`,
+			x.tenant(), hiddenUser.ID)
+		must(t, err)
+		_, err = x.pool.Exec(t.Context(), `UPDATE `+x.schema+`.content_interaction_counts SET likes = likes + 1 WHERE tenant_id=$1 AND content_kind='article' AND content_id=$2 AND content_version_id IS NULL`,
+			x.tenant(), hiddenFold.ID)
+		must(t, err)
+		checkLikes("drifted row", 1)
+		must(t, a.engine.SetAccountHidden(t.Context(), hiddenUser.ID, false))
+		checkLikes("unhide keeps the drifted row once", 1)
 	})
 
 	t.Run("CK-J41-S05_expiry_keeps_public_counts", func(t *testing.T) {
