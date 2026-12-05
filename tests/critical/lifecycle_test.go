@@ -157,7 +157,8 @@ func TestHostLifecycle(t *testing.T) {
 }
 
 // A schema an earlier migration history built is rebuilt, never migrated
-// forward: migration and a SkipMigrations start refuse it and name the rebuild.
+// forward: migration and a SkipMigrations start refuse it, naming the
+// baselines it predates and the rebuild.
 func TestEarlierMigrationHistoryRefused(t *testing.T) {
 	w := newWorld(t)
 	a := w.apps[0]
@@ -183,7 +184,7 @@ WHERE app = 'contentkit' AND database = 'postgres' AND schema = $1 AND sequence 
 		}
 		refused := func(err error) {
 			t.Helper()
-			if err == nil || errors.Is(err, ck.ErrMigrationsRequired) || !strings.Contains(err.Error(), "rebuild it") || !strings.Contains(err.Error(), cfg.Database.Schema) {
+			if err == nil || errors.Is(err, ck.ErrMigrationsRequired) || !strings.Contains(err.Error(), "before 0.147.0's baselines") || !strings.Contains(err.Error(), "rebuild it") || !strings.Contains(err.Error(), cfg.Database.Schema) {
 				t.Fatalf("earlier history: %v", err)
 			}
 		}

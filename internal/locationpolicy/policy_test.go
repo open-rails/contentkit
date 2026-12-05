@@ -218,7 +218,7 @@ func TestResolveFromPostgres(t *testing.T) {
 	}()
 	db := stdlib.OpenDBFromPool(pool)
 	defer db.Close()
-	if err := migrations.ApplyPostgres(t.Context(), db, schema); err != nil {
+	if err := migrations.ApplyPostgres(t.Context(), db, schema, nil); err != nil {
 		t.Fatal(err)
 	}
 	rules := quoted + ".content_location_rules"

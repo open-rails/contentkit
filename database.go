@@ -247,23 +247,23 @@ func (e *Engine) validateDatabase(ctx context.Context) error {
 	required := migrationValidationError
 	db := stdlib.OpenDBFromPool(e.pool)
 	defer db.Close()
-	if err := migrations.ValidatePostgres(ctx, db, e.schema); err != nil {
+	if err := migrations.ValidatePostgres(ctx, db, e.schema, e.log); err != nil {
 		return required(err)
 	}
 	accountSchema, _ := e.accountStorage()
-	if err := migrations.ValidateAccounts(ctx, db, accountSchema); err != nil {
+	if err := migrations.ValidateAccounts(ctx, db, accountSchema, e.log); err != nil {
 		return required(err)
 	}
 	if err := riverhelpers.ValidateMigrations(ctx, e.pool, riverhelpers.MigrationOptions{Schema: e.riverSchema, Logger: e.log}); err != nil {
 		return required(err)
 	}
 	if account, ok := e.accountMediaStorage(); ok {
-		if err := workqueue.Validate(ctx, e.pool, account.WorkerSchema); err != nil {
+		if err := workqueue.Validate(ctx, e.pool, account.WorkerSchema, e.log); err != nil {
 			return required(err)
 		}
 	}
 	if m := e.cfg.Media; m != nil {
-		if err := workqueue.Validate(ctx, e.pool, m.WorkerSchema); err != nil {
+		if err := workqueue.Validate(ctx, e.pool, m.WorkerSchema, e.log); err != nil {
 			return required(err)
 		}
 	}
@@ -284,9 +284,9 @@ func (e *Engine) validateDatabase(ctx context.Context) error {
 
 // Connectivity, cancellation, resource pressure and server shutdown are retryable
 // validation failures; they are not evidence that migrations are missing. A
-// schema an earlier history built is rebuilt, not migrated.
+// diverged migration history is not fixed by migrating either.
 func migrationValidationError(err error) error {
-	if errors.Is(err, migrations.ErrEarlierHistory) {
+	if errors.Is(err, migrations.ErrHistoryDiverged) {
 		return err
 	}
 	var network net.Error

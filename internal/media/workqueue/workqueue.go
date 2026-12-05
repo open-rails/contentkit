@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"math"
 	"regexp"
 	"time"
@@ -68,8 +69,9 @@ func ValidSchema(schema string) error {
 }
 
 // Migrate creates the worker schema and applies River and video-run migrations.
-// Hosts run it in their explicit migration step; Validate is read-only.
-func Migrate(ctx context.Context, pool *pgxpool.Pool, schema string) error {
+// Hosts run it in their explicit migration step; Validate is read-only. A
+// schema a newer release migrated further is left as it is.
+func Migrate(ctx context.Context, pool *pgxpool.Pool, schema string, log *slog.Logger) error {
 	if err := ValidSchema(schema); err != nil {
 		return err
 	}
@@ -86,13 +88,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, schema string) error {
 	}
 	db := stdlib.OpenDBFromPool(pool)
 	defer db.Close()
-	if err := migrations.RequireCurrentHistory(ctx, db, ledgerApp, schema, baseline); err != nil {
-		return err
-	}
-	if err := migratekit.NewPostgres(db, ledgerApp).WithSchema(schema).WithImmutableMigrations().ApplyMigrations(ctx, baseline); err != nil {
-		return fmt.Errorf("media/workqueue: migrate %s: %w", schema, err)
-	}
-	return nil
+	return migrations.Apply(ctx, db, log, ledgerApp, schema, baseline)
 }
 
 // jobs is the schema's river_job table.

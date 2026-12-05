@@ -2,8 +2,10 @@ package workqueue
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -14,8 +16,9 @@ import (
 )
 
 // Validate checks the media worker's River and video-run storage without
-// creating schemas, applying migrations or rewriting queued jobs.
-func Validate(ctx context.Context, pool *pgxpool.Pool, schema string) error {
+// creating schemas, applying migrations or rewriting queued jobs. A schema a
+// newer release migrated further passes.
+func Validate(ctx context.Context, pool *pgxpool.Pool, schema string, log *slog.Logger) error {
 	if err := ValidSchema(schema); err != nil {
 		return err
 	}
@@ -32,10 +35,10 @@ func Validate(ctx context.Context, pool *pgxpool.Pool, schema string) error {
 	}
 	db := stdlib.OpenDBFromPool(pool)
 	defer db.Close()
-	if err := migrations.RequireCurrentHistory(ctx, db, ledgerApp, schema, steps); err != nil {
-		return err
-	}
-	if err := migratekit.NewPostgres(db, ledgerApp).WithSchema(schema).ValidateAllApplied(ctx, steps); err != nil {
+	if err := migrations.Validate(ctx, db, log, ledgerApp, schema, steps); err != nil {
+		if errors.Is(err, migrations.ErrHistoryDiverged) {
+			return err
+		}
 		return fmt.Errorf("media/workqueue: run Migrate for %s: %w", schema, err)
 	}
 	name := pgx.Identifier{schema}.Sanitize()
