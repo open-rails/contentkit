@@ -73,7 +73,7 @@ var codes = []ErrorCode{
 	{CodeInternal, http.StatusInternalServerError, "A server fault; the cause is in the server log.", "Internal error."},
 	{CodeTenantMismatch, http.StatusInternalServerError, "A host port answered with another tenant's data: a configuration fault.", "Internal error."},
 	{"not_configured", http.StatusNotImplemented, "The capability needs a port the host did not configure; retrying does not help.", "This site does not offer this."},
-	{CodeUnavailable, http.StatusServiceUnavailable, "The host's auth, media storage or signal plane cannot be reached, or a commit's recovery is pending; retry.", "Temporarily unavailable; try again."},
+	{CodeUnavailable, http.StatusServiceUnavailable, "The host's auth, media storage or signal plane cannot be reached, a commit's recovery is pending, or a search ran out of time; retry.", "Temporarily unavailable; try again."},
 	{CodeUpgrade, http.StatusServiceUnavailable, "The media item's publication is being restored and becomes readable when the restore finishes; retry later.", "This media is temporarily unavailable."},
 }
 

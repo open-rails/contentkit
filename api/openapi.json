@@ -21060,7 +21060,7 @@
     },
     "unavailable": {
       "status": 503,
-      "meaning": "The host's auth, media storage or signal plane cannot be reached, or a commit's recovery is pending; retry."
+      "meaning": "The host's auth, media storage or signal plane cannot be reached, a commit's recovery is pending, or a search ran out of time; retry."
     },
     "upgrade_required": {
       "status": 503,

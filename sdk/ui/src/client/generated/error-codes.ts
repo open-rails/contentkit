@@ -82,7 +82,7 @@ export const CONTENTKIT_ERROR_CODES: Readonly<Record<ErrorCode, { status: number
   too_many_files: { status: 409, meaning: "The commit would put more files in an upload path, or the item, than allowed; `details.max` is the limit." },
   type_not_allowed: { status: 415, meaning: "The file type is not allowed in the upload path; `details.allowed` lists the types." },
   unauthorized: { status: 401, meaning: "The request needs a valid credential: it has none where the route needs one, or one that is expired, revoked or invalid. WWW-Authenticate says which." },
-  unavailable: { status: 503, meaning: "The host's auth, media storage or signal plane cannot be reached, or a commit's recovery is pending; retry." },
+  unavailable: { status: 503, meaning: "The host's auth, media storage or signal plane cannot be reached, a commit's recovery is pending, or a search ran out of time; retry." },
   upgrade_required: { status: 503, meaning: "The media item's publication is being restored and becomes readable when the restore finishes; retry later." },
   video_aspect_unsupported: { status: 422, meaning: "The video's display aspect is outside what its upload path accepts; `details` has `min_aspect` and `max_aspect` (width/height)." },
   video_over_budget: { status: 422, meaning: "The planned encode costs more than its upload path allows, or the source averages under a frame a second." },
