@@ -122,7 +122,7 @@ WHERE tenant_id=$1 AND id=$2 RETURNING reply_to_id::text,deleted_at,moderation,`
 		}
 		if tag.RowsAffected() != 0 {
 			rows, err := tx.Query(ctx, `UPDATE `+c.s.t.reactions+` SET author_hidden=$3
-WHERE tenant_id=$1 AND user_id=$2 RETURNING `+keyCols+`,value`, rt.tenant, actorID, hidden)
+WHERE tenant_id=$1 AND user_id=$2 AND author_hidden<>$3 RETURNING `+keyCols+`,value`, rt.tenant, actorID, hidden)
 			if err != nil {
 				return err
 			}
@@ -222,6 +222,9 @@ VALUES ($1,$2,false) ON CONFLICT (tenant_id,actor_id) DO NOTHING`, rt.tenant, ac
 			}
 		}
 		if err := rt.comments.eraseLikeNotices(ctx, tx, actorID); err != nil {
+			return err
+		}
+		if err := rt.comments.eraseReplyActor(ctx, tx, actorID); err != nil {
 			return err
 		}
 		for _, q := range []string{

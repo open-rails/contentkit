@@ -132,6 +132,7 @@ func TestReactionFeedback(t *testing.T) {
 	f := newFeedbackFixture(t, w, a)
 	// Every item is published before any case moves the clock forward.
 	full := f.item("Feedback full item", f.furry, f.plain, f.alice, f.saga)
+	versioned := f.item("Feedback version reaction", f.plain)
 	bare := f.item("Feedback bare item")
 	once := f.item("Feedback asked once", f.plain)
 	first, second := f.item("Feedback budget first", f.plain), f.item("Feedback budget second", f.plain)
@@ -186,6 +187,22 @@ func TestReactionFeedback(t *testing.T) {
 		refusedWith(t, err, http.StatusBadRequest, "invalid_request")
 		_, err = reader.PostContentFeedback(t.Context(), uuid.NewString(), discovery.FeedbackRequest{Reaction: discovery.FeedbackLike}, ck.PostContentFeedbackQuery{})
 		refusedWith(t, err, http.StatusNotFound, "not_found")
+
+		// A version's reaction prompts about the whole item.
+		_, likerToken := w.person(t, 0)
+		liker := a.client(likerToken)
+		_, err = liker.PostVersionLike(t.Context(), versioned.SelectedVersionID)
+		must(t, err)
+		if f.ask(liker, versioned.ID, discovery.FeedbackLike) == nil {
+			t.Fatal("a version like did not prompt about the item")
+		}
+		_, favoriterToken := w.person(t, 0)
+		favoriter := a.client(favoriterToken)
+		_, err = favoriter.PostVersionFavorite(t.Context(), versioned.SelectedVersionID)
+		must(t, err)
+		if f.ask(favoriter, versioned.ID, discovery.FeedbackFavorite) == nil {
+			t.Fatal("a version favorite did not prompt about the item")
+		}
 	})
 
 	t.Run("CK-J40-S02_never_twice_for_one_item", func(t *testing.T) {

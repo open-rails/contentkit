@@ -3482,7 +3482,7 @@
         "tags": [
           "bans"
         ],
-        "summary": "The tenant-wide comment bans, newest first (an unknown start last), expired ones included.",
+        "summary": "This app's global comment bans, newest first (an unknown start last), expired ones included.",
         "parameters": [
           {
             "name": "limit",
@@ -3542,7 +3542,7 @@
         "tags": [
           "bans"
         ],
-        "summary": "A user's tenant-wide comment ban, expired or not; 404 when they have none.",
+        "summary": "A user's global comment ban in this app, expired or not; 404 when they have none.",
         "parameters": [
           {
             "name": "user",
@@ -3590,7 +3590,7 @@
         "tags": [
           "bans"
         ],
-        "summary": "Bans a user from commenting anywhere in the tenant, or replaces the ban. A root:import:write holder recording an imported ban keeps its start (at) or states it unknown (start_unknown).",
+        "summary": "Bans a user from commenting anywhere in this app (not its sibling apps), or replaces the ban. A root:import:write holder recording an imported ban keeps its start (at) or states it unknown (start_unknown).",
         "parameters": [
           {
             "name": "user",
@@ -3647,7 +3647,7 @@
         "tags": [
           "bans"
         ],
-        "summary": "Lifts a tenant-wide comment ban.",
+        "summary": "Lifts a global comment ban in this app.",
         "parameters": [
           {
             "name": "user",

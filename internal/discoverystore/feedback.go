@@ -496,8 +496,8 @@ func (s *Service) feedbackTx(ctx context.Context, who feedbackSubject, fn func(p
 	})
 }
 
-// reacted reports whether the subject holds the reaction on ref now: a
-// favorite (accounts only), or a like or dislike.
+// reacted reports whether the subject holds the reaction on ref or one of its
+// versions: a favorite (accounts only), or a like or dislike.
 func (s *Service) reacted(ctx context.Context, who feedbackSubject, ref contentref.ContentRef, reaction discovery.FeedbackReaction) (bool, error) {
 	var ok bool
 	if reaction == discovery.FeedbackFavorite {
@@ -505,8 +505,8 @@ func (s *Service) reacted(ctx context.Context, who feedbackSubject, ref contentr
 			return false, nil
 		}
 		err := s.o.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+s.t.favorites+` WHERE app_id = $1::text::uuid AND user_id = $2::text::uuid
- AND content_kind = $3 AND content_id = $4::text::uuid AND content_version_id IS NOT DISTINCT FROM $5::text::uuid AND value = 1)`,
-			s.o.Tenant, who.user, ref.ContentKind, ref.ContentID, nullable(ref.Version())).Scan(&ok)
+ AND content_kind = $3 AND content_id = $4::text::uuid AND value = 1)`,
+			s.o.Tenant, who.user, ref.ContentKind, ref.ContentID).Scan(&ok)
 		return ok, err
 	}
 	value := 1
@@ -514,8 +514,8 @@ func (s *Service) reacted(ctx context.Context, who feedbackSubject, ref contentr
 		value = -1
 	}
 	err := s.o.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+s.t.reactions+` WHERE tenant_id = $1 AND content_kind = $2 AND content_id = $3
- AND content_version_id IS NOT DISTINCT FROM $4::text AND `+who.reactionPred(5)+` AND value = $6)`,
-		s.o.Tenant, ref.ContentKind, ref.ContentID, nullable(ref.Version()), who.id(), value).Scan(&ok)
+ AND `+who.reactionPred(4)+` AND value = $5)`,
+		s.o.Tenant, ref.ContentKind, ref.ContentID, who.id(), value).Scan(&ok)
 	return ok, err
 }
 

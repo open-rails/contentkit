@@ -204,6 +204,7 @@ func TestAccountNotificationChannel(t *testing.T) {
 		_, err = n.a.client(otherToken).PostCommentLike(t.Context(), liked.ID)
 		must(t, err)
 		must(t, n.store.EraseRecipient(t.Context(), notify.User(gone.ID)))
+		reply := n.reply(t, likerToken, item.ID, liked.ID, "Reply by the erased account")
 
 		must(t, n.a.engine.AnonymizeAccount(t.Context(), liker.ID))
 
@@ -214,7 +215,12 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 			t.Fatalf("erased liker's identity survives in %d notices", identities)
 		}
 		items := n.items(t, owner.ID)
-		if len(items) != 1 || items[0].Origin.ID != "comment.liked:"+liked.ID+":"+other.ID {
+		origins := map[string]string{}
+		for _, item := range items {
+			origins[item.Origin.ID] = string(item.Data)
+		}
+		data, replied := origins["comment.reply:"+reply.ID]
+		if len(items) != 2 || origins["comment.liked:"+liked.ID+":"+other.ID] == "" || !replied || strings.Contains(data, liker.ID) {
 			t.Fatalf("inbox after erasure: %+v", items)
 		}
 	})

@@ -2,6 +2,7 @@ package critical_test
 
 import (
 	"io"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -232,6 +233,7 @@ func TestChoicePolls(t *testing.T) {
 			{Question: input.Question, Language: "unknown", Options: input.Options},
 			{Question: input.Question, Options: input.Options},
 			{Question: input.Question, Language: "en", Options: []content.PollOptionInput{{Label: strings.Repeat("界", 201)}, {Label: "No"}}},
+			{Question: input.Question, Language: "en", Options: []content.PollOptionInput{{Label: "Yes"}, {Label: "No", Position: 99999999999}}},
 		} {
 			_, err := admin.PostPolls(t.Context(), in)
 			requireError(t, err, 400, "invalid_request")
@@ -254,6 +256,19 @@ func TestChoicePolls(t *testing.T) {
 		question += "界"
 		_, err = admin.PatchPoll(t.Context(), p.ID, content.PollUpdate{Question: &question})
 		requireError(t, err, 400, "invalid_request")
+
+		q := create(content.PollInput{Question: input.Question, Language: "en", Options: []content.PollOptionInput{{Label: "Yes"}, {Label: "No", Position: math.MaxInt32}}})
+		big := math.MaxInt32 + 1
+		_, err = admin.PatchPollOption(t.Context(), q.ID, q.Options[0].ID, content.PollOptionPatch{Position: &big})
+		requireError(t, err, 400, "invalid_request")
+		extra := "Extra"
+		_, err = admin.PostPollOptions(t.Context(), q.ID, content.PollOptionPatch{Label: &extra, Position: &big})
+		requireError(t, err, 400, "invalid_request")
+		_, err = admin.PostPollOptions(t.Context(), q.ID, content.PollOptionPatch{Label: &extra})
+		requireError(t, err, 400, "invalid_request")
+		position := 1
+		_, err = admin.PostPollOptions(t.Context(), q.ID, content.PollOptionPatch{Label: &extra, Position: &position})
+		must(t, err)
 	})
 	t.Run("CK-J30-S01_vote_and_option_delete_serialize", func(t *testing.T) {
 		three := input

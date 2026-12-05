@@ -128,7 +128,7 @@ func New(o Options) (*Service, error) {
 	s := &Service{o: o, t: tables{items: q("content_items"), versions: q("content_versions"), segments: q("content_segments"),
 		entities: q("content_entities"), facets: q("content_facets")}}
 	var err error
-	if s.dl, err = newQuotas(o.Downloads, o.Redis, o.Kinds.Tiers, o.Logger, o.Now); err != nil {
+	if s.dl, err = newQuotas(o.Downloads, o.Tenant, o.Redis, o.Kinds.Tiers, o.Logger, o.Now); err != nil {
 		return nil, err
 	}
 	return s, nil

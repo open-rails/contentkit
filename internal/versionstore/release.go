@@ -303,6 +303,8 @@ func (s *Service) planRelease(ctx context.Context, q querier, k *mediastore.Regi
 			}
 			return itemDue
 		}
+		currentByPage := filesByPage(current)
+		byPage := filesByPage(m)
 		for _, span := range spans(chapters, len(ordering)) {
 			var chapter *segment
 			if span.Segment != nil {
@@ -331,10 +333,7 @@ func (s *Service) planRelease(ctx context.Context, q querier, k *mediastore.Regi
 				}
 				// Each page releases once its renditions are ready; until
 				// then, what an earlier release served of it stays served.
-				part := current.Clone()
-				part.Files = slices.DeleteFunc(part.Files, func(f media.File) bool {
-					return f.IsUpload() && f.Path != p.Path || !f.IsUpload() && f.From != p.Path
-				})
+				part := current.WithFiles(currentByPage[p.Path])
 				ready, err := pagesOf(k, part)
 				if err != nil && !errors.Is(err, ErrNotReady) && !errors.Is(err, errFailed) {
 					return nil, err
@@ -342,7 +341,7 @@ func (s *Service) planRelease(ctx context.Context, q querier, k *mediastore.Regi
 				if err == nil && len(ready) == 1 {
 					pages = append(pages, ready[0])
 					served[p.Path] = true
-				} else if was, ok := servedPage(k, m, p.Path); ok {
+				} else if was, ok := servedPage(k, m, byPage[p.Path]); ok {
 					pages = append(pages, was)
 					for _, r := range was.Files {
 						kept[r.Path] = true
@@ -442,18 +441,29 @@ func (s *Service) planRelease(ctx context.Context, q querier, k *mediastore.Regi
 	return plan, nil
 }
 
-// servedPage is page path as m serves it now: its renditions all in a
-// served area.
-func servedPage(k *mediastore.RegisteredKind, m *mediastore.Manifest, path string) (page, bool) {
-	part := m.Clone()
-	part.Files = slices.DeleteFunc(part.Files, func(f media.File) bool {
-		return f.IsUpload() && f.Path != path || !f.IsUpload() && f.From != path
-	})
-	for i := range part.Files {
-		part.Files[i].Pending = nil
-		part.Files[i].Failed = nil
+// filesByPage groups m's files by page: an upload under its path, a
+// derived file under its source's.
+func filesByPage(m *mediastore.Manifest) map[string][]media.File {
+	byPage := make(map[string][]media.File)
+	for _, f := range m.Files {
+		key := f.From
+		if f.IsUpload() {
+			key = f.Path
+		}
+		byPage[key] = append(byPage[key], f)
 	}
-	pages, err := pagesOf(k, part)
+	return byPage
+}
+
+// servedPage is the page in files as m serves it now: its renditions all in a
+// served area.
+func servedPage(k *mediastore.RegisteredKind, m *mediastore.Manifest, files []media.File) (page, bool) {
+	files = slices.Clone(files)
+	for i := range files {
+		files[i].Pending = nil
+		files[i].Failed = nil
+	}
+	pages, err := pagesOf(k, m.WithFiles(files))
 	if err != nil || len(pages) != 1 {
 		return page{}, false
 	}
@@ -522,8 +532,9 @@ func (s *Service) release(ctx context.Context, t versions.Target, retry bool) (t
 		// compares only once a completed release preceded its manifest read.
 		plan.Prior = st.Released
 		if k.Publish != nil {
+			byPage := filesByPage(m)
 			for _, f := range sourcePages(k, m) {
-				if _, ok := servedPage(k, m, f.Path); ok {
+				if _, ok := servedPage(k, m, byPage[f.Path]); ok {
 					plan.Before++
 				}
 			}

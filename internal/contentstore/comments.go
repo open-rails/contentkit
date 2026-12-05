@@ -12,7 +12,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/open-rails/contentkit/access"
 	content "github.com/open-rails/contentkit/content"
@@ -333,9 +332,6 @@ func (c *comments) latest(ctx context.Context, actor access.Actor, language, cur
 	after, afterID, err := parseTimeCursor(cursor)
 	if err != nil {
 		return page, err
-	}
-	if id, err := uuid.Parse(afterID); afterID != "" && (err != nil || id.String() != afterID) {
-		return page, badRequest("invalid cursor")
 	}
 	// content_comments_latest_idx (content_comments_latest_language_idx with a
 	// language) holds exactly these rows in this order, so each branch reads at

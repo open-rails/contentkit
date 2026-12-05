@@ -37,6 +37,6 @@ The browser uses `@openrails/user-intelligence-ui` (`createInboxClient`, `Notifi
 
 The host erases an account's inbox in its own account erasure (`Store.EraseRecipientTx`); ContentKit neither reads nor erases it.
 
-Erasing an account withdraws the notices for its likes and deletes their identities, which name the liker.
+Erasing an account withdraws the notices for its likes and deletes their identities, which name the liker. The live notices of its replies are published again under the same identities, without its actor ID.
 
 Account lifecycle cleanup keeps its erasure intents, receipts and content-only restore checks in the account schema.

@@ -696,28 +696,28 @@ func (q GetGlobalCommentBansQuery) values() url.Values {
 	return v
 }
 
-// GetGlobalCommentBans is GET /v1/global-comment-bans (staff). The tenant-wide comment bans, newest first (an unknown start last), expired ones included.
+// GetGlobalCommentBans is GET /v1/global-comment-bans (staff). This app's global comment bans, newest first (an unknown start last), expired ones included.
 func (c *Client) GetGlobalCommentBans(ctx context.Context, q GetGlobalCommentBansQuery) ([]content.CommentBan, error) {
 	var out []content.CommentBan
 	err := c.call(ctx, http.MethodGet, "/v1/global-comment-bans", q.values(), nil, &out)
 	return out, err
 }
 
-// GetGlobalCommentBan is GET /v1/global-comment-bans/{user} (staff). A user's tenant-wide comment ban, expired or not; 404 when they have none.
+// GetGlobalCommentBan is GET /v1/global-comment-bans/{user} (staff). A user's global comment ban in this app, expired or not; 404 when they have none.
 func (c *Client) GetGlobalCommentBan(ctx context.Context, user string) (content.CommentBan, error) {
 	var out content.CommentBan
 	err := c.call(ctx, http.MethodGet, expand("/v1/global-comment-bans/{user}", "{user}", url.PathEscape(user)), nil, nil, &out)
 	return out, err
 }
 
-// PutGlobalCommentBan is PUT /v1/global-comment-bans/{user} (staff). Bans a user from commenting anywhere in the tenant, or replaces the ban. A root:import:write holder recording an imported ban keeps its start (at) or states it unknown (start_unknown).
+// PutGlobalCommentBan is PUT /v1/global-comment-bans/{user} (staff). Bans a user from commenting anywhere in this app (not its sibling apps), or replaces the ban. A root:import:write holder recording an imported ban keeps its start (at) or states it unknown (start_unknown).
 func (c *Client) PutGlobalCommentBan(ctx context.Context, user string, body content.BanInput) (content.CommentBan, error) {
 	var out content.CommentBan
 	err := c.call(ctx, http.MethodPut, expand("/v1/global-comment-bans/{user}", "{user}", url.PathEscape(user)), nil, body, &out)
 	return out, err
 }
 
-// DeleteGlobalCommentBan is DELETE /v1/global-comment-bans/{user} (staff). Lifts a tenant-wide comment ban.
+// DeleteGlobalCommentBan is DELETE /v1/global-comment-bans/{user} (staff). Lifts a global comment ban in this app.
 func (c *Client) DeleteGlobalCommentBan(ctx context.Context, user string) error {
 	return c.call(ctx, http.MethodDelete, expand("/v1/global-comment-bans/{user}", "{user}", url.PathEscape(user)), nil, nil, nil)
 }

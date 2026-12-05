@@ -43,7 +43,7 @@ const (
 )
 
 const (
-	// CommentsBan: ban users from commenting anywhere in the tenant.
+	// CommentsBan: ban users from commenting anywhere in the app.
 	CommentsBan Permission = "root:comments:ban"
 )
 

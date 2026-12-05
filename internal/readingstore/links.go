@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/open-rails/contentkit/content"
+	"github.com/open-rails/contentkit/internal/subjectfence"
 )
 
 // Link is an anonymous id signed in as an account.
@@ -70,13 +72,18 @@ func (s *Store) Unfolded(ctx context.Context, limit int) ([]Link, error) {
 
 // Fold moves an anonymous id's reading into its account: reading_state and
 // interaction_history merge, and its reactions and recent searches are
-// re-keyed where the account has none; a reaction the account already has
-// for the same target wins, and the anonymous one is unlinked. Repeating it
-// is harmless.
+// re-keyed where the account has none. Moved reactions take the account's
+// hidden state; a reaction the account already has for the same target wins,
+// and the anonymous one is unlinked. Repeating it is harmless.
 func (s *Store) Fold(ctx context.Context, l Link) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		var erased bool
-		if err := tx.QueryRow(ctx, `SELECT NOT (`+s.notErased("$2::uuid")+`)`, s.tenant, l.Account).Scan(&erased); err != nil {
+		account := l.Account.String()
+		if _, err := subjectfence.Lock(ctx, tx, s.schema, s.tenant, account); err != nil {
+			return fmt.Errorf("readingstore: lock fold account: %w", err)
+		}
+		var erased, hidden bool
+		if err := tx.QueryRow(ctx, `SELECT NOT (`+s.notErased("$2")+`),
+ EXISTS (SELECT 1 FROM `+s.t.hiddenAuthors+` WHERE tenant_id = $1 AND actor_id = $2)`, s.tenant, account).Scan(&erased, &hidden); err != nil {
 			return err
 		}
 		if !erased {
@@ -88,17 +95,67 @@ ON CONFLICT (app_id, subject, content_id) DO UPDATE SET `+mergeSet+`, hidden = r
 			if err := s.foldHistory(ctx, tx, l); err != nil {
 				return err
 			}
+			lockedCommentIDs := []string{}
+			if hidden {
+				// Signed-out reactions hold no subject lock, so only touch comments locked in id order.
+				rows, err := tx.Query(ctx, `SELECT id::text FROM `+s.t.comments+` WHERE tenant_id = $1 AND id IN (
+ SELECT CASE WHEN content_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN content_id::uuid END
+ FROM `+s.t.reactions+` WHERE tenant_id = $1 AND anonymous_subject = $2 AND content_kind = 'comment' AND content_version_id IS NULL
+) ORDER BY id FOR UPDATE`, s.tenant, l.Anonymous)
+				if err != nil {
+					return fmt.Errorf("readingstore: lock fold comments: %w", err)
+				}
+				lockedCommentIDs, err = pgx.CollectRows(rows, pgx.RowTo[string])
+				if err != nil {
+					return fmt.Errorf("readingstore: lock fold comments: %w", err)
+				}
+			}
+			rows, err := tx.Query(ctx, `WITH moved AS (
+ UPDATE `+s.t.reactions+` r SET user_id = $3, anonymous_subject = NULL, author_hidden = $4 WHERE r.tenant_id = $1 AND r.anonymous_subject = $2
+ AND (NOT $4 OR r.content_kind <> 'comment' OR r.content_version_id IS NOT NULL OR r.content_id = ANY($5::text[]))
+ AND NOT EXISTS (SELECT 1 FROM `+s.t.reactions+` a WHERE a.tenant_id = r.tenant_id AND a.user_id = $3 AND a.content_kind = r.content_kind
+  AND a.content_id = r.content_id AND a.content_version_id IS NOT DISTINCT FROM r.content_version_id)
+ RETURNING r.content_kind, r.content_id, r.content_version_id, r.value
+)
+SELECT content_kind, content_id, content_version_id, count(*) FILTER (WHERE value = 1), count(*) FILTER (WHERE value = -1)
+FROM moved WHERE $4 AND value IN (1, -1)
+GROUP BY content_kind, content_id, content_version_id
+ORDER BY content_kind COLLATE "C", content_id COLLATE "C", content_version_id COLLATE "C" NULLS FIRST`, s.tenant, l.Anonymous, account, hidden, lockedCommentIDs)
+			if err != nil {
+				return fmt.Errorf("readingstore: re-key reactions: %w", err)
+			}
+			type reactionCounts struct {
+				Kind, ID        string
+				Version         *string
+				Likes, Dislikes int
+			}
+			counts, err := pgx.CollectRows(rows, pgx.RowToStructByPos[reactionCounts])
+			if err != nil {
+				return fmt.Errorf("readingstore: re-key reactions: %w", err)
+			}
+			for _, c := range counts {
+				if c.Kind == content.KindComment && c.Version == nil {
+					if _, err := tx.Exec(ctx, `UPDATE `+s.t.comments+` SET likes = likes - $3, dislikes = dislikes - $4
+WHERE tenant_id = $1 AND id = $2::uuid`, s.tenant, c.ID, c.Likes, c.Dislikes); err != nil {
+						return fmt.Errorf("readingstore: decrement folded comment counts: %w", err)
+					}
+				}
+			}
+			for _, c := range counts {
+				if _, err := tx.Exec(ctx, `UPDATE `+s.t.counts+` SET likes = GREATEST(likes - $5, 0), dislikes = GREATEST(dislikes - $6, 0), updated_at = now()
+WHERE tenant_id = $1 AND content_kind = $2 AND content_id = $3 AND content_version_id IS NOT DISTINCT FROM $4`,
+					s.tenant, c.Kind, c.ID, c.Version, c.Likes, c.Dislikes); err != nil {
+					return fmt.Errorf("readingstore: decrement folded reaction counts: %w", err)
+				}
+			}
 			for _, q := range []struct {
 				sql  string
 				args []any
 			}{
-				{`UPDATE ` + s.t.reactions + ` r SET user_id = $3, anonymous_subject = NULL WHERE r.tenant_id = $1 AND r.anonymous_subject = $2
- AND NOT EXISTS (SELECT 1 FROM ` + s.t.reactions + ` a WHERE a.tenant_id = r.tenant_id AND a.user_id = $3 AND a.content_kind = r.content_kind
-  AND a.content_id = r.content_id AND a.content_version_id IS NOT DISTINCT FROM r.content_version_id)`, []any{s.tenant, l.Anonymous, l.Account.String()}},
 				{s.unlinkReactions("$2"), []any{s.tenant, l.Anonymous}},
 				{`UPDATE ` + s.t.searches + ` x SET subject = $3 WHERE x.tenant_id = $1 AND x.subject = $2
  AND NOT EXISTS (SELECT 1 FROM ` + s.t.searches + ` a WHERE a.tenant_id = x.tenant_id AND a.subject = $3 AND a.normalized = x.normalized)`,
-					[]any{s.tenant, l.Anonymous.String(), l.Account.String()}},
+					[]any{s.tenant, l.Anonymous.String(), account}},
 			} {
 				if _, err := tx.Exec(ctx, q.sql, q.args...); err != nil {
 					return fmt.Errorf("readingstore: re-key: %w", err)

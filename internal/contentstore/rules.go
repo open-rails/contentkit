@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -20,6 +21,11 @@ import (
 
 const (
 	maxBannedWord = 100 // runes
+	// An app's list compiles into one regexp. At 10,000 maximum-length words
+	// it compiles in about 70 ms and stays well below Go's regexp size limit.
+	// A 10,000-character comment is checked in well under a second, and larger
+	// lists increase the per-comment cost linearly.
+	maxBannedWords = 10000
 )
 
 const (
@@ -62,20 +68,30 @@ func (r *rules) load(ctx context.Context) (mask, reject *regexp.Regexp, err erro
 			if err = rows.Scan(&w, &a); err != nil {
 				break
 			}
-			words[a] = append(words[a], regexp.QuoteMeta(foldWord(w)))
+			f := foldWord(w)
+			if f == "" {
+				continue
+			}
+			words[a] = append(words[a], regexp.QuoteMeta(f))
 		}
 		rows.Close()
 		if err == nil {
 			err = rows.Err()
 		}
 		if err == nil {
-			compile := func(ws []string) *regexp.Regexp {
+			compile := func(ws []string) (*regexp.Regexp, error) {
 				if len(ws) == 0 {
-					return nil
+					return nil, nil
 				}
-				return regexp.MustCompile(`(?:^|` + boundary + `)(?:` + strings.Join(ws, "|") + `)(?:$|` + boundary + `)`)
+				return regexp.Compile(`(?:^|` + boundary + `)(?:` + strings.Join(ws, "|") + `)(?:$|` + boundary + `)`)
 			}
-			r.mask, r.reject, r.loaded = compile(words[content.WordMask]), compile(words[content.WordReject]), true
+			mask, err = compile(words[content.WordMask])
+			if err == nil {
+				reject, err = compile(words[content.WordReject])
+			}
+			if err == nil {
+				r.mask, r.reject, r.loaded = mask, reject, true
+			}
 		}
 	}
 	r.fetched = time.Now()
@@ -95,16 +111,16 @@ func (r *rules) invalidate() {
 }
 
 // foldWord is the form words and text match in: compatibility-folded, lower
-// case, without zero-width characters.
+// case, without format (Cf) characters or U+034F, with each whitespace run
+// collapsed to one space.
 func foldWord(s string) string {
 	s = strings.Map(func(r rune) rune {
-		switch r {
-		case '\u200B', '\u200C', '\u200D', '\uFEFF':
+		if unicode.Is(unicode.Cf, r) || r == '\u034F' {
 			return -1
 		}
 		return r
 	}, norm.NFKC.String(s))
-	return strings.ToLower(strings.TrimSpace(s))
+	return strings.ToLower(strings.Join(strings.Fields(s), " "))
 }
 
 var tokenRe = regexp.MustCompile(`\s+|\S+`)
@@ -199,6 +215,9 @@ func (rt *Runtime) addBannedWords(ctx context.Context, by string, in []content.B
 		if w.Action != content.WordMask && w.Action != content.WordReject {
 			return badRequest("action %q is mask or reject", w.Action)
 		}
+		if w.Action == content.WordMask && strings.Contains(words[i], " ") {
+			return badRequest("a mask word is one word; use reject for a phrase")
+		}
 		actions[i] = string(w.Action)
 	}
 	s := rt.store
@@ -218,6 +237,13 @@ func (rt *Runtime) addBannedWords(ctx context.Context, by string, in []content.B
 		ON CONFLICT (tenant_id, word) DO UPDATE SET action = EXCLUDED.action`, s.tenant, words, actions, by); err != nil {
 		return err
 	}
+	var count int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM `+s.t.bannedWords+` WHERE tenant_id = $1`, s.tenant).Scan(&count); err != nil {
+		return err
+	}
+	if count > maxBannedWords {
+		return badRequest("an app holds at most %d banned words", maxBannedWords)
+	}
 	err = tx.Commit(ctx)
 	rt.rules.invalidate()
 	return err
@@ -227,11 +253,14 @@ func (rt *Runtime) removeBannedWords(ctx context.Context, words []string) error 
 	if len(words) == 0 || len(words) > maxRuleBatch {
 		return badRequest("1-%d words", maxRuleBatch)
 	}
-	for i := range words {
-		words[i] = foldWord(words[i])
+	folded := make([]string, len(words))
+	for i, word := range words {
+		folded[i] = foldWord(word)
 	}
 	s := rt.store
-	_, err := s.pool.Exec(ctx, `DELETE FROM `+s.t.bannedWords+` WHERE tenant_id = $1 AND word = ANY($2)`, s.tenant, words)
+	// Match raw input too so words stored under older folding can be removed.
+	_, err := s.pool.Exec(ctx, `DELETE FROM `+s.t.bannedWords+`
+		WHERE tenant_id = $1 AND (word = ANY($2) OR word = ANY($3))`, s.tenant, folded, words)
 	rt.rules.invalidate()
 	return err
 }

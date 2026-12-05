@@ -139,7 +139,7 @@ ContentKit names its staff permissions, always the full
 | `access.ContentViewRestricted` | `root:content:view-restricted` | see every content item in any state, listing, site or filter |
 | `access.PollsWrite` | `root:polls:write` | write and delete polls, options and images; see scheduled ones |
 | `access.CommentsModerate` | `root:comments:moderate` | edit, delete and restore anyone's comments; list every comment |
-| `access.CommentsBan` | `root:comments:ban` | ban users from commenting anywhere in the tenant |
+| `access.CommentsBan` | `root:comments:ban` | ban users from commenting anywhere in the app |
 | `access.ModerationReview` | `root:moderation:review` | list and resolve held comments and content |
 | `access.EntitiesWrite` | `root:entities:write` | create, edit, merge and delete entities, and set memberships |
 | `access.AccountsLifecycle` | `root:accounts:lifecycle` | deliver AuthKit's account lifecycle over HTTP (a host service) |
@@ -383,9 +383,10 @@ are staff's. `GET /v1/kinds` spells out each kind's effective `locked`.
 ## Downloads (`kinds.Kind.Download`, `Deps.Downloads`)
 
 `GET /v1/versions/{id}/download` serves what the version's kind
-serves to viewers who open the whole version (every segment released;
-editors and staff always), as the host's policy allows, each granted
-download charged once to `media.downloads`:
+serves to viewers who open the version (editors and staff always), as
+the host's policy allows, each granted download charged once to
+`media.downloads`. A pages ZIP holds the pages released so far: a chapter
+still scheduled is left out, not waited for.
 
 ```yaml
 content:
@@ -579,16 +580,19 @@ transactions, then a short source-revision CAS transaction commits the verdict;
 a concurrent edit returns `409` for retry. Provider waits never hold row or
 subject locks.
 
-Banned words and IP bans are data staff edit (`root:comments:moderate`):
+Banned words and IP bans are data staff edit (`root:comments:moderate`) for one
+app; like global comment bans, sibling apps in a tenant do not share them:
 `GET|POST|DELETE /v1/moderation/banned-words` (`{"word", "action"}`: `mask`,
 the default, replaces each word containing it with asterisks; `reject`
 refuses the text) and `GET|POST|DELETE /v1/moderation/ip-bans`
-(`{"network", "reason", "until"}`: an address or CIDR network). They apply to
+(`{"network", "reason", "until"}`: an address or CIDR network; a bare IPv6
+address bans that one address, so ban its `/64` to cover a subscriber). They apply to
 every comment body and anonymous name before the moderator; an IP-banned write
 answers `403 comment_banned` with ban scope `ip`, and moderators are exempt.
 Imported comments get the mask words too, but a reject word never refuses
 imported history. A banned-word change applies at once on the replica that made
-it and within 30 seconds on the others.
+it and within 30 seconds on the others. An app holds at most 10,000 banned
+words, and a write past that answers `400 invalid_request`.
 
 Doujins adapter (`moderator{svc}` on the old `Moderation` port): implement
 `Screen` instead of `Check`; return `Verdict{Decision: DecisionReject, Reason}`
@@ -647,7 +651,9 @@ in any `Per`"; an action with two must pass both.
 under `Limits.KeyPrefix` (default `contentkit:content:rl:`) plus the tenant;
 without it each process counts alone (logged at start). A Redis error falls
 back to the per-process count for a second and adds to the expvar
-`contentkit_content_ratelimit_redis_errors`. A refusal is `429 rate_limited`
+`contentkit_content_ratelimit_redis_errors`. The limiter gives Redis 100 ms per
+check, which holds only if the client honours the context: give it short dial,
+read and write timeouts, as helpers' `deps.NewRedis` does. A refusal is `429 rate_limited`
 with `Retry-After` and `{"action", "retry_after"}` in the body
 (`*content.RateLimitError`, `errors.Is(err, content.ErrRateLimited)`).
 
@@ -1357,6 +1363,16 @@ Every item's current public images are cached in Postgres (`content_media_items`
 - Configure the S3 adapter's lifecycle policy and allow `x-amz-tagging` in upload CORS. Worker credentials also need `s3:PutObjectTagging` and `s3:DeleteObjectTagging`. `Store.Configure` preserves unrelated lifecycle rules, expires what is left in `tmp/` (staged uploads, a killed encode's video chunks) and aborts multipart uploads after seven days. Use equivalent server settings where multipart lifecycle is unsupported.
 - Soft deletion records the deletion in the manifest and writes the item's gateway fence; restoring removes it. Erasure (`Jobs.Erase`) writes the permanent fence and an empty manifest whose files are all retired and due, then deletes everything else in the item's folder; restoring is refused from the tombstone on.
 
+## Upgrading to 0.154
+
+Readers and downloads: a version's reader plan, download grant and transfer, and its publication, no longer copy the item's manifest once per page (a 2,000-page gallery's plan fell from about 10 s to 0.3 s). The download quota counts per app (its Redis keys name the app), so counts start over once on upgrade. HEAD on a download transfer answers headers only, without reading pages or the original. A download link made stale by an edit answers 404 (it was 403). A retried page-notice restore that already succeeded answers 200.
+
+Requests: NUL or invalid UTF-8 in a query or JSON body answers 400, and in a path 404, on every route (several answered 500).
+
+Comments: banned words match ignoring format characters (such as soft hyphens and zero-width joiners) and runs of whitespace; a mask word containing whitespace is refused; an app holds at most 10,000 banned words; a stored word that folds to nothing is ignored, and a word can be removed by its stored value. Erasing an account republishes the reply notices its replies caused, without its id. A malformed held-queue cursor answers 400. An owner comment ban needs a canonical account id. Global bans, banned words and IP bans apply to the app that set them; an IPv6 address bans that address only.
+
+Reactions and polls: folding a signed-in browser's earlier reactions into a hidden account keeps them uncounted, and hiding or unhiding adjusts counts only for rows that change. A reaction or favorite on any of an item's versions earns the item's feedback prompt. A member can clear their reaction on content no longer visible; the response then omits counts. A poll choice `position` outside 0 to 2,147,483,647 answers 400 (it was 500). No migration; only the root module is tagged.
+
 ## Upgrading to 0.153
 
 Public catalog reads return each membership's role: `Content.entities` and `Version.entities` hold one entry per membership, with `role` when it has one, so an entity in two roles is two entries (they were two identical ones). The UI SDK's `entitiesForVersion` merges by entity and role, an edition's entry replacing the shared one with the same role.
@@ -1597,8 +1613,8 @@ migrates its schema, and the worker refuses to start until it exists.
   Signed-URL logs name the viewer.
 - **Multiple replicas**: the limit is per process unless `Limit.Redis` is set
   (logged at startup), so N replicas allow N times it. Pass the host's
-  go-redis client for Redis or Microsoft Garnet (`Limit.KeyPrefix`, default
-  `contentkit:media:rl:`); replicas then share one sliding window per viewer
+  go-redis client for Redis or Microsoft Garnet (keys under
+  `contentkit:media:rl:<app id>:`); replicas then share one sliding window per viewer
   (sorted-set commands in MULTI, no Lua, keys expire a window after their last
   request; replica clocks need NTP).
   A Redis error fails open to the per-process limit for 1 s, logs a warning
