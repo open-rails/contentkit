@@ -358,11 +358,11 @@ func (e *Engine) migratePostgres(ctx context.Context, options MigrationOptions) 
 	}
 	db := stdlib.OpenDBFromPool(direct)
 	defer db.Close()
-	if err := migrations.ApplyPostgres(ctx, db, e.schema); err != nil {
+	if err := migrations.ApplyPostgres(ctx, db, e.schema, e.log); err != nil {
 		return err
 	}
 	accountSchema, _ := e.accountStorage()
-	if err := migrations.ApplyAccounts(ctx, db, accountSchema); err != nil {
+	if err := migrations.ApplyAccounts(ctx, db, accountSchema, e.log); err != nil {
 		return err
 	}
 	if err := e.bindScope(ctx); err != nil {
@@ -388,7 +388,7 @@ func (e *Engine) migratePostgres(ctx context.Context, options MigrationOptions) 
 		return fmt.Errorf("contentkit: River migrations: %w", err)
 	}
 	if account, ok := e.accountMediaStorage(); ok {
-		if err := workqueue.Migrate(ctx, direct, account.WorkerSchema); err != nil {
+		if err := workqueue.Migrate(ctx, direct, account.WorkerSchema, e.log); err != nil {
 			return fmt.Errorf("contentkit: account media queue migrations: %w", err)
 		}
 	}
@@ -396,7 +396,7 @@ func (e *Engine) migratePostgres(ctx context.Context, options MigrationOptions) 
 		if m.WorkerSchema == "" {
 			m.WorkerSchema = e.schema + "_media_worker"
 		}
-		if err := workqueue.Migrate(ctx, direct, m.WorkerSchema); err != nil {
+		if err := workqueue.Migrate(ctx, direct, m.WorkerSchema, e.log); err != nil {
 			return fmt.Errorf("contentkit: media worker queue migrations: %w", err)
 		}
 	}

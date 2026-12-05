@@ -3226,13 +3226,13 @@
     {
       "id": "CK-J01-S19",
       "journey": "CK-J01",
-      "behavior": "A schema an earlier migration history built (before 0.141.0's baselines, or by an edited migration) is rebuilt, never migrated forward: MigratePostgres and a SkipMigrations New refuse it, naming the schema and the rebuild, and the refusal is not ErrMigrationsRequired",
+      "behavior": "A schema built before 0.147.0's baselines is rebuilt, never migrated forward: MigratePostgres and a SkipMigrations New refuse it, naming the schema, the baselines it predates and the rebuild, and the refusal is not ErrMigrationsRequired",
       "status": "verified",
       "cases": [
         "TestEarlierMigrationHistoryRefused/CK-J01-S19_a_schema_an_earlier_history_built_is_refused_naming_the_rebuild"
       ],
       "evidence": [
-        "MigratePostgres builds a fresh catalog schema; its ledger's 0001 record then carries other content, as a pre-0.141 database's does. MigratePostgres and New with SkipMigrations both fail with the schema and 'rebuild it', and neither error is ErrMigrationsRequired.",
+        "MigratePostgres builds a fresh catalog schema; its ledger's 0001 record then carries other content, as a pre-0.147 database's does. MigratePostgres and New with SkipMigrations both fail naming the schema, \"before 0.147.0's baselines\" and 'rebuild it', and neither error is ErrMigrationsRequired.",
         "Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
       ]
     },
@@ -3259,6 +3259,32 @@
       ],
       "cases": [
         "TestPublicContentKindsConfig/CK-J01-S21_version_level_is_refused_naming_membership_scopes"
+      ]
+    },
+    {
+      "id": "CK-J01-S22",
+      "journey": "CK-J01",
+      "behavior": "A release keeps running on a schema a newer release migrated further (a rolling update, an older job image, a rollback): on the catalog, account and media worker ledgers MigratePostgres, a migrating New and a SkipMigrations New pass, apply nothing, leave the ledger unchanged, serve reads and writes, and log the newer migrations, a _contract one as a warning",
+      "status": "verified",
+      "evidence": [
+        "After MigratePostgres with media and a separate account schema, MigrateKit records two newer migrations under each ledger identity (contentkit, contentkit-accounts, contentkit-media-worker), as a newer release's migrator does: an expand that adds a column to a table this release reads and writes plus a table, and a _contract that drops that table. MigratePostgres passes; a SkipMigrations New serves GET /kinds over HTTP and creates an article; a migrating New reads it back. The ledger rows of all three schemas are byte-identical before and after, and the engines' logger has an INFO record naming each expand and a WARN record naming each contract, per ledger and schema.",
+        "Reviewed executable scenario written against the real services, not executed locally; fails before this change, where every start refuses the unknown later migrations as an earlier history."
+      ],
+      "cases": [
+        "TestNewerMigrationHistoryRuns/CK-J01-S22_a_schema_a_newer_release_migrated_further_keeps_an_older_release_running"
+      ]
+    },
+    {
+      "id": "CK-J01-S23",
+      "journey": "CK-J01",
+      "behavior": "On a schema a newer release migrated further, an edited migration of this release's is still refused as edited with the rebuild, and a ledger missing one of this release's migrations is refused as not continuing this release's history, without the rebuild; neither refusal is ErrMigrationsRequired",
+      "status": "verified",
+      "evidence": [
+        "On S22's schemas, the catalog ledger's record of this release's newest migration gets other content: MigratePostgres and a SkipMigrations New fail naming the schema, 'edited migration' and 'rebuild it'. With it restored and the account ledger's record of this release's migration deleted, both fail naming the account schema and \"not this release's\", without 'rebuild'. No error is ErrMigrationsRequired.",
+        "Reviewed executable scenario written against the real services, not executed locally; fails before this change, whose refusal names neither case."
+      ],
+      "cases": [
+        "TestNewerMigrationHistoryRuns/CK-J01-S23_a_newer_schema_still_refuses_an_edited_or_missing_migration_of_this_release"
       ]
     },
     {
