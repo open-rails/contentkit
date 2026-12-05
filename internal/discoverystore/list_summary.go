@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/open-rails/contentkit/access"
@@ -22,6 +23,8 @@ type summaryCandidates struct {
 	visible, relaxed []string
 	truncated        bool
 	selection        func(*sel) *sel
+	// timeout applies search's two-second ceiling to the summary reads.
+	timeout bool
 }
 
 func (s *Service) listingSummary(ctx context.Context, filter Filter, selected *sel, sort order, candidates *summaryCandidates) (*discovery.ListingSummary, error) {
@@ -46,7 +49,7 @@ func (s *Service) settledListingSummary(ctx context.Context, filter Filter, sele
 		out.Truncated = candidates.truncated
 	}
 	visibleIDs := map[string]struct{}{}
-	unknownVisible, truncated, err := s.summaryRows(ctx, visible, sort, nil, maxSummaryRows, func(row cardRow) {
+	unknownVisible, truncated, err := s.summaryRows(ctx, visible, sort, nil, maxSummaryRows, candidates != nil && candidates.timeout, func(row cardRow) {
 		visibleIDs[row.ID] = struct{}{}
 		if !row.Access.Allowed && !row.Access.Unknown {
 			switch row.Access.Level {
@@ -102,7 +105,7 @@ func (s *Service) settledListingSummary(ctx context.Context, filter Filter, sele
 	for _, entry := range out.FilteredEntities {
 		counted = append(counted, string(entry.Entity.ID))
 	}
-	unknown, truncated, err := s.summaryRows(ctx, relaxed, sort, counted, maxSummaryRows, func(row cardRow) {
+	unknown, truncated, err := s.summaryRows(ctx, relaxed, sort, counted, maxSummaryRows, candidates != nil && candidates.timeout, func(row cardRow) {
 		// A visible matching edition already represents this content, even
 		// when a sibling edition has an optional hidden entity.
 		if _, ok := visibleIDs[row.ID]; ok {
@@ -138,7 +141,7 @@ const maxSummaryRows = search.MaxCandidateLimit
 // and, with a limit, whether the selection held more contents than it read.
 // Rows carry, of their entities, those visit counts by and those that can open
 // them.
-func (s *Service) summaryRows(ctx context.Context, q *sel, sort order, counted []string, limit int, visit func(cardRow)) (unknown, truncated bool, err error) {
+func (s *Service) summaryRows(ctx context.Context, q *sel, sort order, counted []string, limit int, timeout bool, visit func(cardRow)) (unknown, truncated bool, err error) {
 	args := maps.Clone(q.args)
 	for key, value := range sort.args {
 		args[key] = value
@@ -154,7 +157,23 @@ func (s *Service) summaryRows(ctx context.Context, q *sel, sort order, counted [
 	// Descriptive associations only support filter counts; they never open content.
 	args["summary_entities"] = counted
 	entityIDs := "ARRAY(SELECT e FROM unnest(f.entity_ids) e WHERE e = ANY(@summary_entities::text[]))"
-	rows, err := s.o.Pool.Query(ctx, fmt.Sprintf(`SELECT c.id, c.kind, c.access, v.access, v.id, %[6]s, coalesce(f.owner_entity_id, ''), f.published_at,
+	query, readCtx := s.o.Pool.Query, ctx
+	var tx pgx.Tx
+	if timeout {
+		var cancel context.CancelFunc
+		readCtx, cancel = context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		tx, err = s.o.Pool.BeginTx(readCtx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+		if err != nil {
+			return false, false, err
+		}
+		defer tx.Rollback(readCtx)
+		if _, err = tx.Exec(readCtx, `SET LOCAL statement_timeout=2000`); err != nil {
+			return false, false, err
+		}
+		query = tx.Query
+	}
+	rows, err := query(readCtx, fmt.Sprintf(`SELECT c.id, c.kind, c.access, v.access, v.id, %[6]s, coalesce(f.owner_entity_id, ''), f.published_at,
  @summary_user <> '' AND EXISTS (SELECT 1 FROM %[4]s cc WHERE cc.tenant_id = c.tenant_id AND cc.content_id = c.id AND cc.user_id = @summary_user)
  FROM (%[5]s) p
  JOIN %[3]s v ON v.tenant_id = @summary_tenant AND v.id = p.version_id
@@ -170,6 +189,10 @@ func (s *Service) summaryRows(ctx context.Context, q *sel, sort order, counted [
 	})
 	if err != nil {
 		return false, false, err
+	}
+	if timeout {
+		// Free the connection before settling access, which reads on its own.
+		_ = tx.Rollback(readCtx)
 	}
 	if limit > 0 && len(all) > limit {
 		all, truncated = all[:limit], true

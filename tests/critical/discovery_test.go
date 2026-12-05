@@ -360,6 +360,23 @@ func TestDiscoveryVisibility(t *testing.T) {
 			t.Fatalf("a served cursor no longer continues its list: %+v then %+v", first, next)
 		}
 	})
+	t.Run("CK-J07-S70_a_search_summary_past_two_seconds_answers_503", func(t *testing.T) {
+		summary := true
+		query := ck.GetSearchQuery{Q: "UnmatchedTimeoutNeedle", Kind: "article", Summary: &summary}
+		tx, err := w.pool.Begin(t.Context())
+		must(t, err)
+		defer tx.Rollback(context.Background())
+		// An empty page reads no cards, so the summary's count is the first read of creators.
+		_, err = tx.Exec(t.Context(), "LOCK TABLE "+pgx.Identifier{w.schema, "content_creators"}.Sanitize()+" IN ACCESS EXCLUSIVE MODE")
+		must(t, err)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		_, err = public.GetSearch(ctx, query)
+		requireError(t, err, http.StatusServiceUnavailable, "unavailable")
+		must(t, tx.Rollback(t.Context()))
+		_, err = public.GetSearch(t.Context(), query)
+		must(t, err)
+	})
 	t.Run("CK-J07-S30_codes_of_unknown_kinds_resolve_nothing", func(t *testing.T) {
 		_, err := w.pool.Exec(t.Context(), `INSERT INTO `+pgx.Identifier{w.schema, "content_codes"}.Sanitize()+` (tenant_id, code, content_kind, content_id, slug, slugs)
  VALUES ($1, 'RETRED00Z', 'retired', $2, '', '{}')`, a.cfg.Scope.AppID.String(), uuid.NewString())
