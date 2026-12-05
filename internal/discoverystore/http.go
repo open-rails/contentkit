@@ -1,7 +1,6 @@
 package discoverystore
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -576,7 +575,7 @@ func (h handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		code, msg, failed = "not_configured", "This site records no signals.", false
 	case errors.Is(err, entitlement.ErrUnavailable), errors.Is(err, auth.ErrUnavailable):
 		code = httpapi.CodeUnavailable
-	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &pgErr) && pgErr.Code == "57014":
+	case errors.As(err, &pgErr) && pgErr.Code == "57014":
 		code, failed = httpapi.CodeUnavailable, false
 	}
 	if msg == "" {

@@ -6,7 +6,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/open-rails/contentkit/access"
@@ -157,23 +156,20 @@ func (s *Service) summaryRows(ctx context.Context, q *sel, sort order, counted [
 	// Descriptive associations only support filter counts; they never open content.
 	args["summary_entities"] = counted
 	entityIDs := "ARRAY(SELECT e FROM unnest(f.entity_ids) e WHERE e = ANY(@summary_entities::text[]))"
-	query, readCtx := s.o.Pool.Query, ctx
+	query := s.o.Pool.Query
 	var tx pgx.Tx
 	if timeout {
-		var cancel context.CancelFunc
-		readCtx, cancel = context.WithTimeout(ctx, 2*time.Second)
-		defer cancel()
-		tx, err = s.o.Pool.BeginTx(readCtx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+		tx, err = s.o.Pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 		if err != nil {
 			return false, false, err
 		}
-		defer tx.Rollback(readCtx)
-		if _, err = tx.Exec(readCtx, `SET LOCAL statement_timeout=2000`); err != nil {
+		defer tx.Rollback(ctx)
+		if _, err = tx.Exec(ctx, `SET LOCAL statement_timeout=2000`); err != nil {
 			return false, false, err
 		}
 		query = tx.Query
 	}
-	rows, err := query(readCtx, fmt.Sprintf(`SELECT c.id, c.kind, c.access, v.access, v.id, %[6]s, coalesce(f.owner_entity_id, ''), f.published_at,
+	rows, err := query(ctx, fmt.Sprintf(`SELECT c.id, c.kind, c.access, v.access, v.id, %[6]s, coalesce(f.owner_entity_id, ''), f.published_at,
  @summary_user <> '' AND EXISTS (SELECT 1 FROM %[4]s cc WHERE cc.tenant_id = c.tenant_id AND cc.content_id = c.id AND cc.user_id = @summary_user)
  FROM (%[5]s) p
  JOIN %[3]s v ON v.tenant_id = @summary_tenant AND v.id = p.version_id
@@ -192,7 +188,7 @@ func (s *Service) summaryRows(ctx context.Context, q *sel, sort order, counted [
 	}
 	if timeout {
 		// Free the connection before settling access, which reads on its own.
-		_ = tx.Rollback(readCtx)
+		_ = tx.Rollback(ctx)
 	}
 	if limit > 0 && len(all) > limit {
 		all, truncated = all[:limit], true
