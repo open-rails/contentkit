@@ -74,7 +74,7 @@ const (
 	CodeTypeNotAllowed = "type_not_allowed"
 	// CodeUnauthorized (401): The request needs a valid credential: it has none where the route needs one, or one that is expired, revoked or invalid. WWW-Authenticate says which.
 	CodeUnauthorized = "unauthorized"
-	// CodeUnavailable (503): The host's auth, media storage or signal plane cannot be reached, or a commit's recovery is pending; retry.
+	// CodeUnavailable (503): The host's auth, media storage or signal plane cannot be reached, a commit's recovery is pending, or a search ran out of time; retry.
 	CodeUnavailable = "unavailable"
 	// CodeUpgradeRequired (503): The media item's publication is being restored and becomes readable when the restore finishes; retry later.
 	CodeUpgradeRequired = "upgrade_required"

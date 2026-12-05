@@ -4,17 +4,35 @@
 package search
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/open-rails/contentkit/contentref"
 )
 
 // ErrInvalidQuery is a request query beyond retrieval's size/token bounds.
 var ErrInvalidQuery = errors.New("search: invalid query")
+
+// ErrTimeout is a search stopped by its own two-second budget.
+var ErrTimeout = errors.New("search: timed out")
+
+// Timeout marks an expired search budget or PostgreSQL statement timeout
+// as ErrTimeout while the caller's context is still live.
+func Timeout(parent, budget context.Context, err error) error {
+	if err == nil || parent.Err() != nil || errors.Is(err, ErrTimeout) {
+		return err
+	}
+	var pgErr *pgconn.PgError
+	if errors.Is(budget.Err(), context.DeadlineExceeded) || (errors.As(err, &pgErr) && pgErr.Code == "57014") {
+		return fmt.Errorf("%w: %w", ErrTimeout, err)
+	}
+	return err
+}
 
 // MaxCandidateLimit bounds one route's document window.
 const MaxCandidateLimit = 10_000

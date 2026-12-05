@@ -573,6 +573,8 @@ func (h handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		code, msg, failed = "not_configured", "This site records no signals.", false
 	case errors.Is(err, entitlement.ErrUnavailable), errors.Is(err, auth.ErrUnavailable):
 		code = httpapi.CodeUnavailable
+	case errors.Is(err, search.ErrTimeout):
+		code, failed = httpapi.CodeUnavailable, false
 	}
 	if msg == "" {
 		msg = httpapi.Message(code)
