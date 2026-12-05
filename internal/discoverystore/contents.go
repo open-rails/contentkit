@@ -169,10 +169,13 @@ func (s *Service) ReleaseDates(ctx context.Context, o ReleaseDatesOptions) (disc
 		return out, err
 	}
 	var dates []discovery.DateCount
-	if filter.Complete() {
+	// Lock mode drops no candidate a reader cannot open, so incomplete
+	// holdings cannot change its counts.
+	if q.reader.Mode != access.Hide || filter.Complete() {
 		// Pick the edition a card would show before assigning its date and
 		// free count. A sibling cannot move it to another bucket or open it.
-		rows, err := s.o.Pool.Query(ctx, fmt.Sprintf(`SELECT d.date, count(*)::int, count(*) FILTER (WHERE d.free)::int FROM (
+		var rows pgx.Rows
+		rows, err = s.o.Pool.Query(ctx, fmt.Sprintf(`SELECT d.date, count(*)::int, count(*) FILTER (WHERE d.free)::int FROM (
  SELECT to_char(date_trunc(@d_unit::text, p.published_at AT TIME ZONE @d_tz::text), @d_format::text) AS date, p.free FROM (
   SELECT DISTINCT ON (f.content_id) f.published_at, %s AS free
   FROM %s f WHERE %s AND f.published_at IS NOT NULL ORDER BY f.content_id, %s) p) d
@@ -199,12 +202,13 @@ WHERE %s GROUP BY d.date ORDER BY d.date DESC LIMIT @d_limit`, entitlement.Publi
 	return out, nil
 }
 
-// settledReleaseDates counts after the same preferred-edition selection and
-// access settlement as List. All candidates must be settled before limiting
-// buckets: a denied-only date must not consume a page or become its cursor.
+// settledReleaseDates counts hide-mode dates after the same preferred-edition
+// selection and access settlement as List. All candidates must be settled
+// before limiting buckets: a denied-only date must not consume a page or
+// become its cursor.
 func (s *Service) settledReleaseDates(ctx context.Context, q *sel, layout, before string) ([]discovery.DateCount, error) {
 	counts := map[string]discovery.DateCount{}
-	_, _, err := s.summaryRows(ctx, q.with("f.published_at IS NOT NULL", nil), order{}, nil, 0, func(row cardRow) {
+	_, _, err := s.summaryRows(ctx, q.with("f.published_at IS NOT NULL", nil), order{}, nil, 0, false, func(row cardRow) {
 		if row.PublishedAt == nil {
 			return
 		}

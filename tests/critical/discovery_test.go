@@ -346,8 +346,14 @@ func TestDiscoveryVisibility(t *testing.T) {
 			"/v1/contents?kind=article&sort=random&cursor=" + cursor(map[string]string{"s": "random", "v": "0", "id": one.ID, "r": strings.Repeat("f", 64)}),
 			"/v1/contents?kind=article&released_on=2026-11&tz=Local",
 			"/v1/release-dates?kind=article&tz=Local",
+			"/v1/search?q=CriticalVis&cursor=" + cursor(map[string]string{"s": "relevance", "v": "10000", "id": one.ID}),
 		} {
 			refused(t, path)
+		}
+		edge, err := public.GetSearch(t.Context(), ck.GetSearchQuery{Q: "CriticalVis", Limit: 20, Cursor: cursor(map[string]string{"s": "relevance", "v": "9990", "id": one.ID})})
+		must(t, err)
+		if len(edge.Contents) > 10 || edge.NextCursor != "" {
+			t.Fatalf("the last relevance page past offset 9,990 returned %d contents and cursor %q", len(edge.Contents), edge.NextCursor)
 		}
 		first, err := public.GetContents(t.Context(), ck.GetContentsQuery{Kind: "article", Sort: "newest", Limit: 1, Mode: "hide"})
 		must(t, err)
@@ -358,6 +364,43 @@ func TestDiscoveryVisibility(t *testing.T) {
 		must(t, err)
 		if len(next.Contents) != 1 || next.Contents[0].ID == first.Contents[0].ID {
 			t.Fatalf("a served cursor no longer continues its list: %+v then %+v", first, next)
+		}
+	})
+	t.Run("CK-J07-S70_a_search_summary_past_two_seconds_answers_503", func(t *testing.T) {
+		summary := true
+		query := ck.GetSearchQuery{Q: "UnmatchedTimeoutNeedle", Kind: "article", Summary: &summary}
+		tx, err := w.pool.Begin(t.Context())
+		must(t, err)
+		defer tx.Rollback(context.Background())
+		// An empty page reads no cards, so the summary's count is the first read of creators.
+		_, err = tx.Exec(t.Context(), "LOCK TABLE "+pgx.Identifier{w.schema, "content_creators"}.Sanitize()+" IN ACCESS EXCLUSIVE MODE")
+		must(t, err)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		_, err = public.GetSearch(ctx, query)
+		requireError(t, err, http.StatusServiceUnavailable, "unavailable")
+		must(t, tx.Rollback(t.Context()))
+		_, err = public.GetSearch(t.Context(), query)
+		must(t, err)
+		// Retrieval and typeahead stop at their own two seconds too.
+		tx, err = w.pool.Begin(t.Context())
+		must(t, err)
+		defer tx.Rollback(context.Background())
+		_, err = tx.Exec(t.Context(), "LOCK TABLE "+pgx.Identifier{w.schema, "content_search_documents"}.Sanitize()+" IN ACCESS EXCLUSIVE MODE")
+		must(t, err)
+		paths := []string{"/v1/search?q=CriticalVis", "/v1/typeahead?q=CriticalVis"}
+		for _, path := range paths {
+			start := time.Now()
+			response, body := rawGet(t, "", path)
+			if response.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(body), `"unavailable"`) || time.Since(start) > 2500*time.Millisecond {
+				t.Fatalf("%s with search documents locked answered %d after %s, want 503 unavailable within 2.5 s: %s", path, response.StatusCode, time.Since(start), body)
+			}
+		}
+		must(t, tx.Rollback(t.Context()))
+		for _, path := range paths {
+			if response, body := rawGet(t, "", path); response.StatusCode != http.StatusOK {
+				t.Fatalf("%s after the lock answered %d: %s", path, response.StatusCode, body)
+			}
 		}
 	})
 	t.Run("CK-J07-S30_codes_of_unknown_kinds_resolve_nothing", func(t *testing.T) {
@@ -416,6 +459,22 @@ func TestDiscoveryVisibility(t *testing.T) {
 			if entry.ID == string(internal.ID) {
 				t.Fatal("sitemap exposed an internal entity")
 			}
+			if entry.ID != string(required.ID) && entry.ID != string(optional.ID) || len(entry.Languages) != 1 || entry.Languages[0].Language != "en" {
+				t.Fatalf("entity sitemap entry: %+v", entry)
+			}
+		}
+		// Page by page, the feed names the same entries in the same order.
+		paged := []discovery.SitemapEntry{}
+		for cursor := ""; ; {
+			page, err := public.GetSitemapEntities(t.Context(), ck.GetSitemapEntitiesQuery{Kind: "tag", Limit: 1, Cursor: cursor})
+			must(t, err)
+			paged = append(paged, page.Entries...)
+			if cursor = page.NextCursor; cursor == "" {
+				break
+			}
+		}
+		if !reflect.DeepEqual(paged, entityMap.Entries) {
+			t.Fatalf("paged entity sitemap=%+v want=%+v", paged, entityMap.Entries)
 		}
 		calendar, err := public.GetReleases(t.Context(), ck.GetReleasesQuery{Kind: "article", Mode: "hide", Days: 1})
 		must(t, err)
@@ -476,6 +535,16 @@ func TestDiscoveryVisibility(t *testing.T) {
 		unnamed, err := filterReader.GetSearch(t.Context(), ck.GetSearchQuery{Q: "CriticalVis", Kind: "article", Mode: "hide"})
 		must(t, err)
 		assertCards(t, unnamed.ContentPage, one.ID)
+		// The list summary names the hidden tag but not the member it hides as its cover.
+		summary := true
+		listed, err := filterReader.GetContents(t.Context(), ck.GetContentsQuery{Kind: "article", Mode: "hide", Summary: &summary})
+		must(t, err)
+		if listed.Summary == nil || len(listed.Summary.FilteredEntities) != 1 {
+			t.Fatalf("summary lost the hidden tag: %+v", listed.Summary)
+		}
+		if filtered := listed.Summary.FilteredEntities[0]; filtered.Entity.ID != optional.ID || filtered.Count != 1 || filtered.Entity.Cover != nil {
+			t.Fatalf("summary's hidden tag: %+v", filtered)
+		}
 	})
 	t.Run("CK-J07-S12_search_tolerates_one_edit_per_word", func(t *testing.T) {
 		for q, want := range map[string][]string{

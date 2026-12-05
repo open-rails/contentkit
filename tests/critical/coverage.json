@@ -864,8 +864,9 @@
       "behavior": "Cursors whose value, id or seed is malformed and the server's Local time zone are refused with 400; a served cursor continues its list",
       "status": "verified",
       "evidence": [
-        "Newest and most_favorited cursors with values of another type, a cursor naming no content id, a 64-character random seed, and tz=Local on lists and release dates answer 400 invalid_request.",
+        "Newest and most_favorited cursors with values of another type, a cursor naming no content id, a 64-character random seed, a relevance search cursor at offset 10,000, and tz=Local on lists and release dates answer 400 invalid_request.",
         "A served newest cursor still continues to the next page.",
+        "A relevance cursor at offset 9,990 with limit 20 answers 200 with at most the remaining 10 results and no next cursor.",
         "Reviewed executable contract mapping for ContentKit #286; final combined qualification must execute every selected case. This is not an execution receipt."
       ],
       "cases": [
@@ -4955,6 +4956,18 @@
       ],
       "cases": [
         "TestTypoSearchWindowKeepsNewestVisible/CK-J07-S69_typo_window_keeps_the_newest_visible_matches"
+      ]
+    },
+    {
+      "id": "CK-J07-S70",
+      "journey": "CK-J07",
+      "behavior": "A search whose retrieval, typeahead or result-count summary runs past its two seconds answers 503 unavailable, and the same request succeeds once the database answers again",
+      "status": "verified",
+      "evidence": [
+        "With content_creators locked, a signed-out search with summary=true for a query matching nothing answers 503 unavailable within the ten-second client deadline; after the lock is released it answers 200. With content_search_documents locked, /search and /typeahead each answer 503 unavailable within 2.5 s, then 200 once released."
+      ],
+      "cases": [
+        "TestDiscoveryVisibility/CK-J07-S70_a_search_summary_past_two_seconds_answers_503"
       ]
     },
     {

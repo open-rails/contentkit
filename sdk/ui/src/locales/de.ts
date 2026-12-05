@@ -287,7 +287,7 @@ export const de: ContentKitUiMessageBundle = {
     type_not_allowed: "Dieser Dateityp wird hier nicht unterstützt.",
     checksum_mismatch: "Die Datei hat sich während des Uploads geändert. Bitte versuche es erneut.",
     rate_limited: "Zu viele Uploads. Versuche es in {seconds} s erneut.",
-    unavailable: "Der Medienspeicher ist nicht erreichbar. Bitte versuche es gleich noch einmal.",
+    unavailable: "Vorübergehend nicht verfügbar. Bitte versuche es gleich noch einmal.",
     upgrade_required: "Dieses Element wird gerade aktualisiert. Bitte versuche es später noch einmal.",
     internal_error: "Auf unserer Seite ist etwas schiefgelaufen. Bitte versuche es erneut.",
     allowedTypes: "Verwende {allowed}.",

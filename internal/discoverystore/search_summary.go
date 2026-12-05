@@ -26,7 +26,7 @@ func (s *Service) searchSummary(ctx context.Context, o SearchOptions, selected *
 	}
 	matchingEditions := func(q *sel) *sel { return q.with("(f.content_id,f.version_id) IN ("+match.SQL+")", match.Args) }
 	if o.Sort != "" && o.Sort != discovery.SortRelevance {
-		return s.listingSummary(ctx, o.Filter, selected, sort, &summaryCandidates{truncated: match.Truncated, selection: matchingEditions})
+		return s.listingSummary(ctx, o.Filter, selected, sort, &summaryCandidates{truncated: match.Truncated, selection: matchingEditions, timeout: true})
 	}
 	res, err := s.o.Hub.Search(ctx, o.Query, hub.HubSearchOptions{SearchOptions: opts})
 	if err != nil {
@@ -37,6 +37,6 @@ func (s *Service) searchSummary(ctx context.Context, o SearchOptions, selected *
 		ids = append(ids, hit.ContentID)
 	}
 	return s.listingSummary(ctx, o.Filter, selected, sort, &summaryCandidates{
-		visible: ids, relaxed: ids, truncated: res.Truncated || res.HasMore || match.Truncated, selection: matchingEditions,
+		visible: ids, relaxed: ids, truncated: res.Truncated || res.HasMore || match.Truncated, selection: matchingEditions, timeout: true,
 	})
 }

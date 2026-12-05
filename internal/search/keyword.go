@@ -33,7 +33,7 @@ func KeywordSearch(ctx context.Context, pool *pgxpool.Pool, query string, opts O
 	return queryDocuments(ctx, pool, query, opts, keywordSearch)
 }
 
-func queryDocuments(ctx context.Context, pool *pgxpool.Pool, query string, opts Options, retrieve func(context.Context, pgx.Tx, string, Options) (Result, error)) (Result, error) {
+func queryDocuments(ctx context.Context, pool *pgxpool.Pool, query string, opts Options, retrieve func(context.Context, pgx.Tx, string, Options) (Result, error)) (_ Result, err error) {
 	if pool == nil {
 		return Result{}, fmt.Errorf("pool is required")
 	}
@@ -43,8 +43,10 @@ func queryDocuments(ctx context.Context, pool *pgxpool.Pool, query string, opts 
 	if opts.Limit > MaxCandidateLimit {
 		return Result{}, fmt.Errorf("limit must not exceed %d", MaxCandidateLimit)
 	}
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
+	defer func() { err = Timeout(parent, ctx, err) }()
 	tx, err := pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return Result{}, err
@@ -299,9 +301,11 @@ type Match struct {
 // languages: every literal match, plus the one-edit matches among the
 // typoWindow newest eligible typo candidates of each language (content ids
 // are time-ordered). opts.Language and Limit are ignored.
-func KeywordMatch(ctx context.Context, pool *pgxpool.Pool, query string, opts Options, languages []string) (Match, error) {
+func KeywordMatch(ctx context.Context, pool *pgxpool.Pool, query string, opts Options, languages []string) (_ Match, err error) {
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
+	defer func() { err = Timeout(parent, ctx, err) }()
 	tx, err := pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return Match{}, err

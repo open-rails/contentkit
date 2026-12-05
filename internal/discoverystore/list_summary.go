@@ -22,6 +22,8 @@ type summaryCandidates struct {
 	visible, relaxed []string
 	truncated        bool
 	selection        func(*sel) *sel
+	// timeout applies search's two-second ceiling to the summary reads.
+	timeout bool
 }
 
 func (s *Service) listingSummary(ctx context.Context, filter Filter, selected *sel, sort order, candidates *summaryCandidates) (*discovery.ListingSummary, error) {
@@ -46,7 +48,7 @@ func (s *Service) settledListingSummary(ctx context.Context, filter Filter, sele
 		out.Truncated = candidates.truncated
 	}
 	visibleIDs := map[string]struct{}{}
-	unknownVisible, truncated, err := s.summaryRows(ctx, visible, sort, nil, maxSummaryRows, func(row cardRow) {
+	unknownVisible, truncated, err := s.summaryRows(ctx, visible, sort, nil, maxSummaryRows, candidates != nil && candidates.timeout, func(row cardRow) {
 		visibleIDs[row.ID] = struct{}{}
 		if !row.Access.Allowed && !row.Access.Unknown {
 			switch row.Access.Level {
@@ -80,6 +82,7 @@ func (s *Service) settledListingSummary(ctx context.Context, filter Filter, sele
 		return nil, false, err
 	}
 	for _, entity := range entities {
+		entity.Cover = nil
 		out.FilteredEntities = append(out.FilteredEntities, discovery.ReleaseFilteredEntity{Entity: entity})
 	}
 	slices.SortFunc(out.FilteredEntities, func(a, b discovery.ReleaseFilteredEntity) int {
@@ -102,7 +105,7 @@ func (s *Service) settledListingSummary(ctx context.Context, filter Filter, sele
 	for _, entry := range out.FilteredEntities {
 		counted = append(counted, string(entry.Entity.ID))
 	}
-	unknown, truncated, err := s.summaryRows(ctx, relaxed, sort, counted, maxSummaryRows, func(row cardRow) {
+	unknown, truncated, err := s.summaryRows(ctx, relaxed, sort, counted, maxSummaryRows, candidates != nil && candidates.timeout, func(row cardRow) {
 		// A visible matching edition already represents this content, even
 		// when a sibling edition has an optional hidden entity.
 		if _, ok := visibleIDs[row.ID]; ok {
@@ -138,7 +141,7 @@ const maxSummaryRows = search.MaxCandidateLimit
 // and, with a limit, whether the selection held more contents than it read.
 // Rows carry, of their entities, those visit counts by and those that can open
 // them.
-func (s *Service) summaryRows(ctx context.Context, q *sel, sort order, counted []string, limit int, visit func(cardRow)) (unknown, truncated bool, err error) {
+func (s *Service) summaryRows(ctx context.Context, q *sel, sort order, counted []string, limit int, timeout bool, visit func(cardRow)) (unknown, truncated bool, err error) {
 	args := maps.Clone(q.args)
 	for key, value := range sort.args {
 		args[key] = value
@@ -154,13 +157,29 @@ func (s *Service) summaryRows(ctx context.Context, q *sel, sort order, counted [
 	// Descriptive associations only support filter counts; they never open content.
 	args["summary_entities"] = counted
 	entityIDs := "ARRAY(SELECT e FROM unnest(f.entity_ids) e WHERE e = ANY(@summary_entities::text[]))"
-	rows, err := s.o.Pool.Query(ctx, fmt.Sprintf(`SELECT c.id, c.kind, c.access, v.access, v.id, %[6]s, coalesce(f.owner_entity_id, ''), f.published_at,
+	query := s.o.Pool.Query
+	var tx pgx.Tx
+	if timeout {
+		tx, err = s.o.Pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+		if err != nil {
+			return false, false, search.Timeout(ctx, ctx, err)
+		}
+		defer tx.Rollback(ctx)
+		if _, err = tx.Exec(ctx, `SET LOCAL statement_timeout=2000`); err != nil {
+			return false, false, search.Timeout(ctx, ctx, err)
+		}
+		query = tx.Query
+	}
+	rows, err := query(ctx, fmt.Sprintf(`SELECT c.id, c.kind, c.access, v.access, v.id, %[6]s, coalesce(f.owner_entity_id, ''), f.published_at,
  @summary_user <> '' AND EXISTS (SELECT 1 FROM %[4]s cc WHERE cc.tenant_id = c.tenant_id AND cc.content_id = c.id AND cc.user_id = @summary_user)
  FROM (%[5]s) p
  JOIN %[3]s v ON v.tenant_id = @summary_tenant AND v.id = p.version_id
  JOIN %[1]s f ON f.tenant_id = v.tenant_id AND f.version_id = v.id
  JOIN %[2]s c ON c.tenant_id = f.tenant_id AND c.id = f.content_id`, s.t.facets, s.t.items, s.t.versions, s.t.creators, pickSQL, entityIDs), args)
 	if err != nil {
+		if timeout {
+			err = search.Timeout(ctx, ctx, err)
+		}
 		return false, false, err
 	}
 	all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (cardRow, error) {
@@ -169,7 +188,14 @@ func (s *Service) summaryRows(ctx context.Context, q *sel, sort order, counted [
 		return c, err
 	})
 	if err != nil {
+		if timeout {
+			err = search.Timeout(ctx, ctx, err)
+		}
 		return false, false, err
+	}
+	if timeout {
+		// Free the connection before settling access, which reads on its own.
+		_ = tx.Rollback(ctx)
 	}
 	if limit > 0 && len(all) > limit {
 		all, truncated = all[:limit], true
