@@ -34,7 +34,8 @@ const (
 func (e *Engine) Similar(ctx context.Context, kind, anchor string) ([]string, error) {
 	key := "similar:" + kind + ":" + anchor
 	if raw, ok, err := e.store.get(ctx, key); err != nil {
-		return nil, err
+		e.o.Logger.WarnContext(ctx, "rankings: cache unreadable; no similar list", "kind", kind, "anchor", anchor, "err", err)
+		return nil, nil
 	} else if ok {
 		return decodeIDs(raw), nil
 	}
@@ -78,7 +79,10 @@ func (e *Engine) Similar(ctx context.Context, kind, anchor string) ([]string, er
 	if err != nil {
 		return nil, err
 	}
-	return ids, e.store.set(ctx, key, encodeIDs(ids), similarTTL)
+	if err := e.store.set(ctx, key, encodeIDs(ids), similarTTL); err != nil {
+		e.o.Logger.WarnContext(ctx, "rankings: cache write failed; serving computed similar list", "kind", kind, "anchor", anchor, "err", err)
+	}
+	return ids, nil
 }
 
 // kindSize is a kind's content count, the N of the IDF weights, cached an
