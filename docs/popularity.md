@@ -23,7 +23,7 @@ A content's popularity over a window is the sum of q over its person-days on the
 
 Featured windows are precomputed after each hourly rebuild of `content_daily`, for every site, list and window, in one ClickHouse query per site (`rankings.Engine.Precompute`, the `contentkit_rankings` job). Pages read only the cache; while a precompute fails, the previous ranking keeps being served, marked `stale` after three hours. A window that was never precomputed lists in its fallback order with `ready: false`.
 
-A closed range, one whose last day has had its final (post-midnight) rebuild, never changes for one `outcome_values` version: it is computed on first request, under a lock across replicas, and kept without expiry. A refit makes a new version, so each closed range recomputes once. A month's and a year's range is filled right after its last day's final rebuild. Any other range (one including today) is computed per request, uncached, two at a time per process.
+A closed range, one whose last day has had its final (post-midnight) rebuild, never changes for one `outcome_values` version: it is computed on first request, under a lock across replicas. A calendar month or year (or a range of days covering exactly one) is kept without expiry; any other range of days for one day, so made-up ranges don't pile up. A refit makes a new version, so each closed range recomputes once. A month's and a year's range is filled right after its last day's final rebuild. Any other range (one including today) is computed per request, uncached. Uncached ranges, open and closed, compute two at a time per process.
 
 ## Lists
 
