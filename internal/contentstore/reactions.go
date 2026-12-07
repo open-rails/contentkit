@@ -104,7 +104,8 @@ func (r *reactions) apply(ctx context.Context, tx pgx.Tx, who reactor, key conte
 	}
 	if found {
 		if prev == value {
-			_, err := tx.Exec(ctx, `UPDATE `+r.s.t.reactions+` SET import_source = '' WHERE `+keyPred(1)+` AND `+who.pred(5)+` AND import_source IS DISTINCT FROM ''`, append(keyArgs(key), who.arg())...)
+			where, args, next := keyWhere(key, 1)
+			_, err := tx.Exec(ctx, `UPDATE `+r.s.t.reactions+` SET import_source = '' WHERE `+where+` AND `+who.pred(next)+` AND import_source IS DISTINCT FROM ''`, append(args, who.arg())...)
 			return 0, 0, err
 		}
 		if err := r.update(ctx, tx, who, key, value); err != nil {
@@ -151,7 +152,8 @@ func (r *reactions) apply(ctx context.Context, tx pgx.Tx, who reactor, key conte
 		return 0, 0, err
 	}
 	if prev == value {
-		_, err := tx.Exec(ctx, `UPDATE `+r.s.t.reactions+` SET import_source = '' WHERE `+keyPred(1)+` AND `+who.pred(5)+` AND import_source IS DISTINCT FROM ''`, append(keyArgs(key), who.arg())...)
+		where, args, next := keyWhere(key, 1)
+		_, err := tx.Exec(ctx, `UPDATE `+r.s.t.reactions+` SET import_source = '' WHERE `+where+` AND `+who.pred(next)+` AND import_source IS DISTINCT FROM ''`, append(args, who.arg())...)
 		return 0, 0, err
 	}
 	if err := r.update(ctx, tx, who, key, value); err != nil {
@@ -165,8 +167,13 @@ func (r *reactions) apply(ctx context.Context, tx pgx.Tx, who reactor, key conte
 }
 
 func (r *reactions) update(ctx context.Context, tx pgx.Tx, who reactor, key contentref.ContentKey, value int16) error {
+	where, kargs, next := keyWhere(key, 2)
+	args := make([]any, 0, 2+len(kargs))
+	args = append(args, value)
+	args = append(args, kargs...)
+	args = append(args, who.arg())
 	_, err := tx.Exec(ctx, `UPDATE `+r.s.t.reactions+` SET import_source = '', value = $1, updated_at = now()
-		WHERE `+keyPred(2)+` AND `+who.pred(6), append([]any{value}, append(keyArgs(key), who.arg())...)...)
+		WHERE `+where+` AND `+who.pred(next), args...)
 	return err
 }
 
@@ -180,9 +187,10 @@ func (r *reactions) bumpAndReturn(ctx context.Context, tx pgx.Tx, key contentref
 
 // lockExisting selects+locks the caller's current reaction row, if any.
 func (r *reactions) lockExisting(ctx context.Context, tx pgx.Tx, who reactor, key contentref.ContentKey) (value int16, hidden, found bool, err error) {
+	where, args, next := keyWhere(key, 1)
 	err = tx.QueryRow(ctx, `SELECT value,author_hidden FROM `+r.s.t.reactions+`
-		WHERE `+keyPred(1)+` AND `+who.pred(5)+` FOR UPDATE`,
-		append(keyArgs(key), who.arg())...).Scan(&value, &hidden)
+		WHERE `+where+` AND `+who.pred(next)+` FOR UPDATE`,
+		append(args, who.arg())...).Scan(&value, &hidden)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, false, false, nil
 	}
@@ -234,17 +242,18 @@ func (r *reactions) react(ctx context.Context, actor access.Actor, who reactor, 
 // an O(1) read of the rollup applyTx maintains in-tx.
 func (r *reactions) counts(ctx context.Context, q querier, who reactor, key contentref.ContentKey, tally bool) (content.ReactionCounts, error) {
 	var out content.ReactionCounts
+	where, args, next := keyWhere(key, 1)
 	if tally {
 		var likes, dislikes int
-		if err := q.QueryRow(ctx, `SELECT likes, dislikes FROM `+r.s.t.counts+` WHERE `+keyPred(1), keyArgs(key)...).Scan(&likes, &dislikes); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		if err := q.QueryRow(ctx, `SELECT likes, dislikes FROM `+r.s.t.counts+` WHERE `+where, args...).Scan(&likes, &dislikes); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return out, err
 		}
 		out.Likes, out.Dislikes = &likes, &dislikes
 	}
 	if who.ok() {
 		var mine int16
-		err := q.QueryRow(ctx, `SELECT value FROM `+r.s.t.reactions+` WHERE `+keyPred(1)+` AND `+who.pred(5),
-			append(keyArgs(key), who.arg())...).Scan(&mine)
+		err := q.QueryRow(ctx, `SELECT value FROM `+r.s.t.reactions+` WHERE `+where+` AND `+who.pred(next),
+			append(args[:len(args):len(args)], who.arg())...).Scan(&mine)
 		if err == nil {
 			out.Mine = mine
 		} else if !errors.Is(err, pgx.ErrNoRows) {

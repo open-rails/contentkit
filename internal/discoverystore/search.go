@@ -301,9 +301,13 @@ func (s *Service) namedEntities(ctx context.Context, text string) ([]string, err
 	for i, t := range terms {
 		slugs[i] = codes.Slugify(t)
 	}
-	rows, err := s.o.Pool.Query(ctx, fmt.Sprintf(`SELECT g.id FROM %[1]s g WHERE g.tenant_id = $1 AND g.state = 'active' AND NOT g.internal
- AND (g.slug = ANY($3::text[]) OR EXISTS (SELECT 1 FROM %[2]s n WHERE n.tenant_id = g.tenant_id AND n.entity_id = g.id
-  AND n.normalized = ANY(SELECT %[3]s(t) FROM unnest($2::text[]) t)))`, s.t.entities, s.t.entityNames, s.t.normalize),
+	rows, err := s.o.Pool.Query(ctx, fmt.Sprintf(`SELECT g.id FROM %[1]s g
+ WHERE g.tenant_id = $1 AND g.state = 'active' AND NOT g.internal AND g.slug = ANY($3::text[])
+UNION
+SELECT g.id FROM %[2]s n
+ JOIN %[1]s g ON g.tenant_id = n.tenant_id AND g.id = n.entity_id
+ WHERE n.tenant_id = $1 AND n.normalized = ANY(ARRAY(SELECT DISTINCT %[3]s(t) FROM unnest($2::text[]) t))
+  AND g.state = 'active' AND NOT g.internal`, s.t.entities, s.t.entityNames, s.t.normalize),
 		s.o.Tenant, terms, slugs)
 	if err != nil {
 		return nil, err
