@@ -24,7 +24,9 @@ import (
 	"github.com/open-rails/openrails"
 	openrailshttp "github.com/open-rails/openrails/adapters/http"
 	"github.com/open-rails/openrails/billing"
+	billingops "github.com/open-rails/openrails/billing/ops"
 	orcatalog "github.com/open-rails/openrails/catalog"
+	"github.com/open-rails/openrails/embedded"
 	"github.com/open-rails/openrails/openrailstest/stripemock"
 )
 
@@ -32,7 +34,7 @@ import (
 // external Stripe and FX protocols are local fixtures; no billing service,
 // product repository, entitlement reader or application auth is replaced.
 type realBilling struct {
-	engine   *openrails.Engine
+	engine   *embedded.Engine
 	merchant *openrails.Client
 	clock    *clockwork.FakeClock
 	stripe   *stripemock.Mock
@@ -42,7 +44,7 @@ type realBilling struct {
 	catalog   map[string]orcatalog.ApplyProduct
 }
 
-func attachBilling(t *testing.T, w *world, a *application, configure ...func(*openrails.Deps)) *realBilling {
+func attachBilling(t *testing.T, w *world, a *application, configure ...func(*embedded.Deps)) *realBilling {
 	t.Helper()
 	b := &realBilling{clock: clockwork.NewFakeClockAt(w.clock.now())}
 	b.stripe = stripemock.New(stripemock.Options{Clock: b.clock.Now})
@@ -55,17 +57,17 @@ func attachBilling(t *testing.T, w *world, a *application, configure ...func(*op
 		_, err := w.pool.Exec(ctx, "DROP SCHEMA IF EXISTS "+pgx.Identifier{schema}.Sanitize()+", "+pgx.Identifier{schema + "_river"}.Sanitize()+" CASCADE")
 		must(t, err)
 	})
-	cfg := openrails.Config{Database: billing.DatabaseConfig{Schema: schema},
+	cfg := embedded.Config{Database: billing.DatabaseConfig{Schema: schema},
 		Merchants: []billing.MerchantDeclaration{{Issuer: authtest.Issuer, MerchantDocument: billing.MerchantDocument{Slug: "reader", DisplayName: "Reader",
 			PSPs: billing.PSPs{
-				"stripe": openrails.StripePSP{AccountID: "acct_ckcritical", Environment: billing.EnvironmentTest, SecretKey: "sk_test_critical", WebhookSigningSecret: "whsec_critical", PublishableKey: "pk_test_critical"}.PSPConfig(),
+				"stripe": embedded.StripePSP{AccountID: "acct_ckcritical", Environment: billing.EnvironmentTest, SecretKey: "sk_test_critical", WebhookSigningSecret: "whsec_critical", PublishableKey: "pk_test_critical"}.PSPConfig(),
 			}}}}}
 	var err error
-	deps := openrails.Deps{Postgres: w.pool, Clock: b.clock, FXTransport: fixedFXWire(t), StripeTransport: b.stripe.Transport(), UserInfo: w.tenant[0].UserInfo()}
+	deps := embedded.Deps{Postgres: w.pool, Clock: b.clock, FXTransport: fixedFXWire(t), StripeTransport: b.stripe.Transport(), UserInfo: w.tenant[0].UserInfo()}
 	for _, apply := range configure {
 		apply(&deps)
 	}
-	b.engine, err = openrails.New(t.Context(), cfg, deps)
+	b.engine, err = embedded.New(t.Context(), cfg, deps)
 	must(t, err)
 	t.Cleanup(func() { must(t, b.engine.Close(context.Background())) })
 	id, err := b.engine.DeclaredMerchant("reader")
@@ -73,18 +75,18 @@ func attachBilling(t *testing.T, w *world, a *application, configure ...func(*op
 	b.merchant, err = b.engine.Merchant(id)
 	must(t, err)
 	// A merchant is created readonly; this one charges its customers' cards.
-	_, err = b.merchant.Merchant().UpdateControls(t.Context(), billing.UpdateMerchantControlsParams{
-		Writes: orcatalog.Value(billing.ProviderWritesFull), RebillsHeld: orcatalog.Value(false), Reason: "ContentKit critical fixture"})
+	_, err = b.merchant.Merchant().UpdateControls(t.Context(), billingops.UpdateMerchantControlsParams{
+		Writes: orcatalog.Value(billingops.ProviderWritesFull), Reason: "ContentKit critical fixture"})
 	must(t, err)
 	mux := http.NewServeMux()
-	must(t, openrailshttp.Mount(mux, b.engine, openrails.Routes{Prefix: "/billing", Auth: w.auth.Authenticator()}))
+	must(t, openrailshttp.Mount(mux, b.engine, embedded.Routes{Prefix: "/billing", Auth: w.auth.Authenticator()}))
 	b.server = httptest.NewServer(mux)
 	t.Cleanup(b.server.Close)
 	// Replace this fixture's HTTP server and engine only; the database and
 	// real identity directory remain the same borrowed dependencies.
 	a.server.Close()
 	must(t, a.engine.Close(t.Context()))
-	a.deps.Billing = ckbilling.Billing(b.merchant.Access())
+	a.deps.Billing = ckbilling.Billing(b.merchant.Entitlements())
 	a.cfg.Database.SkipMigrations = true
 	a.engine, err = ck.New(t.Context(), a.cfg, a.deps)
 	must(t, err)
@@ -166,7 +168,7 @@ func (b *realBilling) read(t *testing.T, params billing.ProductListParams) billi
 
 // buy is the signed-in customer's own purchase of price, paid with a new
 // Stripe card in the same request, and the paid invoice it issued.
-func (b *realBilling) buy(t *testing.T, w *world, credential string, price billing.PriceID, total int64, key string) billing.Invoice {
+func (b *realBilling) buy(t *testing.T, w *world, credential string, price billing.PriceID, total orcatalog.Decimal, key string) billing.Invoice {
 	t.Helper()
 	reusable := true
 	body, err := json.Marshal(billing.CreateMyCheckoutSessionParams{Lines: []billing.LineParams{{PriceID: price}}, ExpectedTotal: &total, Reusable: &reusable,
@@ -244,14 +246,14 @@ func TestCommerceControlsContentAccess(t *testing.T) {
 		if locked.Decision.Allowed || locked.Body != "" {
 			t.Fatal("unpurchased content was already open")
 		}
-		price := b.price(t, "gold", "gold-day", orcatalog.ApplyFixedPrice{UnitAmount: orcatalog.Value(int64(10_000_000)), BillingIntervalHours: orcatalog.Value(24), AccessDurationHours: orcatalog.Value(24)})
-		invoice := b.buy(t, w, credential, price.ID, 10_000_000, "ck-paid-membership")
+		price := b.price(t, "gold", "gold-day", orcatalog.ApplyFixedPrice{UnitAmount: orcatalog.Value(orcatalog.Decimal("10")), BillingIntervalHours: orcatalog.Value(24), AccessDurationHours: orcatalog.Value(24)})
+		invoice := b.buy(t, w, credential, price.ID, orcatalog.Decimal("10"), "ck-paid-membership")
 		if len(invoice.Lines) != 1 || invoice.Lines[0].SubscriptionID == nil {
 			t.Fatalf("purchase did not settle an actual subscription: %+v", invoice)
 		}
 		payment, err := b.merchant.Payments().Get(t.Context(), *invoice.Payment.PaymentID)
 		must(t, err)
-		if payment.Status != billing.PaymentSucceeded || payment.Amount != 10_000_000 {
+		if payment.Status != billing.PaymentSucceeded || payment.Amount != orcatalog.Decimal("10") {
 			t.Fatalf("unexpected settled payment: %+v", payment)
 		}
 		sub, err := b.merchant.Subscriptions().Cancel(t.Context(), *invoice.Lines[0].SubscriptionID, billing.CancelSubscriptionParams{Reason: "Stop renewal; keep paid access", RevokeAccess: false})

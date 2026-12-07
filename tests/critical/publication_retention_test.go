@@ -10,6 +10,7 @@ import (
 	"github.com/open-rails/contentkit/access"
 	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/media"
+	"github.com/open-rails/openrails"
 	"github.com/open-rails/openrails/billing"
 )
 
@@ -74,7 +75,7 @@ func TestDeletedEditionClosedUntilRestore(t *testing.T) {
 				must(t, err)
 				must(t, b.merchant.Customers().Ensure(t.Context(), []billing.CustomerID{customer}))
 				product := b.product(t, uuid.NewString(), "Bought edition", key.String())
-				_, err = b.merchant.Access().Grant(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: product.ID}})
+				_, err = b.merchant.Entitlements().Grant(t.Context(), []billing.CreateEntitlementGrantParams{{CustomerID: customer, ProductID: product.ID}}, openrails.WithIdempotencyKey(uuid.NewString()))
 				must(t, err)
 				return holder{a.client(credential), customer, key.String()}
 			}
@@ -128,7 +129,7 @@ func TestDeletedEditionClosedUntilRestore(t *testing.T) {
 			closed()
 			// Deletion changes availability only: both purchases still hold.
 			for _, h := range []holder{exact, parent} {
-				rights, err := b.merchant.Access().Check(t.Context(), billing.CheckEntitlementsParams{CustomerID: h.customer, Entitlements: []string{h.key}})
+				rights, err := b.merchant.Entitlements().Check(t.Context(), billing.CheckEntitlementsParams{CustomerID: h.customer, Entitlements: []string{h.key}})
 				must(t, err)
 				if !rights.Entitlements[h.key] {
 					t.Fatalf("deletion revoked a purchase: %s", h.key)

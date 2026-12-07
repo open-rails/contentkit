@@ -16,6 +16,7 @@ import (
 	"github.com/open-rails/contentkit/access"
 	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/media"
+	"github.com/open-rails/openrails"
 	"github.com/open-rails/openrails/billing"
 )
 
@@ -32,7 +33,7 @@ func TestScheduledPolicyPublishesWithoutStorageAreaChange(t *testing.T) {
 	must(t, err)
 	must(t, b.merchant.Customers().Ensure(t.Context(), []billing.CustomerID{customer}))
 	gold := b.product(t, "scheduled-policy-gold", "Gold", "gold")
-	_, err = b.merchant.Access().Grant(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: gold.ID}})
+	_, err = b.merchant.Entitlements().Grant(t.Context(), []billing.CreateEntitlementGrantParams{{CustomerID: customer, ProductID: gold.ID}}, openrails.WithIdempotencyKey(uuid.NewString()))
 	must(t, err)
 	due := w.clock.now().Add(time.Hour)
 	create := func(title string, release access.Release) catalog.Content {

@@ -20,6 +20,7 @@ import (
 	"github.com/open-rails/contentkit/media/layout"
 	"github.com/open-rails/contentkit/media/token"
 	"github.com/open-rails/contentkit/media/versions"
+	"github.com/open-rails/openrails"
 	"github.com/open-rails/openrails/billing"
 )
 
@@ -212,7 +213,7 @@ func TestLockedPreviewPages(t *testing.T) {
 		customer, err := billing.ParseCustomerID(user.ID)
 		must(t, err)
 		must(t, b.merchant.Customers().Ensure(t.Context(), []billing.CustomerID{customer}))
-		_, err = b.merchant.Access().Grant(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: product.ID}})
+		_, err = b.merchant.Entitlements().Grant(t.Context(), []billing.CreateEntitlementGrantParams{{CustomerID: customer, ProductID: product.ID}}, openrails.WithIdempotencyKey(uuid.NewString()))
 		must(t, err)
 		got := plan(a.client(credential), ref)
 		pages := 0

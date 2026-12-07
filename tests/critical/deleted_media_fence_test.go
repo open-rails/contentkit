@@ -24,6 +24,7 @@ import (
 	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/layout"
 	"github.com/open-rails/contentkit/media/token"
+	"github.com/open-rails/openrails"
 	"github.com/open-rails/openrails/billing"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
@@ -71,7 +72,7 @@ func TestDeletedMediaFence(t *testing.T) {
 	must(t, err)
 	must(t, b.merchant.Customers().Ensure(t.Context(), []billing.CustomerID{customer}))
 	product := b.product(t, uuid.NewString(), "Fenced edition", key.String())
-	purchase, err := b.merchant.Access().Grant(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: product.ID}})
+	purchase, err := b.merchant.Entitlements().Grant(t.Context(), []billing.CreateEntitlementGrantParams{{CustomerID: customer, ProductID: product.ID}}, openrails.WithIdempotencyKey(uuid.NewString()))
 	must(t, err)
 	if len(purchase) != 1 {
 		t.Fatalf("purchase returned %d grants", len(purchase))
@@ -145,7 +146,7 @@ func TestDeletedMediaFence(t *testing.T) {
 	}
 	purchased := func() {
 		t.Helper()
-		rights, err := b.merchant.Access().Check(t.Context(), billing.CheckEntitlementsParams{CustomerID: customer, Entitlements: []string{key.String()}})
+		rights, err := b.merchant.Entitlements().Check(t.Context(), billing.CheckEntitlementsParams{CustomerID: customer, Entitlements: []string{key.String()}})
 		must(t, err)
 		if !rights.Entitlements[key.String()] {
 			t.Fatal("deletion changed the purchase")

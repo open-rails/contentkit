@@ -281,6 +281,8 @@ github.com/open-rails/openrails v0.288.0 h1:g3ryvnS+vyGxLTmC3WcdsFqmWeRyxgAzqX74
 github.com/open-rails/openrails v0.288.0/go.mod h1:bdl6Ukq/boby6hH1TuY9c1px5mtEwm2HAkmeSeAWacM=
 github.com/open-rails/openrails v0.289.0 h1:v3mOEAa5kutnXxly+AIr+IcLKa92AQXBviURa6BWDbk=
 github.com/open-rails/openrails v0.289.0/go.mod h1:WsGWbhcbYAImMFLkFs2i9t2FLpoZSRa9w4cRidjQmzM=
+github.com/open-rails/openrails v0.292.0 h1:e9j7GfvzcV2DIrCwFcg5JlW+qQ9VzIK1g31HIrbh5G8=
+github.com/open-rails/openrails v0.292.0/go.mod h1:LA0g04gYai2Pc+wpQZ5eFpqilJ9ky1T6795fEOCYmzM=
 github.com/open-rails/user-intelligence v0.4.1-0.20261202195647-81e11f4e16c6 h1:Xr+/nIQmAHUg+oTiEEtnztPQO1bbzngoez6tgIOFKjw=
 github.com/open-rails/user-intelligence v0.4.1-0.20261202195647-81e11f4e16c6/go.mod h1:aR76TFItBz/OSPPuIrE7A+j7YHryyGPplW+yM/8CUoo=
 github.com/open-rails/user-intelligence v0.4.1-0.20261203050502-7d5d87fa1d7e h1:XWiolGv6K+9I8QfiCyiqckpWVFIcbyKlsYr1WJ95/ow=

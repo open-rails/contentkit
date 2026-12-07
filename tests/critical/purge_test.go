@@ -99,9 +99,9 @@ func TestDeletedContentPurgeOwnsMedia(t *testing.T) {
 	contentKey, err := access.VersionKey(a.cfg.Scope.AppID.String(), ref.Version)
 	must(t, err)
 	product := b.product(t, "purge-history", "Retained billing product", contentKey.String())
-	price := b.price(t, product.Key, "purchase", orcatalog.ApplyFixedPrice{UnitAmount: orcatalog.Value(int64(5_000_000))})
+	price := b.price(t, product.Key, "purchase", orcatalog.ApplyFixedPrice{UnitAmount: orcatalog.Value(orcatalog.Decimal("5"))})
 	_, credential := w.person(t, 0)
-	purchase := b.buy(t, w, credential, price.ID, 5_000_000, uuid.NewString())
+	purchase := b.buy(t, w, credential, price.ID, orcatalog.Decimal("5"), uuid.NewString())
 	// Reopen only this app's engine through a controllable real S3 wire. The
 	// storage service and bytes stay real; the outage rejects deletion and the
 	// fresh bucket health check, while catalog reads remain available.
@@ -283,7 +283,7 @@ func TestDeletedContentPurgeOwnsMedia(t *testing.T) {
 		requireError(t, err, 404, "not_found")
 		payment, err := b.merchant.Payments().Get(t.Context(), *purchase.Payment.PaymentID)
 		must(t, err)
-		if payment.Status != billing.PaymentSucceeded || payment.Amount != 5_000_000 {
+		if payment.Status != billing.PaymentSucceeded || payment.Amount != orcatalog.Decimal("5") {
 			t.Fatalf("content purge changed settled payment: %+v", payment)
 		}
 		invoice, err := b.merchant.Invoices().Get(t.Context(), purchase.ID)
