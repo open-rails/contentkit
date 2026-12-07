@@ -21,6 +21,7 @@ import (
 	"github.com/open-rails/openrails"
 	"github.com/open-rails/openrails/billing"
 	orcatalog "github.com/open-rails/openrails/catalog"
+	"github.com/open-rails/openrails/embedded"
 )
 
 // All grants go through the public OpenRails merchant client. A grant is real
@@ -45,7 +46,7 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 	billingPool, err := pgxpool.NewWithConfig(t.Context(), poolConfig)
 	must(t, err)
 	t.Cleanup(billingPool.Close)
-	b := attachBilling(t, w, a, func(d *openrails.Deps) { d.Postgres = billingPool })
+	b := attachBilling(t, w, a, func(d *embedded.Deps) { d.Postgres = billingPool })
 	startPublicationRuntime(t, a)
 	admin := a.engine.Client()
 	create := func(title string, rule access.Rule) catalog.Content {
@@ -95,17 +96,17 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 		must(t, b.merchant.Customers().Ensure(t.Context(), []billing.CustomerID{id}))
 		return a.client(credential), id
 	}
-	grant := func(t *testing.T, customer billing.CustomerID, p billing.Product, hours *int) billing.ProductAccessGrant {
-		rows, err := b.merchant.Access().Grant(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: p.ID, Hours: hours}})
+	grant := func(t *testing.T, customer billing.CustomerID, p billing.Product, hours *int) billing.EntitlementGrant {
+		rows, err := b.merchant.Entitlements().Grant(t.Context(), []billing.CreateEntitlementGrantParams{{CustomerID: customer, ProductID: p.ID, Hours: hours}}, openrails.WithIdempotencyKey(uuid.NewString()))
 		must(t, err)
 		if len(rows) != 1 {
 			t.Fatalf("grant returned %d windows", len(rows))
 		}
 		return rows[0]
 	}
-	grantsByID := func(t *testing.T, id billing.ProductAccessID) []billing.ProductAccessGrant {
-		var rows []billing.ProductAccessGrant
-		for row, err := range b.merchant.Access().ListGrants(t.Context(), billing.ProductAccessListParams{IDs: []billing.ProductAccessID{id}}) {
+	grantsByID := func(t *testing.T, id billing.EntitlementGrantID) []billing.EntitlementGrant {
+		var rows []billing.EntitlementGrant
+		for row, err := range b.merchant.Entitlements().ListGrants(t.Context(), billing.EntitlementGrantListParams{IDs: []billing.EntitlementGrantID{id}}) {
 			must(t, err)
 			rows = append(rows, row)
 		}
@@ -158,7 +159,8 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 		if first.EndsAt == nil || !future.StartsAt.Equal(*first.EndsAt) {
 			t.Fatal("public grants did not create consecutive access windows")
 		}
-		must(t, b.merchant.Access().Revoke(t.Context(), first.ID, billing.RevokeProductAccessParams{Reason: "Keep only the future window"}))
+		_, err := b.merchant.Entitlements().Revoke(t.Context(), first.ID, billing.RevokeEntitlementGrantParams{Reason: "Keep only the future window"})
+		must(t, err)
 		before := future.StartsAt.Add(-time.Microsecond)
 		b.clock.Advance(before.Sub(b.clock.Now()))
 		w.clock.set(before)
@@ -175,7 +177,8 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 				window := grant(t, id, products["version"], &hours)
 				assertVersion(t, reader, one, 0, true)
 				if mode == "revoke" {
-					must(t, b.merchant.Access().Revoke(t.Context(), window.ID, billing.RevokeProductAccessParams{Reason: "Revoke access"}))
+					_, err := b.merchant.Entitlements().Revoke(t.Context(), window.ID, billing.RevokeEntitlementGrantParams{Reason: "Revoke access"})
+					must(t, err)
 				} else {
 					b.clock.Advance(window.EndsAt.Sub(b.clock.Now()))
 					w.clock.set(*window.EndsAt)
@@ -193,9 +196,9 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 		reader, id := newReader(t)
 		window := grant(t, id, products["version"], nil)
 		p := products["version"]
-		first := b.price(t, p.Key, "purchase", orcatalog.ApplyFixedPrice{UnitAmount: orcatalog.Value(int64(10_000_000))})
-		second := b.price(t, p.Key, "purchase", orcatalog.ApplyFixedPrice{UnitAmount: orcatalog.Value(int64(20_000_000))})
-		if second.ID == first.ID || second.UnitAmount != 20_000_000 {
+		first := b.price(t, p.Key, "purchase", orcatalog.ApplyFixedPrice{UnitAmount: orcatalog.Value(orcatalog.Decimal("10"))})
+		second := b.price(t, p.Key, "purchase", orcatalog.ApplyFixedPrice{UnitAmount: orcatalog.Value(orcatalog.Decimal("20"))})
+		if second.ID == first.ID || second.UnitAmount != orcatalog.Decimal("20") {
 			t.Fatalf("new terms did not replace the price: %+v, then %+v", first, second)
 		}
 		current := b.read(t, billing.ProductListParams{IDs: []billing.ProductID{p.ID}})
@@ -293,7 +296,7 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 		sibling := w.apps[1]
 		siblingConfig, deps := sibling.cfg, sibling.deps
 		siblingConfig.Database.SkipMigrations = true
-		deps.Billing = ckbilling.Billing(b.merchant.Access())
+		deps.Billing = ckbilling.Billing(b.merchant.Entitlements())
 		siblingEngine, err := ck.New(t.Context(), siblingConfig, deps)
 		must(t, err)
 		defer func() { must(t, siblingEngine.Close(context.Background())) }()
@@ -319,7 +322,7 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 			}
 		}
 		// The purchase itself is untouched and stays in the buyer's library.
-		rights, err := b.merchant.Access().Check(t.Context(), billing.CheckEntitlementsParams{CustomerID: customer, Entitlements: []string{exact}})
+		rights, err := b.merchant.Entitlements().Check(t.Context(), billing.CheckEntitlementsParams{CustomerID: customer, Entitlements: []string{exact}})
 		must(t, err)
 		if !rights.Entitlements[exact] {
 			t.Fatal("deleting the channel revoked an exact-edition purchase")
@@ -369,7 +372,7 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 		wire.cut()
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
-		if _, err := b.merchant.Access().Check(ctx, billing.CheckEntitlementsParams{CustomerID: id, Entitlements: []string{versionKey}}); err == nil {
+		if _, err := b.merchant.Entitlements().Check(ctx, billing.CheckEntitlementsParams{CustomerID: id, Entitlements: []string{versionKey}}); err == nil {
 			t.Fatal("fault did not disconnect the real entitlement store")
 		}
 		locked, err := reader.GetContent(ctx, one.ID, ck.GetContentQuery{})

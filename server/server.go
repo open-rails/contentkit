@@ -219,7 +219,7 @@ func New(ctx context.Context, cfg Config, d Deps) (_ *Server, err error) {
 		if err != nil {
 			return nil, fmt.Errorf("server: OpenRails: %w", err)
 		}
-		engineDeps.Billing = ckopenrails.Billing(merchant.Access())
+		engineDeps.Billing = ckopenrails.Billing(merchant.Entitlements())
 	}
 	if cfg.Engine.Media != nil {
 		b := cfg.S3
