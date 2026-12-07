@@ -245,6 +245,22 @@ func (v *Viewer) CanPostToChannel(ctx context.Context, id string) (bool, error) 
 // root:content:write: they see everything inside the domain boundary.
 func (v *Viewer) Staff() bool { return v.staff }
 
+// KnownEditors returns the sorted owner entity IDs this request already knows
+// the viewer edits (without issuing any external check).
+func (v *Viewer) KnownEditors() []string {
+	out := slices.Clone(v.editorEntities)
+	for g, ok := range v.asked {
+		if ok && !slices.Contains(out, g) {
+			out = append(out, g)
+		}
+	}
+	slices.Sort(out)
+	if out == nil {
+		return []string{}
+	}
+	return out
+}
+
 // HiddenContentFilters copies the optional, public entity filters currently
 // hidden by this viewer, by content kind. Required, fixed and internal rules
 // are domain policy, never optional filters.

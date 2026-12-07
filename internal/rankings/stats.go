@@ -55,7 +55,8 @@ func (e *Engine) ReadThrough(ctx context.Context, artists []string) (map[string]
 	for _, id := range artists {
 		raw, ok, err := e.store.get(ctx, "readthrough:"+id)
 		if err != nil {
-			return nil, err
+			e.o.Logger.WarnContext(ctx, "rankings: cache unreadable; no read-through rates", "artist", id, "err", err)
+			return map[string]ReadThrough{}, nil
 		}
 		if !ok {
 			missing = append(missing, id)
@@ -98,13 +99,18 @@ func (e *Engine) ReadThrough(ctx context.Context, artists []string) (map[string]
 	if err != nil {
 		return nil, err
 	}
+	cached := true
 	for _, id := range missing {
 		r, ok := found[id]
 		if ok {
 			out[id] = r
 		}
+		if !cached {
+			continue
+		}
 		if err := e.store.set(ctx, "readthrough:"+id, encodeReadThrough(r, ok), readThroughTTL); err != nil {
-			return nil, err
+			e.o.Logger.WarnContext(ctx, "rankings: cache write failed; serving computed read-through rates", "artist", id, "err", err)
+			cached = false
 		}
 	}
 	return out, nil

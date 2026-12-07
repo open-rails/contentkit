@@ -76,12 +76,18 @@ func (s *Store) popular(ctx context.Context, opts ListOptions, scope readScope) 
 		next = nil
 		o := opts
 		o.Sort, o.Cursor, o.chunk = entities.SortCount, "", false
-		c, err := s.compile(o, nil, scope)
+		c, err := s.compile(o, nil, scope, false)
 		if err != nil {
 			return empty, err
 		}
 		var total int
-		if err := s.read(ctx, func(q Querier) error { return q.QueryRow(ctx, c.count, c.args).Scan(&total) }); err != nil {
+		if err := s.read(ctx, func(q Querier) error {
+			qCompiled, err := s.resolveCompiled(ctx, q, o, nil, scope, c)
+			if err != nil {
+				return err
+			}
+			return q.QueryRow(ctx, qCompiled.count, qCompiled.args).Scan(&total)
+		}); err != nil {
 			return empty, err
 		}
 		page.Total = &total
@@ -140,13 +146,17 @@ type entityLister struct {
 
 func (l *entityLister) query(ctx context.Context, opts ListOptions, ids []string) ([]entities.EntityCard, error) {
 	opts.Sort, opts.Page, opts.chunk = entities.SortCount, 0, true
-	c, err := l.s.compile(opts, ids, l.scope)
+	c, err := l.s.compile(opts, ids, l.scope, false)
 	if err != nil {
 		return nil, err
 	}
 	var page entities.EntityPage
 	err = l.s.read(ctx, func(q Querier) error {
-		page, err = l.s.cards(ctx, q, c)
+		qCompiled, err := l.s.resolveCompiled(ctx, q, opts, ids, l.scope, c)
+		if err != nil {
+			return err
+		}
+		page, err = l.s.cards(ctx, q, qCompiled)
 		return err
 	})
 	for _, g := range page.Entities {

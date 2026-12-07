@@ -87,17 +87,23 @@ func (s *Store) RefreshFacets(ctx context.Context, q Querier, contentIDs []strin
 	}
 	if _, err := q.Exec(ctx, `INSERT INTO `+s.t.facets+` AS f (tenant_id, content_id, version_id, kind, released, live_from, deleted, languages,
  access_level, access_tiers, access_entity_id, access_releases, restrictions, entity_ids, traits, owner_entity_id, position, published_at, attributes,
- updated_at)
+ sort_key, original_sort_key, sort_keys, updated_at)
  SELECT c.tenant_id, c.id, v.id, c.kind, r.released,
   CASE WHEN r.released THEN greatest(c.published_at, v.published_at, c.publish_at, v.publish_at) END,
   c.state = 'deleted' OR v.state = 'deleted', v.languages,
   a.level, a.tiers, a.entity_id, coalesce(a.releases, '[]'::jsonb), c.restrictions, a.entities, v.traits, c.owner_entity_id, v.position, c.published_at,
-  c.attributes || v.attributes, now()
+  c.attributes || v.attributes, coalesce(sk_def.sk, ''), lower(coalesce(v.original_title, '')), coalesce(sk_ov.overrides, '{}'::jsonb), now()
  FROM jsonb_to_recordset($3::jsonb) AS a(version_id text, level text, tiers text[], entity_id text, releases jsonb, entities text[])
  JOIN `+s.t.versions+` v ON v.tenant_id = $1 AND v.id = a.version_id
  JOIN `+s.t.items+` c ON c.tenant_id = v.tenant_id AND c.id = v.content_id
  CROSS JOIN LATERAL (SELECT c.state IN ('published', 'deleted') AND v.state IN ('published', 'deleted') AND c.published AND v.published
   AND v.released AS released) r
+ LEFT JOIN LATERAL (SELECT lower(coalesce(nullif(t.sort_key, ''), nullif(t.title, ''), '')) AS sk
+  FROM `+s.t.versionText+` t WHERE t.tenant_id = v.tenant_id AND t.version_id = v.id
+  ORDER BY array_position(v.languages, t.language), t.language LIMIT 1) sk_def ON true
+ LEFT JOIN LATERAL (SELECT jsonb_object_agg(t.language, lower(coalesce(nullif(t.sort_key, ''), nullif(t.title, ''), ''))) AS overrides
+  FROM `+s.t.versionText+` t WHERE t.tenant_id = v.tenant_id AND t.version_id = v.id
+   AND lower(coalesce(nullif(t.sort_key, ''), nullif(t.title, ''), '')) <> coalesce(sk_def.sk, '')) sk_ov ON true
  WHERE c.id = ANY($2)
  ON CONFLICT (tenant_id, version_id) DO UPDATE SET content_id = EXCLUDED.content_id, kind = EXCLUDED.kind, released = EXCLUDED.released,
   live_from = EXCLUDED.live_from,
@@ -105,6 +111,7 @@ func (s *Store) RefreshFacets(ctx context.Context, q Querier, contentIDs []strin
   access_tiers = EXCLUDED.access_tiers, access_entity_id = EXCLUDED.access_entity_id, access_releases = EXCLUDED.access_releases,
   restrictions = EXCLUDED.restrictions, entity_ids = EXCLUDED.entity_ids, traits = EXCLUDED.traits, owner_entity_id = EXCLUDED.owner_entity_id,
   position = EXCLUDED.position, published_at = EXCLUDED.published_at, attributes = EXCLUDED.attributes,
+  sort_key = EXCLUDED.sort_key, original_sort_key = EXCLUDED.original_sort_key, sort_keys = EXCLUDED.sort_keys,
   updated_at = EXCLUDED.updated_at`,
 		s.tenant, ids, string(data)); err != nil {
 		return err
