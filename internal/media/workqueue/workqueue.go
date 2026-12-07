@@ -332,7 +332,7 @@ SELECT DISTINCT ON (r.file_name) r.file_name, r.state,
     WHERE run_id = r.id AND state = 'done'), 0),
   COALESCE((SELECT max(end_ms) FROM ` + pgx.Identifier{schema, "encode_chunk"}.Sanitize() + `
     WHERE run_id = r.id), 0),
-  EXISTS (SELECT 1 FROM ` + jobs(schema) + ` j WHERE j.kind = $2 AND j.args->'ref' = r.ref AND j.state = 'running')
+  EXISTS (SELECT 1 FROM ` + jobs(schema) + ` j WHERE j.kind = $2 AND j.args @> $3 AND j.args->'ref' = $1::jsonb AND j.state = 'running')
 FROM ` + pgx.Identifier{schema, "encode_run"}.Sanitize() + ` r
 WHERE r.ref = $1 AND r.state IN ('planned', 'encoding', 'assembling')
 ORDER BY r.file_name, r.rung`}, nil
@@ -403,7 +403,7 @@ func (s *progressSource) EncodeProgress(ctx context.Context, ref contentref.Cont
 	if err != nil {
 		return st, err
 	}
-	runs, err := s.pool.Query(ctx, s.runSQL, refJSON, (DerivativeArgs{}).Kind())
+	runs, err := s.pool.Query(ctx, s.runSQL, refJSON, (DerivativeArgs{}).Kind(), match)
 	if err != nil {
 		return st, err
 	}

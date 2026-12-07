@@ -156,10 +156,20 @@ func (c *comments) create(ctx context.Context, actor access.Actor, target conten
 		}
 		if c.rt.duplicateWindow > 0 {
 			var duplicate bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+c.s.t.comments+` WHERE `+keyPred(1)+`
-				AND user_id=$5 AND reply_to_id IS NOT DISTINCT FROM $6::uuid AND language=$7 AND body=$8
-				AND deleted_at IS NULL AND created_at >= clock_timestamp() - $9::double precision * interval '1 second')`,
-				append(keyArgs(key), userID, replyTo, in.Language, clean, c.rt.duplicateWindow.Seconds())...).Scan(&duplicate); err != nil {
+			where, args, next := keyWhere(key, 1)
+			args = append(args, userID)
+			where += fmt.Sprintf(" AND user_id=$%d", next)
+			next++
+			if replyTo == nil {
+				where += " AND reply_to_id IS NULL"
+			} else {
+				args = append(args, replyTo)
+				where += fmt.Sprintf(" AND reply_to_id=$%d::uuid", next)
+				next++
+			}
+			args = append(args, in.Language, clean, c.rt.duplicateWindow.Seconds())
+			where += fmt.Sprintf(" AND language=$%d AND body=$%d AND deleted_at IS NULL AND created_at >= clock_timestamp() - $%d::double precision * interval '1 second'", next, next+1, next+2)
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+c.s.t.comments+` WHERE `+where+`)`, args...).Scan(&duplicate); err != nil {
 				return content.Comment{}, err
 			}
 			if duplicate {
@@ -250,20 +260,30 @@ func scanComment(row pgx.Row, cm *content.Comment) (replyTo, userID, anonName *s
 	return
 }
 
-// threadPred is shared by the top-level page and its authoritative count.
+// threadWhere is shared by the top-level page and its authoritative count.
 // A tombstone remains only while it still holds replies; the author's
-// unpublished rows remain in both. Args are keyArgs, viewerID and language,
-// in that order.
-func threadPred() string {
-	return keyPred(1) + " AND reply_to_id IS NULL AND (deleted_at IS NULL OR reply_count > 0) AND " + visiblePred(5) + " AND ($6 = '' OR language = $6)"
+// unpublished rows remain in both. Omitting the language predicate when
+// language is empty and using keyWhere lets content_comments_toplevel_idx do
+// index-ordered scans.
+func threadWhere(k contentref.ContentKey, viewer, language string) (string, []any, int) {
+	where, args, next := keyWhere(k, 1)
+	args = append(args, viewer)
+	where += " AND reply_to_id IS NULL AND (deleted_at IS NULL OR reply_count > 0) AND " + visiblePred(next)
+	next++
+	if language != "" {
+		args = append(args, language)
+		where += fmt.Sprintf(" AND language = $%d", next)
+		next++
+	}
+	return where, args, next
 }
 
 // threadCount reads a canonical target already admitted by the caller. It
 // must only be used when that target's comments are visible to the actor.
 func (c *comments) threadCount(ctx context.Context, actor access.Actor, ref contentref.ContentRef, language string) (int, error) {
 	var n int
-	err := c.s.pool.QueryRow(ctx, `SELECT count(*) FROM `+c.s.t.comments+` WHERE `+threadPred(),
-		append(keyArgs(ref.Key()), viewerID(actor), language)...).Scan(&n)
+	where, args, _ := threadWhere(ref.Key(), viewerID(actor), language)
+	err := c.s.pool.QueryRow(ctx, `SELECT count(*) FROM `+c.s.t.comments+` WHERE `+where, args...).Scan(&n)
 	return n, err
 }
 
@@ -277,10 +297,12 @@ func (c *comments) list(ctx context.Context, actor access.Actor, target contentr
 	if err != nil || res.Comments == content.CommentsHidden || !c.rt.shows(ref, res, kinds.ShowComments) {
 		return []content.Comment{}, err
 	}
-	rows, err := c.s.pool.Query(ctx, `SELECT `+commentCols+` FROM `+c.s.t.comments+`
-		WHERE `+threadPred()+`
-		`+orderBy(sort, "likes", "dislikes", "created_at", "id")+`
-		LIMIT $7 OFFSET $8`, append(keyArgs(ref.Key()), viewerID(actor), language, limit, offset)...)
+	where, args, next := threadWhere(ref.Key(), viewerID(actor), language)
+	args = append(args, limit, offset)
+	rows, err := c.s.pool.Query(ctx, fmt.Sprintf(`SELECT %s FROM %s
+		WHERE %s
+		%s
+		LIMIT $%d OFFSET $%d`, commentCols, c.s.t.comments, where, orderBy(sort, "likes", "dislikes", "created_at", "id"), next, next+1), args...)
 	if err != nil {
 		return nil, err
 	}

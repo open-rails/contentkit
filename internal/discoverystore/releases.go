@@ -122,8 +122,13 @@ type releasePick struct {
 // releasePicks applies feed-only publication and language constraints even to
 // privileged readers, then selects the same preferred edition as card lists.
 func (s *Service) releasePicks(ctx context.Context, q *sel, from, until, now time.Time) ([]releasePick, error) {
-	q = q.with("f.published_at >= @r_from AND f.published_at < @r_until AND f.published_at <= @r_now AND "+edition.Open("f", "@r_now::timestamptz")+" AND NOT f.deleted AND (@r_language = '' OR @r_language = ANY(f.languages))",
-		pgx.NamedArgs{"r_from": from, "r_until": until, "r_now": now, "r_language": q.reader.Language})
+	pred := "f.published_at >= @r_from AND f.published_at < @r_until AND f.published_at <= @r_now AND " + edition.Open("f", "@r_now::timestamptz") + " AND NOT f.deleted"
+	args := pgx.NamedArgs{"r_from": from, "r_until": until, "r_now": now}
+	if q.reader.Language != "" {
+		pred += " AND f.languages @> ARRAY[@r_language]::text[]"
+		args["r_language"] = q.reader.Language
+	}
+	q = q.with(pred, args)
 	rows, err := s.o.Pool.Query(ctx, fmt.Sprintf(`SELECT p.content_id, p.version_id, p.published_at FROM (
  SELECT DISTINCT ON (f.content_id) f.content_id, f.version_id, f.published_at
  FROM %s f WHERE %s ORDER BY f.content_id, %s) p
