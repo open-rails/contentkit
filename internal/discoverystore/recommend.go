@@ -172,8 +172,12 @@ func (s *Service) newest(q *sel) discovery.Backfill {
 		if err != nil {
 			return nil, err
 		}
-		picks, _, err := s.page(ctx, q.with("f.kind = @b_kind AND f.content_id <> ALL(@b_exclude::text[])",
-			pgx.NamedArgs{"b_kind": kind, "b_exclude": nonNil(exclude)}), o, "", limit, 0)
+		sub := q.with("f.kind = @b_kind", pgx.NamedArgs{"b_kind": kind})
+		if len(exclude) > 0 {
+			sub = sub.with("NOT EXISTS (SELECT 1 FROM unnest(@b_exclude::text[]) AS e(id) WHERE e.id = f.content_id)",
+				pgx.NamedArgs{"b_exclude": exclude})
+		}
+		picks, _, err := s.page(ctx, sub, o, "", limit, 0)
 		if err != nil {
 			return nil, err
 		}

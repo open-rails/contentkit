@@ -49,8 +49,12 @@ func (st *Store) Popularity(ctx context.Context, tenant string, q signal.Popular
 			keys, values = append(keys, kind+"|"+outcome), append(values, q.Quality[kind][outcome])
 		}
 	}
-	site := "tenant = ? AND domain = ? AND (? = '' OR language = ?) AND day >= toDate(?) AND day < toDate(?)"
-	siteArgs := []any{tenant, q.Domain, q.Language, q.Language, from, until}
+	site := "tenant = ? AND domain = ? AND day >= toDate(?) AND day < toDate(?)"
+	siteArgs := []any{tenant, q.Domain, from, until}
+	if q.Language != "" {
+		site = "tenant = ? AND domain = ? AND language = ? AND day >= toDate(?) AND day < toDate(?)"
+		siteArgs = []any{tenant, q.Domain, q.Language, from, until}
+	}
 	newest := func(table string) string {
 		return fmt.Sprintf("(day, generation) IN (SELECT day, max(generation) FROM %s.%s WHERE tenant = ? AND day >= toDate(?) AND day < toDate(?) GROUP BY day)", st.db, table)
 	}

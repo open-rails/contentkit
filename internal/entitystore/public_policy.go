@@ -19,6 +19,19 @@ type readScope struct {
 
 func (b readScope) bounded() bool { return len(b.domain) > 0 || !b.locations.Empty() }
 
+// boundsKind reports whether b constrains content of contentKind (or any kind
+// when contentKind is empty).
+func (b readScope) boundsKind(contentKind string) bool {
+	if !b.locations.Empty() {
+		return true
+	}
+	if contentKind == "" {
+		return len(b.domain) > 0
+	}
+	_, ok := b.domain[contentKind]
+	return ok
+}
+
 func (b readScope) sql(alias, prefix string) (string, pgx.NamedArgs) {
 	scope, args := b.domain.SQL(alias, prefix)
 	location, more := b.locations.SQL(alias, prefix+"_location")

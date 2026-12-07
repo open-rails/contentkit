@@ -78,14 +78,20 @@ func newStore(pool *pgxpool.Pool, schema, tenant string) *store {
 // keyCols is the content key of every keyed interaction table.
 const keyCols = "tenant_id, content_kind, content_id, content_version_id"
 
-// keyPred renders the key predicate with placeholders $n..$n+3 (see keyArgs);
-// no version is NULL.
-func keyPred(n int) string {
-	return "tenant_id = $" + strconv.Itoa(n) + " AND content_kind = $" + strconv.Itoa(n+1) +
-		" AND content_id = $" + strconv.Itoa(n+2) + " AND content_version_id IS NOT DISTINCT FROM $" + strconv.Itoa(n+3) + "::text"
+// keyWhere renders a sargable WHERE predicate for k starting at placeholder $n
+// and returns the predicate, its bound args, and the next placeholder index.
+// Branching on empty version avoids IS NOT DISTINCT FROM so B-tree indexes
+// keep matching content_version_id and trailing columns.
+func keyWhere(k contentref.ContentKey, n int) (string, []any, int) {
+	base := "tenant_id = $" + strconv.Itoa(n) + " AND content_kind = $" + strconv.Itoa(n+1) +
+		" AND content_id = $" + strconv.Itoa(n+2)
+	if k.ContentVersionID == "" {
+		return base + " AND content_version_id IS NULL", []any{k.TenantID, k.ContentKind, k.ContentID}, n + 3
+	}
+	return base + " AND content_version_id = $" + strconv.Itoa(n+3), []any{k.TenantID, k.ContentKind, k.ContentID, k.ContentVersionID}, n + 4
 }
 
-// keyArgs are the bound values of keyPred and keyCols, in order.
+// keyArgs are the bound values of keyCols, in order.
 func keyArgs(k contentref.ContentKey) []any {
 	return []any{k.TenantID, k.ContentKind, k.ContentID, versionid.Arg(k.ContentVersionID)}
 }

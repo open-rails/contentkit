@@ -79,12 +79,13 @@ func (f Filter) selective() bool {
 // sel is one compiled request: the reader's predicate over content_facets
 // row f, with its args.
 type sel struct {
-	where   []string
-	args    pgx.NamedArgs
-	reader  discovery.Reader
-	viewer  *catalogstore.Viewer
-	display string // the language of cards' text and paths
-	loc     *time.Location
+	where     []string
+	args      pgx.NamedArgs
+	reader    discovery.Reader
+	viewer    *catalogstore.Viewer
+	display   string // the language of cards' text and paths
+	loc       *time.Location
+	selective bool // entities, channel, creators, ids or keyword match
 }
 
 func (q *sel) and(pred string, args pgx.NamedArgs) {
@@ -136,7 +137,7 @@ func (s *Service) compileWithViewer(ctx context.Context, r discovery.Reader, f F
 			return nil, err
 		}
 	}
-	q := &sel{args: pgx.NamedArgs{"d_tenant": s.o.Tenant}, reader: r, loc: time.UTC}
+	q := &sel{args: pgx.NamedArgs{"d_tenant": s.o.Tenant}, reader: r, loc: time.UTC, selective: f.selective()}
 	var err error
 	if q.display, err = s.displayLanguage(cmpOr(r.DisplayLanguage, r.Language)); err != nil {
 		return nil, err
@@ -404,14 +405,13 @@ type order struct {
 	// edition keys can differ between a content's versions (version
 	// memberships): a content sorts by its shown edition's.
 	edition bool
+	// title sorts via content_facets.(sort_key, original_sort_key, sort_keys)
+	// indexes with a preferred-edition guard instead of a full-catalog lateral.
+	title      bool
+	titleKind  string
+	origKinds  []string
+	localKinds []string
 }
-
-// titleKey belongs to the edition selected by this query's language, access
-// and entity filters. A sibling's title must not sort or paginate its card.
-const titleKey = `coalesce((SELECT lower(coalesce(nullif(x.sort_key,''),nullif(x.title,''),CASE WHEN v.kind=ANY(@d_sort_title_kinds::text[]) THEN nullif(v.original_title,'') END,''))
- FROM (SELECT cv.*,f.kind FROM %[2]s cv WHERE cv.tenant_id=f.tenant_id AND cv.id=f.version_id) v
- LEFT JOIN LATERAL (SELECT t.title,t.sort_key FROM %[1]s t WHERE t.tenant_id=v.tenant_id AND t.version_id=v.id
- ORDER BY t.language=@d_display DESC,array_position(v.languages,t.language),t.language LIMIT 1) x ON true),'')`
 
 func (s *Service) parseSort(ctx context.Context, raw string, f Filter) (order, error) {
 	raw = s.sortName(raw, f.Kind)
@@ -427,14 +427,20 @@ func (s *Service) parseSort(ctx context.Context, raw string, f Filter) (order, e
 		// An unknown publication time lists last either way.
 		o.expr, o.cast, o.desc = "coalesce(f.published_at, '9999-12-31 23:59:59.999999+00'::timestamptz)", "timestamptz", false
 	case discovery.SortTitle:
-		o.expr, o.cast, o.desc, o.edition = fmt.Sprintf(titleKey, s.t.versionText, s.t.versions), "text", false, true
-		titleKinds := []string{}
+		o.cast, o.desc, o.title, o.titleKind = "text", false, true, f.Kind
+		origKinds, localKinds := []string{}, []string{}
 		for kind, model := range s.o.Kinds.Kinds {
 			if model.TitlePolicy == kinds.TitleOriginalAndVersion {
-				titleKinds = append(titleKinds, kind)
+				origKinds = append(origKinds, kind)
+			} else {
+				localKinds = append(localKinds, kind)
 			}
 		}
-		o.args["d_sort_title_kinds"] = titleKinds
+		slices.Sort(origKinds)
+		slices.Sort(localKinds)
+		o.origKinds, o.localKinds = origKinds, localKinds
+		o.args["d_sort_title_kinds"] = origKinds
+		o.expr = titleDenormExpr(f.Kind, origKinds, localKinds)
 	case discovery.SortPopular:
 		return o, fmt.Errorf("%w: popular pages its ranking, not an order", ErrInvalid)
 	case discovery.SortTopRated:
@@ -619,7 +625,10 @@ func (s *Service) page(ctx context.Context, q *sel, o order, after string, limit
 		}
 		sql = fmt.Sprintf(`SELECT f.content_id, %[7]s FROM (SELECT DISTINCT f.tenant_id, f.kind, f.content_id FROM %[2]s f WHERE %[3]s) f %[4]s
  WHERE %[5]s ORDER BY (%[1]s) %[6]s, f.content_id %[6]s LIMIT @d_limit OFFSET @d_offset`, o.expr, s.t.facets, q.predicate(), o.join, where, dir, o.keyText(o.expr))
-	case o.edition:
+	case o.title && !q.selective:
+		args["d_scan_limit"] = limit + 1 + offset
+		sql = s.titlePageSQL(q, o, cur)
+	case o.edition || o.title:
 		after := "true"
 		if cur.ID != "" {
 			after = fmt.Sprintf("(c.sk, c.content_id) %s (@d_cv::%s, @d_cid::text)", cmp, o.cast)
@@ -702,6 +711,91 @@ func (s *Service) pickAmong(ctx context.Context, q *sel, ids []string) ([]pick, 
 		}
 	}
 	return out, nil
+}
+
+// titleDenormExpr resolves a content_facets row's title sort key from its
+// denormalized sort_key, original_sort_key and sort_keys columns without
+// joining content_versions or content_version_text. Used for selective and
+// keyword-filtered queries so q.predicate() (including PGroonga matches) is
+// evaluated once.
+func titleDenormExpr(kind string, origKinds, localKinds []string) string {
+	const (
+		localExpr = `COALESCE(f.sort_keys ->> @d_display::text, f.sort_key)`
+		origExpr  = `COALESCE(NULLIF(COALESCE(f.sort_keys ->> @d_display::text, f.sort_key), ''::text), f.original_sort_key)`
+	)
+	switch {
+	case kind != "":
+		if slices.Contains(origKinds, kind) {
+			return origExpr
+		}
+		return localExpr
+	case len(origKinds) == 0:
+		return localExpr
+	case len(localKinds) == 0:
+		return origExpr
+	default:
+		return `CASE WHEN f.kind = ANY(@d_sort_title_kinds::text[]) THEN ` + origExpr + ` ELSE ` + localExpr + ` END`
+	}
+}
+
+// titlePageSQL orders contents by their shown edition's denormalized sort key
+// using content_facets B-tree sort-key indexes for the default key and a tiny
+// partial-index branch for versions with multi-language text overrides.
+func (s *Service) titlePageSQL(q *sel, o order, cur cursor) string {
+	const (
+		localKey = `f.sort_key`
+		origKey  = `COALESCE(NULLIF(f.sort_key, ''::text), f.original_sort_key)`
+	)
+	pred := q.predicate()
+	preferred := fmt.Sprintf(`_cur._vid = (SELECT f.version_id FROM %s f WHERE f.tenant_id = _cur._tid AND f.content_id = _cur._cid AND %s ORDER BY %s LIMIT 1)`,
+		s.t.facets, pred, preference)
+	branch := func(keyExpr, extraWhere string) string {
+		where := pred + " AND " + extraWhere
+		if cur.ID != "" {
+			where += fmt.Sprintf(" AND ((%s), f.content_id) > (@d_cv::text, @d_cid::text)", keyExpr)
+		}
+		return fmt.Sprintf(`(SELECT f.content_id, (%[1]s) AS sk FROM %[2]s f
+ CROSS JOIN LATERAL (SELECT f.tenant_id AS _tid, f.content_id AS _cid, f.version_id AS _vid) _cur
+ WHERE %[3]s AND %[4]s ORDER BY (%[1]s) ASC, f.content_id ASC LIMIT @d_scan_limit)`,
+			keyExpr, s.t.facets, where, preferred)
+	}
+	const (
+		noOverride  = `(f.sort_keys = '{}'::jsonb OR NOT (f.sort_keys ? @d_display::text))`
+		hasOverride = `f.sort_keys <> '{}'::jsonb AND f.sort_keys ? @d_display::text`
+	)
+	var branches []string
+	switch {
+	case o.titleKind != "":
+		if slices.Contains(o.origKinds, o.titleKind) {
+			branches = []string{
+				branch(origKey, noOverride),
+				branch(`COALESCE(NULLIF(f.sort_keys ->> @d_display::text, ''::text), f.original_sort_key)`, hasOverride),
+			}
+		} else {
+			branches = []string{
+				branch(localKey, noOverride),
+				branch(`(f.sort_keys ->> @d_display::text)`, hasOverride),
+			}
+		}
+	case len(o.origKinds) == 0:
+		branches = []string{
+			branch(localKey, noOverride),
+			branch(`(f.sort_keys ->> @d_display::text)`, hasOverride),
+		}
+	case len(o.localKinds) == 0:
+		branches = []string{
+			branch(origKey, noOverride),
+			branch(`COALESCE(NULLIF(f.sort_keys ->> @d_display::text, ''::text), f.original_sort_key)`, hasOverride),
+		}
+	default:
+		branches = []string{
+			branch(localKey, `NOT (f.kind = ANY(@d_sort_title_kinds::text[])) AND `+noOverride),
+			branch(origKey, `f.kind = ANY(@d_sort_title_kinds::text[]) AND `+noOverride),
+			branch(`CASE WHEN f.kind = ANY(@d_sort_title_kinds::text[]) THEN COALESCE(NULLIF(f.sort_keys ->> @d_display::text, ''::text), f.original_sort_key) ELSE (f.sort_keys ->> @d_display::text) END`, hasOverride),
+		}
+	}
+	return fmt.Sprintf(`SELECT c.content_id, (c.sk)::text FROM (%s) c ORDER BY c.sk ASC, c.content_id ASC LIMIT @d_limit OFFSET @d_offset`,
+		strings.Join(branches, " UNION ALL "))
 }
 
 func cmpOr(a, b string) string {

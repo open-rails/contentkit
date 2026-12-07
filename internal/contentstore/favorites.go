@@ -84,17 +84,18 @@ func (f *favorites) set(ctx context.Context, actor access.Actor, ref contentref.
 // setTx moves the caller's row to value under its row lock; a lost insert
 // race re-locks the winner's row once.
 func (f *favorites) setTx(ctx context.Context, tx pgx.Tx, userID string, key contentref.ContentKey, value int16, retry bool) (bool, error) {
-	args, _ := favoriteArgs(key, userID)
+	where, fargs, next, _ := favoriteWhere(key, userID, 1)
 	var prev int16
-	err := tx.QueryRow(ctx, `SELECT value FROM `+f.s.t.favorites+` WHERE `+favoritePred(1)+` AND user_id = $5 FOR UPDATE`, args...).Scan(&prev)
+	err := tx.QueryRow(ctx, `SELECT value FROM `+f.s.t.favorites+` WHERE `+where+` FOR UPDATE`, fargs...).Scan(&prev)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		if value == 0 {
 			return false, nil
 		}
+		insertArgs, _ := favoriteArgs(key, userID)
 		tag, err := tx.Exec(ctx, `INSERT INTO `+f.s.t.favorites+` (app_id, content_kind, content_id, content_version_id, user_id, value, import_source)
 			VALUES ($1, $2, $3, $4, $5, 1, '')
-			ON CONFLICT (app_id, user_id, content_kind, content_id, content_version_id) WHERE user_id IS NOT NULL DO NOTHING`, args...)
+			ON CONFLICT (app_id, user_id, content_kind, content_id, content_version_id) WHERE user_id IS NOT NULL DO NOTHING`, insertArgs...)
 		if err != nil || tag.RowsAffected() == 1 || !retry {
 			return err == nil && tag.RowsAffected() == 1, err
 		}
@@ -102,23 +103,34 @@ func (f *favorites) setTx(ctx context.Context, tx pgx.Tx, userID string, key con
 	case err != nil:
 		return false, err
 	case prev == value:
-		_, err = tx.Exec(ctx, `UPDATE `+f.s.t.favorites+` SET import_source = '' WHERE `+favoritePred(1)+` AND user_id = $5 AND import_source IS DISTINCT FROM ''`, args...)
+		_, err = tx.Exec(ctx, `UPDATE `+f.s.t.favorites+` SET import_source = '' WHERE `+where+` AND import_source IS DISTINCT FROM ''`, fargs...)
 		return false, err
 	}
 	// Re-favoriting restarts the bookmark's age, which orders the wishlist.
-	_, err = tx.Exec(ctx, `UPDATE `+f.s.t.favorites+` SET import_source = '', value = $6::smallint, updated_at = now(),
-		created_at = CASE WHEN $6::smallint = 1 THEN now() ELSE created_at END WHERE `+favoritePred(1)+` AND user_id = $5`, append(args, value)...)
+	valPh := "$" + strconv.Itoa(next) + "::smallint"
+	_, err = tx.Exec(ctx, `UPDATE `+f.s.t.favorites+` SET import_source = '', value = `+valPh+`, updated_at = now(),
+		created_at = CASE WHEN `+valPh+` = 1 THEN now() ELSE created_at END WHERE `+where, append(fargs[:len(fargs):len(fargs)], value)...)
 	return err == nil, err
 }
 
-// favoritePred is keyPred for favorites: $n..$n+3 bind keyArgs.
-func favoritePred(n int) string {
-	return "app_id = $" + strconv.Itoa(n) + "::uuid AND content_kind = $" + strconv.Itoa(n+1) +
-		" AND content_id = $" + strconv.Itoa(n+2) + "::uuid AND content_version_id IS NOT DISTINCT FROM $" + strconv.Itoa(n+3) + "::uuid"
+// favoriteWhere renders a sargable WHERE predicate for a user's favorite row
+// starting at placeholder $n, avoiding IS NOT DISTINCT FROM on content_version_id.
+func favoriteWhere(key contentref.ContentKey, userID string, n int) (string, []any, int, bool) {
+	if !isUUID(key.ContentID) || key.ContentVersionID != "" && !isUUID(key.ContentVersionID) || !isUUID(userID) {
+		return "", nil, 0, false
+	}
+	base := "app_id = $" + strconv.Itoa(n) + "::uuid AND content_kind = $" + strconv.Itoa(n+1) +
+		" AND content_id = $" + strconv.Itoa(n+2) + "::uuid"
+	if key.ContentVersionID == "" {
+		return base + " AND content_version_id IS NULL AND user_id = $" + strconv.Itoa(n+3),
+			[]any{key.TenantID, key.ContentKind, key.ContentID, userID}, n + 4, true
+	}
+	return base + " AND content_version_id = $" + strconv.Itoa(n+3) + "::uuid AND user_id = $" + strconv.Itoa(n+4),
+		[]any{key.TenantID, key.ContentKind, key.ContentID, key.ContentVersionID, userID}, n + 5, true
 }
 
-// favoriteArgs binds favoritePred and then userID, or reports that the key or
-// the account cannot hold a favorite: an id that is not a UUID.
+// favoriteArgs binds keyCols and then userID for INSERT, or reports that the
+// key or the account cannot hold a favorite: an id that is not a UUID.
 func favoriteArgs(key contentref.ContentKey, userID string) ([]any, bool) {
 	if !isUUID(key.ContentID) || key.ContentVersionID != "" && !isUUID(key.ContentVersionID) || !isUUID(userID) {
 		return nil, false
@@ -159,9 +171,10 @@ func favoriteRoutes() []httpapi.Route[*favorites] {
 func (f *favorites) state(ctx context.Context, userID string, ref contentref.ContentRef, count bool) (content.FavoriteState, error) {
 	var out content.FavoriteState
 	var n int
-	err := f.s.pool.QueryRow(ctx, `SELECT coalesce((SELECT favorites FROM `+f.s.t.counts+` WHERE `+keyPred(1)+`), 0)`, keyArgs(ref.Key())...).Scan(&n)
-	if args, ok := favoriteArgs(ref.Key(), userID); ok && err == nil {
-		err = f.s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+f.s.t.favorites+` WHERE `+favoritePred(1)+` AND user_id = $5 AND value = 1)`, args...).Scan(&out.Favorited)
+	where, kargs, _ := keyWhere(ref.Key(), 1)
+	err := f.s.pool.QueryRow(ctx, `SELECT coalesce((SELECT favorites FROM `+f.s.t.counts+` WHERE `+where+`), 0)`, kargs...).Scan(&n)
+	if fwhere, fargs, _, ok := favoriteWhere(ref.Key(), userID, 1); ok && err == nil {
+		err = f.s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+f.s.t.favorites+` WHERE `+fwhere+` AND value = 1)`, fargs...).Scan(&out.Favorited)
 	}
 	if count {
 		out.Count = &n
