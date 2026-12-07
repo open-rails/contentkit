@@ -15,13 +15,13 @@ import (
 )
 
 // Access is the OpenRails capability ContentKit needs: a merchant's
-// entitlement check, Client.Access(). Products, prices and purchases are
+// entitlement check, Client.Entitlements(). Products, prices and purchases are
 // managed directly through OpenRails.
 type Access interface {
 	Check(context.Context, billing.CheckEntitlementsParams) (*billing.EntitlementCheck, error)
 }
 
-var _ Access = openrails.Access{}
+var _ Access = openrails.Entitlements{}
 
 // Billing is access.Billing over a. Held is one Check: exact keys are chunked
 // by billing.MaxEntitlementChecks (each further chunk is one more call) and

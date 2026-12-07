@@ -214,8 +214,8 @@ github.com/open-rails/helpers v1.28.0 h1:wzwSQU6veopxgXP/j6xxBk61tazdoX96L2BHLU9
 github.com/open-rails/helpers v1.28.0/go.mod h1:G61bW1m3jkFdkMFkZJHI5lJtq+35w17J7/6Y+JENylQ=
 github.com/open-rails/migratekit v1.13.0 h1:9IYOZpvbszlWewiXTdD4MjuJ5beDwjdecw72xomUUog=
 github.com/open-rails/migratekit v1.13.0/go.mod h1:ONDMUycRcwAB+eKlPvho6mnNAZf9gf9+yqwCKDRuO9g=
-github.com/open-rails/openrails v0.289.0 h1:v3mOEAa5kutnXxly+AIr+IcLKa92AQXBviURa6BWDbk=
-github.com/open-rails/openrails v0.289.0/go.mod h1:WsGWbhcbYAImMFLkFs2i9t2FLpoZSRa9w4cRidjQmzM=
+github.com/open-rails/openrails v0.292.0 h1:e9j7GfvzcV2DIrCwFcg5JlW+qQ9VzIK1g31HIrbh5G8=
+github.com/open-rails/openrails v0.292.0/go.mod h1:LA0g04gYai2Pc+wpQZ5eFpqilJ9ky1T6795fEOCYmzM=
 github.com/open-rails/user-intelligence v0.5.0 h1:MIscB5t/aO7RWQgP+258IAGaGdhhbkzhLVDvO+OZwVU=
 github.com/open-rails/user-intelligence v0.5.0/go.mod h1:aMtqkysfetsjwBzFkbNbvBzpHxzkoamjNf1OS5QQCrM=
 github.com/oschwald/geoip2-golang v1.13.0 h1:Q44/Ldc703pasJeP5V9+aFSZFmBN7DKHbNsSFzQATJI=

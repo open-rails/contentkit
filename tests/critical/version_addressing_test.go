@@ -20,6 +20,7 @@ import (
 	"github.com/open-rails/contentkit/importer"
 	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/versions"
+	"github.com/open-rails/openrails"
 	"github.com/open-rails/openrails/billing"
 )
 
@@ -60,7 +61,7 @@ func TestVersionAddressedByItsOwnID(t *testing.T) {
 		must(t, err)
 		must(t, b.merchant.Customers().Ensure(t.Context(), []billing.CustomerID{customer}))
 		product := b.product(t, "edition-"+uuid.NewString(), "Edition", entitlement)
-		_, err = b.merchant.Access().Grant(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: product.ID}})
+		_, err = b.merchant.Entitlements().Grant(t.Context(), []billing.CreateEntitlementGrantParams{{CustomerID: customer, ProductID: product.ID}}, openrails.WithIdempotencyKey(uuid.NewString()))
 		must(t, err)
 		return a.client(credential)
 	}

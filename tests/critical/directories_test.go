@@ -22,6 +22,7 @@ import (
 	mediastore "github.com/open-rails/contentkit/internal/mediastore"
 	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/versions"
+	"github.com/open-rails/openrails"
 	"github.com/open-rails/openrails/billing"
 )
 
@@ -381,7 +382,7 @@ func TestVersionDirectories(t *testing.T) {
 		customer, err := billing.ParseCustomerID(user.ID)
 		must(t, err)
 		must(t, b.merchant.Customers().Ensure(t.Context(), []billing.CustomerID{customer}))
-		_, err = b.merchant.Access().Grant(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: product.ID}})
+		_, err = b.merchant.Entitlements().Grant(t.Context(), []billing.CreateEntitlementGrantParams{{CustomerID: customer, ProductID: product.ID}}, openrails.WithIdempotencyKey(uuid.NewString()))
 		must(t, err)
 		buyer := a.client(credential)
 		opened := plan(t, buyer, ref)
