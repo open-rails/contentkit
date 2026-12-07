@@ -96,9 +96,11 @@ type Engine struct {
 	reports chan struct{}
 }
 
-// reportSlots bounds concurrent uncached ranges per process: each is a
-// ClickHouse aggregation.
+// reportSlots bounds concurrent uncached ranges, open and closed, per process.
 const reportSlots = 2
+
+// rangeTTL expires day ranges anyone can request. Months and years are kept.
+const rangeTTL = 24 * time.Hour
 
 // New validates o.
 func New(o Options) (*Engine, error) {
@@ -184,7 +186,7 @@ func (e *Engine) checkList(l List) error {
 }
 
 // Keys: a featured list's pointer names its current version; a version's
-// data is immutable; a closed range's data has no expiry.
+// data is immutable; a closed calendar month or year has no expiry.
 func featuredKey(site Site, window string, l List) string {
 	return "rank:" + site.Domain + ":" + site.Language + ":" + window + ":" + l.key()
 }
@@ -310,12 +312,23 @@ func (e *Engine) fillClosed(ctx context.Context, site Site, w Window, values out
 	} else {
 		defer e.store.unlock(context.WithoutCancel(ctx), lock)
 	}
+	select {
+	case e.reports <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-e.reports }()
 	lists, err := e.compute(ctx, site, []Window{w}, values, e.now())
 	if err != nil {
 		return err
 	}
+	// By dates, as the key is: "month:2026-11" and its day range share it.
+	ttl := rangeTTL
+	if w.From.Day() == 1 && (w.Until.Equal(w.From.AddDate(0, 1, 0)) || w.From.Month() == time.January && w.Until.Equal(w.From.AddDate(1, 0, 0))) {
+		ttl = 0
+	}
 	for l, r := range lists[0] {
-		if err := e.store.set(ctx, closedKey(site, w, l, values.version), encodeRanking(r), 0); err != nil {
+		if err := e.store.set(ctx, closedKey(site, w, l, values.version), encodeRanking(r), ttl); err != nil {
 			return err
 		}
 	}
