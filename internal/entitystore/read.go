@@ -89,17 +89,19 @@ var letterRE = regexp.MustCompile(`^([a-z]|#)$`)
 
 // cardQuery is a compiled listing.
 type cardQuery struct {
-	sql      string
-	count    string
-	args     pgx.NamedArgs
-	sort     entities.Sort
-	limit    int
-	pathLang string
+	sql        string
+	count      string
+	args       pgx.NamedArgs
+	sort       entities.Sort
+	limit      int
+	pathLang   string
+	usesRollup bool
+	withTotal  bool
 }
 
 const sortName = `coalesce(nullif(lower(t.sort_key), ''), nm.normalized, '')`
 
-func (s *Store) compile(opts ListOptions, ids []string, bound readScope) (cardQuery, error) {
+func (s *Store) compile(opts ListOptions, ids []string, bound readScope, futureLive bool) (cardQuery, error) {
 	c := cardQuery{args: pgx.NamedArgs{"tenant": s.tenant, "fallback": s.cfg.Languages}, sort: opts.Sort, limit: opts.Limit}
 	for _, value := range []string{opts.Kind, opts.Query, opts.Slug, opts.Letter, opts.Language, opts.ContentKind, string(opts.Sort), opts.Window, opts.SiteLanguage, opts.Cursor} {
 		if !textValue(value) {
@@ -109,7 +111,21 @@ func (s *Store) compile(opts ListOptions, ids []string, bound readScope) (cardQu
 	if c.sort == "" {
 		c.sort = entities.SortName
 	}
-	order := map[entities.Sort]string{entities.SortName: sortName + ", g.id", entities.SortCount: "coalesce(cc.n, 0) DESC, g.id", entities.SortNewest: "g.created_at DESC NULLS LAST, g.id DESC"}[c.sort]
+	ck := strings.TrimSpace(opts.ContentKind)
+	effectiveBound := bound
+	if opts.IncludeInternal {
+		effectiveBound = readScope{}
+	}
+	useCountRollup := !opts.namesOnly && !futureLive && !effectiveBound.boundsKind(ck)
+	useCoverRollup := !opts.namesOnly && !futureLive && !effectiveBound.bounded()
+	c.usesRollup = useCountRollup || useCoverRollup
+	innerRollupCount := useCountRollup && ck != "" && !opts.IncludeInternal
+
+	sortCountOrder := "coalesce(cc.content_count, 0) DESC, g.id"
+	if innerRollupCount {
+		sortCountOrder = "cc.content_count DESC, cc.entity_id"
+	}
+	order := map[entities.Sort]string{entities.SortName: sortName + ", g.id", entities.SortCount: sortCountOrder, entities.SortNewest: "g.created_at DESC NULLS LAST, g.id DESC"}[c.sort]
 	if order == "" {
 		return c, fmt.Errorf("%w: sort %q", entities.ErrInvalid, opts.Sort)
 	}
@@ -214,7 +230,7 @@ func (s *Store) compile(opts ListOptions, ids []string, bound readScope) (cardQu
 		where, c.args["letter"] = append(where, "left("+sortName+", 1) = @letter"), l
 	}
 	countKind := ""
-	if ck := strings.TrimSpace(opts.ContentKind); ck != "" {
+	if ck != "" {
 		countKind, c.args["content_kind"] = " AND f.kind = @content_kind", ck
 	}
 	if opts.Cursor != "" {
@@ -231,71 +247,100 @@ func (s *Store) compile(opts ListOptions, ids []string, bound readScope) (cardQu
 		case entities.SortName:
 			where, c.args["cs"] = append(where, "("+key+", g.id) > (@cs, @cid)"), cur.Name
 		case entities.SortCount:
-			where, c.args["cn"] = append(where, "(coalesce(cc.n, 0) < @cn OR (coalesce(cc.n, 0) = @cn AND g.id > @cid))"), cur.Count
+			if innerRollupCount {
+				where, c.args["cn"] = append(where, "(cc.content_count < @cn OR (cc.content_count = @cn AND cc.entity_id > @cid))"), cur.Count
+			} else {
+				where, c.args["cn"] = append(where, "(coalesce(cc.content_count, 0) < @cn OR (coalesce(cc.content_count, 0) = @cn AND g.id > @cid))"), cur.Count
+			}
 		case entities.SortNewest:
 			// Unknown creation times follow every known one.
 			where, c.args["ct"] = append(where, "CASE WHEN @ct::timestamptz IS NULL THEN g.created_at IS NULL AND g.id < @cid ELSE g.created_at IS NULL OR (g.created_at, g.id) < (@ct, @cid) END"), cur.Time
 		}
 	}
 	c.args["limit"] = c.limit + 1
-	scope, parent := "g.scope_id", "coalesce(g.parent_id, '')"
+	scope, parent := "coalesce(g.scope_id, '')", "coalesce(g.parent_id, '')"
 	if !opts.IncludeInternal {
 		visibleLink := func(column string) string {
-			return fmt.Sprintf("CASE WHEN EXISTS (SELECT 1 FROM %s link WHERE link.tenant_id=g.tenant_id AND link.id=g.%s AND NOT link.internal) THEN g.%s ELSE '' END", s.table("content_entities"), column, column)
+			return fmt.Sprintf("CASE WHEN EXISTS (SELECT 1 FROM %s link WHERE link.tenant_id=g.tenant_id AND link.id=g.%s AND NOT link.internal) THEN coalesce(g.%s, '') ELSE '' END", s.table("content_entities"), column, column)
 		}
 		scope, parent = visibleLink("scope_id"), visibleLink("parent_id")
 	}
-	if opts.IncludeInternal {
-		bound = readScope{}
-	}
+	bound = effectiveBound
 	listed := LiveListed
 	if bound.bounded() {
 		boundary, args := bound.sql("f", "entity_domain")
 		listed += " AND " + boundary
 		maps.Copy(c.args, args)
 	}
-	count := "coalesce(cc.n, 0)"
-	counts := fmt.Sprintf(`LEFT JOIN LATERAL (SELECT count(DISTINCT f.content_id)::int AS n FROM %s f
+	count := "coalesce(cc.content_count, 0)"
+	counts := ""
+	eligible, eligibilityJoin := "", ""
+	if useCountRollup {
+		c.args["rollup_kind"] = ck
+		if innerRollupCount {
+			eligibilityJoin = fmt.Sprintf(` JOIN %s cc ON cc.tenant_id = g.tenant_id AND cc.entity_id = g.id AND cc.content_kind = @rollup_kind AND cc.language = @count_language AND cc.content_count > 0`, s.table("content_entity_counts"))
+			count = "cc.content_count"
+		} else {
+			counts = fmt.Sprintf(`LEFT JOIN %s cc ON cc.tenant_id = g.tenant_id AND cc.entity_id = g.id AND cc.content_kind = @rollup_kind AND cc.language = @count_language AND g.state = 'active'`, s.table("content_entity_counts"))
+		}
+	} else if !opts.namesOnly {
+		counts = fmt.Sprintf(`LEFT JOIN LATERAL (SELECT count(DISTINCT f.content_id)::int AS content_count FROM %s f
  WHERE f.tenant_id=g.tenant_id AND (f.entity_ids @> ARRAY[g.id] OR f.owner_entity_id=g.id)
  AND g.state='active' AND %s AND (@count_language='' OR @count_language::text=ANY(f.languages))%s) cc ON true`,
-		s.table("content_facets"), listed, countKind)
-	eligible, eligibilityJoin := "", ""
-	if (countKind != "" || opts.visible && bound.bounded()) && !opts.IncludeInternal && !opts.namesOnly {
-		// Eligibility and counts share one facet scan, including owner-only links.
-		// Direct lookups keep the scan within the requested entities' facets.
-		members := ""
-		if ids != nil {
-			members = " AND (f.entity_ids && @ids::text[] OR f.owner_entity_id = ANY(@ids::text[]))"
-		}
-		eligible = fmt.Sprintf(`WITH eligible AS MATERIALIZED (
- SELECT membership.entity_id, count(DISTINCT f.content_id)::int AS n
+			s.table("content_facets"), listed, countKind)
+		if (countKind != "" || opts.visible && bound.bounded()) && !opts.IncludeInternal {
+			// Eligibility and counts share one facet scan, including owner-only links.
+			// Direct lookups keep the scan within the requested entities' facets.
+			members := ""
+			if ids != nil {
+				members = " AND (f.entity_ids && @ids::text[] OR f.owner_entity_id = ANY(@ids::text[]))"
+			}
+			eligible = fmt.Sprintf(`WITH eligible AS MATERIALIZED (
+ SELECT membership.entity_id, count(DISTINCT f.content_id)::int AS content_count
  FROM %s f CROSS JOIN LATERAL unnest(array_append(f.entity_ids,f.owner_entity_id)) membership(entity_id)
  WHERE f.tenant_id=@tenant AND membership.entity_id IS NOT NULL AND %s
  AND (@count_language='' OR @count_language::text=ANY(f.languages))%s%s
  GROUP BY membership.entity_id)
 `, s.table("content_facets"), listed, countKind, members)
-		eligibilityJoin = " JOIN eligible cc ON cc.entity_id=g.id"
-		counts = ""
-	} else if c.sort == entities.SortCount && ids == nil {
-		// Ranking needs counts for every candidate entity. Aggregate the eligible
-		// facets once instead of repeating an indexed lookup per entity.
-		counts = fmt.Sprintf(`LEFT JOIN (SELECT members.entity_id, count(*)::int AS n FROM (
+			eligibilityJoin = " JOIN eligible cc ON cc.entity_id=g.id"
+			counts = ""
+		} else if c.sort == entities.SortCount && ids == nil {
+			// Ranking needs counts for every candidate entity. Aggregate the eligible
+			// facets once instead of repeating an indexed lookup per entity.
+			counts = fmt.Sprintf(`LEFT JOIN (SELECT members.entity_id, count(*)::int AS content_count FROM (
  SELECT membership.entity_id,f.content_id
  FROM %s f CROSS JOIN LATERAL unnest(array_append(f.entity_ids,f.owner_entity_id)) membership(entity_id)
  WHERE f.tenant_id=@tenant AND membership.entity_id IS NOT NULL AND %s
  AND (@count_language='' OR @count_language::text=ANY(f.languages))%s
  GROUP BY membership.entity_id,f.content_id) members
  GROUP BY members.entity_id) cc ON cc.entity_id=g.id AND g.state='active'`, s.table("content_facets"), listed, countKind)
+		}
 	}
-	c.args["covered_kinds"] = s.coveredKinds()
-	covers := fmt.Sprintf(`LEFT JOIN LATERAL (SELECT jsonb_build_object('content_id',f.content_id,'auto',true) AS cover
+	coveredKinds := s.coveredKinds()
+	c.args["covered_kinds"] = coveredKinds
+	var covers string
+	if useCoverRollup {
+		coverPred := "(cec.public_cover OR (cec.public_cover_at IS NOT NULL AND cec.public_cover_at <= now()))"
+		if len(coveredKinds) > 0 {
+			coverPred = "(cec.public_cover OR (cec.public_cover_at IS NOT NULL AND cec.public_cover_at <= now()) OR cec.kind = ANY(@covered_kinds::text[]))"
+		}
+		covers = fmt.Sprintf(`LEFT JOIN LATERAL (SELECT jsonb_build_object('content_id', cec.content_id, 'auto', true) AS cover
+ FROM %s cec
+ WHERE cec.tenant_id = g.tenant_id AND cec.entity_id = g.id
+ AND g.state = 'active' AND (g.cover IS NULL OR g.cover ? 'auto')
+ AND %s
+ ORDER BY cec.favorites DESC, cec.published_at DESC NULLS LAST, cec.content_id ASC LIMIT 1) ac ON true`,
+			s.table("content_entity_contents"), coverPred)
+	} else {
+		covers = fmt.Sprintf(`LEFT JOIN LATERAL (SELECT jsonb_build_object('content_id',f.content_id,'auto',true) AS cover
  FROM %s f LEFT JOIN %s ic ON ic.tenant_id=f.tenant_id AND ic.content_kind=f.kind
   AND ic.content_id=f.content_id AND ic.content_version_id IS NULL
  WHERE f.tenant_id=g.tenant_id AND (f.entity_ids @> ARRAY[g.id] OR f.owner_entity_id=g.id)
  AND g.state='active' AND (g.cover IS NULL OR g.cover ? 'auto') AND %s
  AND (%s OR f.kind=ANY(@covered_kinds::text[]))
  ORDER BY coalesce(ic.favorites,0) DESC,f.published_at DESC NULLS LAST,f.content_id LIMIT 1) ac ON true`,
-		s.table("content_facets"), s.table("content_interaction_counts"), listed, entitlement.PublicSQL("f"))
+			s.table("content_facets"), s.table("content_interaction_counts"), listed, entitlement.PublicSQL("f"))
+	}
 	autoCover := "ac.cover"
 	if opts.namesOnly {
 		count, counts, covers, autoCover = "0", "", "", "NULL::jsonb"
@@ -318,7 +363,23 @@ func (s *Store) compile(opts ListOptions, ids []string, bound readScope) (cardQu
 	if strings.TrimSpace(opts.Letter) != "" {
 		countFrom += " " + displayJoins
 	}
-	if c.sort == entities.SortCount || eligible != "" {
+	ctePrefix := eligible
+	totalCol := ""
+	if eligible != "" && opts.Page > 0 {
+		// On bounded fallback numbered pages, materialize matched once so we
+		// compute both the page slice and exact total without running eligible twice.
+		c.withTotal = true
+		ctePrefix = strings.TrimRight(eligible, "\n") + fmt.Sprintf(`,
+matched AS MATERIALIZED (SELECT g.*, %s AS content_count FROM %s %s %s ORDER BY %s),
+paged AS (SELECT * FROM matched%s)
+`, count, from, selectJoins, predicate, order, paging)
+		from = "(SELECT count(*)::int AS total FROM matched) _t LEFT JOIN paged g ON true"
+		totalCol = "_t.total, "
+		count, counts = "coalesce(g.content_count, 0)", ""
+		if c.sort == entities.SortCount {
+			order = "coalesce(g.content_count, 0) DESC, g.id"
+		}
+	} else if c.sort == entities.SortCount || eligibilityJoin != "" {
 		// Carry precomputed counts outward instead of aggregating them twice.
 		from = "(SELECT g.*, " + count + " AS content_count FROM " + from + " " + counts + " " + selectJoins + " " + predicate + " ORDER BY " + order + paging + ") g"
 		count, counts = "g.content_count", ""
@@ -329,8 +390,8 @@ func (s *Store) compile(opts ListOptions, ids []string, bound readScope) (cardQu
 		from = "(SELECT g.* FROM " + from + " " + selectJoins + " " + predicate + " ORDER BY " + order + paging + ") g"
 	}
 	predicate, paging = "", ""
-	base := fmt.Sprintf(`SELECT g.id, g.kind, g.slug, %[9]s, %[10]s, coalesce(nm.name, ''), coalesce(nm.language, ''),
- coalesce(cd.code, ''), coalesce(cd.slugs->>@language, cd.slug, ''), CASE WHEN g.cover IS NULL OR g.cover ? 'auto' THEN %[13]s ELSE g.cover END, coalesce(g.avatar, ''), %[5]s, g.attributes, g.created_at, %[6]s, g.internal, g.state, coalesce(g.merged_into, '')
+	base := fmt.Sprintf(`SELECT %[14]sg.id, coalesce(g.kind, ''), coalesce(g.slug, ''), %[9]s, %[10]s, coalesce(nm.name, ''), coalesce(nm.language, ''),
+ coalesce(cd.code, ''), coalesce(cd.slugs->>@language, cd.slug, ''), CASE WHEN g.cover IS NULL OR g.cover ? 'auto' THEN %[13]s ELSE g.cover END, coalesce(g.avatar, ''), %[5]s, g.attributes, g.created_at, %[6]s, coalesce(g.internal, false), coalesce(g.state, ''), coalesce(g.merged_into, '')
 FROM %[1]s
 %[11]s
 %[12]s
@@ -338,8 +399,8 @@ LEFT JOIN %[4]s cd ON cd.tenant_id = g.tenant_id AND cd.content_kind = g.kind AN
 %[7]s
 %[8]s`,
 		from, s.table("content_entity_names"), s.table("content_entity_text"), s.table("content_codes"),
-		count, key, counts, predicate, scope, parent, displayJoins, covers, autoCover)
-	c.sql = eligible + base + " ORDER BY " + order + paging
+		count, key, counts, predicate, scope, parent, displayJoins, covers, autoCover, totalCol)
+	c.sql = ctePrefix + base + " ORDER BY " + order + paging
 	if opts.Page > 0 {
 		c.count = eligible + "SELECT count(*) FROM " + countFrom + " WHERE " + strings.Join(where, " AND ")
 	}
@@ -356,10 +417,24 @@ func (s *Store) cards(ctx context.Context, q Querier, c cardQuery) (entities.Ent
 	var names []string
 	for rows.Next() {
 		var g entities.EntityCard
+		var id *string
 		var code, slug, avatar, name string
-		if err := rows.Scan(&g.ID, &g.Kind, &g.Slug, &g.ScopeID, &g.ParentID, &g.Name, &g.NameLanguage, &code, &slug, &g.Cover, &avatar, &g.Count,
-			&g.Attributes, &g.CreatedAt, &name, &g.Internal, &g.State, &g.MergedInto); err != nil {
-			return page, err
+		if c.withTotal {
+			var total int
+			if err := rows.Scan(&total, &id, &g.Kind, &g.Slug, &g.ScopeID, &g.ParentID, &g.Name, &g.NameLanguage, &code, &slug, &g.Cover, &avatar, &g.Count,
+				&g.Attributes, &g.CreatedAt, &name, &g.Internal, &g.State, &g.MergedInto); err != nil {
+				return page, err
+			}
+			page.Total = &total
+			if id == nil {
+				continue
+			}
+			g.ID = entities.EntityID(*id)
+		} else {
+			if err := rows.Scan(&g.ID, &g.Kind, &g.Slug, &g.ScopeID, &g.ParentID, &g.Name, &g.NameLanguage, &code, &slug, &g.Cover, &avatar, &g.Count,
+				&g.Attributes, &g.CreatedAt, &name, &g.Internal, &g.State, &g.MergedInto); err != nil {
+				return page, err
+			}
 		}
 		if g.Attributes == nil {
 			g.Attributes = map[string]any{}
@@ -400,6 +475,21 @@ func (s *Store) path(kind, code, slug, language string) string {
 	return urlstore.Path(s.cfg.Languages, language, route, contenturl.Code(code), slug)
 }
 
+// resolveCompiled checks whether future-scheduled live_from rows require
+// falling back from the entity rollups to live content_facets. When s.tx == nil
+// (normal pool reads), hasFutureLive and the subsequent rollup query run as
+// separate READ COMMITTED statements on the pool.
+func (s *Store) resolveCompiled(ctx context.Context, q Querier, opts ListOptions, ids []string, bound readScope, c cardQuery) (cardQuery, error) {
+	if !c.usesRollup {
+		return c, nil
+	}
+	futureLive, err := s.hasFutureLive(ctx, q)
+	if err != nil || !futureLive {
+		return c, err
+	}
+	return s.compile(opts, ids, bound, true)
+}
+
 // List pages active entities with their display name, code, path, cover,
 // avatar, count and, for an entitlement-backed kind, the store viewer's membership
 // (As).
@@ -429,17 +519,21 @@ func (s *Store) List(ctx context.Context, opts ListOptions) (entities.EntityPage
 		}
 		return s.popular(ctx, opts, scope)
 	}
-	c, err := s.compile(opts, nil, scope)
+	c, err := s.compile(opts, nil, scope, false)
 	if err != nil {
 		return entities.EntityPage{Entities: []entities.EntityCard{}}, err
 	}
 	var page entities.EntityPage
 	err = s.read(ctx, func(q Querier) error {
-		if page, err = s.cards(ctx, q, c); err != nil || c.count == "" {
+		qCompiled, err := s.resolveCompiled(ctx, q, opts, nil, scope, c)
+		if err != nil {
+			return err
+		}
+		if page, err = s.cards(ctx, q, qCompiled); err != nil || qCompiled.count == "" || qCompiled.withTotal {
 			return err
 		}
 		var total int
-		if err := q.QueryRow(ctx, c.count, c.args).Scan(&total); err != nil {
+		if err := q.QueryRow(ctx, qCompiled.count, qCompiled.args).Scan(&total); err != nil {
 			return err
 		}
 		page.Total = &total
@@ -488,14 +582,19 @@ func (s *Store) Cards(ctx context.Context, ids []entities.EntityID, o CardOption
 			return nil, err
 		}
 	}
-	c, err := s.compile(ListOptions{Language: o.Language, IncludeInternal: o.IncludeInternal, namesOnly: o.NamesOnly, visible: o.Visible}, want, scope)
+	cardOpts := ListOptions{Language: o.Language, IncludeInternal: o.IncludeInternal, namesOnly: o.NamesOnly, visible: o.Visible}
+	c, err := s.compile(cardOpts, want, scope, false)
 	if err != nil {
 		return nil, err
 	}
-	c.limit, c.args["limit"] = len(want), len(want)+1
 	var page entities.EntityPage
 	if err := s.read(ctx, func(q Querier) error {
-		page, err = s.cards(ctx, q, c)
+		qCompiled, err := s.resolveCompiled(ctx, q, cardOpts, want, scope, c)
+		if err != nil {
+			return err
+		}
+		qCompiled.limit, qCompiled.args["limit"] = len(want), len(want)+1
+		page, err = s.cards(ctx, q, qCompiled)
 		return err
 	}); err != nil {
 		return nil, err
@@ -575,7 +674,14 @@ func (s *Store) detail(ctx context.Context, id entities.EntityID, language strin
 			d.Entity = g
 			break
 		}
-		c, err := s.compile(ListOptions{Language: language, IncludeInternal: includeInternal, Deleted: d.State == entities.StateDeleted, visible: visible}, []string{string(id)}, scope)
+		futureLive := false
+		if includeInternal || !scope.bounded() {
+			var err error
+			if futureLive, err = s.hasFutureLive(ctx, q); err != nil {
+				return err
+			}
+		}
+		c, err := s.compile(ListOptions{Language: language, IncludeInternal: includeInternal, Deleted: d.State == entities.StateDeleted, visible: visible}, []string{string(id)}, scope, futureLive)
 		if err != nil {
 			return err
 		}
@@ -603,7 +709,7 @@ func (s *Store) detail(ctx context.Context, id entities.EntityID, language strin
 			}
 		}
 		if len(links) > 0 {
-			if c, err = s.compile(ListOptions{Language: language, IncludeInternal: includeInternal, visible: visible}, links, scope); err != nil {
+			if c, err = s.compile(ListOptions{Language: language, IncludeInternal: includeInternal, visible: visible}, links, scope, futureLive); err != nil {
 				return err
 			}
 			linked, err := s.cards(ctx, q, c)
@@ -619,7 +725,7 @@ func (s *Store) detail(ctx context.Context, id entities.EntityID, language strin
 				}
 			}
 		}
-		if c, err = s.compile(ListOptions{Parent: id, Language: language, Limit: 200, IncludeInternal: includeInternal, visible: visible}, nil, scope); err != nil {
+		if c, err = s.compile(ListOptions{Parent: id, Language: language, Limit: 200, IncludeInternal: includeInternal, visible: visible}, nil, scope, futureLive); err != nil {
 			return err
 		}
 		children, err := s.cards(ctx, q, c)
@@ -627,7 +733,7 @@ func (s *Store) detail(ctx context.Context, id entities.EntityID, language strin
 			return err
 		}
 		d.Children = children.Entities
-		counts, err := s.counts(ctx, q, []string{string(id)}, scope)
+		counts, err := s.counts(ctx, q, []string{string(id)}, scope, futureLive)
 		if d.Counts = counts[id]; d.Counts == nil {
 			d.Counts = []entities.Count{}
 		}

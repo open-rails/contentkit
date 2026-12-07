@@ -533,13 +533,18 @@ func (s *Store) contentMemberships(ctx context.Context, contentID, language stri
 			return nil
 		})
 	}
-	c, err := s.compile(ListOptions{Language: language, Limit: 200, IncludeInternal: true}, ids, readScope{})
+	cardOpts := ListOptions{Language: language, Limit: 200, IncludeInternal: true}
+	c, err := s.compile(cardOpts, ids, readScope{}, false)
 	if err != nil {
 		return out, err
 	}
-	c.limit, c.args["limit"] = len(ids), len(ids)+1
 	err = s.read(ctx, func(q Querier) error {
-		page, err := s.cards(ctx, q, c)
+		qCompiled, err := s.resolveCompiled(ctx, q, cardOpts, ids, readScope{}, c)
+		if err != nil {
+			return err
+		}
+		qCompiled.limit, qCompiled.args["limit"] = len(ids), len(ids)+1
+		page, err := s.cards(ctx, q, qCompiled)
 		out.Entities = page.Entities
 		return err
 	})

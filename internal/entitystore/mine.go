@@ -73,13 +73,17 @@ func (s *Store) Mine(ctx context.Context, opts ListOptions) (entities.MyEntityPa
 		ids = append(ids, string(id))
 	}
 	slices.Sort(ids)
-	c, err := s.compile(opts, ids, readScope{})
+	c, err := s.compile(opts, ids, readScope{}, false)
 	if err != nil {
 		return out, err
 	}
 	var page entities.EntityPage
-	if err := s.read(ctx, func(q Querier) (err error) {
-		page, err = s.cards(ctx, q, c)
+	if err := s.read(ctx, func(q Querier) error {
+		qCompiled, err := s.resolveCompiled(ctx, q, opts, ids, readScope{}, c)
+		if err != nil {
+			return err
+		}
+		page, err = s.cards(ctx, q, qCompiled)
 		return err
 	}); err != nil {
 		return out, err
