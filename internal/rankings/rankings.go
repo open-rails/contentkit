@@ -165,9 +165,8 @@ func (e *Engine) Ranking(ctx context.Context, site Site, w Window, list List, ve
 	}
 	final, err := e.final(ctx)
 	if err != nil {
-		return nil, err
-	}
-	if w.closedBy(final) {
+		e.o.Logger.WarnContext(ctx, "rankings: cache unreadable; computing range uncached", "window", w.Name, "err", err)
+	} else if w.closedBy(final) {
 		return e.closed(ctx, site, w, list)
 	}
 	return e.report(ctx, site, w, list)
@@ -273,8 +272,11 @@ func (e *Engine) closed(ctx context.Context, site Site, w Window, l List) (*Rank
 		return nil, err
 	}
 	key := closedKey(site, w, l, values.version)
-	if r, err := e.load(ctx, key, values.version); err != nil || r != nil {
-		return r, err
+	if r, err := e.load(ctx, key, values.version); err != nil {
+		e.o.Logger.WarnContext(ctx, "rankings: closed range unreadable; computing it uncached", "window", w.Name, "err", err)
+		return e.report(ctx, site, w, l)
+	} else if r != nil {
+		return r, nil
 	}
 	fill := "closed:" + site.Domain + ":" + site.Language + ":" + w.Name + ":" + values.version
 	err = e.flights.do(ctx, fill, func() error { return e.fillClosed(ctx, site, w, values, fill) })
