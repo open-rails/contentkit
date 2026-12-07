@@ -22,6 +22,7 @@ import (
 	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/layout"
 	"github.com/open-rails/contentkit/media/versions"
+	"github.com/open-rails/openrails"
 	"github.com/open-rails/openrails/billing"
 )
 
@@ -88,7 +89,7 @@ func TestCommerceMediaGrantRevocation(t *testing.T) {
 				must(t, err)
 				must(t, b.merchant.Customers().Ensure(t.Context(), []billing.CustomerID{customer}))
 				hours := 1
-				grants, err := b.merchant.Access().Grant(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: product.ID, Hours: &hours}})
+				grants, err := b.merchant.Entitlements().Grant(t.Context(), []billing.CreateEntitlementGrantParams{{CustomerID: customer, ProductID: product.ID, Hours: &hours}}, openrails.WithIdempotencyKey(uuid.NewString()))
 				must(t, err)
 				if mode == "expire" {
 					// Issue a still-valid download ticket immediately before the
@@ -133,7 +134,8 @@ func TestCommerceMediaGrantRevocation(t *testing.T) {
 					t.Fatalf("ZIP contains %d files; expected the one authorized page", len(archive.File))
 				}
 				if mode == "revoke" {
-					must(t, b.merchant.Access().Revoke(t.Context(), grants[0].ID, billing.RevokeProductAccessParams{Reason: "Revoke gallery"}))
+					_, err = b.merchant.Entitlements().Revoke(t.Context(), grants[0].ID, billing.RevokeEntitlementGrantParams{Reason: "Revoke gallery"})
+					must(t, err)
 				} else {
 					b.clock.Advance(grants[0].EndsAt.Sub(b.clock.Now()))
 					w.clock.set(*grants[0].EndsAt)
@@ -184,7 +186,7 @@ func TestCommerceMediaGrantRevocation(t *testing.T) {
 		must(t, err)
 		must(t, b.merchant.Customers().Ensure(t.Context(), []billing.CustomerID{customer}))
 		gold := b.product(t, "scheduled-gold", "Early tier", "gold")
-		_, err = b.merchant.Access().Grant(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: gold.ID}})
+		_, err = b.merchant.Entitlements().Grant(t.Context(), []billing.CreateEntitlementGrantParams{{CustomerID: customer, ProductID: gold.ID}}, openrails.WithIdempotencyKey(uuid.NewString()))
 		must(t, err)
 		reader, anonymous := a.client(credential), a.client("")
 		setTime := func(at time.Time) { b.clock.Advance(at.Sub(b.clock.Now())); w.clock.set(at) }
@@ -261,7 +263,7 @@ func TestCommerceMediaGrantRevocation(t *testing.T) {
 		unpaid, _ := w.person(t, 0)
 		unpaidID, err := billing.ParseCustomerID(unpaid.ID)
 		must(t, err)
-		rights, err := b.merchant.Access().Check(t.Context(), billing.CheckEntitlementsParams{CustomerID: unpaidID, Entitlements: []string{"gold"}})
+		rights, err := b.merchant.Entitlements().Check(t.Context(), billing.CheckEntitlementsParams{CustomerID: unpaidID, Entitlements: []string{"gold"}})
 		must(t, err)
 		if rights.Entitlements["gold"] {
 			t.Fatal("public audience release granted a billing tier")

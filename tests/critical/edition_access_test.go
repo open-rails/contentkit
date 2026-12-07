@@ -14,6 +14,7 @@ import (
 	ckbilling "github.com/open-rails/contentkit/adapters/openrails"
 	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/kinds"
+	"github.com/open-rails/openrails"
 	"github.com/open-rails/openrails/billing"
 )
 
@@ -81,9 +82,9 @@ func TestEditionEntitlementIsolation(t *testing.T) {
 			must(t, err)
 			must(t, b.merchant.Customers().Ensure(t.Context(), []billing.CustomerID{customer}))
 			product := b.product(t, "edition-"+uuid.NewString(), "Edition access", test.grants...)
-			_, err = b.merchant.Access().Grant(t.Context(), uuid.NewString(), []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: product.ID}})
+			_, err = b.merchant.Entitlements().Grant(t.Context(), []billing.CreateEntitlementGrantParams{{CustomerID: customer, ProductID: product.ID}}, openrails.WithIdempotencyKey(uuid.NewString()))
 			must(t, err)
-			g, err := entitlement.NewGate(entitlement.GateConfig{Tenant: a.cfg.Scope.AppID.String(), Kinds: a.cfg.Content, Billing: ckbilling.Billing(b.merchant.Access()), Now: w.clock.now})
+			g, err := entitlement.NewGate(entitlement.GateConfig{Tenant: a.cfg.Scope.AppID.String(), Kinds: a.cfg.Content, Billing: ckbilling.Billing(b.merchant.Entitlements()), Now: w.clock.now})
 			must(t, err)
 			actor := access.Actor{ID: user.ID}
 			ctx := entitlement.WithMemo(t.Context())

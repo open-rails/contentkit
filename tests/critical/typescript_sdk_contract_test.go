@@ -17,6 +17,7 @@ import (
 	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/importer"
 	"github.com/open-rails/contentkit/kinds"
+	"github.com/open-rails/openrails"
 	"github.com/open-rails/openrails/billing"
 )
 
@@ -128,7 +129,7 @@ func TestTypeScriptPublicContracts(t *testing.T) {
 		customer, err := billing.ParseCustomerID(reader.ID)
 		must(t, err)
 		must(t, commerce.merchant.Customers().Ensure(t.Context(), []billing.CustomerID{customer}))
-		grants, err := commerce.merchant.Access().Grant(t.Context(), "typescript-access", []billing.CreateProductAccessParams{{CustomerID: customer, ProductID: product.ID}})
+		grants, err := commerce.merchant.Entitlements().Grant(t.Context(), []billing.CreateEntitlementGrantParams{{CustomerID: customer, ProductID: product.ID}}, openrails.WithIdempotencyKey("typescript-access"))
 		must(t, err)
 		if len(grants) != 1 {
 			t.Fatal("real purchased library grant absent")
