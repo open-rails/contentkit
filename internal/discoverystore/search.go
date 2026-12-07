@@ -115,6 +115,7 @@ func (s *Service) Search(ctx context.Context, o SearchOptions) (result discovery
 			return empty, err
 		}
 		q.and("(f.content_id,f.version_id) IN ("+match.SQL+")", match.Args)
+		q.selective = true
 		var picks []pick
 		var next string
 		var snapshot *discovery.PopularitySnapshot

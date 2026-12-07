@@ -182,7 +182,9 @@ func (s *Store) run(ctx context.Context, fn func(q Querier) error) error {
 	return tx.Commit(ctx)
 }
 
-// read executes fn against the bound transaction or the pool.
+// read executes fn against the bound transaction or the pool. When s.tx == nil,
+// queries inside fn (including hasFutureLive + rollup reads) execute as
+// separate READ COMMITTED statements on the pool.
 func (s *Store) read(ctx context.Context, fn func(q Querier) error) error {
 	if s.tx != nil {
 		return mapPGError(fn(s.tx))
