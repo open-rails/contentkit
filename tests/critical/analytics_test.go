@@ -341,6 +341,16 @@ func TestAnalyticsReading(t *testing.T) {
 		if r, _ := x.state(t, who, complete.ID); r.position == nil || *r.position != 6 {
 			t.Fatalf("state after report at position 6 = %+v", r)
 		}
+
+		x.advance(24 * time.Hour)
+		must(t, member.PostActivity(t.Context(), discovery.Activity{Events: []discovery.ActivityEvent{progress(complete.ID, time.Second, 7, 7, 10)}}))
+		x.advance(time.Minute)
+		must(t, member.PostActivity(t.Context(), discovery.Activity{Events: []discovery.ActivityEvent{progress(complete.ID, time.Second, 0, 0, 10)}}))
+		x.rows(t, who, 17)
+		x.runJob(t)
+		if r, _ := x.state(t, who, complete.ID); r.position == nil || *r.position != 7 {
+			t.Fatalf("state after same-day report without a point = %+v", r)
+		}
 	})
 
 	t.Run("CK-J32-S12_cards_carry_the_readers_progress", func(t *testing.T) {
