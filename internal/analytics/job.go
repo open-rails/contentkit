@@ -253,7 +253,7 @@ func (j *Job) foldBatch(ctx context.Context, ch *signalstore.Store, people []uui
 			continue
 		}
 		u := readingstore.StateUpdate{Subject: o.Person, ContentID: o.ContentID, Day: o.Day, LastSeen: o.LastAt, Outcome: ordinal(o.Class), Furthest: o.Furthest}
-		if o.HasProgress {
+		if o.Position > 0 {
 			position := o.Position
 			u.Position = &position
 		}

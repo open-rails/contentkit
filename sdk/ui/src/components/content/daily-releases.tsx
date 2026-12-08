@@ -1,7 +1,7 @@
 import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "cn";
-import { useContext, useId, useMemo, useState, useRef, type MouseEvent } from "react";
+import { useContext, useId, useMemo, useState, useRef, type MouseEvent, type ReactNode } from "react";
 import type { DailyReleasesQuery } from "../../client/discovery.js";
 import type { Card, ReleaseDay } from "../../client/generated/wire.js";
 import { useMessages } from "../../i18n/context.js";
@@ -22,7 +22,7 @@ import { cardGridLayout, type CardListProps } from "./grid.js";
 export interface DailyReleasesProps extends Omit<CardListProps, "infinite" | "pageSize" | "renderCard" | "loadMedia"> {
   /** One complete calendar window. Defaults to 10 days in the browser's time zone. */
   query?: DailyReleasesQuery;
-  /** Cards initially revealed across the whole window, allocated newest first. Default 30. */
+  /** Cards initially revealed, allocated newest first. Zero defers an explicit single day until expanded. Default 30. */
   initialVisible?: number;
   /** Collapse locked tier previews per day; expansion never grants access. Default false. */
   collapsePremium?: boolean;
@@ -34,39 +34,86 @@ export interface DailyReleasesProps extends Omit<CardListProps, "infinite" | "pa
 
 const count = (value: number, fallback: number) => Number.isFinite(value) ? Math.max(0, Math.floor(value)) : fallback;
 
+function calendarDate(date: string | undefined): string | undefined {
+  if (!date) return;
+  const parsed = new Date(`${date}T12:00:00Z`);
+  if (Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date) return date;
+}
+
 /**
- * One metadata request for a calendar window, with no requests when a day is
- * opened or expanded. Only revealed, visible cards mount images and previews.
+ * One metadata request for a calendar window. A known day that starts closed
+ * waits for its first expansion. Only visible cards mount images and previews.
  */
 export function DailyReleases({ query, initialVisible = 30, revealStep = 30, collapsePremium = false, summaryLabels, ...p }: DailyReleasesProps) {
   const m = useMessages();
   const { client, viewer } = useContentScope(p.client);
   const context = useContext(ContentKitContext);
   const request = useMemo(() => ({ days: 10, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...query }), [query]);
-  const releases = useDailyReleases(request, { client: p.client });
   const layout = cardGridLayout(p.grid);
   const requestKey = JSON.stringify(request);
+  let remaining = count(initialVisible, 30);
+  const deferredDate = remaining === 0 && request.days === 1 ? calendarDate(request.end_date) : undefined;
   // Guest preference changes create a fresh read scope. Keep the open day/dialog
   // while it loads, but never show the old cards or carry data across accounts.
   const identity = useMemo(() => ({ client, viewer, language: context?.language, accessRevision: context?.accessRevision, requestKey }), [client, viewer, context?.language, context?.accessRevision, requestKey]);
+  const [opened, setOpened] = useState<typeof identity>();
+  const releases = useDailyReleases(deferredDate && opened !== identity ? null : request, { client: p.client });
   const [previous, setPrevious] = useState({ identity, data: releases.data, revision: 0 });
   if (previous.identity !== identity || (releases.data && previous.data !== releases.data)) setPrevious({ identity, data: releases.data, revision: previous.revision + (previous.identity === identity ? 0 : 1) });
   const data = releases.data ?? (previous.identity === identity ? previous.data : undefined);
   const pending = !releases.data && Boolean(data);
-  const days = useMemo(() => data?.days.filter((day) => (day.contents.length || day.filtered_count > 0)).sort((a, b) => b.date.localeCompare(a.date)) ?? [], [data]);
-  let remaining = count(initialVisible, 30);
+  const days = useMemo(() => {
+    // The date index has already supplied this heading. Show it before fetching the cards.
+    if (deferredDate) return [data?.days.find((day) => day.date === deferredDate) ?? {
+      date: deferredDate,
+      contents: [],
+      filtered_count: 0,
+      filtered_entities: [],
+    }];
+    return data?.days.filter((day) => day.contents.length || day.filtered_count > 0)
+      .sort((a, b) => b.date.localeCompare(a.date)) ?? [];
+  }, [data, deferredDate]);
+  const error = releases.error && (
+    <div role="alert" className="grid justify-items-start gap-2">
+      <p className="text-destructive">{contentError(m, releases.error)}</p>
+      <Button type="button" size="sm" variant="outline" onClick={releases.reload}>{m.t("common.retry")}</Button>
+    </div>
+  );
+  const empty = <div role="status" className="text-muted-foreground">{p.empty ?? m.t("contents.empty")}</div>;
+  const status = deferredDate && (releases.loading && !releases.data ? (
+    <p role="status" className="text-muted-foreground">{m.t("contents.loading")}</p>
+  ) : error || (data && !days.some((day) => day.contents.length || day.filtered_count) ? empty : undefined));
+  if (releases.loading && !data && remaining === 0 && !deferredDate) return null;
   return (
-    <ContentKitUiRoot key={previous.revision} appearance={p.appearance} className={cn("grid gap-6 text-sm", p.className)} data-ckui="daily-releases" aria-busy={releases.loading}>
-      {data && releases.error && <div role="alert" className="grid justify-items-start gap-2"><p className="text-destructive">{contentError(m, releases.error)}</p><Button type="button" variant="outline" onClick={releases.reload}>{m.t("common.retry")}</Button></div>}
-      {releases.loading && !data ? <div className={layout.className} style={layout.style}>{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className={p.aspectRatio === undefined ? p.shape === "landscape" ? "aspect-video" : "aspect-[3/4]" : undefined} style={p.aspectRatio === undefined ? undefined : { aspectRatio: p.aspectRatio }} />)}</div> : releases.error && !data ? (
-        <div role="alert" className="grid justify-items-start gap-2">
-          <p className="text-destructive">{contentError(m, releases.error)}</p>
-          <Button size="sm" variant="outline" onClick={releases.reload}>{m.t("common.retry")}</Button>
+    <ContentKitUiRoot
+      key={previous.revision}
+      appearance={p.appearance}
+      className={cn("grid gap-6 text-sm", p.className)}
+      data-ckui="daily-releases"
+      aria-busy={releases.loading}
+    >
+      {!deferredDate && data && error}
+      {!deferredDate && releases.loading && !data ? (
+        <div className={layout.className} style={layout.style}>
+          {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className={p.aspectRatio === undefined ? p.shape === "landscape" ? "aspect-video" : "aspect-[3/4]" : undefined} style={p.aspectRatio === undefined ? undefined : { aspectRatio: p.aspectRatio }} />)}
         </div>
-      ) : !days.length ? <p role="status" className="text-muted-foreground">{p.empty ?? m.t("contents.empty")}</p> : days.map((day) => {
+      ) : !deferredDate && releases.error && !data ? error : !days.length ? empty : days.map((day) => {
         const initial = Math.min(remaining, day.contents.length);
         remaining -= initial;
-        return <ReleaseDaySection key={JSON.stringify([requestKey, data?.from_date, day.date])} day={day} pending={pending} collapsePremium={collapsePremium} summaryLabels={summaryLabels} language={request.display_language ?? request.language} kinds={request.kind ? [request.kind] : undefined} initial={initial} step={Math.max(1, count(revealStep, 30))} cardProps={p} />;
+        return <ReleaseDaySection
+          key={JSON.stringify([requestKey, deferredDate ?? data?.from_date, day.date])}
+          day={day}
+          pending={pending}
+          collapsePremium={collapsePremium}
+          summaryLabels={summaryLabels}
+          language={request.display_language ?? request.language}
+          kinds={request.kind ? [request.kind] : undefined}
+          initial={initial}
+          step={Math.max(1, count(revealStep, 30))}
+          cardProps={p}
+          requestDay={deferredDate ? () => setOpened(identity) : undefined}
+          status={status}
+        />;
       })}
     </ContentKitUiRoot>
   );
@@ -75,9 +122,10 @@ export function DailyReleases({ query, initialVisible = 30, revealStep = 30, col
 type ReleaseCardProps = Omit<DailyReleasesProps, "query" | "initialVisible" | "revealStep" | "collapsePremium" | "summaryLabels">;
 const lockedPremium = (card: Card) => !card.access.allowed && card.access.level === "tier";
 
-function ReleaseDaySection({ day, initial, step, pending, cardProps: p, collapsePremium, summaryLabels, language, kinds }: {
+function ReleaseDaySection({ day, initial, step, pending, cardProps: p, collapsePremium, summaryLabels, language, kinds, requestDay, status }: {
   day: ReleaseDay; initial: number; step: number; pending: boolean; cardProps: ReleaseCardProps;
   collapsePremium: boolean; summaryLabels?: DailyReleasesProps["summaryLabels"]; language?: string; kinds?: string[];
+  requestDay?: () => void; status?: ReactNode;
 }) {
   const m = useMessages();
   const id = useId();
@@ -107,7 +155,10 @@ function ReleaseDaySection({ day, initial, step, pending, cardProps: p, collapse
   const reveal = useReleaseReveal(`${visible}|${entries.map((entry) => entry.key).join("\0")}`);
   const label = new Intl.DateTimeFormat(m.language, { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${day.date}T12:00:00Z`));
   const toggle = () => {
-    if (!open && !visible) setVisible(Math.min(step, day.contents.length));
+    if (!open) {
+      if (!visible) setVisible(requestDay ? step : Math.min(step, day.contents.length));
+      requestDay?.();
+    }
     setOpen(!open);
   };
   const expandPremium = (event: MouseEvent<HTMLButtonElement>) => {
@@ -122,9 +173,10 @@ function ReleaseDaySection({ day, initial, step, pending, cardProps: p, collapse
           <HugeiconsIcon icon={ArrowDown01Icon} strokeWidth={2} className={cn("box-content size-5 shrink-0 rounded-full bg-muted p-1.5 text-muted-foreground transition-transform duration-200 group-hover/button:text-foreground motion-reduce:transition-none", !open && "-rotate-90")} aria-hidden />
         </Button>
       </h2>
-      {open && pending && <Skeleton className="h-24 w-full" />}
+      {open && pending && (status || <Skeleton className="h-24 w-full" />)}
       <div hidden={pending} style={pending ? { display: "none" } : undefined} id={`${id}-contents`} role="region" aria-labelledby={`${id}-heading`} aria-hidden={!open || pending} inert={!open || pending} className={cn("grid transition-[grid-template-rows,opacity] duration-250 ease-out motion-reduce:transition-none", open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0")}>
         <div className="min-h-0 overflow-hidden">
+          {!pending && status && <div className="py-3">{status}</div>}
           <ol ref={reveal.grid} className={cn(layout.className, "pt-2")} style={layout.style}>
             {entries.map((entry) => entry.summary ?
               <ContentSummaryTile key={entry.key} tileKey={entry.key} contentKind={kinds?.[0] ?? entry.card.kind} open={open && !pending} preview={entry.card} cardProps={p} kind="premium" label={summaryLabels?.premium?.(premiumCount) ?? m.plural("releases.premiumMore", premiumCount)} onClick={expandPremium} /> :

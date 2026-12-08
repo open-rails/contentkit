@@ -47,10 +47,18 @@ export function PopularContentGrid({ query, window, onWindowChange, windows = WI
         }}
         className="gap-4"
       >
-        <TabsList aria-label={m.t("listing.popularPeriod")} className="mx-auto flex h-auto w-full flex-wrap sm:w-fit">
+        <TabsList
+          variant="line"
+          aria-label={m.t("listing.popularPeriod")}
+          className="w-full flex-wrap items-stretch justify-start gap-x-4 gap-y-1 border-b border-border p-0 group-data-horizontal/tabs:h-auto"
+        >
           {windows.map((w) => (
-            <TabsTrigger key={w} value={w} className="min-h-10 whitespace-normal px-3 py-2 text-center">
-              {m.t(`listing.period_${w}` as MessageKey)}
+            <TabsTrigger
+              key={w}
+              value={w}
+              className="h-auto min-h-10 max-w-full flex-none justify-start rounded-none px-0 py-2 text-start whitespace-normal wrap-anywhere after:bg-primary group-data-horizontal/tabs:after:bottom-[-2px]"
+            >
+              <span className="block first-letter:uppercase">{m.t(`listing.period_${w}` as MessageKey)}</span>
             </TabsTrigger>
           ))}
         </TabsList>

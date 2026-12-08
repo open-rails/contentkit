@@ -63,8 +63,8 @@ type Outcome struct {
 	FirstAt, LastAt time.Time
 	ActiveMS        uint64
 	Furthest        uint32
-	// Position is the current point of the day's last progress report;
-	// HasProgress says whether there was one.
+	// Position is the current point of the day's last progress report that had one.
+	// It is zero when none did.
 	Position    uint32
 	HasProgress bool
 	Length      uint32
@@ -99,7 +99,7 @@ FROM (SELECT if(l.account = ` + zeroUUID + `, a.subject, l.account) AS person, t
   minIf(a.ts, a.action IN ('open', 'progress')) AS first_at, maxIf(a.ts, a.action IN ('open', 'progress')) AS last_at,
   toBool(countIf(a.action = 'open') > 0) AS opened, toBool(countIf(a.action = 'progress') > 0) AS has_progress,
   sumIf(toUInt64(a.active_ms), a.action = 'progress') AS active_ms, maxIf(a.furthest, a.action = 'progress') AS furthest,
-  argMaxIf(a.current, a.ts, a.action = 'progress') AS position, maxIf(a.length, a.action = 'progress') AS length,
+  argMaxIf(a.current, a.ts, a.action = 'progress' AND a.current > 0) AS position, maxIf(a.length, a.action = 'progress') AS length,
   anyIf(a.unit, a.action = 'progress') AS unit,
   argMaxIf(tuple(toString(a.action), a.value, toString(a.reason)), a.ts, a.action IN ('reaction', 'favorite', 'hide')) AS last_reaction
  FROM ` + st.db + `.activity AS a LEFT ANY JOIN contentkit_links AS l ON l.anonymous = a.subject

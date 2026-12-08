@@ -75,23 +75,26 @@ const mergeSet = `first_day = CASE WHEN r.first_day IS NULL AND r.last_seen_at I
  "position" = CASE WHEN EXCLUDED."position" IS NOT NULL AND (r."position" IS NULL OR r.last_seen_at IS NULL OR EXCLUDED.last_seen_at >= r.last_seen_at)
   THEN EXCLUDED."position" ELSE r."position" END`
 
-// collapse merges updates of one person × gallery (several days) by
-// mergeSet's rules, since one INSERT may not update a row twice.
+// collapse merges updates of one person × gallery (several days), since
+// one INSERT may not update a row twice.
 func collapse(ups []StateUpdate) []StateUpdate {
 	type key struct{ subject, content uuid.UUID }
 	at := make(map[key]int, len(ups))
 	out := make([]StateUpdate, 0, len(ups))
+	positionSeen := make([]time.Time, 0, len(ups))
 	for _, u := range ups {
 		k := key{u.Subject, u.ContentID}
 		i, ok := at[k]
 		if !ok {
 			at[k] = len(out)
 			out = append(out, u)
+			positionSeen = append(positionSeen, u.LastSeen)
 			continue
 		}
 		a := &out[i]
-		if u.Position != nil && (a.Position == nil || !u.LastSeen.Before(a.LastSeen)) {
+		if u.Position != nil && (a.Position == nil || !u.LastSeen.Before(positionSeen[i])) {
 			a.Position = u.Position
+			positionSeen[i] = u.LastSeen
 		}
 		if u.Day.IsZero() || u.Day.Before(a.Day) {
 			a.Day = u.Day
