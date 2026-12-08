@@ -146,6 +146,7 @@ func openDiscoveryTestPG(t *testing.T) (*pgxpool.Pool, string) {
 	applyFile("0002_eventlog_flush_linear.up.sql", false)
 	applyFile("0003_entity_lookup_indexes.up.sql", false)
 	applyFile("0004_entities_rollup_and_sort_key.up.sql", false)
+	applyFile("0005_interaction_sort_indexes.up.sql", false)
 	return pool, schema
 }
 

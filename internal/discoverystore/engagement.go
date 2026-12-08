@@ -2,6 +2,7 @@ package discoverystore
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -10,6 +11,7 @@ import (
 	"github.com/open-rails/contentkit/internal/hub"
 	"github.com/open-rails/contentkit/internal/readingstore"
 	"github.com/open-rails/contentkit/internal/search"
+	"github.com/open-rails/contentkit/internal/subject"
 )
 
 // query bounds one candidate request.
@@ -99,10 +101,8 @@ func (e Engagement) ForSubject(ctx context.Context, reader uuid.UUID, q query) (
 // topReads are the reader's most recent good or complete reads of kinds
 // (any when empty), newest first, leaving out what they disliked or hid.
 func (s *Service) topReads(ctx context.Context, reader uuid.UUID, kinds []string, limit int) ([]contentref.ContentRef, error) {
-	rows, err := s.o.Pool.Query(ctx, `SELECT c.kind, c.id FROM `+s.t.reading+` r JOIN `+s.t.items+` c ON c.tenant_id = $1 AND c.id = r.content_id::text
- WHERE r.app_id = $2 AND r.subject = $3 AND r.best_outcome >= $4 AND NOT r.hidden AND (cardinality($5::text[]) = 0 OR c.kind = ANY($5))
-  AND NOT EXISTS (SELECT 1 FROM `+s.t.reactions+` x WHERE x.tenant_id = $1 AND x.user_id = r.subject::text AND x.content_id = c.id AND x.value < 0)
- ORDER BY r.last_seen_at DESC, r.content_id LIMIT $6`, s.o.Tenant, s.app(), reader, readingstore.OutcomeGood, nonNil(kinds), limit)
+	sql, args := s.topReadsSQL(reader, kinds, limit)
+	rows, err := s.o.Pool.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -111,6 +111,27 @@ func (s *Service) topReads(ctx context.Context, reader uuid.UUID, kinds []string
 		err := row.Scan(&kind, &id)
 		return contentref.New(s.o.Tenant, kind, id), err
 	})
+}
+
+func (s *Service) topReadsSQL(reader uuid.UUID, kinds []string, limit int) (string, []any) {
+	args := []any{s.o.Tenant, s.app(), reader, readingstore.OutcomeGood}
+	kindPred := ""
+	if len(kinds) > 0 {
+		args = append(args, kinds)
+		kindPred = fmt.Sprintf(" AND c.kind = ANY($%d)", len(args))
+	}
+	actorPred := "x.anonymous_subject = $3"
+	if !subject.IsAnonymous(reader) {
+		args = append(args, reader.String())
+		actorPred = fmt.Sprintf("x.user_id = $%d", len(args))
+	}
+	args = append(args, limit)
+	sql := fmt.Sprintf(`SELECT c.kind, c.id FROM %s r JOIN %s c ON c.tenant_id = $1 AND c.id = r.content_id::text
+ WHERE r.app_id = $2 AND r.subject = $3 AND r.best_outcome >= $4 AND NOT r.hidden%s
+  AND NOT EXISTS (SELECT 1 FROM %s x WHERE x.tenant_id = $1 AND x.content_kind = c.kind AND x.content_id = c.id AND %s AND x.value < 0)
+ ORDER BY r.last_seen_at DESC, r.content_id LIMIT $%d`,
+		s.t.reading, s.t.items, kindPred, s.t.reactions, actorPred, len(args))
+	return sql, args
 }
 
 // seenIDs are the content ids of kind the reader opened.
@@ -166,10 +187,8 @@ func (s *Service) viewStates(ctx context.Context, reader uuid.UUID, refs []conte
 	for i, ref := range refs {
 		ids[i] = ref.ContentID
 	}
-	rows, err := s.o.Pool.Query(ctx, `SELECT c.kind, c.id, coalesce(r.last_seen_at IS NOT NULL, false), coalesce(r.best_outcome = $4, false),
- EXISTS (SELECT 1 FROM `+s.t.reactions+` x WHERE x.tenant_id = $1 AND x.user_id = $5 AND x.content_id = c.id AND x.value < 0)
-FROM `+s.t.items+` c LEFT JOIN `+s.t.reading+` r ON r.app_id = $2 AND r.subject = $3 AND r.content_id = c.id::uuid
-WHERE c.tenant_id = $1 AND c.id = ANY($6)`, s.o.Tenant, s.app(), reader, readingstore.OutcomeComplete, reader.String(), ids)
+	sql, args := s.viewStatesSQL(reader, ids)
+	rows, err := s.o.Pool.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -186,4 +205,20 @@ WHERE c.tenant_id = $1 AND c.id = ANY($6)`, s.o.Tenant, s.app(), reader, reading
 		}
 	}
 	return out, rows.Err()
+}
+
+func (s *Service) viewStatesSQL(reader uuid.UUID, ids []string) (string, []any) {
+	args := []any{s.o.Tenant, s.app(), reader, readingstore.OutcomeComplete}
+	actorPred := "x.anonymous_subject = $3"
+	if !subject.IsAnonymous(reader) {
+		args = append(args, reader.String())
+		actorPred = fmt.Sprintf("x.user_id = $%d", len(args))
+	}
+	args = append(args, ids)
+	sql := fmt.Sprintf(`SELECT c.kind, c.id, coalesce(r.last_seen_at IS NOT NULL, false), coalesce(r.best_outcome = $4, false),
+ EXISTS (SELECT 1 FROM %s x WHERE x.tenant_id = $1 AND x.content_kind = c.kind AND x.content_id = c.id AND %s AND x.value < 0)
+FROM %s c LEFT JOIN %s r ON r.app_id = $2 AND r.subject = $3 AND r.content_id = c.id::uuid
+WHERE c.tenant_id = $1 AND c.id = ANY($%d)`,
+		s.t.reactions, actorPred, s.t.items, s.t.reading, len(args))
+	return sql, args
 }

@@ -431,12 +431,8 @@ func (s *Service) Continue(ctx context.Context, o discovery.ContinueOptions) (di
 		offset = n
 	}
 	limit := pageLimit(o.Limit, 24)
-	rows, err := s.o.Pool.Query(ctx, `SELECT c.id FROM `+s.t.reading+` r JOIN `+s.t.items+` c ON c.tenant_id = $1 AND c.id = r.content_id::text
- WHERE r.app_id = $2 AND r.subject = $3 AND r.best_outcome IN ($4, $5) AND NOT r.hidden AND ($6 = '' OR c.kind = $6)
-  AND NOT EXISTS (SELECT 1 FROM `+s.t.reactions+` x WHERE x.tenant_id = $1 AND x.content_id = c.id AND x.value < 0
-   AND (x.user_id = $7 OR x.anonymous_subject = $3))
- ORDER BY r.last_seen_at DESC, r.content_id LIMIT $8 OFFSET $9`, s.o.Tenant, s.app(), who, readingstore.OutcomeNeutral, readingstore.OutcomeGood,
-		o.Kind, who.String(), limit+1, offset)
+	sql, args := s.continueSQL(who, o.Kind, limit+1, offset)
+	rows, err := s.o.Pool.Query(ctx, sql, args...)
 	if err != nil {
 		return empty, err
 	}
@@ -458,4 +454,25 @@ func (s *Service) Continue(ctx context.Context, o discovery.ContinueOptions) (di
 	}
 	cards, err := s.cards(ctx, q, picks, cardOptions{chips: o.CardEntities})
 	return discovery.ContentPage{Contents: cards, NextCursor: next}, err
+}
+
+func (s *Service) continueSQL(who uuid.UUID, kind string, limit, offset int) (string, []any) {
+	args := []any{s.o.Tenant, s.app(), who, readingstore.OutcomeNeutral, readingstore.OutcomeGood}
+	kindPred := ""
+	if kind != "" {
+		args = append(args, kind)
+		kindPred = fmt.Sprintf(" AND c.kind = $%d", len(args))
+	}
+	actorPred := "x.anonymous_subject = $3"
+	if !subject.IsAnonymous(who) {
+		args = append(args, who.String())
+		actorPred = fmt.Sprintf("x.user_id = $%d", len(args))
+	}
+	args = append(args, limit, offset)
+	sql := fmt.Sprintf(`SELECT c.id FROM %s r JOIN %s c ON c.tenant_id = $1 AND c.id = r.content_id::text
+ WHERE r.app_id = $2 AND r.subject = $3 AND r.best_outcome IN ($4, $5) AND NOT r.hidden%s
+  AND NOT EXISTS (SELECT 1 FROM %s x WHERE x.tenant_id = $1 AND x.content_kind = c.kind AND x.content_id = c.id AND %s AND x.value < 0)
+ ORDER BY r.last_seen_at DESC, r.content_id LIMIT $%d OFFSET $%d`,
+		s.t.reading, s.t.items, kindPred, s.t.reactions, actorPred, len(args)-1, len(args))
+	return sql, args
 }

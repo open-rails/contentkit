@@ -29,7 +29,7 @@ SELECT ?, domain, language, day, content_kind, content_id,
  NOT (reaction = 'dislike' AND reason = '` + outcomevalue.NotInto + `')
   AND (content_id NOT IN (SELECT content_id FROM contentkit_polarizing) OR (person, content_id) IN (SELECT person, content_id FROM contentkit_audience)) AS audience,
  class, reaction, reason, toUInt32(count()), ?
-FROM (` + st.outcomeSQL(true, "a.ts >= ? AND a.ts < ?") + `)
+FROM (` + st.outcomeSQL(true, false, "a.ts >= ? AND a.ts < ?") + `)
 WHERE class != '' OR reaction != ''
 GROUP BY domain, language, day, content_kind, content_id, audience, class, reaction, reason`
 	args := append([]any{tenant, gen}, outcomeArgs(t, tenant)...)

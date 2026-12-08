@@ -140,9 +140,30 @@ func (st *Store) Insert(ctx context.Context, tenant string, rows []Row) (int, er
 	return len(rows), nil
 }
 
+// readMaxExecutionSeconds and readMaxMemoryBytes bound ClickHouse read queries
+// so runaway scans fail instead of exhausting node memory.
+const (
+	readMaxExecutionSeconds = 120
+	readMaxMemoryBytes      = 2 << 30
+)
+
+func withReadGuard(ctx context.Context) context.Context {
+	return clickhouse.Context(ctx, clickhouse.WithSettings(clickhouse.Settings{
+		"max_execution_time": readMaxExecutionSeconds,
+		"max_memory_usage":   readMaxMemoryBytes,
+	}))
+}
+
 // notErased drops rows of erased subjects; it binds the tenant.
 func (st *Store) notErased(column string) string {
 	return column + " NOT IN (SELECT subject FROM " + st.db + ".erasures WHERE tenant = ?)"
+}
+
+// notErasedInSubjects drops rows of erased subjects within contentkit_subjects
+// so ClickHouse probes erasures's (tenant, subject) primary key instead of
+// scanning every erased subject for the tenant; it binds the tenant.
+func (st *Store) notErasedInSubjects(column string) string {
+	return column + " NOT IN (SELECT subject FROM " + st.db + ".erasures WHERE tenant = ? AND subject IN (SELECT subject FROM contentkit_subjects))"
 }
 
 func uuidStrings(ids []uuid.UUID) []string {

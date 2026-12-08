@@ -78,11 +78,16 @@ const zeroUUID = "toUUID('00000000-0000-0000-0000-000000000000')"
 
 // outcomeSQL is the parameterized query giving each person × gallery × day
 // (× site when bySite) its outcome. where filters activity rows aliased a;
-// its binds follow the thresholds and the tenant.
-func (st *Store) outcomeSQL(bySite bool, where string) string {
+// its binds follow the thresholds and the tenant. When subjectScoped is true,
+// the erasures check is narrowed to contentkit_subjects.
+func (st *Store) outcomeSQL(bySite, subjectScoped bool, where string) string {
 	site, siteCols := "", ""
 	if bySite {
 		site, siteCols = ", a.domain AS domain, a.language AS language", ", domain, language"
+	}
+	erasedPred := st.notErased("a.subject")
+	if subjectScoped {
+		erasedPred = st.notErasedInSubjects("a.subject")
 	}
 	return `SELECT person, day, content_id, content_kind` + siteCols + `, first_at, last_at, opened, has_progress, active_ms, furthest, position, length, unit,
  multiIf(last_reaction.1 = 'reaction' AND last_reaction.2 = 1, 'like', last_reaction.1 = 'reaction' AND last_reaction.2 = -1, 'dislike',
@@ -104,7 +109,7 @@ FROM (SELECT if(l.account = ` + zeroUUID + `, a.subject, l.account) AS person, t
   argMaxIf(tuple(toString(a.action), a.value, toString(a.reason)), a.ts, a.action IN ('reaction', 'favorite', 'hide')) AS last_reaction
  FROM ` + st.db + `.activity AS a LEFT ANY JOIN contentkit_links AS l ON l.anonymous = a.subject
  WHERE a.tenant = ? AND a.action IN ('open', 'progress', 'reaction', 'favorite', 'hide') AND a.content_id != ` + zeroUUID + `
-  AND ` + st.notErased("a.subject") + ` AND ` + where + `
+  AND ` + erasedPred + ` AND ` + where + `
  GROUP BY person, day, content_id` + siteCols + `)`
 }
 
@@ -174,7 +179,8 @@ func (st *Store) Outcomes(ctx context.Context, tenant string, t Thresholds, subj
 	if err != nil {
 		return nil, err
 	}
-	q := st.outcomeSQL(false, "a.ts >= ? AND a.ts < ? AND a.subject IN (SELECT subject FROM contentkit_subjects)")
+	ctx = withReadGuard(ctx)
+	q := st.outcomeSQL(false, true, "a.ts >= ? AND a.ts < ? AND a.subject IN (SELECT subject FROM contentkit_subjects)")
 	rows, err := st.conn.Query(ctx, q, append(outcomeArgs(t, tenant), from.UTC(), to.UTC())...)
 	if err != nil {
 		return nil, fmt.Errorf("signal: outcomes: %w", err)
@@ -218,9 +224,10 @@ func (st *Store) Timeline(ctx context.Context, tenant string, subjects []uuid.UU
 	if err != nil {
 		return nil, err
 	}
+	ctx = withReadGuard(ctx)
 	rows, err := st.conn.Query(ctx, `SELECT if(l.account = `+zeroUUID+`, a.subject, l.account) AS person, a.ts, toString(a.action), a.content_id, a.query, a.utc_offset, toString(a.surface)
  FROM `+st.db+`.activity AS a LEFT ANY JOIN contentkit_links AS l ON l.anonymous = a.subject
- WHERE a.tenant = ? AND a.ts >= ? AND a.ts < ? AND a.subject IN (SELECT subject FROM contentkit_subjects) AND `+st.notErased("a.subject")+`
+ WHERE a.tenant = ? AND a.ts >= ? AND a.ts < ? AND a.subject IN (SELECT subject FROM contentkit_subjects) AND `+st.notErasedInSubjects("a.subject")+`
  ORDER BY person, a.ts`, tenant, from.UTC(), to.UTC(), tenant)
 	if err != nil {
 		return nil, fmt.Errorf("signal: timeline: %w", err)
@@ -251,6 +258,7 @@ type SubjectDay struct {
 // API receives them and land within seconds, so their time bounds the
 // partitions read.
 func (st *Store) Touched(ctx context.Context, tenant string, since time.Time) ([]SubjectDay, time.Time, error) {
+	ctx = withReadGuard(ctx)
 	where, args := "tenant = ?", []any{tenant}
 	if !since.IsZero() {
 		where, args = where+" AND ingested_at >= ? AND ts >= ?", append(args, since.UTC(), since.Add(-48*time.Hour).UTC())
@@ -279,6 +287,7 @@ func (st *Store) Touched(ctx context.Context, tenant string, since time.Time) ([
 
 // ActiveSubjects lists the subjects with rows on day.
 func (st *Store) ActiveSubjects(ctx context.Context, tenant string, day time.Time) ([]uuid.UUID, error) {
+	ctx = withReadGuard(ctx)
 	from := utcDay(day)
 	rows, err := st.conn.Query(ctx, `SELECT DISTINCT subject FROM `+st.db+`.activity WHERE tenant = ? AND ts >= ? AND ts < ?`,
 		tenant, from, from.AddDate(0, 0, 1))
