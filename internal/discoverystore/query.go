@@ -1,6 +1,7 @@
 package discoverystore
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -9,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -411,6 +413,12 @@ type order struct {
 	titleKind  string
 	origKinds  []string
 	localKinds []string
+	// interaction sorts via content_interaction_counts partial B-tree indexes
+	// on unselective listings, followed by zero-score content_facets rows.
+	interactionKind         string
+	interactionExpr         string
+	interactionPartial      string
+	interactionPositiveOnly bool
 }
 
 func (s *Service) parseSort(ctx context.Context, raw string, f Filter) (order, error) {
@@ -446,8 +454,15 @@ func (s *Service) parseSort(ctx context.Context, raw string, f Filter) (order, e
 	case discovery.SortTopRated:
 		o.expr = contentstore.RatingSQL("coalesce(counts.likes, 0)", "coalesce(counts.dislikes, 0)")
 		o.join = s.countsJoin()
+		o.interactionKind = f.Kind
+		o.interactionExpr = contentstore.RatingSQL("counts.likes", "counts.dislikes")
+		o.interactionPartial = "(counts.likes + counts.dislikes) > 0"
 	case discovery.SortMostFavorited:
 		o.expr, o.cast, o.join = "coalesce(counts.favorites, 0)::bigint", "bigint", s.countsJoin()
+		o.interactionKind = f.Kind
+		o.interactionExpr = "(counts.favorites)::bigint"
+		o.interactionPartial = "counts.favorites > 0"
+		o.interactionPositiveOnly = true
 
 	case discovery.SortPosition:
 		if len(f.Entities) == 0 {
@@ -617,6 +632,9 @@ func (s *Service) page(ctx context.Context, q *sel, o order, after string, limit
 	}
 	var sql string
 	switch {
+	case o.interactionExpr != "" && !q.selective:
+		args["d_scan_limit"] = limit + 1 + offset
+		sql = s.interactionPageSQL(q, o, cur)
 	case o.join != "":
 		// A joined score is per content: take each content once, then score it.
 		where := "true"
@@ -795,6 +813,77 @@ func (s *Service) titlePageSQL(q *sel, o order, cur cursor) string {
 		}
 	}
 	return fmt.Sprintf(`SELECT c.content_id, (c.sk)::text FROM (%s) c ORDER BY c.sk ASC, c.content_id ASC LIMIT @d_limit OFFSET @d_offset`,
+		strings.Join(branches, " UNION ALL "))
+}
+
+// cursorSign compares a validated numeric cursor value to zero.
+func cursorSign(cast, v string) (int, bool) {
+	switch cast {
+	case "bigint":
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return 0, false
+		}
+		return cmp.Compare(n, int64(0)), true
+	case "float8":
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil || math.IsNaN(f) {
+			return 0, false
+		}
+		return cmp.Compare(f, 0.0), true
+	default:
+		return 0, false
+	}
+}
+
+// interactionPageSQL orders unselective top_rated and most_favorited listings
+// by driving scored rows from content_interaction_counts partial B-tree indexes
+// and falling back to unscored content_facets rows in content_id DESC order.
+func (s *Service) interactionPageSQL(q *sel, o order, cur cursor) string {
+	includeScored, includeUnscored := true, true
+	unscoredCursor := ""
+	if cur.ID != "" {
+		sign, known := cursorSign(o.cast, cur.Value)
+		if known && sign <= 0 && o.interactionPositiveOnly {
+			includeScored = false
+		}
+		switch {
+		case !known:
+			unscoredCursor = fmt.Sprintf(" AND (0::%s, f.content_id) < (@d_cv::%s, @d_cid::text)", o.cast, o.cast)
+		case sign == 0:
+			unscoredCursor = " AND f.content_id < @d_cid::text"
+		case sign < 0:
+			includeUnscored = false
+		}
+	}
+	pred := q.predicate()
+	var branches []string
+	if includeScored {
+		kindPred := ""
+		if o.interactionKind != "" {
+			kindPred = " AND counts.content_kind = @d_kind"
+		}
+		scoredCursor := ""
+		if cur.ID != "" {
+			scoredCursor = fmt.Sprintf(" AND ((%s), counts.content_id) < (@d_cv::%s, @d_cid::text)", o.interactionExpr, o.cast)
+		}
+		branches = append(branches, fmt.Sprintf(`(SELECT counts.content_id, (%[1]s) AS sk FROM %[2]s counts
+ WHERE counts.tenant_id = @d_tenant%[3]s AND counts.content_version_id IS NULL AND %[4]s
+  AND EXISTS (SELECT 1 FROM %[5]s f WHERE f.tenant_id = counts.tenant_id AND f.kind = counts.content_kind AND f.content_id = counts.content_id AND %[6]s)%[7]s
+ ORDER BY (%[1]s) DESC, counts.content_id DESC LIMIT @d_scan_limit)`,
+			o.interactionExpr, s.t.counts, kindPred, o.interactionPartial, s.t.facets, pred, scoredCursor))
+	}
+	if includeUnscored {
+		branches = append(branches, fmt.Sprintf(`(SELECT f.content_id, 0::%[1]s AS sk FROM %[2]s f
+ WHERE %[3]s%[4]s
+  AND NOT EXISTS (SELECT 1 FROM %[5]s counts WHERE counts.tenant_id = f.tenant_id AND counts.content_kind = f.kind AND counts.content_id = f.content_id AND counts.content_version_id IS NULL AND %[6]s)
+ GROUP BY f.content_id ORDER BY f.content_id DESC LIMIT @d_scan_limit)`,
+			o.cast, s.t.facets, pred, unscoredCursor, s.t.counts, o.interactionPartial))
+	}
+	if len(branches) == 0 {
+		return `SELECT ''::text AS content_id, ''::text AS sk WHERE false`
+	}
+	return fmt.Sprintf(`SELECT c.content_id, (c.sk)::text FROM (%s) c ORDER BY c.sk DESC, c.content_id DESC LIMIT @d_limit OFFSET @d_offset`,
 		strings.Join(branches, " UNION ALL "))
 }
 

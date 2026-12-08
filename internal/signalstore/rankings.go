@@ -119,13 +119,13 @@ SELECT s.content_kind, toString(s.content_id), s.score, s.audience, s.opens, s.p
  SELECT content_kind, content_id,
   %s AS score, %s AS audience, %s AS opens, %s AS positive, %s AS negative
  FROM cd GROUP BY content_kind, content_id) s%s
-SETTINGS max_execution_time = 120`, strings.Join(ctes, ",\n"), boosts,
+SETTINGS max_execution_time = %d, max_memory_usage = %d`, strings.Join(ctes, ",\n"), boosts,
 		columns(func(w int) string { return "sumIf(people * q, " + in(w, "day") + ")" }),
 		columns(func(w int) string { return "sumIf(people * q, audience AND " + in(w, "day") + ")" }),
 		columns(func(w int) string { return "sumIf(people, class != '' AND " + in(w, "day") + ")" }),
 		columns(func(w int) string { return "sumIf(people, q >= " + strong + " AND " + in(w, "day") + ")" }),
 		columns(func(w int) string { return "sumIf(people, q <= -" + strong + " AND " + in(w, "day") + ")" }),
-		boostJoin)
+		boostJoin, readMaxExecutionSeconds, readMaxMemoryBytes)
 	rows, err := st.conn.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, fmt.Errorf("signal: popularity: %w", err)

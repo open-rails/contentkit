@@ -20,18 +20,22 @@ func (st *Store) Erase(ctx context.Context, tenant string, subjects []uuid.UUID,
 	if err != nil {
 		return err
 	}
-	values := make([]string, len(subjects))
-	args := make([]any, 0, 3*len(subjects))
-	for i, s := range subjects {
-		values[i] = "(?, ?, ?)"
-		args = append(args, tenant, s.String(), at.UTC().Format(tsLayout))
-	}
 	q := "INSERT INTO " + st.db + ".erasures (tenant, subject, erased_at)"
 	if quorum > 1 {
 		q += fmt.Sprintf(" SETTINGS insert_quorum = %d, insert_quorum_parallel = 1", quorum)
 	}
-	if err := st.conn.Exec(ctx, q+" VALUES "+strings.Join(values, ", "), args...); err != nil {
-		return fmt.Errorf("signal: record erasures: %w", err)
+	ts := at.UTC().Format(tsLayout)
+	for start := 0; start < len(subjects); start += eraseBatch {
+		chunk := subjects[start:min(start+eraseBatch, len(subjects))]
+		values := make([]string, len(chunk))
+		args := make([]any, 0, 3*len(chunk))
+		for i, s := range chunk {
+			values[i] = "(?, ?, ?)"
+			args = append(args, tenant, s.String(), ts)
+		}
+		if err := st.conn.Exec(ctx, q+" VALUES "+strings.Join(values, ", "), args...); err != nil {
+			return fmt.Errorf("signal: record erasures: %w", err)
+		}
 	}
 	return nil
 }
