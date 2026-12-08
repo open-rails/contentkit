@@ -4,7 +4,7 @@ ClickHouse takes the high-volume, append-only intake; PostgreSQL holds each read
 
 ## Intake
 
-- The browser sends `POST /v1/activity`: `open` (the content, and the list it came from: the response's `request_id`, the surface and the 1-based position) and `progress` (active time since the last report, the furthest and current page or second, and the length). The SDK sends progress on leaving and every five active minutes, skipped when unchanged.
+- The browser sends `POST /v1/activity`: `open` (the content, and the list it came from: the response's `request_id`, the surface and the 1-based position) and `progress` (active time since the last report, the furthest and current page or second, and the length). The SDK sends progress on leaving and every five active minutes, skipped when unchanged. A report without a point (`current` is 0) does not move the saved position.
 - An open's surface is kept in `interaction_history` after the log expires, as one of: none (outside), `home`, `list` or `channel`, `popular`, `similar`, `search` or `search_suggestions`, `featured`, `entity` or an entity kind's name, `recommendations` (or `for_you`), `continue` or `history`, `favorites`; any other name counts as other. The SDK's lists send these.
 - The server logs the rest where it happens: reactions, favorites, hides and searches (the normalized query, the response's `request_id` and the results in order).
 - A row's subject is the account id, else a UUIDv8 hash of the browser's anonymous id (`ContentKit-Anonymous-Id`), which also keys a signed-out reaction. The API stamps the site (domain and language), the access (`anonymous`, `account` or the tiers the token claims), the local UTC offset (`ContentKit-UTC-Offset`, else `cf-timezone`) and the time.
