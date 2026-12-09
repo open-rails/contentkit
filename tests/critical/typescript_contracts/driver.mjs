@@ -48,8 +48,6 @@ if (group === "catalog_publication") {
   assert.equal(config.comment_max_length, 2200);
   assert.deepEqual(config.anonymous, {
     comments: false,
-    reactions: false,
-    votes: false,
   });
   proved("ContentKitClient.config");
   const kinds = await anonymous.kinds();

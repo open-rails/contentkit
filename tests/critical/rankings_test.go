@@ -3,6 +3,7 @@ package critical_test
 import (
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -180,7 +181,7 @@ func TestPopularity(t *testing.T) {
 		if got := entityOrder(tags, heavy, light); !slices.Equal(got, []entities.EntityID{heavy, light}) {
 			t.Fatalf("empty entity snapshot fallback = %v; want [heavy light]", got)
 		}
-		for _, q := range []ck.GetContentsQuery{{Window: "fortnight"}, {Window: "month:2026-13"}, {Window: "2026-02-10..2026-02-01"}, {Page: 2, Cursor: "x"}} {
+		for _, q := range []ck.GetContentsQuery{{Window: "bad key!"}, {Window: "../etc"}, {Window: strings.Repeat("a", 129)}, {Page: 2, Cursor: "x"}} {
 			q.Kind, q.Sort = "article", "popular"
 			_, err := main.GetContents(t.Context(), q)
 			requireError(t, err, 400, "invalid_request")

@@ -97,6 +97,8 @@ func TestCandidateKeysPrecedence(t *testing.T) {
 		"gallery:week:main",
 		"gallery:week:en",
 		"gallery:week",
+		"gallery:popular_week",
+		"gallery:popular:week",
 		"week",
 		"popular_week",
 		"popular:week",

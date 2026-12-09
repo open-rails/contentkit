@@ -209,6 +209,9 @@ func CandidateKeys(site Site, list List, window string) []string {
 				raw = append(raw, list.Kind+":"+window+":"+site.Language)
 			}
 			raw = append(raw, list.Kind+":"+window)
+			if !strings.HasPrefix(window, "popular") {
+				raw = append(raw, list.Kind+":popular_"+window, list.Kind+":popular:"+window)
+			}
 		}
 		raw = append(raw, window)
 		if !strings.HasPrefix(window, "popular") {

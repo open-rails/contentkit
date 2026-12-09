@@ -104,7 +104,7 @@ func TestConfiguredStandaloneParity(t *testing.T) {
 		_, err = ck.NewClient(base+"/configured", &http.Client{Transport: bearerTransport{token: foreign.Secret, base: http.DefaultTransport}}).GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
 		requireError(t, err, 403, "forbidden")
 		_, readerToken := w.person(t, 0)
-		browser := ck.NewClient(base+"/configured", &http.Client{Transport: bearerTransport{token: readerToken, base: http.DefaultTransport}})
+		browser := ck.NewClient(base+"/configured", &http.Client{Transport: bearerTransport{test: t, auth: a.tenant, token: readerToken, base: http.DefaultTransport}})
 		must(t, browser.PostActivity(t.Context(), discovery.Activity{Events: []discovery.ActivityEvent{{Type: discovery.ActivityOpen, ContentID: ref.ID}}}))
 		history, err := browser.GetMeHistory(t.Context(), ck.GetMeHistoryQuery{Kind: "gallery"})
 		must(t, err)

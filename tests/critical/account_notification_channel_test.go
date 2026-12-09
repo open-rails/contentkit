@@ -575,7 +575,7 @@ func hiddenCommentAuthorReactions(t *testing.T, n *accountNoticeWorld) {
 	a := n.a
 	owner, ownerToken := n.w.person(t, 0)
 	writer, writerToken := n.w.person(t, 0)
-	_, publicToken := n.w.person(t, 0)
+	publicUser, publicToken := n.w.person(t, 0)
 	ownerClient, writerClient, public := a.client(ownerToken), a.client(writerToken), a.client(publicToken)
 	item := publishedArticle(t, a, "Hidden reactions")
 	second := publishedArticle(t, a, "Reactions made while hidden")
@@ -612,7 +612,9 @@ func hiddenCommentAuthorReactions(t *testing.T, n *accountNoticeWorld) {
 	checkNotices := func(ids ...string) {
 		t.Helper()
 		got := n.items(t, owner.ID)
-		want := map[string]bool{}
+		want := map[string]bool{
+			"comment.liked:" + parent.ID + ":" + publicUser.ID: true,
+		}
 		for _, id := range ids {
 			want["comment.liked:"+id+":"+writer.ID] = true
 		}
