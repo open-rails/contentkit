@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -342,43 +343,111 @@ func (c *comments) refOf(ctx context.Context, q querier, cid string) (contentref
 	return k.Ref(), err
 }
 
+// latestCursor encodes a continuation position for GET /v1/comments/latest
+// without exposing hidden comments' UUIDs or timestamps. When skip is 0 it
+// matches timeCursor; when trailing or all rows on a page were filtered out it
+// anchors at the last visible comment (or the start of the feed as "::<skip>").
+func latestCursor(at *time.Time, id string, skip int) string {
+	if skip > maxCommentOffset {
+		return ""
+	}
+	if id == "" {
+		if skip <= 0 {
+			return ""
+		}
+		return "::" + strconv.Itoa(skip)
+	}
+	base := timeCursor(at, id)
+	if skip <= 0 {
+		return base
+	}
+	return base + ":" + strconv.Itoa(skip)
+}
+
+func parseSkipOffset(raw string) (int, error) {
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > maxCommentOffset || strconv.Itoa(n) != raw {
+		return 0, badRequest("invalid cursor")
+	}
+	return n, nil
+}
+
+// parseLatestCursor decodes latestCursor; "" starts from the beginning.
+func parseLatestCursor(cursor string) (*time.Time, string, int, error) {
+	if cursor == "" {
+		return nil, "", 0, nil
+	}
+	if rest, ok := strings.CutPrefix(cursor, "::"); ok {
+		skip, err := parseSkipOffset(rest)
+		if err != nil {
+			return nil, "", 0, err
+		}
+		return nil, "", skip, nil
+	}
+	parts := strings.Split(cursor, ":")
+	switch len(parts) {
+	case 2:
+		at, id, err := parseTimeCursor(cursor)
+		return at, id, 0, err
+	case 3:
+		at, id, err := parseTimeCursor(parts[0] + ":" + parts[1])
+		if err != nil {
+			return nil, "", 0, err
+		}
+		skip, err := parseSkipOffset(parts[2])
+		if err != nil {
+			return nil, "", 0, err
+		}
+		return at, id, skip, nil
+	default:
+		return nil, "", 0, badRequest("invalid cursor")
+	}
+}
+
 // latest pages the newest published comments across all content of the
 // tenant (tombstones excluded) after cursor: dated ones newest first, then
 // those of unknown time. It reads limit of them, by index from the cursor,
 // and keeps those whose target the resolver shows this actor and it can open,
-// so a page may be short or empty; Next follows the last one read, kept or
-// not, and is empty once none is left. The page's distinct references are
-// resolved in one resolver call.
+// so a page may be short or empty; Next continues past the read window without
+// disclosing filtered-out comment ids or timestamps, and is empty once none is
+// left. The page's distinct references are resolved in one resolver call.
 func (c *comments) latest(ctx context.Context, actor access.Actor, language, cursor string, limit int) (content.FeedPage, error) {
 	page := content.FeedPage{Items: []content.FeedItem{}}
-	after, afterID, err := parseTimeCursor(cursor)
+	after, afterID, skip, err := parseLatestCursor(cursor)
 	if err != nil {
 		return page, err
 	}
 	// content_comments_latest_idx (content_comments_latest_language_idx with a
 	// language) holds exactly these rows in this order, so each branch reads at
-	// most limit+1 entries. The order names c.id: a bare id is the text output
-	// column.
-	args := []any{c.s.tenant, limit + 1}
-	from := `SELECT ` + commentCols + `, content_kind, content_id, content_version_id FROM ` + c.s.t.comments + ` c
+	// most limit+1+skip entries. The order names c.id: a bare id is the text
+	// output column.
+	fromBase := `SELECT ` + commentCols + `, content_kind, content_id, content_version_id FROM ` + c.s.t.comments + ` c
 		WHERE tenant_id = $1 AND deleted_at IS NULL AND moderation = 'approved' AND NOT author_hidden`
-	if language != "" {
-		args = append(args, language)
-		from += fmt.Sprintf(` AND language = $%d`, len(args))
-	}
-	const order = ` ORDER BY c.created_at DESC NULLS LAST, c.id DESC LIMIT $2`
+	var args []any
 	var query string
 	if afterID != "" && after == nil {
-		args = append(args, afterID)
-		query = from + fmt.Sprintf(` AND created_at IS NULL AND id < $%d::uuid`, len(args)) + order
+		args = []any{c.s.tenant, limit + 1, skip, afterID}
+		from := fromBase
+		if language != "" {
+			args = append(args, language)
+			from += fmt.Sprintf(` AND language = $%d`, len(args))
+		}
+		query = from + ` AND created_at IS NULL AND id < $4::uuid ORDER BY c.created_at DESC NULLS LAST, c.id DESC LIMIT $2 OFFSET $3`
 	} else {
+		args = []any{c.s.tenant, limit + 1 + skip, limit + 1, skip}
+		from := fromBase
+		if language != "" {
+			args = append(args, language)
+			from += fmt.Sprintf(` AND language = $%d`, len(args))
+		}
+		const innerOrder = ` ORDER BY c.created_at DESC NULLS LAST, c.id DESC LIMIT $2`
 		dated := from + ` AND created_at IS NOT NULL`
 		if after != nil {
 			args = append(args, *after, afterID)
 			dated += fmt.Sprintf(` AND (created_at, id) < ($%d, $%d::uuid)`, len(args)-1, len(args))
 		}
-		query = `SELECT * FROM ((` + dated + order + `) UNION ALL (` + from + ` AND created_at IS NULL` + order + `)) latest
-		ORDER BY created_at DESC NULLS LAST, id::uuid DESC LIMIT $2`
+		query = `SELECT * FROM ((` + dated + innerOrder + `) UNION ALL (` + from + ` AND created_at IS NULL` + innerOrder + `)) latest
+		ORDER BY created_at DESC NULLS LAST, id::uuid DESC LIMIT $3 OFFSET $4`
 	}
 	rows, err := c.s.pool.Query(ctx, query, args...)
 	if err != nil {
@@ -402,9 +471,9 @@ func (c *comments) latest(ctx context.Context, actor access.Actor, language, cur
 	if err := rows.Err(); err != nil {
 		return page, err
 	}
-	if len(items) > limit {
+	hasMore := len(items) > limit
+	if hasMore {
 		items = items[:limit]
-		page.Next = timeCursor(items[limit-1].CreatedAt, items[limit-1].ID)
 	}
 
 	var refs []contentref.ContentRef
@@ -428,10 +497,20 @@ func (c *comments) latest(ctx context.Context, actor access.Actor, language, cur
 	}
 	kept := items[:0]
 	var flat []content.Comment
-	for _, it := range items {
+	lastVisibleIdx := -1
+	for i, it := range items {
 		if visible[it.ContentRef.Key()] {
 			kept = append(kept, it)
 			flat = append(flat, it.Comment)
+			lastVisibleIdx = i
+		}
+	}
+	if hasMore {
+		if lastVisibleIdx >= 0 {
+			last := kept[len(kept)-1]
+			page.Next = latestCursor(last.CreatedAt, last.ID, len(items)-1-lastVisibleIdx)
+		} else {
+			page.Next = latestCursor(after, afterID, skip+len(items))
 		}
 	}
 	if len(kept) == 0 {
@@ -857,10 +936,8 @@ func (c *comments) reactTx(ctx context.Context, actor access.Actor, who reactor,
 	if err != nil {
 		return content.ReactionCounts{}, err
 	}
-	if _, res, err := c.rt.resolveTarget(ctx, ref, actor, false); err != nil || res.Comments == content.CommentsHidden {
+	if _, res, err := c.rt.resolveTarget(ctx, ref, actor, false); err != nil || res.Comments == content.CommentsHidden || !c.rt.shows(ref, res, kinds.ShowComments) {
 		return content.ReactionCounts{}, cmp.Or(err, ErrNotFound)
-	} else if err := c.rt.commentsLocked(ref, res); err != nil {
-		return content.ReactionCounts{}, err
 	}
 	if err := c.rt.limitBallot(ctx, actor, who, c.rt.Ref(content.KindComment, strings.ToLower(cid)).Key()); err != nil {
 		return content.ReactionCounts{}, err

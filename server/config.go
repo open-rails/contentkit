@@ -16,6 +16,7 @@ var Secrets = []struct {
 }{
 	{"CONTENTKIT_MEDIA_TOKEN_KEY", func(c *Config, v string) { media(c).Delivery.SigningKey = v }},
 	{"CONTENTKIT_MEDIA_TOKEN_PREVIOUS_KEY", func(c *Config, v string) { media(c).Delivery.PreviousKey = v }},
+	{"CONTENTKIT_AVATARS_KEY", func(c *Config, v string) { avatars(c).Key = v }},
 	{"CONTENTKIT_S3_ACCESS_KEY_ID", func(c *Config, v string) { c.S3.AccessKeyID = v }},
 	{"CONTENTKIT_S3_SECRET_ACCESS_KEY", func(c *Config, v string) { c.S3.SecretAccessKey = v }},
 	{"CONTENTKIT_CLICKHOUSE_PASSWORD", func(c *Config, v string) { c.Engine.ClickHouse.Password = v }},
@@ -27,6 +28,13 @@ func media(c *Config) *contentkit.MediaConfig {
 		return &contentkit.MediaConfig{} // no media: the secret has nowhere to go
 	}
 	return c.Engine.Media
+}
+
+func avatars(c *Config) *contentkit.AvatarsConfig {
+	if c.Engine.Accounts == nil || c.Engine.Accounts.Avatars == nil {
+		return &contentkit.AvatarsConfig{} // no avatars: the secret has nowhere to go
+	}
+	return c.Engine.Accounts.Avatars
 }
 
 // Load reads a YAML config file, refusing unknown fields, then fills the

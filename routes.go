@@ -200,9 +200,12 @@ func (e *Engine) dispatch(prefix string, modules map[httpapi.Module]http.Handler
 			r.RemoteAddr = netip.AddrPortFrom(client, 0).String()
 		}
 		spec, matched := httpapi.Match(r.Method, path)
-		reader := matched && (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
-			spec.Auth != httpapi.Staff && spec.Auth != httpapi.Editor &&
-			spec.Path != "/manage" && !strings.HasPrefix(spec.Path, "/manage/")
+		isRead := r.Method == http.MethodGet || r.Method == http.MethodHead
+		isCatalogWrite := spec.Module == httpapi.Contents && !isRead
+		reader := matched &&
+			spec.Auth != httpapi.Staff && spec.Auth != httpapi.Editor && spec.Auth != httpapi.Person &&
+			spec.Path != "/manage" && !strings.HasPrefix(spec.Path, "/manage/") &&
+			!isCatalogWrite
 		e.locationRequest(h, reader).ServeHTTP(w, r)
 	})
 }

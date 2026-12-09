@@ -200,9 +200,22 @@ func (r *reactions) lockExisting(ctx context.Context, tx pgx.Tx, who reactor, ke
 	return value, hidden, true, nil
 }
 
+// hasRow reports whether who already has a reaction row for key.
+func (r *reactions) hasRow(ctx context.Context, who reactor, key contentref.ContentKey) (bool, error) {
+	if !who.ok() {
+		return false, nil
+	}
+	where, args, next := keyWhere(key, 1)
+	var exists bool
+	err := r.s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+r.s.t.reactions+` WHERE `+where+` AND `+who.pred(next)+`)`,
+		append(args, who.arg())...).Scan(&exists)
+	return exists, err
+}
+
 // react applies the reaction under the canonical reference, which it
 // returns. The actor must see the target's reactions: content they open, or
-// whose kind's locked view shows reactions. A clear needs no visibility, like unfavoriting.
+// whose kind's locked view shows reactions. A clear on an invisible target
+// succeeds only when the caller already has a reaction row.
 func (r *reactions) react(ctx context.Context, actor access.Actor, who reactor, target contentref.ContentRef, value int16) (contentref.ContentRef, resolve.Resolution, error) {
 	if actor.Account != nil && !actor.Member() {
 		return contentref.ContentRef{}, resolve.Resolution{}, errForbidden
@@ -211,7 +224,18 @@ func (r *reactions) react(ctx context.Context, actor access.Actor, who reactor, 
 	var res resolve.Resolution
 	var err error
 	if value == 0 {
-		ref, res = r.rt.canonical(ctx, target, actor)
+		ref, res, err = r.rt.resolveTarget(ctx, target, actor, false)
+		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrNotVisible) {
+			ref, res = r.rt.canonical(ctx, target, actor)
+			exists, checkErr := r.hasRow(ctx, who, ref.Key())
+			if checkErr != nil {
+				err = checkErr
+			} else if exists {
+				err = nil
+			} else {
+				err = ErrNotFound
+			}
+		}
 	} else {
 		ref, res, err = r.rt.resolveTarget(ctx, target, actor, false)
 		if err == nil && !r.rt.shows(ref, res, kinds.ShowReactions) {
