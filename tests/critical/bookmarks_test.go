@@ -2,6 +2,7 @@ package critical_test
 
 import (
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -169,6 +170,39 @@ func TestViewerBookmarks(t *testing.T) {
 		listed, err = reader.GetContents(ctx, ck.GetContentsQuery{Kind: "article"})
 		must(t, err)
 		assertCards(t, listed, first.ID, second.ID)
+	})
+
+	t.Run("CK-J32-S09_continue_pages_fill_past_filtered_rows", func(t *testing.T) {
+		_, token := w.person(t, 0)
+		reader := a.client(token)
+		admin := a.engine.Client()
+		var articles []string
+		for _, title := range []string{"Continue oldest", "Continue middle", "Continue newest visible", "Continue unpublished first", "Continue unpublished second"} {
+			articles = append(articles, publishedArticle(t, a, title).ID)
+		}
+		base := w.clock.now()
+		t.Cleanup(func() { w.clock.set(base) })
+		for i, id := range articles {
+			w.clock.set(base.Add(time.Duration(i) * time.Second))
+			opened(t, reader, id)
+		}
+		for _, id := range articles[3:] {
+			_, err := admin.PostContentUnpublish(ctx, id)
+			must(t, err)
+		}
+
+		query := ck.GetMeContinueQuery{Kind: "article", Limit: 2}
+		page, err := reader.GetMeContinue(ctx, query)
+		must(t, err)
+		if got, want := ids(page), []string{articles[2], articles[1]}; !slices.Equal(got, want) || page.NextCursor == "" {
+			t.Fatalf("continue page 1 = %v, cursor %q; want %v and a next cursor", got, page.NextCursor, want)
+		}
+		query.Cursor = page.NextCursor
+		page, err = reader.GetMeContinue(ctx, query)
+		must(t, err)
+		if got, want := ids(page), articles[:1]; !slices.Equal(got, want) || page.NextCursor != "" {
+			t.Fatalf("continue page 2 = %v, cursor %q; want %v and an empty cursor", got, page.NextCursor, want)
+		}
 	})
 
 	t.Run("CK-J40-S08_signin_merges_browser_filters", func(t *testing.T) {
