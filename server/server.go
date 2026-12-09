@@ -118,8 +118,11 @@ type Deps struct {
 	Postgres *pgxpool.Pool
 	// Redis is optional: shared rate limits and DPoP replay state. While
 	// it fails, AuthKit refuses DPoP proofs rather than spend them locally.
-	Redis  redis.UniversalClient
-	Logger *slog.Logger
+	Redis redis.UniversalClient
+	// AuthKeys optionally supplies an in-process AuthKit verification key
+	// source when Config.AuthKeys is empty.
+	AuthKeys keys.Source
+	Logger   *slog.Logger
 }
 
 // Server is a standalone ContentKit.
@@ -187,6 +190,9 @@ func New(ctx context.Context, cfg Config, d Deps) (_ *Server, err error) {
 	}
 	ak.Roles = serverRoles(cfg.Engine)
 	var keySource keys.Source = keys.Static{} // no signer: it verifies, minting nothing
+	if d.AuthKeys != nil {
+		keySource = d.AuthKeys
+	}
 	if cfg.AuthKeys != "" {
 		if s.keys, err = keys.Watch(cfg.AuthKeys, s.log); err != nil {
 			return nil, fmt.Errorf("server: auth_keys: %w", err)

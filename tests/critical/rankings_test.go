@@ -237,12 +237,17 @@ func TestPopularity(t *testing.T) {
 		if got := among(page, A, B, C); !slices.Equal(got, []string{C, A, B}) {
 			t.Fatalf("kind-scoped snapshot order = %v; want [C A B]", got)
 		}
-		// Entity sort=popular uses snapshot scores (light has C=500 > heavy has A=100).
+		// Entity sort=popular uses pushed entity snapshots (entities:<kind>:<window>).
+		must(t, admin.PutRankingSnapshot(t.Context(), "entities:tag:week", []discovery.RankingSnapshotItem{
+			{ContentID: string(light), Score: 500},
+			{ContentID: string(heavy), Score: 100},
+		}))
 		tags := p.entities(main, ck.GetEntitiesQuery{Kind: "tag", Sort: "popular", Window: "week"})
 		if got := entityOrder(tags, light, heavy); !slices.Equal(got, []entities.EntityID{light, heavy}) {
 			t.Fatalf("entity snapshot order = %v; want [light heavy]", got)
 		}
 		// Atomic clear falls back cleanly to newest order.
+		must(t, admin.PutRankingSnapshot(t.Context(), "entities:tag:week", nil))
 		must(t, admin.PutRankingSnapshot(t.Context(), "article:popular_week", nil))
 		must(t, admin.PutRankingSnapshot(t.Context(), "popular_week", nil))
 		page = p.popular(main, ck.GetContentsQuery{Window: "week"})

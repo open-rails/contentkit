@@ -18,6 +18,7 @@ import (
 	"github.com/open-rails/authkit"
 	"github.com/open-rails/authkit/authtest"
 	"github.com/open-rails/authkit/iam"
+	"github.com/open-rails/authkit/keys"
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/discovery"
@@ -36,11 +37,12 @@ func TestConfiguredStandaloneParity(t *testing.T) {
 	must(t, err)
 	awaitEditionPublication(t, a, a.engine.Client(), ref.ID, ref.Version)
 	var authConfig authkit.Config
-	authtest.Replica(t, w.auth, authtest.WithConfig(func(c *authkit.Config) { authConfig = *c }))
+	var authKeys keys.Source
+	authtest.Replica(t, w.auth, authtest.WithConfig(func(c *authkit.Config) { authConfig = *c }), authtest.WithDeps(func(d *authkit.Deps) { authKeys = d.KeySource }))
 	cfg := server.Config{Engine: a.cfg, Auth: authConfig, Authorization: &server.AuthorizationConfig{Issuer: authtest.Issuer, AppGroupID: a.cfg.Scope.AppID.String()}, Prefix: "/configured", DrainDelay: time.Millisecond, ShutdownTimeout: 5 * time.Second, ReadTimeout: 2 * time.Second,
 		S3: server.S3Config{Bucket: m.bucket, Endpoint: os.Getenv("CONTENTKIT_CRITICAL_S3_ENDPOINT"), AccessKeyID: os.Getenv("CONTENTKIT_CRITICAL_S3_USER"), SecretAccessKey: os.Getenv("CONTENTKIT_CRITICAL_S3_PASSWORD"), UsePathStyle: true}}
 	cfg.Engine.Database.SkipMigrations = true
-	standalone, err := server.New(t.Context(), cfg, server.Deps{Postgres: w.pool})
+	standalone, err := server.New(t.Context(), cfg, server.Deps{Postgres: w.pool, AuthKeys: authKeys})
 	must(t, err)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	must(t, err)
