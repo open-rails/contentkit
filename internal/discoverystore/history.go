@@ -445,11 +445,19 @@ func (s *Service) Continue(ctx context.Context, o discovery.ContinueOptions) (di
 		offset = n
 	}
 	limit := pageLimit(o.Limit, 24)
-	rows, err := s.o.Pool.Query(ctx, `SELECT c.id FROM `+s.t.reading+` r JOIN `+s.t.items+` c ON c.tenant_id = $1 AND c.id = r.content_id::text
- WHERE r.app_id = $2 AND r.subject = $3 AND r.best_outcome IN ($4, $5) AND NOT r.hidden AND ($6 = '' OR c.kind = $6)
-  AND NOT EXISTS (SELECT 1 FROM `+s.t.reactions+` x WHERE x.tenant_id = $1 AND x.content_id = c.id AND x.value < 0 AND x.user_id = $7)
- ORDER BY r.last_seen_at DESC, r.content_id LIMIT $8 OFFSET $9`, s.o.Tenant, s.app(), who, readingstore.OutcomeNeutral, readingstore.OutcomeGood,
-		o.Kind, who.String(), limit+1, offset)
+	q, err := s.compile(ctx, o.Reader, Filter{Kind: o.Kind})
+	if err != nil {
+		return empty, err
+	}
+	args := maps.Clone(q.args)
+	args["c_app"], args["c_subject"], args["c_user"] = s.app(), who, who.String()
+	args["c_neutral"], args["c_good"] = readingstore.OutcomeNeutral, readingstore.OutcomeGood
+	args["c_limit"], args["c_offset"] = limit+1, offset
+	rows, err := s.o.Pool.Query(ctx, fmt.Sprintf(`SELECT r.content_id::text FROM %s r
+ WHERE r.app_id = @c_app AND r.subject = @c_subject AND r.best_outcome IN (@c_neutral, @c_good) AND NOT r.hidden
+  AND NOT EXISTS (SELECT 1 FROM %s x WHERE x.tenant_id = @d_tenant AND x.content_id = r.content_id::text AND x.value < 0 AND x.user_id = @c_user)
+  AND EXISTS (SELECT 1 FROM %s f WHERE f.content_id = r.content_id::text AND %s)
+ ORDER BY r.last_seen_at DESC, r.content_id LIMIT @c_limit OFFSET @c_offset`, s.t.reading, s.t.reactions, s.t.facets, q.predicate()), args)
 	if err != nil {
 		return empty, err
 	}
@@ -460,10 +468,6 @@ func (s *Service) Continue(ctx context.Context, o discovery.ContinueOptions) (di
 	next := ""
 	if len(ids) > limit {
 		ids, next = ids[:limit], strconv.Itoa(offset+limit)
-	}
-	q, err := s.compile(ctx, o.Reader, Filter{Kind: o.Kind})
-	if err != nil {
-		return empty, err
 	}
 	picks, err := s.pickAmong(ctx, q, ids)
 	if err != nil {

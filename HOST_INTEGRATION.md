@@ -1363,6 +1363,10 @@ Every item's current public images are cached in Postgres (`content_media_items`
 - Configure the S3 adapter's lifecycle policy and allow `x-amz-tagging` in upload CORS. Worker credentials also need `s3:PutObjectTagging` and `s3:DeleteObjectTagging`. `Store.Configure` preserves unrelated lifecycle rules, expires what is left in `tmp/` (staged uploads, a killed encode's video chunks) and aborts multipart uploads after seven days. Use equivalent server settings where multipart lifecycle is unsupported.
 - Soft deletion records the deletion in the manifest and writes the item's gateway fence; restoring removes it. Erasure (`Jobs.Erase`) writes the permanent fence and an empty manifest whose files are all retired and due, then deletes everything else in the item's folder; restoring is refused from the tombstone on.
 
+## Upgrading to 0.160
+
+Continue reading (`/me/continue`) now filters before it pages, so every page except the last is full and an empty page never carries a cursor. Hosts that worked around empty pages can drop the workaround. No migration and no host action.
+
 ## Upgrading to 0.158
 
 Reading position: a progress report without a point (`current` is 0) no longer resets the saved position, and folding several days of one reader's activity keeps the newest day's position. The UI's Popular grid shows its ranking periods as underline tabs, and daily releases show collapsed dates at once and load their galleries when expanded. No migration and no host action; only the root module is tagged.
