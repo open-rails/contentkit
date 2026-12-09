@@ -3,7 +3,6 @@ import type { entities as en } from "./en.js";
 export const entities: typeof en = {
   entities: {
     byLetter: "按首字母",
-    directorySort: "排序",
     directorySort_name: "按名称",
     directorySort_count: "作品最多",
     directorySort_newest: "最新",
@@ -51,7 +50,6 @@ export const entities: typeof en = {
     breadcrumb: "面包屑导航",
     slug: "Slug",
     parent: "上级",
-    create: "创建",
     details: "详情",
     saved: "已保存。",
     none: "无",
@@ -102,7 +100,6 @@ export const entities: typeof en = {
     add: "添加：{kind}",
     noKinds: "此内容不属于任何分组。",
     discard: "放弃更改",
-    saved: "已保存。",
     proposed: "待审核",
     accept: "接受",
     versionOf: "{name}中的版本",

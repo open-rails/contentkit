@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { useIsomorphicLayoutEffect as useLayoutEffect } from "./use-isomorphic-layout-effect.js";
 import type { ContentKitClient } from "../client/client.js";
 import type { ContentKitChange } from "../client/http.js";
 import type { ContentURLs } from "../urls/index.js";

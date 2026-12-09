@@ -1,8 +1,23 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { registerHooks } from "node:module";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
-import { resolveInlineImageReferences } from "../src/client/inline-images.ts";
-import { sanitizePostHtml } from "../src/components/content/sanitize-post-html.ts";
+
+registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier.startsWith(".") && specifier.endsWith(".js") && context.parentURL) {
+      const ts = new URL(specifier.replace(/\.js$/, ".ts"), context.parentURL);
+      if (existsSync(fileURLToPath(ts))) return next(ts.href, context);
+    }
+    return next(specifier, context);
+  },
+});
+
+const { resolveEditorInlineImages, resolveInlineImageReferences } = await import("../src/client/inline-images.ts");
+const { isSameOriginUrl, safeUrl } = await import("../src/client/safe-url.ts");
+const { sanitizePostHtml } = await import("../src/components/content/sanitize-post-html.ts");
 
 function withDom<T>(run: (dom: JSDOM) => T): T {
   const prevWindow = globalThis.window;
@@ -111,4 +126,83 @@ test("sanitizePostHtml is SSR-safe and fails closed without window", () => {
   assert.equal(typeof globalThis.window, "undefined");
   assert.equal(sanitizePostHtml(""), "");
   assert.equal(sanitizePostHtml('<p>Hello</p><script>alert(1)</script>'), "");
+});
+
+test("safeUrl accepts http, https, and single-slash paths and rejects unsafe schemes", () => {
+  assert.equal(safeUrl("https://example.test/a?x=1&y=2"), "https://example.test/a?x=1&y=2");
+  assert.equal(safeUrl("http://localhost:8080/media/1"), "http://localhost:8080/media/1");
+  assert.equal(safeUrl("/posts/123?tab=comments"), "/posts/123?tab=comments");
+  assert.equal(safeUrl("blob:https://example.test/abc"), undefined);
+  assert.equal(safeUrl("blob:https://example.test/abc", { allowBlob: true }), "blob:https://example.test/abc");
+
+  for (const bad of [
+    "",
+    " //evil.test",
+    "//evil.test/path",
+    "/\\evil.test/path",
+    "javascript:alert(1)",
+    "JaVaScRiPt:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "vbscript:msgbox(1)",
+    "https://example.test/\nheader",
+    " https://example.test/trim",
+    "relative/no-leading-slash",
+  ]) {
+    assert.equal(safeUrl(bad), undefined, `expected unsafe URL to be rejected: ${JSON.stringify(bad)}`);
+    assert.equal(safeUrl(bad, { allowBlob: true }), undefined, `expected unsafe URL to be rejected even with allowBlob: ${JSON.stringify(bad)}`);
+  }
+
+  assert.equal(isSameOriginUrl("/posts/1"), true);
+  assert.equal(isSameOriginUrl("//evil.test/posts/1"), false);
+  const prevLocation = globalThis.location;
+  Object.defineProperty(globalThis, "location", { value: new URL("https://app.example.test/home"), configurable: true, writable: true });
+  try {
+    assert.equal(isSameOriginUrl("https://app.example.test/posts/1"), true);
+    assert.equal(isSameOriginUrl("https://other.example.test/posts/1"), false);
+  } finally {
+    if (prevLocation === undefined) delete (globalThis as { location?: unknown }).location;
+    else Object.defineProperty(globalThis, "location", { value: prevLocation, configurable: true, writable: true });
+  }
+});
+
+test("resolveEditorInlineImages preserves signed query strings in Quill Delta JSON and validates HTML attributes", () => {
+  const idA = "i-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const idB = "i-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const idC = "i-cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const signed = "https://cdn.example.test/img.webp?sig=abc&exp=1700000000";
+  const localBlob = "blob:https://app.example.test/1234";
+  const lookup = (name: string) => ({ [idA]: signed, [idB]: localBlob, [idC]: "javascript:alert(1)" })[name];
+
+  const delta = JSON.stringify({
+    ops: [
+      { insert: "Intro\n" },
+      { insert: { image: `contentkit:${idA}` } },
+      { insert: { image: `contentkit:${idB}` } },
+      { insert: { image: `contentkit:${idC}` } },
+      { insert: { image: "contentkit:i-dddddddd-dddd-4ddd-8ddd-dddddddddddd" } },
+    ],
+  });
+  const resolvedDelta = resolveEditorInlineImages(delta, lookup);
+  assert.equal(resolvedDelta.includes("&amp;"), false, "Quill Delta JSON must never corrupt & into &amp;");
+  const parsed = JSON.parse(resolvedDelta) as { ops: Array<{ insert: string | { image: string } }> };
+  assert.deepEqual(parsed.ops[1], { insert: { image: signed } });
+  assert.deepEqual(parsed.ops[2], { insert: { image: localBlob } });
+  assert.deepEqual(parsed.ops[3], { insert: { image: `contentkit:${idC}` } }, "unsafe scheme must not be substituted");
+  assert.deepEqual(parsed.ops[4], { insert: { image: "contentkit:i-dddddddd-dddd-4ddd-8ddd-dddddddddddd" } }, "pending ref remains intact");
+
+  // Bare ops array format works identically.
+  const bare = JSON.stringify([{ insert: { image: `contentkit:${idA}` } }]);
+  assert.deepEqual(JSON.parse(resolveEditorInlineImages(bare, lookup)), [{ insert: { image: signed } }]);
+
+  // HTML resolution mutates only img[src] via DOMParser and leaves non-img text/attributes untouched.
+  withDom((dom) => {
+    const html = `<p>Ref contentkit:${idA}</p><img src="contentkit:${idA}" alt="A"><img src="contentkit:${idB}" alt="B"><img src="contentkit:${idC}" alt="C">`;
+    const resolvedHtml = resolveEditorInlineImages(html, lookup);
+    const doc = new dom.window.DOMParser().parseFromString(resolvedHtml, "text/html");
+    assert.equal(doc.querySelector("p")?.textContent, `Ref contentkit:${idA}`);
+    const imgs = [...doc.querySelectorAll("img")];
+    assert.equal(imgs[0]?.getAttribute("src"), signed);
+    assert.equal(imgs[1]?.getAttribute("src"), localBlob);
+    assert.equal(imgs[2]?.getAttribute("src"), `contentkit:${idC}`);
+  });
 });

@@ -1,4 +1,5 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { useIsomorphicLayoutEffect as useLayoutEffect } from "./use-isomorphic-layout-effect.js";
 import { ratio, type AspectRatio } from "../client/aspect.js";
 import type { ContentKitClient } from "../client/client.js";
 import { centeredCrop, constrainCrop, editedSize, rotation, sameEdit, type Size } from "../client/crop.js";

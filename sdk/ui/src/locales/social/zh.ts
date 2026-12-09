@@ -146,7 +146,6 @@ export const social: typeof en = {
     final: "投票后无法更改。",
     closes: "{date} 截止",
     closed: "此投票已结束。",
-    signIn: "登录后投票",
     loadFailed: "无法加载此投票。",
   },
   pollEditor: {
@@ -155,8 +154,6 @@ export const social: typeof en = {
     question: "问题",
     questionPlaceholder: "你想问什么？",
     language: "语言",
-    kind: "类型",
-    multipleChoice: "选择题",
     liveAt: "上线时间",
     closesAt: "截止时间（可选）",
     active: "开放投票",

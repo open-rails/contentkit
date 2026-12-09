@@ -563,10 +563,32 @@ function PageGrid({
   const total = pages.length + pending.length + queued.length + waiting.length;
   // Local previews bridge an upload until the server's thumbnail arrives.
   const previews = useRef(new Map<string, string>());
-  for (const i of queued) if (!previews.current.has(i.path)) previews.current.set(i.path, URL.createObjectURL(i.file));
+  const [previewUrls, setPreviewUrls] = useState<ReadonlyMap<string, string>>(() => new Map());
   useEffect(() => {
     const urls = previews.current;
-    return () => urls.forEach((url) => URL.revokeObjectURL(url));
+    const keep = new Set([...queued.map((i) => i.path), ...pending.map((f) => f.path)]);
+    let changed = false;
+    for (const [path, url] of urls) {
+      if (!keep.has(path)) {
+        URL.revokeObjectURL(url);
+        urls.delete(path);
+        changed = true;
+      }
+    }
+    for (const i of queued) {
+      if (!urls.has(i.path)) {
+        urls.set(i.path, URL.createObjectURL(i.file));
+        changed = true;
+      }
+    }
+    if (changed) setPreviewUrls(new Map(urls));
+  }, [queued, pending]);
+  useEffect(() => {
+    const urls = previews.current;
+    return () => {
+      urls.forEach((url) => URL.revokeObjectURL(url));
+      urls.clear();
+    };
   }, []);
   const locked = disabled || folder.updating;
   const choose = (f: FileInfo) => onSelect(selected === f.path ? null : f);
@@ -601,7 +623,7 @@ function PageGrid({
               const thumb = thumbnailOf(folder.read.read, f);
               return (
                 <li key={f.path} className={cn(TILE, "border-dashed border-border")} data-ckui="page-tile-pending">
-                  <TileImage url={thumb?.url ?? previews.current.get(f.path)} busy={isProcessing(f)} />
+                  <TileImage url={thumb?.url ?? previewUrls.get(f.path)} busy={isProcessing(f)} />
                   <span className="truncate px-0.5 text-xs text-muted-foreground tabular-nums">
                     {filename(f)} · {pages.length + i + 1}/{total} · {f.failed ? errorText(failureError(f.failed)) : auto ? t("folder.adding") : t("folder.notAdded")}
                   </span>
@@ -613,7 +635,7 @@ function PageGrid({
               const value = i.status === "uploading" ? progressValue(i.progress) : null;
               return (
                 <li key={i.id} className={cn(TILE, "border-dashed border-border")} data-ckui="page-tile-upload" data-status={i.status}>
-                  <TileImage url={previews.current.get(i.path)} busy />
+                  <TileImage url={previewUrls.get(i.path)} busy />
                   {value !== null && <Progress value={value} aria-label={queueLabel(t, errorText, i, auto)} className="h-1" />}
                   <span className={cn("truncate px-0.5 text-xs tabular-nums", i.status === "failed" ? "text-destructive" : "text-muted-foreground")} title={i.file.name}>
                     {i.file.name} · {pages.length + pending.length + n + 1}/{total} · {queueLabel(t, errorText, i, auto)}

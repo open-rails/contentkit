@@ -13,14 +13,19 @@ export function withReaction(counts: ReactionCounts, value: Reaction): ReactionC
 }
 
 const commentLists = ["comments", "replies", "latest", "admin-comments"];
-const tokens = new WeakMap<ResourceStore, Map<string, number>>();
+const reactionStates = new WeakMap<ResourceStore, Map<string, { token: number; inflight: number; baseline: ReactionCounts }>>();
 
-/** Sets the caller's reaction to a comment in every list showing it at once; rolls back on failure unless a newer one started. */
+/** Sets the caller's reaction to a comment in every list showing it at once; rolls back to the confirmed baseline on failure unless a newer one started. */
 async function reactToComment(client: ContentKitClient, store: ResourceStore, scope: string, c: Pick<Comment, "id" | "likes" | "dislikes" | "mine">, value: Reaction) {
-  let t = tokens.get(store);
-  if (!t) tokens.set(store, (t = new Map()));
-  const token = (t.get(c.id) ?? 0) + 1;
-  t.set(c.id, token);
+  let states = reactionStates.get(store);
+  if (!states) reactionStates.set(store, (states = new Map()));
+  let state = states.get(c.id);
+  if (!state) {
+    state = { token: 0, inflight: 0, baseline: { likes: c.likes, dislikes: c.dislikes, mine: c.mine } };
+    states.set(c.id, state);
+  }
+  const token = ++state.token;
+  state.inflight++;
   const reads = new Set<number>();
   const put = (counts: ReactionCounts, rollback = false) =>
     store.patch<Page<Comment>>(
@@ -31,12 +36,16 @@ async function reactToComment(client: ContentKitClient, store: ResourceStore, sc
         return { ...page, items: page.items.map((x) => (x.id === c.id ? { ...x, ...counts } : x)) };
       },
     );
-  put(withReaction({ likes: c.likes, dislikes: c.dislikes, mine: c.mine }, value));
+  const next = withReaction({ likes: c.likes, dislikes: c.dislikes, mine: c.mine }, value);
+  put(next);
   try {
     await client.comments.react(c.id, value);
+    state.baseline = next;
   } catch (e) {
-    if (t.get(c.id) === token) put({ likes: c.likes, dislikes: c.dislikes, mine: c.mine }, true);
+    if (state.token === token) put(state.baseline, true);
     throw e;
+  } finally {
+    if (--state.inflight <= 0 && states.get(c.id) === state) states.delete(c.id);
   }
 }
 

@@ -329,13 +329,19 @@ export const fetchPlaylist = (loader: HlsLoader | undefined, url: string, signal
   loader ? loader.playlist(url, signal) : fetch(url, { signal: signal ?? null });
 
 // Safari plays HLS natively and hides statuses; one playlist request tells access from absence.
-function probe(url: string, loader?: HlsLoader): Promise<number> {
+function probe(url: string, loader?: HlsLoader, signal?: AbortSignal): Promise<number> {
   const ctrl = new AbortController();
+  const onAbort = () => ctrl.abort();
+  if (signal?.aborted) ctrl.abort();
+  else signal?.addEventListener("abort", onAbort, { once: true });
   const timer = setTimeout(() => ctrl.abort(), 8000);
   return fetchPlaylist(loader, url, ctrl.signal).then(
     (r) => r.status,
     () => 0,
-  ).finally(() => clearTimeout(timer));
+  ).finally(() => {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+  });
 }
 
 // hls.js loads playlists through fetchPlaylist (the app's credentials, DPoP
@@ -354,6 +360,9 @@ function playlistLoader(load: (url: string, signal: AbortSignal) => Promise<Resp
     private callbacks: LoaderCallbacks<PlaylistLoaderContext> | null = null;
 
     load(context: PlaylistLoaderContext, config: LoaderConfiguration, callbacks: LoaderCallbacks<PlaylistLoaderContext>) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+      this.ctrl?.abort();
       const ctrl = new AbortController();
       Object.assign(this, { context, callbacks, ctrl });
       const s = this.stats;
@@ -361,27 +370,29 @@ function playlistLoader(load: (url: string, signal: AbortSignal) => Promise<Resp
       const limit = config.loadPolicy.maxLoadTimeMs;
       if (limit > 0 && Number.isFinite(limit))
         this.timer = setTimeout(() => {
+          this.timer = undefined;
           ctrl.abort();
           if (this.ctrl === ctrl) callbacks.onTimeout(s, context, null);
         }, limit);
-      load(context.url, ctrl.signal).then(
-        async (res) => {
+      load(context.url, ctrl.signal)
+        .then(async (res) => {
           s.loading.first = performance.now();
           const text = await res.text();
           if (this.ctrl !== ctrl || ctrl.signal.aborted) return;
           clearTimeout(this.timer);
+          this.timer = undefined;
           this.headers = res.headers;
           s.loaded = s.total = text.length;
           s.loading.end = performance.now();
           if (!res.ok) return callbacks.onError({ code: res.status, text: res.statusText }, context, res, s);
           callbacks.onSuccess({ url: res.url || context.url, data: text, code: res.status }, s, context, res);
-        },
-        (err: unknown) => {
+        })
+        .catch((err: unknown) => {
           if (this.ctrl !== ctrl || ctrl.signal.aborted) return;
           clearTimeout(this.timer);
+          this.timer = undefined;
           callbacks.onError({ code: 0, text: String(err) }, context, null, s);
-        },
-      );
+        });
     }
 
     abort() {
@@ -500,6 +511,7 @@ export function useHlsPlayer({
   const previewAt = useRef<number | null>(null);
   const stopPreview = useRef<() => void>(() => {});
   const want = useRef(false);
+  const reloading = useRef(false);
   const start = useRef<(() => void) | null>(null);
   const refreshed = useRef(false);
   const resumeAt = useRef(0);
@@ -530,14 +542,29 @@ export function useHlsPlayer({
     if (expires && before && expires > before) renew.current();
   }, [expires]);
 
-  // A new source starts at its resume point.
+  // A new source starts fresh at its resume point.
+  const prevSrc = useRef(src);
   useEffect(() => {
     resumeAt.current = opts.current.startAt ?? 0;
+    if (prevSrc.current !== src) {
+      prevSrc.current = src;
+      refreshed.current = false;
+      reloading.current = false;
+      setStarted(false);
+      setError(undefined);
+    }
   }, [src]);
+
+  // Accept an updated resume point before playback starts.
+  useEffect(() => {
+    if (!started && !armed) resumeAt.current = startAt ?? 0;
+  }, [startAt, started, armed]);
 
   useEffect(() => {
     if (!el || !src || !armed) return;
     let dead = false;
+    let cancelled = false;
+    const effectCtrl = new AbortController();
     let destroy = () => {};
     let failures = 0;
     let native = false;
@@ -558,11 +585,12 @@ export function useHlsPlayer({
       if (dead) return;
       if (previewAt.current !== null) return stopPreview.current();
       resumeAt.current = el.currentTime || 0;
+      reloading.current = true;
       dead = true;
       destroy();
       setSession((s) => s + 1);
     };
-    setStatus(want.current ? "loading" : "idle");
+    setStatus(want.current ? "loading" : startedRef.current ? "paused" : "idle");
     const fail = (e: PlaybackError) => {
       if (dead) return;
       const again = opts.current.refresh;
@@ -570,18 +598,22 @@ export function useHlsPlayer({
         refreshed.current = true;
         resumeAt.current = el.currentTime || 0;
         if (previewAt.current !== null) previewAt.current = resumeAt.current || previewAt.current;
+        reloading.current = true;
         dead = true;
         destroy();
         setStatus("loading");
         Promise.resolve()
           .then(again)
           .catch(() => {})
-          .finally(() => setSession((s) => s + 1));
+          .finally(() => {
+            if (!cancelled) setSession((s) => s + 1);
+          });
         return;
       }
       if (previewAt.current !== null) return stopPreview.current();
       if (e.kind === "network") corsHint();
       dead = true;
+      reloading.current = false;
       destroy();
       want.current = false;
       setError(e);
@@ -739,6 +771,7 @@ export function useHlsPlayer({
               const saved = storedQuality(opts.current.qualityKey);
               const match = typeof saved === "number" ? list.find((l) => l.height === saved) : undefined;
               if (match) choose.current(match.index);
+              reloading.current = false;
               if (want.current) start.current?.();
             });
           });
@@ -747,7 +780,7 @@ export function useHlsPlayer({
           return;
         }
         if (!el.canPlayType(HLS_TYPE)) return fail({ kind: "unsupported", code: "no-hls" });
-        void probe(src, opts.current.loader).then((code) => {
+        void probe(src, opts.current.loader, effectCtrl.signal).then((code) => {
           if (dead) return;
           if (code < 200 || code >= 400) return fail({ kind: statusKind(code), code: `probe/${code}`, status: code });
           native = true;
@@ -784,7 +817,13 @@ export function useHlsPlayer({
             for (const t of tracks) if (t.mode === "showing") nativeDefaults.add(t);
             showSubs(wantedSubs(tracks.map((t) => ({ lang: t.language, default: nativeDefaults.has(t) }))));
           };
+          const seekTarget = previewAt.current !== null ? previewAt.current : resumeAt.current;
+          resumeAt.current = 0;
+          let metadataHandled = false;
           const firstTracks = () => {
+            if (metadataHandled) return;
+            metadataHandled = true;
+            if (seekTarget > 0) el.currentTime = seekTarget;
             const a = audioTracks ? Array.from(audioTracks) : [];
             const i = pickTrack(asTracks(a), prefs().audio ?? opts.current.audioLanguage);
             if (i >= 0 && !a[i]!.enabled) a[i]!.enabled = true;
@@ -794,9 +833,7 @@ export function useHlsPlayer({
           el.textTracks.addEventListener?.("addtrack", wantedNative);
           audioTracks?.addEventListener("change", syncTracks);
           el.src = src;
-          if (previewAt.current !== null) el.currentTime = previewAt.current;
-          else if (resumeAt.current) el.currentTime = resumeAt.current;
-          resumeAt.current = 0;
+          if (el.readyState >= 1) firstTracks();
           destroy = () => {
             el.removeEventListener("loadedmetadata", firstTracks);
             el.textTracks.removeEventListener?.("addtrack", wantedNative);
@@ -806,6 +843,7 @@ export function useHlsPlayer({
           };
           commit.current = wantedNative;
           start.current = () => void play();
+          reloading.current = false;
           if (want.current) start.current();
         });
       },
@@ -813,6 +851,8 @@ export function useHlsPlayer({
     );
     return () => {
       dead = true;
+      cancelled = true;
+      effectCtrl.abort();
       renew.current = () => {};
       start.current = null;
       el.removeEventListener("error", onMediaError);
@@ -832,12 +872,16 @@ export function useHlsPlayer({
         set("playing")();
       },
       pause: () => {
-        if (!el.ended) set("paused")();
+        if (!el.ended && !reloading.current) {
+          want.current = false;
+          set("paused")();
+        }
       },
       waiting: () => want.current && set("buffering")(),
       ended: () => (previewAt.current !== null ? stopPreview.current() : set("ended")()),
       progress: () => (lastProgress.current = Date.now()),
       play: () => {
+        reloading.current = false;
         want.current = true;
         lastProgress.current = Date.now();
       },
@@ -855,13 +899,16 @@ export function useHlsPlayer({
   }, [active, el]);
 
   // Stall watchdog: wanting playback, yet neither time nor bytes move.
+  const statusRef = useRef(status);
+  statusRef.current = status;
   const watching = status === "loading" || status === "buffering" || status === "playing";
   useEffect(() => {
     if (!watching || !el) return;
     let time = el.currentTime;
     lastProgress.current = Math.max(lastProgress.current, Date.now());
     const id = setInterval(() => {
-      if (!want.current || el.paused) return;
+      const currentStatus = statusRef.current;
+      if (!want.current || (el.paused && currentStatus !== "loading" && currentStatus !== "buffering")) return;
       if (el.currentTime !== time) {
         time = el.currentTime;
         lastProgress.current = Date.now();
@@ -877,6 +924,7 @@ export function useHlsPlayer({
   }, [watching, el, stallTimeout]);
 
   const retry = useCallback(() => {
+    reloading.current = false;
     want.current = true;
     refreshed.current = false;
     lastProgress.current = Date.now();
@@ -897,6 +945,7 @@ export function useHlsPlayer({
   const unload = useCallback(() => {
     if (previewAt.current === null) return;
     previewAt.current = null;
+    reloading.current = false;
     want.current = false;
     setPreviewing(false);
     setArmed(false); // the load effect's cleanup destroys hls and detaches the media

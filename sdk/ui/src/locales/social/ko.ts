@@ -146,7 +146,6 @@ export const social: typeof en = {
     final: "투표는 변경할 수 없습니다.",
     closes: "{date}에 마감",
     closed: "마감된 투표입니다.",
-    signIn: "로그인하고 투표하기",
     loadFailed: "투표를 불러오지 못했습니다.",
   },
   pollEditor: {
@@ -155,8 +154,6 @@ export const social: typeof en = {
     question: "질문",
     questionPlaceholder: "무엇을 물어볼까요?",
     language: "언어",
-    kind: "유형",
-    multipleChoice: "객관식",
     liveAt: "게시 시작",
     closesAt: "마감(선택)",
     active: "투표 진행 중",

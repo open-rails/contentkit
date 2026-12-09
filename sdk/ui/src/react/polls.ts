@@ -37,22 +37,25 @@ export function usePoll(id?: string | null, o: { initial?: Poll; language?: stri
     async (s) => (id ? client.polls.get(id, s) : ((await client.polls.list({ language: o.language, limit: 1 }, s))[0] ?? null)),
     { initial: o.initial },
   );
-  const [pending, setPending] = useState(false);
+  const [inflight, setInflight] = useState(0);
+  const pending = inflight > 0;
   const poll = r.data ?? null;
   const vote = useCallback(
     async (option: string) => {
       const prev = store.snapshot<Poll | null>(key).data ?? poll;
       if (!prev) return;
-      const token = store.mark(key);
-      store.set(key, withVote(prev, option));
-      setPending(true);
+      const next = withVote(prev, option);
+      const token = store.mark(key, prev);
+      store.set(key, next);
+      setInflight((n) => n + 1);
       try {
         await client.polls.vote(prev.id, option);
+        store.commit(key, token, next);
       } catch (e) {
         store.rollback(key, token, prev);
         throw toContentKitError(e);
       } finally {
-        setPending(false);
+        setInflight((n) => Math.max(0, n - 1));
       }
     },
     [client, store, key, poll],
