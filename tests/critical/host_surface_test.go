@@ -86,7 +86,7 @@ func TestHostServiceSurface(t *testing.T) {
 	must(t, ck.MigratePostgres(t.Context(), w.pool, a.cfg, ck.MigrationOptions{Scopes: a.deps.Scopes}))
 	persona, err := w.auth.Persona("app")
 	must(t, err)
-	key, err := w.tenant[0].CreateAPIKey(t.Context(), iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "host service", Role: persona.OwnerRole()})
+	key, err := w.tenant[0].APIKeys().Create(t.Context(), iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "host service", Role: persona.OwnerRole()})
 	must(t, err)
 	host := a.client(key.Secret)
 

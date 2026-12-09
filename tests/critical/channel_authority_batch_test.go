@@ -24,9 +24,9 @@ type countedChannelDirectory struct {
 	effective, groups, checks int
 }
 
-func (c *countedChannelDirectory) Group(ctx context.Context, ref iam.GroupRef) (iam.Group, error) {
+func (c *countedChannelDirectory) Groups() *authkit.GroupsClient {
 	c.groups++
-	return c.Client.Group(ctx, ref)
+	return c.Client.Groups()
 }
 func (c *countedChannelDirectory) Can(ctx context.Context, who auth.Identity, ref iam.GroupRef, perm iam.Perm) (bool, error) {
 	c.checks++
@@ -58,7 +58,7 @@ func TestChannelAuthorityUsesBatchedCurrentGrants(t *testing.T) {
 	for _, id := range ids[:existing] {
 		pid, err := ckauth.ChannelScopeID(*a.cfg.Scope, id)
 		must(t, err)
-		_, err = w.auth.CreateGroup(t.Context(), iam.NewGroup{ID: pid, TenantID: tenant, Persona: persona})
+		_, err = w.auth.Groups().Create(t.Context(), iam.NewGroup{ID: pid, TenantID: tenant, Persona: persona})
 		must(t, err)
 	}
 	foreignID := ids[existing]
@@ -66,7 +66,7 @@ func TestChannelAuthorityUsesBatchedCurrentGrants(t *testing.T) {
 	must(t, err)
 	foreignTenant, err := iam.ParseTenantID(w.apps[2].cfg.Scope.TenantID.String())
 	must(t, err)
-	_, err = w.auth.CreateGroup(t.Context(), iam.NewGroup{ID: foreignProvider, TenantID: foreignTenant, Persona: persona})
+	_, err = w.auth.Groups().Create(t.Context(), iam.NewGroup{ID: foreignProvider, TenantID: foreignTenant, Persona: persona})
 	must(t, err)
 	lookup := func() map[string][]string {
 		t.Helper()

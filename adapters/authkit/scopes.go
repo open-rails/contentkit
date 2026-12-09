@@ -21,12 +21,8 @@ import (
 // Client is what AppScopes needs of AuthKit: *authkit.Client.
 type Client interface {
 	Persona(name string) (iam.Persona, error)
-	Group(ctx context.Context, ref iam.GroupRef) (iam.Group, error)
-	CreateGroup(ctx context.Context, g iam.NewGroup, opts ...authkit.Option) (iam.Group, error)
-	DeleteGroup(ctx context.Context, ref iam.GroupRef, opts ...authkit.Option) error
-	PurgeGroup(ctx context.Context, ref iam.GroupRef, opts ...authkit.Option) error
+	Groups() *authkit.GroupsClient
 	Permission(text string) (iam.Perm, error)
-	ListMemberships(ctx context.Context, s iam.Subject, p iam.PageRequest) (iam.ListPage[iam.Membership], error)
 	EffectivePermissions(ctx context.Context, who auth.Identity, refs []iam.GroupRef) (map[string][]iam.Perm, error)
 }
 
@@ -90,15 +86,15 @@ func (s scopes) Provision(ctx context.Context, list []entities.Scope) error {
 			owner := iam.UserSubject(sc.Owner)
 			g.Owner = &owner
 		}
-		_, err = s.c.CreateGroup(ctx, g)
+		_, err = s.c.Groups().Create(ctx, g)
 		if errors.Is(err, iam.ErrGroupConflict) {
 			ref := iam.GroupByID(id)
-			old, gerr := s.c.Group(ctx, ref)
+			old, gerr := s.c.Groups().Get(ctx, ref)
 			if !sc.Restore || gerr != nil || old.DeletedAt == nil || old.Persona != persona || old.TenantID != g.TenantID {
 				return errors.Join(fmt.Errorf("authkit: scope %s is another group", sc.ID), err, gerr)
 			}
-			if err = s.c.PurgeGroup(ctx, ref); err == nil {
-				_, err = s.c.CreateGroup(ctx, g)
+			if err = s.c.Groups().Purge(ctx, ref); err == nil {
+				_, err = s.c.Groups().Create(ctx, g)
 			}
 		}
 		if err != nil {
@@ -115,7 +111,7 @@ func (s scopes) Retire(ctx context.Context, ids []string) error {
 		if err != nil {
 			return err
 		}
-		group, err := s.c.Group(ctx, iam.GroupByID(id))
+		group, err := s.c.Groups().Get(ctx, iam.GroupByID(id))
 		if errors.Is(err, iam.ErrGroupNotFound) {
 			continue
 		}
@@ -125,7 +121,7 @@ func (s scopes) Retire(ctx context.Context, ids []string) error {
 		if group.TenantID.String() != s.app.TenantID.String() {
 			return auth.ErrForbidden
 		}
-		if err := s.c.DeleteGroup(ctx, iam.GroupByID(id)); err != nil && !errors.Is(err, iam.ErrGroupNotFound) {
+		if err := s.c.Groups().Delete(ctx, iam.GroupByID(id)); err != nil && !errors.Is(err, iam.ErrGroupNotFound) {
 			return fmt.Errorf("authkit: retire scope %s: %w", id, err)
 		}
 	}
@@ -170,7 +166,7 @@ func (s scopes) HoldingScopes(ctx context.Context, user string, kinds, ids []str
 			if !asked || len(permissions) == 0 {
 				continue
 			}
-			group, err := s.c.Group(ctx, iam.GroupByID(providerID))
+			group, err := s.c.Groups().Get(ctx, iam.GroupByID(providerID))
 			if errors.Is(err, iam.ErrGroupNotFound) {
 				continue
 			}
@@ -185,7 +181,7 @@ func (s scopes) HoldingScopes(ctx context.Context, user string, kinds, ids []str
 				if err != nil {
 					return nil, err
 				}
-				if slices.ContainsFunc(permissions, perm.Matches) {
+				if slices.ContainsFunc(permissions, func(g iam.Perm) bool { return g.Covers(perm) }) {
 					out[id] = append(out[id], name)
 				}
 			}

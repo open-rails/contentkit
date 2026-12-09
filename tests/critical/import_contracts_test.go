@@ -205,7 +205,7 @@ func TestChannelImportScope(t *testing.T) {
 		}
 		groupID, err := ckauth.ChannelScopeID(*a.cfg.Scope, id)
 		must(t, err)
-		group, err := w.auth.Group(ctx, iam.GroupByID(groupID))
+		group, err := w.auth.Groups().Get(ctx, iam.GroupByID(groupID))
 		must(t, err)
 		if group.DeletedAt != nil || group.Persona.String() != "channel" {
 			t.Fatalf("imported channel's group is not live: %+v", group)

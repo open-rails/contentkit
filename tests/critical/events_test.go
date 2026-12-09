@@ -73,7 +73,7 @@ func TestRetainedLog(t *testing.T) {
 		}
 	})
 	t.Run("CK-J26-S04_new_reader_resumes_its_own_cursor", func(t *testing.T) {
-		key, err := w.tenant[0].CreateAPIKey(t.Context(), iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "event reader", Role: w.viewer})
+		key, err := w.tenant[0].APIKeys().Create(t.Context(), iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "event reader", Role: w.viewer})
 		must(t, err)
 		old := a.client(key.Secret)
 		checkpoint, err := old.ListEvents(t.Context(), catalog.EventQuery{})

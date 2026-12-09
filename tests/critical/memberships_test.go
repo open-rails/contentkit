@@ -143,7 +143,7 @@ func TestEntityMembershipsWithoutTimers(t *testing.T) {
 	a := w.apps[0]
 	persona, err := w.auth.Persona("app")
 	must(t, err)
-	key, err := w.tenant[0].CreateAPIKey(t.Context(), iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "Collection editor", Role: persona.OwnerRole()})
+	key, err := w.tenant[0].APIKeys().Create(t.Context(), iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "Collection editor", Role: persona.OwnerRole()})
 	must(t, err)
 	staff, public := a.client(key.Secret), a.client("")
 	create := func(slug string, parent entities.EntityID) entities.Entity {
@@ -202,7 +202,7 @@ func TestFreeTextMembershipRoles(t *testing.T) {
 	ctx, admin := t.Context(), a.engine.Client()
 	persona, err := w.auth.Persona("app")
 	must(t, err)
-	key, err := w.tenant[0].CreateAPIKey(ctx, iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "Credits editor", Role: persona.OwnerRole()})
+	key, err := w.tenant[0].APIKeys().Create(ctx, iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "Credits editor", Role: persona.OwnerRole()})
 	must(t, err)
 	staff := a.client(key.Secret)
 	created, err := staff.PostEntities(ctx, []entities.EntityInput{

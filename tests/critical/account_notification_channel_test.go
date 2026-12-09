@@ -30,7 +30,7 @@ import (
 type accountNoticeWorld struct {
 	w            *world
 	a            *application
-	accounts     *authkit.Client
+	accounts     *authkit.TenantClient
 	accountOwner *authkit.Client
 	sink         hnotify.Publisher
 	store        *notifypg.Store
@@ -328,13 +328,13 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 		// the account: ContentKit's, then the inbox erasure, whose durable fence
 		// drops delayed producer delivery.
 		must(t, n.accountOwner.Start(t.Context()))
-		results, err := n.accounts.PurgeUsers(t.Context(), []string{owner.ID})
+		results, err := n.accounts.Users().Purge(t.Context(), []string{owner.ID})
 		must(t, err)
 		for _, result := range results {
 			must(t, result.Err)
 		}
 		waitFor(t, func() bool {
-			_, err := n.accounts.User(t.Context(), iam.UserByID(owner.ID), authkit.IncludeDeleted())
+			_, err := n.accounts.Users().GetIncludingDeleted(t.Context(), iam.UserByID(owner.ID))
 			if errors.Is(err, iam.ErrUserNotFound) {
 				return true
 			}

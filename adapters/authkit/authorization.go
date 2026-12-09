@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/open-rails/authkit"
 	"github.com/open-rails/authkit/auth"
 	"github.com/open-rails/authkit/iam"
 	"github.com/open-rails/contentkit"
@@ -56,9 +57,11 @@ type authorization struct {
 // AuthorizationGroups reads the AuthKit groups used by the binding. A
 // *authkit.Client satisfies it; no credential or role mutation is needed.
 type AuthorizationGroups interface {
-	Group(context.Context, iam.GroupRef) (iam.Group, error)
+	Groups() *authkit.GroupsClient
 	Scope(context.Context, iam.GroupRef) (auth.Scope, error)
 }
+
+var _ AuthorizationGroups = (*authkit.Client)(nil)
 
 // NewAuthorization returns an app-bound ContentKit policy. The authenticator
 // must produce PermissionChecker credentials. AuthKit's native effective Can
@@ -114,7 +117,7 @@ func NewAuthorization(ctx context.Context, groups AuthorizationGroups, cfg Autho
 // retargeting a running ContentKit engine. Reads are live, never cross-request
 // cached. An outage is unavailable, not a reason to discard a valid login.
 func (a authorization) currentGroup(ctx context.Context, scope auth.Scope, persona string) error {
-	g, err := a.groups.Group(ctx, iam.GroupByID(scope.ID))
+	g, err := a.groups.Groups().Get(ctx, iam.GroupByID(scope.ID))
 	if errors.Is(err, iam.ErrGroupNotFound) {
 		return auth.ErrForbidden
 	}
@@ -129,7 +132,7 @@ func (a authorization) currentGroup(ctx context.Context, scope auth.Scope, perso
 
 func validateAuthorizationGroup(ctx context.Context, groups AuthorizationGroups, scope auth.Scope, persona string, tenant contentkit.TenantID) error {
 	ref := iam.GroupByID(scope.ID)
-	g, err := groups.Group(ctx, ref)
+	g, err := groups.Groups().Get(ctx, ref)
 	if err != nil {
 		return err
 	}

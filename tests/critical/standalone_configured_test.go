@@ -93,7 +93,7 @@ func TestConfiguredStandaloneParity(t *testing.T) {
 		assertImage(t, remote.Files[0].URL, 48, 32)
 		persona, err := w.auth.Persona("app")
 		must(t, err)
-		key, err := w.tenant[0].CreateAPIKey(t.Context(), iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "Standalone editor", Role: persona.OwnerRole()})
+		key, err := w.tenant[0].APIKeys().Create(t.Context(), iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "Standalone editor", Role: persona.OwnerRole()})
 		must(t, err)
 		staff := ck.NewClient(base+"/configured", &http.Client{Transport: bearerTransport{token: key.Secret, base: http.DefaultTransport}})
 		editor, err := staff.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
@@ -101,7 +101,7 @@ func TestConfiguredStandaloneParity(t *testing.T) {
 		if len(editor.Uploads) == 0 || editor.State == "" {
 			t.Fatal("standalone did not resolve real app-key editor authority")
 		}
-		foreign, err := w.tenant[0].CreateAPIKey(t.Context(), iam.SystemIdentity(), w.apps[1].group, iam.NewAPIKey{Name: "Foreign standalone editor", Role: persona.OwnerRole()})
+		foreign, err := w.tenant[0].APIKeys().Create(t.Context(), iam.SystemIdentity(), w.apps[1].group, iam.NewAPIKey{Name: "Foreign standalone editor", Role: persona.OwnerRole()})
 		must(t, err)
 		_, err = ck.NewClient(base+"/configured", &http.Client{Transport: bearerTransport{token: foreign.Secret, base: http.DefaultTransport}}).GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
 		requireError(t, err, 403, "forbidden")

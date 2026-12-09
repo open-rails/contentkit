@@ -42,7 +42,7 @@ func TestCredentialAndAppBoundary(t *testing.T) {
 	})
 	t.Run("CK-J02-S03_expired_signed_credential_is_refused", func(t *testing.T) {
 		claims := tokenClaims(t, token)
-		valid, err := w.tenant[0].MintAccessToken(t.Context(), alice.ID, iam.AccessTokenOptions{SessionID: claims.SessionID, TTL: time.Minute})
+		valid, err := w.tenant[0].Sessions().MintAccessToken(t.Context(), alice.ID, iam.AccessTokenOptions{SessionID: claims.SessionID, TTL: time.Minute})
 		must(t, err)
 		_, err = a.client(valid.Value).GetContents(t.Context(), ck.GetContentsQuery{})
 		must(t, err)
@@ -65,12 +65,12 @@ func TestCredentialAndAppBoundary(t *testing.T) {
 		must(t, err)
 		claims := tokenClaims(t, token)
 		who := authtest.Identity(t, w.tenant[0], token)
-		must(t, w.tenant[0].RevokeSession(t.Context(), who, user.ID, claims.SessionID))
+		must(t, w.tenant[0].Sessions().Revoke(t.Context(), who, user.ID, claims.SessionID))
 		_, err = client.GetContents(t.Context(), ck.GetContentsQuery{})
 		requireError(t, err, 401, "unauthorized")
 	})
 	t.Run("CK-J02-S05_wrong_app_binding_is_refused", func(t *testing.T) {
-		bound, err := w.tenant[0].CreateAPIKey(t.Context(), iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "critical app key", Role: w.writer})
+		bound, err := w.tenant[0].APIKeys().Create(t.Context(), iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "critical app key", Role: w.writer})
 		must(t, err)
 		_, err = a.client(bound.Secret).GetContents(t.Context(), ck.GetContentsQuery{})
 		must(t, err)
@@ -142,7 +142,7 @@ func TestCredentialAndAppBoundary(t *testing.T) {
 		before, err := a.engine.Client().GetManage(t.Context(), ck.GetManageQuery{})
 		must(t, err)
 		wire.cut()
-		if _, err := auth.Group(t.Context(), a.group); err == nil {
+		if _, err := auth.Groups().Get(t.Context(), a.group); err == nil {
 			t.Fatal("fault did not disconnect the actual AuthKit directory")
 		}
 		_, err = client.GetContents(t.Context(), ck.GetContentsQuery{})

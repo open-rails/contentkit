@@ -350,7 +350,7 @@ func TestMediaSSEUpload(t *testing.T) {
 		}
 		claims := tokenClaims(t, observerToken)
 		identity := authtest.Identity(t, m.tenant[0], observerToken)
-		must(t, m.tenant[0].RevokeSession(t.Context(), identity, observer.ID, claims.SessionID))
+		must(t, m.tenant[0].Sessions().Revoke(t.Context(), identity, observer.ID, claims.SessionID))
 		select {
 		case err := <-done:
 			var refusal *ck.Error

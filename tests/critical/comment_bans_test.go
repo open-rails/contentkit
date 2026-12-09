@@ -19,7 +19,7 @@ func TestCommentBansByPermission(t *testing.T) {
 	a := w.apps[0]
 	host := a.engine.Client()
 	appKey := func(name string, role iam.Role) (*ck.Client, string) {
-		key, err := w.tenant[0].CreateAPIKey(t.Context(), iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: name, Role: role})
+		key, err := w.tenant[0].APIKeys().Create(t.Context(), iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: name, Role: role})
 		must(t, err)
 		return a.client(key.Secret), authtest.Identity(t, w.tenant[0], key.Secret).Subject
 	}

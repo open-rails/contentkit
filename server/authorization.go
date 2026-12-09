@@ -110,7 +110,7 @@ func (s *Server) scopedAuthorization(ctx context.Context, cfg Config, ak authkit
 		}
 		deps.Users = accounts.UserInfo()
 	} else {
-		remote, err := s.auth.RemoteApplication(ctx, iam.AppByIssuer(a.Issuer))
+		remote, err := s.auth.RemoteApps().Get(ctx, iam.AppByIssuer(a.Issuer))
 		if err != nil || !remote.Enabled || remote.GroupID != a.AppGroupID {
 			return fmt.Errorf("server: identity issuer must have a live remote application in authorization.app_group_id: %w", errors.Join(err, errors.New("missing or mismatched remote application binding")))
 		}

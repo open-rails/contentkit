@@ -22,7 +22,6 @@ import (
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/open-rails/authkit"
 	"github.com/open-rails/authkit/authtest"
 	"github.com/open-rails/authkit/iam"
 	ck "github.com/open-rails/contentkit"
@@ -44,7 +43,7 @@ func eraseAuthKitAccount(t *testing.T, w *world, a *application, id string) {
 	w.startAuth(t)
 	var steward *authtest.User
 	for m, err := range iam.All(func(p iam.PageRequest) (iam.ListPage[iam.Membership], error) {
-		return a.tenant.ListMemberships(t.Context(), iam.UserSubject(id), p)
+		return a.tenant.Groups().Memberships(t.Context(), iam.UserSubject(id), p)
 	}) {
 		must(t, err)
 		if !m.Role.IsOwner() {
@@ -59,13 +58,13 @@ func eraseAuthKitAccount(t *testing.T, w *world, a *application, id string) {
 		}
 		authtest.GrantRole(t, a.tenant, iam.GroupByID(m.Group.ID), iam.UserSubject(steward.ID), m.Role)
 	}
-	results, err := a.tenant.PurgeUsers(t.Context(), []string{id})
+	results, err := a.tenant.Users().Purge(t.Context(), []string{id})
 	must(t, err)
 	for _, result := range results {
 		must(t, result.Err)
 	}
 	waitForWithin(t, 30*time.Second, func() bool {
-		_, err := a.tenant.User(t.Context(), iam.UserByID(id), authkit.IncludeDeleted())
+		_, err := a.tenant.Users().GetIncludingDeleted(t.Context(), iam.UserByID(id))
 		if errors.Is(err, iam.ErrUserNotFound) {
 			return true
 		}

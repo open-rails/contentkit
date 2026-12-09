@@ -72,7 +72,7 @@ func TestEntityConcurrentOwnershipAndStaleScopes(t *testing.T) {
 		}
 		groupID, err := ckauth.ChannelScopeID(*a.cfg.Scope, winner.AuthScope)
 		must(t, err)
-		memberships, err := w.auth.ListMemberships(t.Context(), iam.UserSubject(owner.ID), iam.PageRequest{Limit: 100})
+		memberships, err := w.auth.Groups().Memberships(t.Context(), iam.UserSubject(owner.ID), iam.PageRequest{Limit: 100})
 		must(t, err)
 		channelCount := 0
 		for _, membership := range memberships.Items {
@@ -98,19 +98,19 @@ func TestEntityConcurrentOwnershipAndStaleScopes(t *testing.T) {
 		input := catalog.ContentInput{Kind: "article", ChannelID: string(entity.ID), Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Before scope retirement"}}}}}
 		created, err := client.PostContents(t.Context(), input)
 		must(t, err)
-		must(t, w.auth.DeleteGroup(t.Context(), group))
+		must(t, w.auth.Groups().Delete(t.Context(), group))
 		_, err = client.PostContents(t.Context(), input)
 		// Current catalog contract reports an unresolved bound scope as
 		// unavailable, while ordinary insufficient permissions are forbidden.
 		requireError(t, err, 503, "unavailable")
-		must(t, w.auth.PurgeGroup(t.Context(), group))
+		must(t, w.auth.Groups().Purge(t.Context(), group))
 		foreignOwner, _ := w.person(t, 1)
 		persona, err := w.auth.Persona("channel")
 		must(t, err)
 		foreign := iam.UserSubject(foreignOwner.ID)
 		foreignTenant, err := iam.ParseTenantID(w.apps[2].cfg.Scope.TenantID.String())
 		must(t, err)
-		_, err = w.auth.CreateGroup(t.Context(), iam.NewGroup{ID: id, Persona: persona, TenantID: foreignTenant, Owner: &foreign})
+		_, err = w.auth.Groups().Create(t.Context(), iam.NewGroup{ID: id, Persona: persona, TenantID: foreignTenant, Owner: &foreign})
 		must(t, err)
 		_, err = client.PostContents(t.Context(), input)
 		requireError(t, err, 503, "unavailable")
@@ -149,7 +149,7 @@ func TestOwnedEntityAuthority(t *testing.T) {
 		owner, token, entity := ownedChannel(t, w, a, "one channel")
 		id, err := ckauth.ChannelScopeID(*a.cfg.Scope, entity.AuthScope)
 		must(t, err)
-		group, err := w.auth.Group(t.Context(), iam.GroupByID(id))
+		group, err := w.auth.Groups().Get(t.Context(), iam.GroupByID(id))
 		must(t, err)
 		if group.TenantID.String() != a.cfg.Scope.TenantID.String() || group.Persona.String() != "channel" {
 			t.Fatalf("provisioned scope has wrong ownership: %+v", group)
@@ -227,7 +227,7 @@ func TestOwnedEntityAuthority(t *testing.T) {
 		requireError(t, err, 404, "not_found")
 		id, err := ckauth.ChannelScopeID(*a.cfg.Scope, entity.AuthScope)
 		must(t, err)
-		group, err := w.auth.Group(t.Context(), iam.GroupByID(id))
+		group, err := w.auth.Groups().Get(t.Context(), iam.GroupByID(id))
 		must(t, err)
 		if group.DeletedAt == nil {
 			t.Fatal("deleted entity kept its authorization scope live")
@@ -253,7 +253,7 @@ func TestOwnedEntityAuthority(t *testing.T) {
 		}
 		err = a.client(token).DeleteChannel(t.Context(), string(entity.ID))
 		must(t, err)
-		retired, err := w.auth.Group(t.Context(), groupRef)
+		retired, err := w.auth.Groups().Get(t.Context(), groupRef)
 		must(t, err)
 		if retired.DeletedAt == nil || canWrite(token) || canWrite(editorToken) {
 			t.Fatal("deletion did not retire channel authority")
@@ -269,7 +269,7 @@ func TestOwnedEntityAuthority(t *testing.T) {
 		if state != "deleted" || storedOwner != owner.ID || scope != "" {
 			t.Fatalf("refused self-restore changed channel state: state=%s owner=%s scope=%s", state, storedOwner, scope)
 		}
-		stillRetired, err := w.auth.Group(t.Context(), groupRef)
+		stillRetired, err := w.auth.Groups().Get(t.Context(), groupRef)
 		must(t, err)
 		if stillRetired.DeletedAt == nil || !stillRetired.DeletedAt.Equal(*retired.DeletedAt) {
 			t.Fatal("refused self-restore changed the retired authorization group")
@@ -283,7 +283,7 @@ func TestOwnedEntityAuthority(t *testing.T) {
 		}
 		id, err = ckauth.ChannelScopeID(*a.cfg.Scope, restored.AuthScope)
 		must(t, err)
-		group, err := w.auth.Group(t.Context(), iam.GroupByID(id))
+		group, err := w.auth.Groups().Get(t.Context(), iam.GroupByID(id))
 		must(t, err)
 		if group.DeletedAt != nil || group.TenantID.String() != a.cfg.Scope.TenantID.String() {
 			t.Fatalf("restored scope not active in original tenant: %+v", group)

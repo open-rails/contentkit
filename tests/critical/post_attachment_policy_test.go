@@ -35,7 +35,7 @@ func TestPostAttachmentPolicies(t *testing.T) {
 	})
 	persona, err := w.auth.Persona("app")
 	must(t, err)
-	key, err := w.tenant[0].CreateAPIKey(t.Context(), iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "Attachment policy editor", Role: persona.OwnerRole()})
+	key, err := w.tenant[0].APIKeys().Create(t.Context(), iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "Attachment policy editor", Role: persona.OwnerRole()})
 	must(t, err)
 	client := a.client(key.Secret)
 	item, err := client.PostContents(t.Context(), catalog.ContentInput{Kind: "article", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Independent attachment ceilings", Body: "A mixed-media post"}}}}})
