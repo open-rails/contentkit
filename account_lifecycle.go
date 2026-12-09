@@ -35,6 +35,13 @@ func (e *Engine) AnonymizeAccount(ctx context.Context, accountID string) error {
 	if strings.TrimSpace(accountID) == "" {
 		return errors.New("contentkit: account id is required")
 	}
+	if e.locks != nil {
+		release, _, err := e.locks.Acquire(ctx, e.schema+"\x1ferasure-run\x1f"+e.cfg.Scope.AppID.String()+"\x1f"+accountID, true)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
 	table := pgx.Identifier{e.schema, "content_account_lifecycle"}.Sanitize()
 	var state, anonymous string
 	err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
@@ -70,11 +77,7 @@ RETURNING state,coalesce(anonymous_key::text,'')`, e.cfg.Scope.AppID.String(), a
 	if err := e.eraseMediaBookkeeping(ctx, accountID); err != nil {
 		return err
 	}
-	if err := e.completeErasure(ctx, []string{accountID}); err != nil {
-		return err
-	}
-	_, err = e.pool.Exec(ctx, `UPDATE `+table+` SET state='purged',anonymous_key=NULL WHERE tenant_id=$1 AND actor_id=$2 AND state='purging'`, e.cfg.Scope.AppID.String(), accountID)
-	return err
+	return e.completeErasure(ctx, []string{accountID})
 }
 
 // ErrSignalPlaneRequired keeps an account erasure pending on an engine without
