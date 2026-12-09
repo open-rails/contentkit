@@ -1,13 +1,14 @@
 import { useEntityName } from "../../react/context.js";
 import { cn } from "cn";
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useIsomorphicLayoutEffect as useLayoutEffect } from "../../react/use-isomorphic-layout-effect.js";
 import type { ContentKitUiAppearance } from "../../appearance.js";
 import type { ContentKitClient } from "../../client/client.js";
 import type { AccessMode, ContentQuery, HistoryQuery, RailQuery, SearchQuery } from "../../client/discovery.js";
 import type { Card, EntityCard, ListingSummary } from "../../client/generated/wire.js";
 import { EntityLink, type EntityLike } from "../entities/parts.js";
 import { useMessages } from "../../i18n/context.js";
-import { useContents, useHistory, useOpen, useRecommendations, useSearch, useSimilar, type UseRail } from "../../react/discovery.js";
+import { useContents, useHistory, useOpen, useSearch, useSimilar, type UseRail } from "../../react/discovery.js";
 import { useKinds } from "../../react/entities.js";
 import type { UseList } from "../../react/use-resource.js";
 import { ContentKitContext } from "../../react/context.js";
@@ -429,26 +430,24 @@ export interface ContentRailProps extends Omit<CardListProps, "infinite" | "empt
   title: ReactNode;
   /** Contents like this one. */
   similar?: string;
-  /** For the signed-in reader. */
-  recommendations?: boolean;
   /** The reader's history: { status: "in_progress" } is a continue-watching rail. */
   history?: HistoryQuery;
   /** An ordered group's members in its order: a featured rail. */
   entity?: string;
   /** Any list: a sort and filters. */
   list?: ContentQuery;
-  /** Filters and reader options of a similar or recommended rail. */
+  /** Filters and reader options of a similar rail. */
   query?: RailQuery;
   /** A link beside the heading, e.g. to the whole list. */
   more?: ReactNode;
 }
 
 /**
- * A horizontal row of contents: similar, recommended, the reader's history,
+ * A horizontal row of contents: similar, the reader's history,
  * an ordered group's members or any list. It hides itself when it has none or
  * the site runs without what it needs.
  */
-export function ContentRail({ title, similar, recommendations, history, entity, list: listQuery, query = {}, more, ...p }: ContentRailProps) {
+export function ContentRail({ title, similar, history, entity, list: listQuery, query = {}, more, ...p }: ContentRailProps) {
   const limit = query.limit ?? p.pageSize ?? 12;
   const q = useMemo(() => ({ ...query, mode: cardListMode(p.locked, query.mode), summary: query.summary ?? true, limit }), [query, limit, p.locked]);
   const listing = useMemo(
@@ -460,22 +459,19 @@ export function ContentRail({ title, similar, recommendations, history, entity, 
           : null,
     [listQuery, entity, limit, p.locked],
   );
-  const like = useSimilar(recommendations || history || listing ? null : similar, q, { client: p.client });
-  const mine = useRecommendations(recommendations ? q : null, { client: p.client });
+  const like = useSimilar(history || listing ? null : similar, q, { client: p.client });
   const seen = useHistory(history ? { ...history, mode: cardListMode(p.locked, history.mode), summary: history.summary ?? true, limit: history.limit ?? limit } : null, {
     client: p.client,
   });
   const listed = useContents(listing, { client: p.client });
-  const rail: UseRail = recommendations
-    ? mine
-    : history || listing
-      ? (() => {
-          const l = history ? seen : listed;
-          return { items: l.items, summary: l.summary, loading: l.loading, error: l.error, unavailable: l.error?.code === "not_configured", reload: l.reload };
-        })()
-      : like;
-  const surface = p.surface ?? (recommendations ? "recommendations" : history ? "history" : entity ? "featured" : listing ? "list" : "similar");
-  const source = similar || recommendations || history || entity || listing;
+  const rail: UseRail = history || listing
+    ? (() => {
+        const l = history ? seen : listed;
+        return { items: l.items, summary: l.summary, loading: l.loading, error: l.error, unavailable: l.error?.code === "not_configured", reload: l.reload };
+      })()
+    : like;
+  const surface = p.surface ?? (history ? "history" : entity ? "featured" : listing ? "list" : "similar");
+  const source = similar || history || entity || listing;
   if (!source || rail.unavailable || (!rail.loading && !rail.items.length && !rail.summary?.filtered_count && !rail.summary?.locked_count)) return null;
   const list: SummaryList = { ...rail, loadingMore: false, hasMore: false, loadMore: async () => {} };
   const kind = listQuery?.kind ?? history?.kind ?? q.kind;
@@ -491,7 +487,7 @@ export function ContentRail({ title, similar, recommendations, history, entity, 
         surface={surface}
         horizontal={!p.grid}
         list={list}
-        render={JSON.stringify([similar, recommendations, history, entity, listing, q])}
+        render={JSON.stringify([similar, history, entity, listing, q])}
         filterKinds={kind ? [kind] : undefined}
         filterLanguage={listQuery?.display_language ?? history?.display_language ?? q.display_language ?? listQuery?.language ?? history?.language ?? q.language}
       />

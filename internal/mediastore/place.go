@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/open-rails/contentkit/contentref"
@@ -19,6 +21,16 @@ import (
 // placeConcurrency bounds the staged uploads one Place reads at once; each
 // single-PUT upload is held in memory (at most MaxSinglePut).
 const placeConcurrency = 4
+
+type stagedInfo struct {
+	size        int64
+	contentType string
+}
+
+type placedResult struct {
+	blob   string
+	reject error // permanent content refusal (e.g. HTML/XML/SVG masquerading as media)
+}
 
 // Place moves ref's staged uploads (tmp/u-{uuid}) to their hash names,
 // {area}/{sha256} (Kind.Area) of the bytes the server read, and returns how
@@ -47,28 +59,28 @@ func (m *Manifests) Place(ctx context.Context, ref contentref.ContentRef) (int, 
 	} else if err != nil {
 		return 0, err
 	}
-	sizes := map[string]int64{}
+	stagedMeta := map[string]stagedInfo{}
 	for _, f := range man.Files {
 		if f.Staged != "" && f.Fail() == nil {
-			sizes[f.Staged] = f.Size
+			stagedMeta[f.Staged] = stagedInfo{size: f.Size, contentType: f.Type}
 		}
 	}
-	if len(sizes) == 0 {
+	if len(stagedMeta) == 0 {
 		return 0, nil
 	}
 	area := item.Kind().Area("")
 	var mu sync.Mutex
-	blobs := make(map[string]string, len(sizes)) // staged name → blob, "" when gone or changed
+	results := make(map[string]placedResult, len(stagedMeta))
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(placeConcurrency)
-	for name, size := range sizes {
+	for name, info := range stagedMeta {
 		g.Go(func() error {
-			blob, err := m.placeOne(gctx, item, area, name, size)
+			res, err := m.placeOne(gctx, item, area, name, info.size, info.contentType)
 			if err != nil {
 				return fmt.Errorf("media: place %s%s: %w", item.TempPrefix(), name, err)
 			}
 			mu.Lock()
-			blobs[name] = blob
+			results[name] = res
 			mu.Unlock()
 			return nil
 		})
@@ -78,21 +90,30 @@ func (m *Manifests) Place(ctx context.Context, ref contentref.ContentRef) (int, 
 	}
 	var placed int
 	var failed []string
+	var failCauses map[string]error
 	cur, err := m.EditExisting(ctx, ref, func(cur *Manifest) error {
 		placed, failed = 0, failed[:0]
+		failCauses = map[string]error{}
 		for i := range cur.Files {
 			f := &cur.Files[i]
-			blob, ok := blobs[f.Staged]
+			res, ok := results[f.Staged]
 			switch {
 			case f.Staged == "" || !ok || f.Fail() != nil:
 				continue
-			case blob == "":
+			case res.reject != nil:
+				f.Failed = NewFailure(*f, res.reject)
+				f.Pending = nil
+				failed = append(failed, f.Path)
+				failCauses[f.Path] = res.reject
+				continue
+			case res.blob == "":
 				f.Failed = &media.Failure{Of: f.Key(), Message: "the upload is gone or changed; upload it again", Code: media.CodeNotUploaded}
 				f.Pending = nil
 				failed = append(failed, f.Path)
+				failCauses[f.Path] = errors.New("media: the staged upload is gone or changed")
 				continue
 			}
-			f.Blob, f.Staged = blob, ""
+			f.Blob, f.Staged = res.blob, ""
 			placed++
 		}
 		if placed == 0 && len(failed) == 0 {
@@ -107,12 +128,12 @@ func (m *Manifests) Place(ctx context.Context, ref contentref.ContentRef) (int, 
 	}
 	if h := m.reg.hooks.Failed; h != nil {
 		for _, p := range failed {
-			h(ctx, ref, p, errors.New("media: the staged upload is gone or changed"))
+			h(ctx, ref, p, failCauses[p])
 		}
 	}
 	staged := cur.StagedNames()
-	for name := range blobs {
-		if !slices.Contains(staged, name) {
+	for name, res := range results {
+		if res.reject != nil || !slices.Contains(staged, name) {
 			key, _ := item.Staged(name)
 			if err := m.store.Delete(ctx, key); err != nil && !errors.Is(err, ErrNotFound) {
 				return placed, err
@@ -122,33 +143,40 @@ func (m *Manifests) Place(ctx context.Context, ref contentref.ContentRef) (int, 
 	return placed, nil
 }
 
-// placeOne hashes the staged upload and writes it under its hash. It
-// returns the blob, or "" when the upload is gone or not size bytes.
-func (m *Manifests) placeOne(ctx context.Context, item Item, area, name string, size int64) (string, error) {
+// placeOne hashes the staged upload, rejects active HTML/XML/SVG payloads
+// masquerading as raster/video/audio media types, and writes valid uploads
+// under their hash. It returns an empty placedResult when the upload is gone
+// or not size bytes.
+func (m *Manifests) placeOne(ctx context.Context, item Item, area, name string, size int64, declaredType string) (placedResult, error) {
 	src, _ := item.Staged(name)
 	rc, obj, err := m.store.Get(ctx, src, media.GetOptions{})
 	if errors.Is(err, ErrNotFound) {
-		return "", nil
+		return placedResult{}, nil
 	} else if err != nil {
-		return "", err
+		return placedResult{}, err
 	}
 	defer rc.Close()
 	if obj.Size != size {
-		return "", nil
+		return placedResult{}, nil
 	}
 	h := sha256.New()
+	prefix := &prefixWriter{limit: 4096}
 	var body []byte
 	if size <= media.MaxSinglePut {
 		body = make([]byte, size)
-		_, err = io.ReadFull(io.TeeReader(rc, h), body)
+		_, err = io.ReadFull(io.TeeReader(rc, io.MultiWriter(h, prefix)), body)
 	} else {
 		var n int64
-		if n, err = io.Copy(h, rc); err == nil && n != size {
+		if n, err = io.Copy(io.MultiWriter(h, prefix), rc); err == nil && n != size {
 			err = fmt.Errorf("read %d of %d bytes", n, size)
 		}
 	}
 	if err != nil {
-		return "", err
+		return placedResult{}, err
+	}
+	contentType := cmpOr(obj.ContentType, declaredType)
+	if (isMediaBinaryType(contentType) || isMediaBinaryType(declaredType)) && looksLikeActiveMarkup(prefix.b) {
+		return placedResult{reject: uploadErr(media.CodeInvalid, "upload payload contains HTML, XML, or SVG markup instead of %s", contentType)}, nil
 	}
 	sum := h.Sum(nil)
 	blob := layout.BlobRef(area, sum)
@@ -158,5 +186,43 @@ func (m *Manifests) placeOne(ctx context.Context, item Item, area, name string, 
 	} else {
 		_, err = m.store.Copy(ctx, src, dst, media.CopyOptions{IfMatch: obj.ETag})
 	}
-	return blob, err
+	return placedResult{blob: blob}, err
+}
+
+// isMediaBinaryType reports declared raster, video, or audio types whose bytes
+// must never be HTML, XML, or SVG markup.
+func isMediaBinaryType(ct string) bool {
+	ct = strings.ToLower(strings.TrimSpace(strings.SplitN(ct, ";", 2)[0]))
+	if ct == "image/svg+xml" {
+		return false
+	}
+	return strings.HasPrefix(ct, "image/") ||
+		strings.HasPrefix(ct, "video/") ||
+		strings.HasPrefix(ct, "audio/")
+}
+
+// looksLikeActiveMarkup detects HTML, XML, or SVG payloads via
+// http.DetectContentType and leading markup tags (including bare <svg> without
+// an XML prolog, which DetectContentType classifies as text/plain).
+func looksLikeActiveMarkup(prefix []byte) bool {
+	if len(prefix) == 0 {
+		return false
+	}
+	sniffed := strings.ToLower(strings.TrimSpace(strings.SplitN(http.DetectContentType(prefix), ";", 2)[0]))
+	switch sniffed {
+	case "text/html", "text/xml", "application/xml", "image/svg+xml":
+		return true
+	}
+	trimmed := bytes.TrimPrefix(prefix, []byte{0xEF, 0xBB, 0xBF})
+	trimmed = bytes.TrimLeft(trimmed, " \t\r\n\f\v")
+	if len(trimmed) == 0 || trimmed[0] != '<' {
+		return false
+	}
+	head := strings.ToLower(string(trimmed[:min(len(trimmed), 64)]))
+	for _, tag := range []string{"<!doctype", "<html", "<svg", "<?xml", "<script", "<iframe", "<head", "<body", "<math"} {
+		if strings.HasPrefix(head, tag) {
+			return true
+		}
+	}
+	return false
 }

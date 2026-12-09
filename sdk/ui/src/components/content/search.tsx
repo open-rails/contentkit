@@ -3,10 +3,12 @@ import { useEntityName } from "../../react/context.js";
 import { Cancel01Icon, Clock01Icon, File01Icon, Folder01Icon, Image01Icon, Search01Icon, TagsIcon, UserIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { cn } from "cn";
-import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject, type KeyboardEvent } from "react";
+import { useContext, useEffect, useId, useMemo, useRef, useState, type RefObject, type KeyboardEvent } from "react";
+import { useIsomorphicLayoutEffect as useLayoutEffect } from "../../react/use-isomorphic-layout-effect.js";
 import { createPortal } from "react-dom";
 import type { ContentKitUiAppearance } from "../../appearance.js";
 import type { ContentKitClient } from "../../client/client.js";
+import { isSameOriginUrl, safeUrl } from "../../client/safe-url.js";
 import type { TypeaheadQuery } from "../../client/discovery.js";
 import type { Card, EntityCard, ChannelCard, Typeahead } from "../../client/generated/wire.js";
 import { useMessages } from "../../i18n/context.js";
@@ -154,8 +156,8 @@ export function SearchBox(p: SearchBoxProps) {
   const report = useOpen({ client: p.client });
   const suggestionHref = (s: Suggestion) => {
     if (s.type === "recent") return undefined;
-    if (s.type === "channel") return p.channelHref?.(s.channel) ?? s.channel.path;
-    return p.href ? p.href(s.type === "content" ? s.card : s.entity) : s.type === "content" ? s.card.path : s.entity.path;
+    if (s.type === "channel") return safeUrl(p.channelHref?.(s.channel) ?? s.channel.path);
+    return safeUrl(p.href ? p.href(s.type === "content" ? s.card : s.entity) : s.type === "content" ? s.card.path : s.entity.path);
   };
   const opened = (s: Suggestion, position: number) => {
     if (s.type === "content") report(s.card.id, { surface: "search_suggestions", position });
@@ -192,7 +194,7 @@ export function SearchBox(p: SearchBoxProps) {
     if (!url) return;
     opened(s, visible.indexOf(s) + 1);
     p.onSelect?.();
-    if (navigate) navigate(url);
+    if (navigate && isSameOriginUrl(url)) navigate(url);
     else location.assign(url);
   };
   const panelKeyDown = (event: KeyboardEvent) => {
@@ -238,10 +240,10 @@ export function SearchBox(p: SearchBoxProps) {
           {s.type !== "recent" && <a href={suggestionHref(s)} className="absolute inset-0 z-10" aria-label={suggestionName(s)}
             onMouseDown={e => e.stopPropagation()}
             onClick={e => {
-              const url = e.currentTarget.getAttribute("href") ?? "";
+              const url = safeUrl(e.currentTarget.getAttribute("href"));
               opened(s, i + 1);
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-              e.preventDefault(); setOpen(false); p.onSelect?.(); if (navigate) navigate(url); else location.assign(url);
+              e.preventDefault(); setOpen(false); p.onSelect?.(); if (!url) return; if (navigate && isSameOriginUrl(url)) navigate(url); else location.assign(url);
             }}
             onAuxClick={e => { if (e.button === 1) opened(s, i + 1); }} />}
           {header && s.type !== "recent" ? (

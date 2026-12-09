@@ -177,6 +177,9 @@ func (m *Manifests) ingestArchive(ctx context.Context, item Item, source media.F
 		if entry.FileInfo().IsDir() || strings.HasPrefix(base, ".") || strings.Contains(entry.Name, "__MACOSX/") || !archiveImageName(base) {
 			continue
 		}
+		if rule.MaxBytes > 0 && entry.UncompressedSize64 > uint64(rule.MaxBytes) {
+			return uploadErr(media.CodeTooLarge, "ZIP entry %s exceeds %d-byte limit", entry.Name, rule.MaxBytes)
+		}
 		if len(pages) >= archiveImageLimit || entry.UncompressedSize64 > uint64(archiveExpandedLimit)-declared {
 			return uploadErr(media.CodeTooLarge, "ZIP exceeds %d images or %d expanded bytes", archiveImageLimit, archiveExpandedLimit)
 		}
@@ -220,6 +223,34 @@ func (m *Manifests) ingestArchive(ctx context.Context, item Item, source media.F
 			cleaned[at[j]] = name
 		}
 	}
+	digest := hex.EncodeToString(expected)
+	// Pre-check upload count and folder limits before decompressing up to 2 GiB
+	// of archive entries.
+	current, _, err := m.Get(ctx, item.Ref())
+	if err != nil {
+		return err
+	}
+	retainedBefore := 0
+	for _, file := range current.Files {
+		if !file.IsUpload() {
+			continue
+		}
+		g, _, _, _, ok := k.upload(file.Path)
+		if !ok || g != target {
+			continue
+		}
+		pm, _ := pageMetadata(file.Meta)
+		if pm["archive_sha256"] == digest {
+			retainedBefore++
+		}
+	}
+	if current.uploads()+max(0, len(pages)-retainedBefore) > media.MaxUploads {
+		return tooManyFiles(media.MaxUploads, "archive exceeds item upload limit")
+	}
+	if err := fitFolders(current.Directories, source.Dir, folders); err != nil {
+		return err
+	}
+
 	var expanded int64
 	// Complete validation precedes every blob write and manifest edit. One
 	// streaming pass hashes each image, detecting a late CRC/type failure,
@@ -237,10 +268,9 @@ func (m *Manifests) ingestArchive(ctx context.Context, item Item, source media.F
 		expanded += decoded.size
 	}
 
-	digest := hex.EncodeToString(expected)
 	// A second alias of the same archive reuses already attached originals.
 	// Their identities are checked again in the atomic edit before completion.
-	current, _, err := m.Get(ctx, item.Ref())
+	current, _, err = m.Get(ctx, item.Ref())
 	if err != nil {
 		return err
 	}

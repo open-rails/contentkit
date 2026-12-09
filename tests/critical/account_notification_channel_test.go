@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/open-rails/authkit"
 	"github.com/open-rails/authkit/authtest"
@@ -42,7 +41,6 @@ func newAccountNoticeWorld(t *testing.T) *accountNoticeWorld {
 	w := newWorld(t, func(c *ck.Config) {
 		c.Accounts = &ck.AccountsConfig{Schema: c.Database.Schema}
 		c.Interactions.Limits.Disabled = true
-		c.Interactions.Anonymous.Reactions = true
 	})
 	a := w.apps[0]
 	// The replica is the account owner's own deployment (the world's issuer):
@@ -145,8 +143,6 @@ func TestAccountNotificationChannel(t *testing.T) {
 			t.Fatalf("concurrent retries duplicated likes: %+v", got)
 		}
 		_, err = n.a.client(ownerToken).PostCommentLike(t.Context(), parent.ID)
-		must(t, err)
-		_, err = browserAt(n.a, uuid.NewString(), "").PostCommentLike(t.Context(), parent.ID)
 		must(t, err)
 		_, err = n.a.client(writerToken).PostCommentDislike(t.Context(), parent.ID)
 		must(t, err)
@@ -579,7 +575,8 @@ func hiddenCommentAuthorReactions(t *testing.T, n *accountNoticeWorld) {
 	a := n.a
 	owner, ownerToken := n.w.person(t, 0)
 	writer, writerToken := n.w.person(t, 0)
-	ownerClient, writerClient, public := a.client(ownerToken), a.client(writerToken), browserAt(a, uuid.NewString(), "")
+	publicUser, publicToken := n.w.person(t, 0)
+	ownerClient, writerClient, public := a.client(ownerToken), a.client(writerToken), a.client(publicToken)
 	item := publishedArticle(t, a, "Hidden reactions")
 	second := publishedArticle(t, a, "Reactions made while hidden")
 	postComment(t, writerClient, item.ID, "Author and reactor on the same content")
@@ -615,7 +612,9 @@ func hiddenCommentAuthorReactions(t *testing.T, n *accountNoticeWorld) {
 	checkNotices := func(ids ...string) {
 		t.Helper()
 		got := n.items(t, owner.ID)
-		want := map[string]bool{}
+		want := map[string]bool{
+			"comment.liked:" + parent.ID + ":" + publicUser.ID: true,
+		}
 		for _, id := range ids {
 			want["comment.liked:"+id+":"+writer.ID] = true
 		}

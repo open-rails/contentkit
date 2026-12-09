@@ -8,8 +8,18 @@ import (
 	"math"
 	"os"
 	"strconv"
+	"time"
 
 	"github.com/open-rails/contentkit/media"
+)
+
+const (
+	// frameGrabTimeout bounds one frame-extract or detail-probe invocation.
+	frameGrabTimeout = 2 * time.Minute
+	// frameGridFPS bounds the synthetic frame-holding grid used to select the
+	// frame showing at an offset without generating tens of thousands of frames
+	// per second.
+	frameGridFPS = 100
 )
 
 // Frames are cut from a rendition when one is current: the init segment
@@ -36,13 +46,14 @@ func (in frameInput) sdr(filter string) string {
 // args put the frame showing at the offset through filter, as a paused
 // player shows it. -ss alone keeps the first frame starting at or after the
 // offset: the next one when the offset falls inside a frame. So the input
-// starts a second earlier and fps holds each frame on a 0.1 ms grid (frames
-// counted from their start rounded up) until the offset.
+// starts a second earlier (bounded to target+1s) and fps holds each frame on
+// a 10 ms grid (frames counted from their start rounded up) until the offset.
 func (in frameInput) args(threads int, filter string) []string {
 	from := math.Max(0, in.offset-1)
+	target := math.Max(0, in.offset) - from
 	args := append([]string{"-v", "error", "-nostdin", "-threads", strconv.Itoa(threads)}, in.opts...)
-	return append(args, "-ss", strconv.FormatFloat(from, 'f', 6, 64), "-i", in.path, "-map", "0:v:0",
-		"-vf", fmt.Sprintf("fps=10000:round=up:eof_action=pass,select='gte(t,%.6f)',%s", math.Max(0, in.offset)-from-0.00005, filter), "-frames:v", "1")
+	return append(args, "-ss", strconv.FormatFloat(from, 'f', 6, 64), "-t", strconv.FormatFloat(target+1, 'f', 6, 64), "-i", in.path, "-map", "0:v:0",
+		"-vf", fmt.Sprintf("fps=%d:round=up:eof_action=pass,select='gte(t,%.6f)',%s", frameGridFPS, target-0.5/frameGridFPS, filter), "-frames:v", "1")
 }
 
 // snippet writes the init segment and the segments of the byte-range track
@@ -94,6 +105,8 @@ func copyRange(ctx context.Context, store media.Store, w io.Writer, key string, 
 
 // grabFrame writes the input's frame, scaled to w×h, as an SDR PNG.
 func grabFrame(ctx context.Context, in frameInput, w, h int, out string, threads int) error {
+	ctx, cancel := context.WithTimeout(ctx, frameGrabTimeout)
+	defer cancel()
 	args := append(in.args(threads, in.sdr(fmt.Sprintf("scale=%d:%d:flags=lanczos,setsar=1", w, h))), "-c:v", "png", "-f", "image2", "-y", out)
 	if _, err := command(ctx, "ffmpeg", args...); err != nil {
 		return err
@@ -107,6 +120,8 @@ func grabFrame(ctx context.Context, in frameInput, w, h int, out string, threads
 // detail is the luma standard deviation (0-255) of the input's frame,
 // measured on a 64×36 thumbnail: near zero for black and flat frames.
 func detail(ctx context.Context, in frameInput, threads int) (float64, error) {
+	ctx, cancel := context.WithTimeout(ctx, frameGrabTimeout)
+	defer cancel()
 	out, err := command(ctx, "ffmpeg", append(in.args(threads, in.sdr("scale=64:36")+",format=gray"), "-f", "rawvideo", "pipe:1")...)
 	if err != nil {
 		return 0, err

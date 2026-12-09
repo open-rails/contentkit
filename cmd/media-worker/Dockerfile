@@ -3,7 +3,7 @@
 # Debian packages come from snapshot.debian.org at DEBIAN_SNAPSHOT, so a rebuild
 # installs the same versions; move it forward to take Debian's fixes. CI's
 # native jobs install from it too (debian-snapshot.sh).
-ARG DEBIAN_SNAPSHOT=20261205T160000Z
+ARG DEBIAN_SNAPSHOT=20261208T220000Z
 
 FROM golang:1.27.4-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS build
 ARG DEBIAN_SNAPSHOT
@@ -24,5 +24,7 @@ ARG DEBIAN_SNAPSHOT
 RUN --mount=type=bind,source=cmd/media-worker/debian-snapshot.sh,target=/debian-snapshot.sh \
     sh /debian-snapshot.sh --upgrade ffmpeg libvips42t64 libheif-plugin-dav1d ca-certificates
 COPY --from=build /out/media-worker /media-worker
+# Limit glibc malloc arenas so libvips worker threads do not balloon RSS.
+ENV MALLOC_ARENA_MAX=2
 USER 65532:65532
 ENTRYPOINT ["/media-worker"]

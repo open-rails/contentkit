@@ -6,12 +6,10 @@ import { BansClient } from "./content/bans.js";
 import { CommentsClient } from "./content/comments.js";
 import { FavoritesClient } from "./content/favorites.js";
 import { ModerationClient } from "./content/moderation.js";
-import { PollsClient } from "./content/polls.js";
 import { ReactionsClient } from "./content/reactions.js";
 import type { Batch, Config, ContentModel, RefBody, Result } from "./generated/wire.js";
 import { DiscoveryClient } from "./discovery.js";
 import { EntitiesClient } from "./entities.js";
-import { FeedbackClient } from "./feedback.js";
 import { StatsClient } from "./stats.js";
 import { VersionsClient } from "./versions.js";
 import { Http, type ContentKitChange, type ContentKitModule, type HttpOptions } from "./http.js";
@@ -23,7 +21,7 @@ import { ReaderPreferencesClient } from "./reader-preferences.js";
 export interface ContentKitClientOptions extends HttpOptions {
   /** Upload tuning (transport, part concurrency, retries). */
   media?: MediaOptions;
-  /** The media kind of poll folders, when the host renamed it (content.Media). */
+  /** Optional media folder overrides. */
   folders?: ContentFolders;
   /** Reuse account inbox presentation with the AuthKit-owned transport. */
 }
@@ -45,8 +43,6 @@ export interface ContentKitClient {
   readonly reactions: ReactionsClient;
   /** The signed-in caller's favorites. */
   readonly favorites: FavoritesClient;
-  /** Polls: predefined choices, final votes and the staff editor. */
-  readonly polls: PollsClient;
   /** Comment bans, owner and global. */
   readonly bans: BansClient;
   /** The review queue of held comments and content. */
@@ -57,13 +53,11 @@ export interface ContentKitClient {
   readonly channels: ChannelsClient;
   /** Lists, search, typeahead, rails, release dates, content filters, purchase library, history, continue reading, hiding and activity. */
   readonly discovery: DiscoveryClient;
-  /** Feedback prompts after likes, favorites and dislikes, their answers and hide suggestions. */
-  readonly feedback: FeedbackClient;
   /** Content versions: reader plans, reader metadata, forks and downloads. */
   readonly versions: VersionsClient;
   /** Content-code lookup. */
   readonly codes: CodesClient;
-  /** Staff activity and rankings; the signed-in reader's own statistics. */
+  /** The signed-in reader's own statistics. */
   readonly stats: StatsClient;
   /** The signed-in person's account inbox; transport may be supplied by AuthKit. */
   /** Browser guest preferences, their carry-over at sign-in and registration inheritance of the language. */
@@ -98,13 +92,11 @@ export function createContentKitClient(options: ContentKitClientOptions): Conten
     comments: new CommentsClient(h),
     reactions: new ReactionsClient(h),
     favorites: new FavoritesClient(h),
-    polls: new PollsClient(h, media),
     bans: new BansClient(h),
     moderation: new ModerationClient(h),
     entities: new EntitiesClient(h, media),
     channels: new ChannelsClient(h, media),
     discovery,
-    feedback: new FeedbackClient(h, discovery, preferences),
     versions: new VersionsClient(h),
     codes: new CodesClient(h),
     stats: new StatsClient(h),

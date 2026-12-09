@@ -1,4 +1,4 @@
-import type { CommentBan, CommentStanding, Comment, Content, Entity, Poll, ReactionCounts, ResolveInput, Version } from "../generated/wire.js";
+import type { CommentBan, CommentStanding, Comment, Content, Entity, ReactionCounts, ResolveInput, Version } from "../generated/wire.js";
 
 /** What an interaction targets: a content item, one of its versions (by the version's own id), a metadata entity or a channel. */
 export interface Target {
@@ -55,12 +55,6 @@ export type ContentChange =
   | { type: "reaction.changed"; target: Target; counts: ReactionCounts }
   /** count is absent where the target's kind's locked view hides it. */
   | { type: "favorite.changed"; target: Target; favorited: boolean; count?: number }
-  /** Created, updated, voted or answered: the poll as the server now answers it. */
-  | { type: "poll.created"; poll: Poll }
-  | { type: "poll.updated"; poll: Poll }
-  /** An option or image changed: refetch the poll. */
-  | { type: "poll.changed"; id: string }
-  | { type: "poll.deleted"; id: string }
   | { type: "ban.saved"; scope: BanScope; ban: CommentBan }
   | { type: "ban.lifted"; scope: BanScope; user: string }
   | { type: "moderation.resolved"; kind: HeldKind; id: string; decision: Decision }

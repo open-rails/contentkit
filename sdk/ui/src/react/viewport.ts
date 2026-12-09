@@ -22,10 +22,15 @@ export interface NearViewportOptions {
 export function useNearViewport(o: NearViewportOptions = {}): [ref: (el: Element | null) => void, near: boolean] {
   const { margin = "800px 0px", leaveMargin, eager = false, root } = o;
   const [el, ref] = useState<Element | null>(null);
-  const [near, setNear] = useState(eager || typeof IntersectionObserver !== "function");
+  const [near, setNear] = useState(eager);
   const done = near && !leaveMargin;
   useEffect(() => {
-    if (!el || done || typeof IntersectionObserver !== "function") return;
+    if (done) return;
+    if (typeof IntersectionObserver !== "function") {
+      setNear(true);
+      return;
+    }
+    if (!el) return;
     const enter = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && setNear(true), { rootMargin: margin, root: root ?? null });
     enter.observe(el);
     const leave = leaveMargin

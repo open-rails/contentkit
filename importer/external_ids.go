@@ -10,7 +10,7 @@ type ExternalIDsQuery struct {
 
 // ExternalIDList asks one page of an entity's external ids.
 type ExternalIDList struct {
-	// Entity is content, version, entity, comment, poll or poll_option; each
+	// Entity is content, version, entity, channel or comment; each
 	// at most once per query.
 	Entity string `json:"entity"`
 	// Cursor is the previous page's next_cursor.

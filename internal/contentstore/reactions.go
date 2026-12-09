@@ -6,24 +6,21 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/open-rails/contentkit/access"
 	content "github.com/open-rails/contentkit/content"
 	"github.com/open-rails/contentkit/contentref"
 	"github.com/open-rails/contentkit/internal/httpapi"
 	"github.com/open-rails/contentkit/internal/resolve"
-	"github.com/open-rails/contentkit/internal/signalstore"
-	"github.com/open-rails/contentkit/internal/subject"
 	"github.com/open-rails/contentkit/kinds"
 )
 
 // reactions is the 3-state (like/dislike/neutral) reaction system over a
-// content key: the reference module every other engagement type mirrors.
+// content key for authenticated accounts.
 //
-// applyTx is the shared concurrency-safe upsert primitive: comments and posts
-// reuse it inside their own transactions to write a reaction and bump their own
-// split counter atomically.
+// applyTx is the shared concurrency-safe upsert primitive: comments reuse it
+// inside their own transactions to write a reaction and bump their own split
+// counter atomically.
 type reactions struct {
 	rt *Runtime
 	s  *store
@@ -33,70 +30,49 @@ func newReactions(rt *Runtime) *reactions {
 	return &reactions{rt: rt, s: rt.store}
 }
 
-// reactor is whose reaction a request writes and reads: an account, or a
-// signed-out browser by its anonymous subject (subject.Anonymous). Zero when
-// the request is neither.
+// reactor is the authenticated account writing or reading its own reaction.
 type reactor struct {
 	user string
-	anon uuid.UUID
 }
 
-func (w reactor) ok() bool { return w.user != "" || w.anon != uuid.Nil }
+func (w reactor) ok() bool { return w.user != "" }
 
 // pred selects the reactor's row; n is the placeholder of arg.
 func (w reactor) pred(n int) string {
-	if w.user != "" {
-		return "user_id = $" + strconv.Itoa(n)
-	}
-	return "anonymous_subject = $" + strconv.Itoa(n)
+	return "user_id = $" + strconv.Itoa(n)
 }
 
 func (w reactor) arg() any {
-	if w.user != "" {
-		return w.user
-	}
-	return w.anon
+	return w.user
 }
 
 // conflict targets the reactor's unique index.
 func (w reactor) conflict() string {
-	if w.user != "" {
-		return ` ON CONFLICT (` + keyCols + `, user_id) WHERE user_id IS NOT NULL DO NOTHING`
-	}
-	return ` ON CONFLICT (` + keyCols + `, anonymous_subject) WHERE anonymous_subject IS NOT NULL DO NOTHING`
+	return ` ON CONFLICT (` + keyCols + `, user_id) WHERE user_id IS NOT NULL DO NOTHING`
 }
 
-// reactor is the person actor reacts as: its account, or signed out the
-// anonymous id the request carried (ContentKit-Anonymous-Id).
-func (rt *Runtime) reactor(ctx context.Context, actor access.Actor) reactor {
+// reactor is the signed-in account actor reacts as; zero when anonymous.
+func (rt *Runtime) reactor(_ context.Context, actor access.Actor) reactor {
 	if actor.Member() {
 		return reactor{user: actor.AccountID()}
 	}
-	if !actor.Anonymous {
-		return reactor{}
-	}
-	who, _ := subject.Anonymous(rt.app, subject.Browser(ctx))
-	return reactor{anon: who}
+	return reactor{}
 }
 
 // applyTx performs the 3-state upsert for (key, who) inside tx and returns
 // the count deltas (each -1/0/+1) so the caller can denormalize a split counter
 // in the same transaction. Neutral (0) is a stored state, not a delete (neutral
-// with no row is a no-op). A signed-out reactor's write is its activity.
+// with no row is a no-op).
 //
 // Concurrency: SELECT ... FOR UPDATE locks the existing row; a lost insert race
 // re-selects and updates. Exact under concurrent double-like and switches.
 func (r *reactions) applyTx(ctx context.Context, tx pgx.Tx, who reactor, key contentref.ContentKey, value int16) (dLikes, dDislikes int, err error) {
-	dLikes, dDislikes, err = r.apply(ctx, tx, who, key, value)
-	if err == nil && who.anon != uuid.Nil && r.rt.touch != nil {
-		err = r.rt.touch(ctx, tx, who.anon)
-	}
-	return dLikes, dDislikes, err
+	return r.apply(ctx, tx, who, key, value)
 }
 
 func (r *reactions) apply(ctx context.Context, tx pgx.Tx, who reactor, key contentref.ContentKey, value int16) (dLikes, dDislikes int, err error) {
 	if !who.ok() {
-		return 0, 0, errNoReactor
+		return 0, 0, errUnauthorized
 	}
 	prev, hidden, found, err := r.lockExisting(ctx, tx, who, key)
 	if err != nil {
@@ -120,22 +96,14 @@ func (r *reactions) apply(ctx context.Context, tx pgx.Tx, who reactor, key conte
 	if value == 0 {
 		return 0, 0, nil
 	}
-	if who.user != "" {
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+r.rt.hiddenAuthorsTable()+` WHERE tenant_id=$1 AND actor_id=$2)`, r.s.tenant, who.user).Scan(&hidden); err != nil {
-			return 0, 0, err
-		}
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+r.rt.hiddenAuthorsTable()+` WHERE tenant_id=$1 AND actor_id=$2)`, r.s.tenant, who.user).Scan(&hidden); err != nil {
+		return 0, 0, err
 	}
 	// ON CONFLICT DO NOTHING makes the losing racer block on the other tx then
 	// no-op; a bare INSERT would abort the whole transaction.
-	var user, anon any
-	if who.user != "" {
-		user = who.user
-	} else {
-		anon = who.anon
-	}
 	tag, err := tx.Exec(ctx, `INSERT INTO `+r.s.t.reactions+`
-		(`+keyCols+`, user_id, anonymous_subject, value, author_hidden, import_source) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '')`+who.conflict(),
-		append(keyArgs(key), user, anon, value, hidden)...)
+		(`+keyCols+`, user_id, value, author_hidden, import_source) VALUES ($1, $2, $3, $4, $5, $6, $7, '')`+who.conflict(),
+		append(keyArgs(key), who.user, value, hidden)...)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -200,26 +168,47 @@ func (r *reactions) lockExisting(ctx context.Context, tx pgx.Tx, who reactor, ke
 	return value, hidden, true, nil
 }
 
+// hasRow reports whether who already has a reaction row for key.
+func (r *reactions) hasRow(ctx context.Context, who reactor, key contentref.ContentKey) (bool, error) {
+	if !who.ok() {
+		return false, nil
+	}
+	where, args, next := keyWhere(key, 1)
+	var exists bool
+	err := r.s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+r.s.t.reactions+` WHERE `+where+` AND `+who.pred(next)+`)`,
+		append(args, who.arg())...).Scan(&exists)
+	return exists, err
+}
+
 // react applies the reaction under the canonical reference, which it
 // returns. The actor must see the target's reactions: content they open, or
-// whose kind's locked view shows reactions. A clear needs no visibility, like unfavoriting.
+// whose kind's locked view shows reactions. A clear on an invisible target
+// succeeds only when the caller already has a reaction row.
 func (r *reactions) react(ctx context.Context, actor access.Actor, who reactor, target contentref.ContentRef, value int16) (contentref.ContentRef, resolve.Resolution, error) {
-	if actor.Account != nil && !actor.Member() {
+	if !actor.Member() {
 		return contentref.ContentRef{}, resolve.Resolution{}, errForbidden
 	}
 	var ref contentref.ContentRef
 	var res resolve.Resolution
 	var err error
 	if value == 0 {
-		ref, res = r.rt.canonical(ctx, target, actor)
+		ref, res, err = r.rt.resolveTarget(ctx, target, actor, false)
+		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrNotVisible) {
+			ref, res = r.rt.canonical(ctx, target, actor)
+			exists, checkErr := r.hasRow(ctx, who, ref.Key())
+			if checkErr != nil {
+				err = checkErr
+			} else if exists {
+				err = nil
+			} else {
+				err = ErrNotFound
+			}
+		}
 	} else {
 		ref, res, err = r.rt.resolveTarget(ctx, target, actor, false)
 		if err == nil && !r.rt.shows(ref, res, kinds.ShowReactions) {
 			err = ErrForbidden
 		}
-	}
-	if err == nil {
-		err = r.rt.limitBallot(ctx, actor, who, ref.Key())
 	}
 	if err != nil {
 		return contentref.ContentRef{}, res, err
@@ -280,9 +269,9 @@ func reactionRoutes() []httpapi.Route[*reactions] {
 }
 
 func reaction(typ content.TargetType, method, verb, doc string, value int16) httpapi.Route[*reactions] {
-	return httpapi.Route[*reactions]{Spec: httpapi.Spec{Method: method, Path: "/" + string(typ) + "/{id}/" + verb, Resource: "reactions", Auth: httpapi.Public,
+	return httpapi.Route[*reactions]{Spec: httpapi.Spec{Method: method, Path: "/" + string(typ) + "/{id}/" + verb, Resource: "reactions", Auth: httpapi.User,
 		Doc: doc, Query: targetQuery(typ), Responses: []httpapi.Reply{httpapi.OK(content.ReactionCounts{})},
-		Errors: []string{content.CodeForbidden, content.CodeInvalidRequest, content.CodeNotFound, content.CodeRateLimited, content.CodeUnauthorized}},
+		Errors: []string{content.CodeForbidden, content.CodeInvalidRequest, content.CodeNotFound, content.CodeRateLimited}},
 		Serve: func(r *reactions) http.HandlerFunc { return r.handleSet(typ, value) }}
 }
 
@@ -310,12 +299,8 @@ func targetNoun(typ content.TargetType) string {
 
 func (r *reactions) handleSet(typ content.TargetType, value int16) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		actor := r.rt.actor(req.Context())
+		actor, err := r.rt.requireActor(req.Context())
 		who := r.rt.reactor(req.Context(), actor)
-		err := participant(actor, r.rt.anonymous.Reactions)
-		if err == nil && !who.ok() {
-			err = errNoReactor
-		}
 		if err == nil {
 			err = r.rt.limit(req.Context(), content.ActionReaction, actor)
 		}
@@ -327,9 +312,6 @@ func (r *reactions) handleSet(typ content.TargetType, value int16) http.HandlerF
 		var res resolve.Resolution
 		if err == nil {
 			ref, res, err = r.react(req.Context(), actor, who, target, value)
-		}
-		if err == nil {
-			r.rt.logActivity(req, actor, signalstore.ActionReaction, ref, value)
 		}
 		var cnt content.ReactionCounts
 		if err == nil {
@@ -356,10 +338,6 @@ func (r *reactions) handleGet(w http.ResponseWriter, req *http.Request, target c
 	}
 	writeJSON(w, http.StatusOK, cnt)
 }
-
-// errNoReactor refuses a signed-out reaction without the browser's
-// anonymous id.
-var errNoReactor = badRequest("a signed-out reaction needs the browser's anonymous id (" + subject.Header + ")")
 
 func delta(prev, next int16) (dLikes, dDislikes int) {
 	return b2i(next == 1) - b2i(prev == 1), b2i(next == -1) - b2i(prev == -1)

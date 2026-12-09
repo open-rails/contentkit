@@ -6,6 +6,7 @@ import type {
   ContentPage,
   DailyReleases,
   LibraryPage,
+  RankingSnapshotItem,
   RecentSearches,
   ReleaseDates,
   SearchPage,
@@ -217,9 +218,9 @@ export class DiscoveryClient {
   similar(id: string, q: RailQuery = {}, signal?: AbortSignal): Promise<ContentPage> {
     return call(this.http, "GET", "/contents/{id}/similar", { params: { id }, query: query(q) as never, signal });
   }
-  /** For the signed-in reader. */
-  recommendations(q: RailQuery = {}, signal?: AbortSignal): Promise<ContentPage> {
-    return call(this.http, "GET", "/recommendations", { query: query(q) as never, signal });
+  /** Atomically replaces a ranking snapshot in PostgreSQL with externally computed ranked IDs. */
+  putRanking(key: string, items: RankingSnapshotItem[]): Promise<void> {
+    return call(this.http, "PUT", "/rankings/{key}", { params: { key }, body: { items } });
   }
   /** Per month or day, newest first: how many contents the reader's listing shows released then, and how many are free. */
   releaseDates(q: ReleaseDatesQuery = {}, signal?: AbortSignal): Promise<ReleaseDates> {

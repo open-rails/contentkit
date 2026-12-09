@@ -13,7 +13,6 @@ import (
 	"github.com/open-rails/contentkit/contentref"
 	"github.com/open-rails/contentkit/internal/httpapi"
 	"github.com/open-rails/contentkit/internal/resolve"
-	"github.com/open-rails/contentkit/internal/signalstore"
 	"github.com/open-rails/contentkit/kinds"
 )
 
@@ -44,11 +43,39 @@ func (f *favorites) add(ctx context.Context, actor access.Actor, target contentr
 	return ref, res, f.set(ctx, actor, ref, 1)
 }
 
-// remove unfavorites (idempotent), keeping the row at value 0. No visibility
-// gate: unfavoriting content that later became hidden must still work.
+// remove unfavorites (idempotent), keeping the row at value 0. For a target
+// no longer visible, removing succeeds only when the caller already has a
+// favorite row; otherwise 404 prevents existence probing.
 func (f *favorites) remove(ctx context.Context, actor access.Actor, target contentref.ContentRef) (contentref.ContentRef, resolve.Resolution, error) {
-	ref, res := f.rt.canonical(ctx, target, actor)
+	if !actor.Member() || !isUUID(actor.AccountID()) {
+		return contentref.ContentRef{}, resolve.Resolution{}, errForbidden
+	}
+	ref, res, err := f.rt.resolveTarget(ctx, target, actor, false)
+	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrNotVisible) {
+		ref, res = f.rt.canonical(ctx, target, actor)
+		exists, checkErr := f.hasRow(ctx, actor.AccountID(), ref.Key())
+		if checkErr != nil {
+			return ref, res, checkErr
+		}
+		if !exists {
+			return ref, res, ErrNotFound
+		}
+		err = nil
+	}
+	if err != nil {
+		return ref, res, err
+	}
 	return ref, res, f.set(ctx, actor, ref, 0)
+}
+
+func (f *favorites) hasRow(ctx context.Context, userID string, key contentref.ContentKey) (bool, error) {
+	where, args, _, ok := favoriteWhere(key, userID, 1)
+	if !ok {
+		return false, nil
+	}
+	var exists bool
+	err := f.s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+f.s.t.favorites+` WHERE `+where+`)`, args...).Scan(&exists)
+	return exists, err
 }
 
 func (f *favorites) set(ctx context.Context, actor access.Actor, ref contentref.ContentRef, value int16) error {
@@ -198,13 +225,6 @@ func (f *favorites) handleSet(typ content.TargetType, on bool) http.HandlerFunc 
 		} else if err == nil {
 			ref, res, err = f.remove(req.Context(), actor, ref)
 		}
-		if err == nil {
-			value := int16(0)
-			if on {
-				value = 1
-			}
-			f.rt.logActivity(req, actor, signalstore.ActionFavorite, ref, value)
-		}
 		f.writeState(w, req, actor.AccountID(), ref, res, err)
 	}
 }
@@ -223,18 +243,22 @@ func (f *favorites) writeState(w http.ResponseWriter, req *http.Request, userID 
 }
 
 // handleStatus answers the count and the caller's bookmark. A signed-in
-// caller reads it also for a target no longer visible (to unfavorite it); a
-// signed-out one only for a visible target.
+// caller reads a target no longer visible only if they already hold a favorite
+// row for it (so they can unfavorite it without probing invisible targets);
+// everyone else must see the target.
 func (f *favorites) handleStatus(w http.ResponseWriter, req *http.Request, target contentref.ContentRef) {
 	ctx := req.Context()
 	actor := f.rt.actor(ctx)
-	var ref contentref.ContentRef
-	var res resolve.Resolution
-	var err error
-	if userID := viewerID(actor); userID != "" {
+	userID := viewerID(actor)
+	ref, res, err := f.rt.resolveTarget(ctx, target, actor, false)
+	if userID != "" && (errors.Is(err, ErrNotFound) || errors.Is(err, ErrNotVisible)) {
 		ref, res = f.rt.canonical(ctx, target, actor)
-	} else {
-		ref, res, err = f.rt.resolveTarget(ctx, target, actor, false)
+		exists, checkErr := f.hasRow(ctx, userID, ref.Key())
+		if checkErr != nil {
+			err = checkErr
+		} else if exists {
+			err = nil
+		}
 	}
-	f.writeState(w, req, viewerID(actor), ref, res, err)
+	f.writeState(w, req, userID, ref, res, err)
 }

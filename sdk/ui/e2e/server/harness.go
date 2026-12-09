@@ -53,7 +53,6 @@ const (
 var mediaScope = layout.Scope{TenantID: accountTenantID, AppID: appID}
 
 type harness struct {
-	cleanupSignals func(context.Context) error
 	pool           *pgxpool.Pool
 	auth           *authkit.Client
 	outbox         *authtest.Outbox
@@ -168,7 +167,7 @@ func newHarness(ctx context.Context, c config, mediaOrigin string) (_ *harness, 
 		// a test names a signed-out visitor's address in X-Forwarded-For.
 		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128")},
 		Interactions: contentkit.InteractionsConfig{
-			Anonymous: content.Anonymous{Comments: true, Reactions: true, Votes: true},
+			Anonymous: content.Anonymous{Comments: true},
 			// The suites test the bound; the default may change.
 			CommentMaxLength: 400,
 			// Generous for a shared suite; a test reaches the comment limit with its own account.
@@ -180,9 +179,6 @@ func newHarness(ctx context.Context, c config, mediaOrigin string) (_ *harness, 
 			CommitLimit: contentkit.RateLimitConfig{Disabled: true}, ReadLimit: contentkit.RateLimitConfig{Disabled: true},
 			Issuance: contentkit.IssuanceConfig{Disabled: true}},
 	}
-	if h.cleanupSignals, err = prepareSignals(ctx, c, &cfg); err != nil {
-		return nil, fmt.Errorf("signal fixture: %w", err)
-	}
 	deps := contentkit.Deps{Postgres: h.pool, Auth: h.auth.Authenticator(), Authorization: policy, Users: h.auth.UserInfo(), Store: h.store,
 		Moderator: moderator{}, BodySanitizer: newPostHTML()}
 	if deps.Scopes, err = ckauth.AppScopes(h.auth, scope); err != nil {
@@ -190,9 +186,6 @@ func newHarness(ctx context.Context, c config, mediaOrigin string) (_ *harness, 
 	}
 	// New never migrates: the three mounts share this schema and scope.
 	if err = contentkit.MigratePostgres(ctx, h.pool, cfg, contentkit.MigrationOptions{Scopes: deps.Scopes}); err != nil {
-		return nil, err
-	}
-	if err = contentkit.MigrateClickHouse(ctx, h.pool, cfg); err != nil {
 		return nil, err
 	}
 	if h.ck, err = contentkit.New(ctx, cfg, deps); err != nil {
@@ -284,13 +277,6 @@ func (h *harness) close() {
 	if h.auth != nil {
 		if err := h.auth.Close(ctx); err != nil {
 			log.Printf("close authkit: %v", err)
-		}
-	}
-	if h.cleanupSignals != nil {
-		cleanup := h.cleanupSignals
-		h.cleanupSignals = nil
-		if err := cleanup(ctx); err != nil {
-			log.Printf("drop signal fixture: %v", err)
 		}
 	}
 	if h.pool != nil {

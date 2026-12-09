@@ -3,6 +3,7 @@ import type { ContentKitClient } from "../client/client.js";
 import type { ContentKitError } from "../client/errors.js";
 import type { VersionText, Content, ContentInput, ContentPatch, Version } from "../client/generated/wire.js";
 import { IMAGE_SCHEME, imageRef, imageRefs, type ManageQuery } from "../client/contents.js";
+import { resolveEditorInlineImages } from "../client/inline-images.js";
 import { selectedEdition } from "../client/edition-access.js";
 import { nextPublicationRefresh } from "../client/publication.js";
 import { useMediaRead } from "./read.js";
@@ -142,6 +143,7 @@ export function useContent(
     const urls = blobs.current;
     return () => {
       for (const u of urls) URL.revokeObjectURL(u);
+      urls.length = 0;
     };
   }, []);
   const published = useMemo(() => {
@@ -194,7 +196,7 @@ export function useContent(
     [previews, published, views],
   );
   const text = useMemo(
-    () => (stored ? { ...stored, body: (stored.body ?? "").replace(imageRefs(), (ref, n: string) => previews.get(n) ?? published.get(n) ?? views.get(n) ?? ref) } : undefined),
+    () => (stored ? { ...stored, body: resolveEditorInlineImages(stored.body ?? "", (n) => previews.get(n) ?? published.get(n) ?? views.get(n)) } : undefined),
     [stored, previews, published, views],
   );
   const storedBody = useCallback(

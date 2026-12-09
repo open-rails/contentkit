@@ -31,21 +31,18 @@ type store struct {
 
 // tables are the fully-qualified ("schema"."name") identifiers, sanitized once.
 type tables struct {
-	reactions     string
-	comments      string
-	pollQuestions string
-	pollOptions   string
-	pollVotes     string
-	favorites     string
-	counts        string
-	recounts      string
-	commentBans   string
-	codes         string
-	items         string
-	versions      string
-	entities      string
-	bannedWords   string
-	ipBans        string
+	reactions   string
+	comments    string
+	favorites   string
+	counts      string
+	recounts    string
+	commentBans string
+	codes       string
+	items       string
+	versions    string
+	entities    string
+	bannedWords string
+	ipBans      string
 }
 
 func newStore(pool *pgxpool.Pool, schema, tenant string) *store {
@@ -56,21 +53,18 @@ func newStore(pool *pgxpool.Pool, schema, tenant string) *store {
 		qs:     pgx.Identifier{schema}.Sanitize(),
 		tenant: tenant,
 		t: tables{
-			reactions:     q("content_reactions"),
-			comments:      q("content_comments"),
-			pollQuestions: q("content_poll_questions"),
-			pollOptions:   q("content_poll_options"),
-			pollVotes:     q("content_poll_votes"),
-			favorites:     q("content_favorites"),
-			counts:        q("content_interaction_counts"),
-			recounts:      q("content_import_recounts"),
-			commentBans:   q("content_comment_bans"),
-			codes:         q("content_codes"),
-			items:         q("content_items"),
-			versions:      q("content_versions"),
-			entities:      q("content_entities"),
-			bannedWords:   q("content_banned_words"),
-			ipBans:        q("content_ip_bans"),
+			reactions:   q("content_reactions"),
+			comments:    q("content_comments"),
+			favorites:   q("content_favorites"),
+			counts:      q("content_interaction_counts"),
+			recounts:    q("content_import_recounts"),
+			commentBans: q("content_comment_bans"),
+			codes:       q("content_codes"),
+			items:       q("content_items"),
+			versions:    q("content_versions"),
+			entities:    q("content_entities"),
+			bannedWords: q("content_banned_words"),
+			ipBans:      q("content_ip_bans"),
 		},
 	}
 }

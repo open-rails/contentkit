@@ -77,40 +77,63 @@ UNION SELECT CASE WHEN content_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 FROM `+c.s.t.reactions+` WHERE tenant_id=$1 AND user_id=$2 AND content_kind='comment')) ORDER BY id FOR UPDATE`, rt.tenant, actorID); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id::text FROM `+c.s.t.comments+` WHERE tenant_id=$1 AND user_id=$2 AND author_hidden<>$3 ORDER BY id`, rt.tenant, actorID, hidden)
+		type updatedComment struct {
+			id        string
+			replyTo   *string
+			deletedAt *time.Time
+			state     string
+			key       contentref.ContentKey
+		}
+		rows, err := tx.Query(ctx, `UPDATE `+c.s.t.comments+` SET author_hidden=$3
+WHERE tenant_id=$1 AND user_id=$2 AND author_hidden<>$3
+RETURNING id::text,reply_to_id::text,deleted_at,moderation,`+keyCols, rt.tenant, actorID, hidden)
 		if err != nil {
 			return err
 		}
-		ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		updated, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (updatedComment, error) {
+			var u updatedComment
+			err := row.Scan(&u.id, &u.replyTo, &u.deletedAt, &u.state, &u.key.TenantID, &u.key.ContentKind, &u.key.ContentID, versionid.Into(&u.key.ContentVersionID))
+			return u, err
+		})
 		if err != nil {
 			return err
 		}
+		slices.SortFunc(updated, func(a, b updatedComment) int { return strings.Compare(a.id, b.id) })
 		delta := 1
 		if hidden {
 			delta = -1
 		}
 		type counts struct{ likes, dislikes, comments int }
 		rollups := map[contentref.ContentKey]counts{}
-		for _, id := range ids {
-			var replyTo *string
-			var deletedAt *time.Time
-			var state string
-			var k contentref.ContentKey
-			if err := tx.QueryRow(ctx, `UPDATE `+c.s.t.comments+` SET author_hidden=$3
-WHERE tenant_id=$1 AND id=$2 RETURNING reply_to_id::text,deleted_at,moderation,`+keyCols, rt.tenant, id, hidden).
-				Scan(&replyTo, &deletedAt, &state, &k.TenantID, &k.ContentKind, &k.ContentID, versionid.Into(&k.ContentVersionID)); err != nil {
-				return err
-			}
-			if state != content.ModerationApproved || deletedAt != nil {
+		replyDeltas := map[string]int{}
+		noticeIDs := make([]string, 0, len(updated))
+		for _, u := range updated {
+			if u.state != content.ModerationApproved || u.deletedAt != nil {
 				continue
 			}
-			if replyTo == nil {
-				n := rollups[k]
+			if u.replyTo == nil {
+				n := rollups[u.key]
 				n.comments += delta
-				rollups[k] = n
-			} else if err := c.count(ctx, tx, replyTo, k, delta); err != nil {
+				rollups[u.key] = n
+			} else {
+				replyDeltas[*u.replyTo] += delta
+			}
+			noticeIDs = append(noticeIDs, u.id)
+		}
+		if len(replyDeltas) > 0 {
+			parentIDs := slices.Sorted(maps.Keys(replyDeltas))
+			deltas := make([]int, len(parentIDs))
+			for i, pid := range parentIDs {
+				deltas[i] = replyDeltas[pid]
+			}
+			if _, err := tx.Exec(ctx, `UPDATE `+c.s.t.comments+` c
+SET reply_count = GREATEST(c.reply_count + d.delta, 0), updated_at = now()
+FROM unnest($2::uuid[], $3::int[]) AS d(id, delta)
+WHERE c.tenant_id = $1 AND c.id = d.id`, rt.tenant, parentIDs, deltas); err != nil {
 				return err
 			}
+		}
+		for _, id := range noticeIDs {
 			if hidden {
 				err = c.withdrawNotices(ctx, tx, id)
 			} else {
@@ -138,6 +161,9 @@ WHERE tenant_id=$1 AND user_id=$2 AND author_hidden<>$3 RETURNING `+keyCols+`,va
 			if err != nil {
 				return err
 			}
+			type commentDelta struct{ likes, dislikes int }
+			commentDeltas := map[string]commentDelta{}
+			var likeNoticeComments []string
 			for _, r := range reactions {
 				if r.value == 0 {
 					continue
@@ -155,19 +181,38 @@ WHERE tenant_id=$1 AND user_id=$2 AND author_hidden<>$3 RETURNING `+keyCols+`,va
 				if r.key.ContentKind != content.KindComment || r.key.ContentVersionID != "" {
 					continue
 				}
-				if _, err := tx.Exec(ctx, `UPDATE `+c.s.t.comments+` SET likes=likes+$3,dislikes=dislikes+$4
-WHERE tenant_id=$1 AND id=$2::uuid`, rt.tenant, r.key.ContentID, likes, dislikes); err != nil {
+				cd := commentDeltas[r.key.ContentID]
+				cd.likes += likes
+				cd.dislikes += dislikes
+				commentDeltas[r.key.ContentID] = cd
+				if r.value == 1 {
+					likeNoticeComments = append(likeNoticeComments, r.key.ContentID)
+				}
+			}
+			if len(commentDeltas) > 0 {
+				cids := slices.Sorted(maps.Keys(commentDeltas))
+				likeVals := make([]int, len(cids))
+				dislikeVals := make([]int, len(cids))
+				for i, cid := range cids {
+					likeVals[i] = commentDeltas[cid].likes
+					dislikeVals[i] = commentDeltas[cid].dislikes
+				}
+				if _, err := tx.Exec(ctx, `UPDATE `+c.s.t.comments+` c
+SET likes = c.likes + d.likes, dislikes = c.dislikes + d.dislikes
+FROM unnest($2::uuid[], $3::int[], $4::int[]) AS d(id, likes, dislikes)
+WHERE c.tenant_id = $1 AND c.id = d.id`, rt.tenant, cids, likeVals, dislikeVals); err != nil {
 					return err
 				}
-				if r.value == 1 {
-					if hidden {
-						err = c.withdrawLikeNotice(ctx, tx, actorID, r.key.ContentID)
-					} else {
-						err = c.restoreLikeNotices(ctx, tx, r.key.ContentID, actorID)
-					}
-					if err != nil {
-						return err
-					}
+			}
+			slices.Sort(likeNoticeComments)
+			for _, cid := range likeNoticeComments {
+				if hidden {
+					err = c.withdrawLikeNotice(ctx, tx, actorID, cid)
+				} else {
+					err = c.restoreLikeNotices(ctx, tx, cid, actorID)
+				}
+				if err != nil {
+					return err
 				}
 			}
 		}
@@ -205,14 +250,11 @@ VALUES ($1,$2,false) ON CONFLICT (tenant_id,actor_id) DO NOTHING`, rt.tenant, ac
 		s := rt.store
 		favorites := `UPDATE ` + s.t.favorites + ` SET user_id=NULL,anonymous_actor_id=$3 WHERE app_id=$1::uuid AND user_id=$2::uuid`
 		if !isUUID(actorID) {
-			favorites = "" // only a UUID account holds favorites and feedback
-		} else if _, err := tx.Exec(ctx, `DELETE FROM `+pgx.Identifier{rt.schema, "content_reaction_feedback"}.Sanitize()+` WHERE app_id=$1::uuid AND user_id=$2::uuid`, rt.tenant, actorID); err != nil {
-			return err // feedback, free text included, is deleted rather than kept anonymously
+			favorites = "" // only a UUID account holds favorites
 		}
 		for _, q := range []string{
 			`UPDATE ` + s.t.reactions + ` SET user_id=NULL,anonymous_actor_id=$3 WHERE tenant_id=$1 AND user_id=$2`,
 			favorites,
-			`UPDATE ` + s.t.pollVotes + ` SET user_id=NULL,ip=NULL,anonymous_actor_id=$3 WHERE tenant_id=$1 AND user_id=$2`,
 		} {
 			if q == "" {
 				continue

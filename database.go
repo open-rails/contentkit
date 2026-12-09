@@ -7,16 +7,10 @@ import (
 	"net"
 	"strings"
 
-	signalstore "github.com/open-rails/contentkit/internal/signalstore"
-
-	"github.com/ClickHouse/clickhouse-go/v2"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	riverhelpers "github.com/open-rails/helpers/river"
-	"github.com/open-rails/migratekit"
-	"github.com/open-rails/migratekit/chmigrate"
 
 	"github.com/open-rails/contentkit/entities"
 	"github.com/open-rails/contentkit/internal/media/workqueue"
@@ -175,72 +169,6 @@ func MigratePostgres(ctx context.Context, pool *pgxpool.Pool, cfg Config, option
 	}
 	opt.explicit = true
 	return e.migratePostgres(ctx, opt)
-}
-
-// MigrateClickHouse creates the configured signal database before applying its
-// schema, then records in PostgreSQL that this app has a signal plane: from
-// then on an engine without one keeps account erasures pending
-// (ErrSignalPlaneRequired). pool is PostgreSQL's migration-ledger pool, not a
-// ClickHouse runtime connection; MigratePostgres runs first. It is a no-op when
-// ClickHouse is entirely unconfigured.
-func MigrateClickHouse(ctx context.Context, pool *pgxpool.Pool, cfg Config) error {
-	if ctx == nil {
-		return errors.New("contentkit: migration context is required")
-	}
-	c := cfg.ClickHouse
-	if c.Addr == "" && c.Database == "" {
-		return nil
-	}
-	if pool == nil || strings.TrimSpace(c.Addr) == "" || strings.TrimSpace(c.Database) == "" {
-		return errors.New("contentkit: ClickHouse migrations require a PostgreSQL ledger pool, address and database")
-	}
-	tlsConfig, err := c.tlsConfig()
-	if err != nil {
-		return err
-	}
-	admin, err := clickhouse.Open(&clickhouse.Options{Addr: []string{c.Addr}, TLS: tlsConfig, Auth: clickhouse.Auth{Database: "default", Username: c.Username, Password: c.Password}})
-	if err != nil {
-		return fmt.Errorf("contentkit: open ClickHouse migration connection: %w", err)
-	}
-	defer admin.Close()
-	if err := signalstore.CreateDatabase(ctx, admin, c.Database, c.Cluster); err != nil {
-		return err
-	}
-	steps, err := migratekit.Load(migrations.ClickHouse, ".")
-	if err != nil {
-		return fmt.Errorf("contentkit: load signal migrations: %w", err)
-	}
-	db := stdlib.OpenDBFromPool(pool)
-	defer db.Close()
-	m := chmigrate.New(&chmigrate.Config{ClientAddr: c.Addr, Database: c.Database, Username: c.Username, Password: c.Password, Cluster: c.Cluster, TLS: tlsConfig, App: "contentkit_signal", PostgresDB: db})
-	defer m.Close()
-	if err := m.ApplyMigrations(ctx, steps); err != nil {
-		return fmt.Errorf("contentkit: apply signal migrations: %w", err)
-	}
-	if err := signalstore.CheckSchema(ctx, admin, c.Database); err != nil {
-		return fmt.Errorf("contentkit: validate migrated signal schema: %w", err)
-	}
-	return recordSignalPlane(ctx, pool, cfg)
-}
-
-// recordSignalPlane marks the app's signal plane provisioned. The marker is in
-// the account schema, which a catalog restore leaves in place.
-func recordSignalPlane(ctx context.Context, pool *pgxpool.Pool, cfg Config) error {
-	e := &Engine{cfg: cfg, pool: pool}
-	if err := e.configureStorage(); err != nil {
-		return err
-	}
-	schema, _ := e.accountStorage()
-	_, err := pool.Exec(ctx, `INSERT INTO `+pgx.Identifier{schema, "content_signal_planes"}.Sanitize()+` (tenant_id,app_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`,
-		e.scope.TenantID.String(), e.scope.AppID.String())
-	var pg *pgconn.PgError
-	if errors.As(err, &pg) && pg.Code == "42P01" {
-		return fmt.Errorf("contentkit: run MigratePostgres before MigrateClickHouse: %w", err)
-	}
-	if err != nil {
-		return fmt.Errorf("contentkit: record the signal plane: %w", err)
-	}
-	return nil
 }
 
 func (e *Engine) validateDatabase(ctx context.Context) error {

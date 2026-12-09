@@ -10,7 +10,6 @@ import type { BanNotice as BanNoticeData, Comment, CommentBan, CommentStanding, 
 import type { ContentKitUiAppearance } from "../../appearance.js";
 import { useMessages } from "../../i18n/context.js";
 import { useCanComment, useCommentBans, useCommentReplies, useComments, type UseComments } from "../../react/comments.js";
-import { useContentConfig } from "../../react/config.js";
 import { ContentKitContext, useErrorReporter, type ContentKitErrorHandler } from "../../react/context.js";
 import { ContentKitUiRoot } from "../../scope.js";
 import { Badge } from "#ckui/ui/badge";
@@ -57,6 +56,7 @@ export interface CommentsProps {
 
 interface Thread {
   item: CommentTarget;
+  client?: ContentKitClient;
   comments: UseComments;
   standing: CommentStanding | null;
   /** undefined: not known yet. */
@@ -105,7 +105,6 @@ export function Comments(p: CommentsProps) {
   const [sort, setSort] = useState<Sort>(p.sort ?? "newest");
   const comments = useComments(p.item, { sort, language: p.language, pageSize: p.pageSize ?? 20, client: p.client });
   const { standing, reload: reloadStanding } = useCanComment(p.item, { language: p.language, client: p.client });
-  const { config } = useContentConfig({ client: p.client });
   const report = useErrorReporter(p.onError);
   const signIn = p.onSignIn ?? ctx?.onSignIn;
   const viewer = ctx?.viewer;
@@ -116,6 +115,9 @@ export function Comments(p: CommentsProps) {
   const [banning, setBanning] = useState<{ user: { id: string; name: string }; ban?: CommentBan } | null>(null);
   const [lifting, setLifting] = useState<{ id: string; name: string } | null>(null);
   const [refusal, setRefusal] = useState<BanNoticeData | null>(null);
+  useEffect(() => {
+    setRefusal(null);
+  }, [p.item.type, p.item.id, viewer]);
 
   const banned = useMemo(() => {
     const out = new Map<string, { scope: BanScope; ban: CommentBan }[]>();
@@ -127,10 +129,11 @@ export function Comments(p: CommentsProps) {
     return out;
   }, [scopes, ownerBans.items, globalBans.items]);
 
-  // Signed out where the server refuses it: the standing says for comments, the config for reactions.
-  const mustSignIn = (kind: Act) => signedIn === false && (kind === "comment" ? standing?.anonymous === false : config?.anonymous.reactions === false);
+  // Signed out where the server refuses it: the standing says for comments; reactions require signing in.
+  const mustSignIn = (kind: Act) => signedIn === false && (kind === "comment" ? standing?.anonymous === false : true);
   const thread: Thread = {
     item: p.item,
+    client: p.client,
     comments,
     standing,
     signedIn,
@@ -300,7 +303,7 @@ function TopLevel({ comment }: { comment: Comment }) {
   const thread = useThread();
   const [open, setOpen] = useState(false);
   const [replyTo, setReplyTo] = useState<{ name: string; mention: boolean } | null>(null);
-  const replies = useCommentReplies(comment.id, { pageSize: thread.repliesPageSize, enabled: open });
+  const replies = useCommentReplies(comment.id, { pageSize: thread.repliesPageSize, enabled: open, client: thread.client });
   // Replies stay one level deep, so answering a reply starts with its
   // author's name to say whom it answers.
   const startReply = (name: string, mention = false) =>

@@ -118,11 +118,10 @@ func (s *Service) Search(ctx context.Context, o SearchOptions) (result discovery
 		q.selective = true
 		var picks []pick
 		var next string
-		var snapshot *discovery.PopularitySnapshot
 		if o.Sort == discovery.SortPopular {
-			// A keyword match is a selection: order it by the ranking.
-			picks, next, snapshot, err = s.popular(ctx, q, popularQuery{reader: o.Reader, kind: o.Kind, window: o.Window, siteLanguage: o.SiteLanguage,
-				cursor: o.Cursor, limit: limit, offset: offset, niche: len(o.Filter.Entities) > 0, selective: true})
+			// A keyword match is a selection: order it by the ranking snapshot.
+			picks, next, err = s.popular(ctx, q, popularQuery{reader: o.Reader, kind: o.Kind, window: o.Window, siteLanguage: o.SiteLanguage,
+				cursor: o.Cursor, limit: limit, offset: offset, selective: true})
 			if err == nil {
 				summaryOrder, err = s.parseSort(ctx, discovery.SortNewest, Filter{})
 			}
@@ -133,7 +132,7 @@ func (s *Service) Search(ctx context.Context, o SearchOptions) (result discovery
 			return empty, err
 		}
 		cards, err := s.cards(ctx, q, picks, cardOptions{chips: o.CardEntities})
-		return discovery.SearchPage{ContentPage: discovery.ContentPage{Contents: cards, NextCursor: next, Popularity: snapshot}}, err
+		return discovery.SearchPage{ContentPage: discovery.ContentPage{Contents: cards, NextCursor: next}}, err
 	}
 	cur, err := decodeCursor(o.Cursor, discovery.SortRelevance)
 	if err != nil {

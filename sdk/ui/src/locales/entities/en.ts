@@ -2,7 +2,6 @@
 export const entities = {
   entities: {
     byLetter: "By letter",
-    directorySort: "Sort",
     directorySort_name: "A–Z",
     directorySort_count: "Most titles",
     directorySort_newest: "Newest",
@@ -50,7 +49,6 @@ export const entities = {
     breadcrumb: "Breadcrumb",
     slug: "Slug",
     parent: "Parent",
-    create: "Create",
     details: "Details",
     saved: "Saved.",
     none: "None",
@@ -101,7 +99,6 @@ export const entities = {
     add: "Add: {kind}",
     noKinds: "This content joins no entities.",
     discard: "Discard changes",
-    saved: "Saved.",
     proposed: "Proposed",
     accept: "Accept",
     versionOf: "Version in {name}",

@@ -146,7 +146,6 @@ export const social: typeof en = {
     final: "Deine Stimme ist endgültig.",
     closes: "Endet {date}",
     closed: "Diese Umfrage ist beendet.",
-    signIn: "Zum Abstimmen anmelden",
     loadFailed: "Diese Umfrage konnte nicht geladen werden.",
   },
   pollEditor: {
@@ -155,8 +154,6 @@ export const social: typeof en = {
     question: "Frage",
     questionPlaceholder: "Was möchtest du fragen?",
     language: "Sprache",
-    kind: "Art",
-    multipleChoice: "Auswahl",
     liveAt: "Startet",
     closesAt: "Endet (optional)",
     active: "Abstimmung offen",

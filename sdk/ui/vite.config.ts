@@ -23,6 +23,7 @@ const EXTERNAL = [
   "@noble/hashes",
   "class-variance-authority",
   "cn",
+  "dompurify",
   "hls.js",
   "react-day-picker",
   "react-easy-crop",

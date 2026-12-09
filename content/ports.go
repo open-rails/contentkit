@@ -1,5 +1,5 @@
 // Package content is ContentKit's interaction module: comments, reactions,
-// favorites and polls over tenant-scoped content references, stored
+// and favorites over tenant-scoped content references, stored
 // in the host schema's content_* interaction tables. Everything host-specific
 // lives behind the ports in this file; the package imports no sibling kit and
 // bakes in no host assumption. Content kinds are host-registered, access is an opaque host

@@ -27,7 +27,7 @@ Object.assign(globalThis, {
 });
 
 const { ProgressTracker, ActivityReporter } = await import("../src/client/activity.ts");
-const { anonymousId } = await import("../src/client/anonymous.ts");
+const { ContentKitError } = await import("../src/client/errors.ts");
 const { Http } = await import("../src/client/http.ts");
 const { markPostRead } = await import("../src/react/post-reads.ts");
 
@@ -96,11 +96,9 @@ test("points stay unreported until the length is known", () => {
   assert.deepEqual(reports[0], { active_ms: 2_000, furthest: 0, current: 0, length: 0, keepalive: true });
 });
 
-test("the reporter batches opens, skips a repeated open and stops when the site logs nothing", async () => {
+test("the reporter batches opens, skips a repeated open and pauses when unauthorized or unavailable", async () => {
   const sent: ActivityEvent[][] = [];
-  let signals = true;
   const client = {
-    kinds: async () => ({ signals }) as never,
     discovery: { activity: async (events: ActivityEvent[]) => void sent.push(events) } as never,
   };
   let now = 0;
@@ -118,13 +116,27 @@ test("the reporter batches opens, skips a repeated open and stops when the site 
   r.open("a"); // a later open counts again
   await r.flush();
   assert.equal(sent.length, 2);
-  const off = new ActivityReporter({ ...client, kinds: async () => { signals = false; return { signals } as never; } }, {}, () => now);
+  let attempts = 0;
+  const off = new ActivityReporter(
+    {
+      discovery: {
+        activity: async () => {
+          attempts++;
+          throw new ContentKitError("unauthorized", "sign in");
+        },
+      } as never,
+    },
+    { delay: 60_000, recheck: 60_000 },
+    () => now,
+  );
   off.open("b");
   await off.flush();
-  assert.equal(sent.length, 2);
+  off.open("c");
+  await off.flush();
+  assert.equal(attempts, 1, "subsequent sends pause after unauthorized");
 });
 
-test("signing in links the anonymous id once and starts a fresh one; signing out starts another", async () => {
+test("requests do not carry anonymous tracking headers or post anonymous links on sign-in", async () => {
   storage.clear();
   const calls: { url: string; headers: Headers; body?: string }[] = [];
   const fetch = async (url: string | URL | Request, init?: RequestInit) => {
@@ -134,28 +146,12 @@ test("signing in links the anonymous id once and starts a fresh one; signing out
   const http = new Http({ baseUrl: "https://api.test", fetch: fetch as typeof globalThis.fetch });
   http.setViewer(null);
   await http.request("https://api.test/v1/contents", { guestPreferences: false });
-  const used = calls[0]!.headers.get("ContentKit-Anonymous-Id");
-  assert.equal(used, anonymousId());
-  assert.match(calls[0]!.headers.get("ContentKit-UTC-Offset") ?? "", /^-?\d+$/);
+  assert.equal(calls[0]!.headers.get("ContentKit-Anonymous-Id"), null);
+  assert.equal(calls[0]!.headers.get("ContentKit-UTC-Offset"), null);
 
   http.setViewer("account-1");
   await new Promise((resolve) => setImmediate(resolve));
-  const link = calls.find((c) => c.url.endsWith("/v1/me/anonymous-link"));
-  assert.ok(link, "the sign-in link is sent");
-  assert.deepEqual(JSON.parse(link.body!), { anonymous_id: used });
-  assert.equal(link.headers.get("ContentKit-Anonymous-Id"), null);
-  const fresh = anonymousId();
-  assert.notEqual(fresh, used);
-
-  await http.request("https://api.test/v1/contents", { guestPreferences: false });
-  assert.equal(calls.at(-1)!.headers.get("ContentKit-Anonymous-Id"), null, "an account's requests carry no anonymous id");
-
-  http.setViewer(null);
-  assert.notEqual(anonymousId(), fresh, "signing out starts a fresh anonymous id");
-  const links = calls.filter((c) => c.url.endsWith("/v1/me/anonymous-link")).length;
-  http.setViewer("account-1"); // the fresh id was never sent: nothing to link
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(calls.filter((c) => c.url.endsWith("/v1/me/anonymous-link")).length, links);
+  assert.equal(calls.find((c) => c.url.endsWith("/v1/me/anonymous-link")), undefined);
 });
 
 test("the tracker says when its next periodic report is due", () => {

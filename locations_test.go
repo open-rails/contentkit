@@ -63,4 +63,52 @@ func TestLocationRequestReaderBoundary(t *testing.T) {
 	if body.Code != httpapi.CodeInternal || body.Error != httpapi.Message(httpapi.CodeInternal) {
 		t.Fatalf("reader refusal body: %+v", body)
 	}
+
+	// Non-GET/HEAD reader/user interaction and discovery writes must also consult
+	// location policy so whole-site geo/IP blocks cannot be bypassed via mutations.
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodPost, "/v1/contents/item/comments"},
+		{http.MethodPatch, "/v1/comments/cid"},
+		{http.MethodDelete, "/v1/comments/cid"},
+		{http.MethodPost, "/v1/comments/cid/like"},
+		{http.MethodPost, "/v1/contents/item/favorite"},
+		{http.MethodDelete, "/v1/contents/item/favorite"},
+		{http.MethodPost, "/v1/contents/item/like"},
+		{http.MethodDelete, "/v1/contents/item/reaction"},
+		{http.MethodPost, "/v1/activity"},
+		{http.MethodPut, "/v1/contents/item/hidden"},
+		{http.MethodDelete, "/v1/contents/item/hidden"},
+		{http.MethodPatch, "/v1/me/content-filters"},
+		{http.MethodDelete, "/v1/me/history"},
+		{http.MethodDelete, "/v1/me/searches"},
+		{http.MethodPost, "/v1/codes/aliases"},
+	} {
+		t.Run("blocked_write_"+tc.method+"_"+tc.path, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
+			if w.Code != http.StatusInternalServerError {
+				t.Fatalf("%s %s bypassed location policy check: status %d", tc.method, tc.path, w.Code)
+			}
+		})
+	}
+
+	// Staff, editor, catalog authoring, and moderation routes stay reachable from a blocked IP.
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodPost, "/v1/contents"},
+		{http.MethodPatch, "/v1/contents/item"},
+		{http.MethodPost, "/v1/contents/item/publish"},
+		{http.MethodPost, "/v1/comments/cid/hold"},
+		{http.MethodPost, "/v1/comments/cid/release"},
+		{http.MethodGet, "/v1/channels/ch/held-comments"},
+		{http.MethodPost, "/v1/moderation/location-rules"},
+		{http.MethodPut, "/v1/rankings/popular_week"},
+	} {
+		t.Run("exempt_admin_"+tc.method+"_"+tc.path, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
+			if w.Code != http.StatusNoContent {
+				t.Fatalf("%s %s unexpectedly read location policy: status %d", tc.method, tc.path, w.Code)
+			}
+		})
+	}
 }

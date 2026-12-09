@@ -1,4 +1,5 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useIsomorphicLayoutEffect as useLayoutEffect } from "./use-isomorphic-layout-effect.js";
 import { ActivityReporter, type ActivityReporterOptions, type OpenSource } from "../client/activity.js";
 import type { ContentKitClient } from "../client/client.js";
 import type { MineQuery } from "../client/content/favorites.js";
@@ -10,7 +11,7 @@ import { keyOf, useContentScope, useList, useResource, type UseList } from "./us
 import { recentSearchLimit } from "../client/browser-search-history.js";
 
 const page = (p: ContentPage) => ({ items: p.contents, next: p.next_cursor ?? null, metadata: p.summary });
-export interface UseContents extends UseList<Card, ContentPage["summary"]> { summary?: ContentPage["summary"]; popularity?: ContentPage["popularity"] }
+export interface UseContents extends UseList<Card, ContentPage["summary"]> { summary?: ContentPage["summary"] }
 const NO_SEARCHES: RecentSearch[] = [];
 
 // A new identity even after A → B → A, so late requests cannot write into the new visit.
@@ -34,11 +35,11 @@ function useDisplay<T extends { display_language?: string }>(q: T | null): T | n
 export function useContents(q: ContentQuery | null, o: { client?: ContentKitClient } = {}): UseContents {
   const { client, store, scope } = useContentScope(o.client);
   const query = useDisplay(q);
-  const list = useList<Card, Pick<ContentPage,"summary" | "popularity">>(store, query ? keyOf("cards", scope, "list", query) : null, { type: "cards" }, async (cursor, signal) => {
+  const list = useList<Card, ContentPage["summary"]>(store, query ? keyOf("cards", scope, "list", query) : null, { type: "cards" }, async (cursor, signal) => {
     const out = await client.discovery.list({ ...query, cursor: cursor as string | undefined, summary: cursor ? undefined : query?.summary }, signal);
-    return {...page(out),metadata:{summary:out.summary,popularity:out.popularity}};
+    return page(out);
   });
-  return { ...list, metadata:list.metadata?.summary, summary: list.metadata?.summary, popularity:list.metadata?.popularity };
+  return { ...list, summary: list.metadata };
 }
 
 /** One numbered page of a list, search, history or favorites: its cards and the selection's summary (total included). */
@@ -46,7 +47,6 @@ export interface UseContentsPage {
   items: Card[];
   /** A search's request_id: opens of its results send it back. */
   requestId?: string;
-  popularity?: ContentPage["popularity"];
   summary?: ContentPage["summary"];
   loading: boolean;
   error?: ContentKitError;
@@ -59,7 +59,7 @@ const NO_ENTITIES: EntityCard[] = [];
 function useNumbered(key: string | null, fetch: (signal: AbortSignal) => Promise<ContentPage>, o: { client?: ContentKitClient }, type = "cards"): UseContentsPage {
   const { store } = useContentScope(o.client);
   const r = useResource<ContentPage>(store, key, { type }, fetch);
-  return { items: r.data?.contents ?? NO_CARDS, popularity:r.data?.popularity, summary: r.data?.summary, loading: r.loading || (!!key && !r.loaded), error: r.error, reload: r.reload };
+  return { items: r.data?.contents ?? NO_CARDS, summary: r.data?.summary, loading: r.loading || (!!key && !r.loaded), error: r.error, reload: r.reload };
 }
 
 /** Page `page` (from 1) of a list, with its summary; null reads nothing. */
@@ -82,7 +82,7 @@ export function useSearchPage(q: SearchQuery | null, page: number, o: { client?:
     if (n === 1 && viewer === null && !signal.aborted && isCurrent()) client.discovery.browserSearches.record(query!.q, out.contents.length);
     return out;
   });
-  return { items: r.data?.contents ?? NO_CARDS, requestId: r.data?.request_id, popularity:r.data?.popularity, summary: r.data?.summary, entities: r.data?.entities ?? NO_ENTITIES, loading: r.loading || (!!key && !r.loaded), error: r.error, reload: r.reload };
+  return { items: r.data?.contents ?? NO_CARDS, requestId: r.data?.request_id, summary: r.data?.summary, entities: r.data?.entities ?? NO_ENTITIES, loading: r.loading || (!!key && !r.loaded), error: r.error, reload: r.reload };
 }
 
 /** Locked contents in the same full selection, including its activity window. */
@@ -106,12 +106,12 @@ export function useSearch(q: SearchQuery | null, o: { client?: ContentKitClient 
   const { client, store, scope, viewer } = useContentScope(o.client);
   const query = useDisplay(q?.q.trim() ? q : null);
   const isCurrent = useCurrentDiscoveryScope(client, scope);
-  const list = useList<Card, Pick<SearchPage, "summary" | "entities" | "popularity" | "request_id">>(store, query ? keyOf("cards", scope, "search", query) : null, { type: "cards" }, async (cursor, signal) => {
+  const list = useList<Card, Pick<SearchPage, "summary" | "entities" | "request_id">>(store, query ? keyOf("cards", scope, "search", query) : null, { type: "cards" }, async (cursor, signal) => {
     const out = await client.discovery.search({ ...query!, cursor: cursor as string | undefined, summary: cursor ? undefined : query?.summary }, signal);
     if (!cursor && viewer === null && !signal.aborted && isCurrent()) client.discovery.browserSearches.record(query!.q, out.contents.length);
-    return { items: out.contents, next: out.next_cursor ?? null, metadata: { summary: out.summary, entities: out.entities, popularity:out.popularity, request_id: out.request_id } };
+    return { items: out.contents, next: out.next_cursor ?? null, metadata: { summary: out.summary, entities: out.entities, request_id: out.request_id } };
   });
-  return { ...list, metadata: list.metadata?.summary, summary: list.metadata?.summary, popularity:list.metadata?.popularity, entities: list.metadata?.entities ?? NO_ENTITIES, requestId: list.metadata?.request_id };
+  return { ...list, metadata: list.metadata?.summary, summary: list.metadata?.summary, entities: list.metadata?.entities ?? NO_ENTITIES, requestId: list.metadata?.request_id };
 }
 
 export interface UseRail {
@@ -136,13 +136,6 @@ export function useSimilar(id: string | null | undefined, q: RailQuery = {}, o: 
   const { client, scope } = useContentScope(o.client);
   const query = useDisplay(q)!;
   return useRail(id ? keyOf("cards", scope, "similar", id, query) : null, (s) => client.discovery.similar(id!, query, s), o);
-}
-
-/** Contents for the signed-in reader; nothing signed out, or when q is null. */
-export function useRecommendations(q: RailQuery | null = {}, o: { client?: ContentKitClient } = {}): UseRail {
-  const { client, scope, viewer } = useContentScope(o.client);
-  const query = useDisplay(q);
-  return useRail(viewer === null || !query ? null : keyOf("cards", scope, "recommended", query), (s) => client.discovery.recommendations(query!, s), o);
 }
 
 /** A release date bucket, keyed by its date. */
@@ -211,11 +204,11 @@ export function useHistoryPage(q: HistoryQuery | null, page: number, o: { client
   return { ...result, forget: useForgetHistory(client, scope, viewer) };
 }
 
-/** Continue reading and watching: started, not finished, newest first, each card with its position; signed out, the browser's. */
+/** Continue reading and watching: started, not finished, newest first, each card with its position; nothing signed out. */
 export function useContinue(q: ContinueQuery | null = {}, o: { client?: ContentKitClient } = {}): UseContents {
   const { client, store, scope, viewer } = useContentScope(o.client);
   const query = useDisplay(q);
-  const list = useList(store, !query || viewer === undefined ? null : keyOf("history", scope, "continue", query), { type: "history" }, async (cursor, signal) =>
+  const list = useList(store, !query || typeof viewer !== "string" ? null : keyOf("history", scope, "continue", query), { type: "history" }, async (cursor, signal) =>
     page(await client.discovery.continue({ ...query, cursor: cursor as string | undefined }, signal)));
   return { ...list, summary: undefined };
 }

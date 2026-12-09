@@ -157,19 +157,23 @@ func (s *Service) compileWithViewer(ctx context.Context, r discovery.Reader, f F
 		return nil, err
 	}
 	selected := append(append([]string{}, required...), owners...)
+	var internalFilter bool
 	if len(selected) > 0 {
-		var internal bool
-		if err := s.o.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+s.t.entities+` WHERE tenant_id = $1 AND id = ANY($2::text[]) AND internal)`, s.o.Tenant, selected).Scan(&internal); err != nil {
+		if err := s.o.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+s.t.entities+` WHERE tenant_id = $1 AND id = ANY($2::text[]) AND internal)`, s.o.Tenant, selected).Scan(&internalFilter); err != nil {
 			return nil, err
-		}
-		if internal {
-			return nil, fmt.Errorf("%w: internal entities cannot be used in public filters", ErrInvalid)
 		}
 	}
 	// A channel's feed shows its editors the channel's drafts too.
 	if v == nil {
-		v, err = s.o.Visibility.Viewer(ctx, catalog.ViewerOptions{Actor: r.Actor, Host: r.Host, Language: r.Language, Mode: r.Mode, EditorEntities: owners,
-			Requested: append(required, f.named...)})
+		var editorEntities, requested []string
+		if !internalFilter {
+			editorEntities = owners
+			requested = append(required, f.named...)
+		} else {
+			requested = f.named
+		}
+		v, err = s.o.Visibility.Viewer(ctx, catalog.ViewerOptions{Actor: r.Actor, Host: r.Host, Language: r.Language, Mode: r.Mode, EditorEntities: editorEntities,
+			Requested: requested})
 		if err != nil {
 			if errors.Is(err, catalogstore.ErrInvalid) {
 				return nil, fmt.Errorf("%w: %s", ErrInvalid, err)
@@ -181,6 +185,10 @@ func (s *Service) compileWithViewer(ctx context.Context, r discovery.Reader, f F
 	listed, args := v.Listed("f")
 	q.and("f.tenant_id = @d_tenant", nil)
 	q.and("("+listed+")", args)
+	if internalFilter {
+		// Treat internal entities like unknown IDs so public filters cannot probe them.
+		q.and("false", nil)
+	}
 	// A video lists once it plays; its page still opens it.
 	if f.IDs != nil {
 		if len(f.IDs) == 0 || len(f.IDs) > 100 {
@@ -455,7 +463,7 @@ func (s *Service) parseSort(ctx context.Context, raw string, f Filter) (order, e
 		}
 		entity := strings.TrimSpace(f.Entities[0])
 		var kind string
-		err := s.o.Pool.QueryRow(ctx, `SELECT kind FROM `+s.t.entities+` WHERE tenant_id = $1 AND id = $2`, s.o.Tenant, entity).Scan(&kind)
+		err := s.o.Pool.QueryRow(ctx, `SELECT kind FROM `+s.t.entities+` WHERE tenant_id = $1 AND id = $2 AND NOT internal`, s.o.Tenant, entity).Scan(&kind)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows): // lists nothing
 		case err != nil:
@@ -544,10 +552,23 @@ func (o order) cursorValue(v string) bool {
 		_, err := strconv.ParseInt(v, 10, 64)
 		return err == nil
 	case "float8":
-		return floatPattern.MatchString(v)
+		if !floatPattern.MatchString(v) {
+			return false
+		}
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil {
+			return false
+		}
+		if f == 0 {
+			mantissa, _, _ := strings.Cut(v, "e")
+			if strings.ContainsAny(mantissa, "123456789") {
+				return false
+			}
+		}
+		return true
 	case "timestamptz":
-		_, err := time.Parse(time.RFC3339Nano, v)
-		return err == nil
+		t, err := time.Parse(time.RFC3339Nano, v)
+		return err == nil && t.Year() >= 1 && t.Year() <= 9999
 	}
 	return true
 }

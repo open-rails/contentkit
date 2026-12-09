@@ -23,7 +23,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/open-rails/contentkit/internal/activitylog"
 	catalogstore "github.com/open-rails/contentkit/internal/catalogstore"
 	channelstore "github.com/open-rails/contentkit/internal/channelstore"
 	contentstore "github.com/open-rails/contentkit/internal/contentstore"
@@ -34,11 +33,9 @@ import (
 	mediastore "github.com/open-rails/contentkit/internal/mediastore"
 	"github.com/open-rails/contentkit/internal/pglock"
 	"github.com/open-rails/contentkit/internal/readingstore"
-	signalstore "github.com/open-rails/contentkit/internal/signalstore"
 	urlstore "github.com/open-rails/contentkit/internal/urlstore"
 	versionstore "github.com/open-rails/contentkit/internal/versionstore"
 
-	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -51,6 +48,7 @@ import (
 	"github.com/open-rails/contentkit/access"
 	"github.com/open-rails/contentkit/content"
 	"github.com/open-rails/contentkit/contenturl"
+	"github.com/open-rails/contentkit/discovery"
 	"github.com/open-rails/contentkit/entities"
 	"github.com/open-rails/contentkit/internal/clientaddr"
 	"github.com/open-rails/contentkit/internal/endpoint"
@@ -86,13 +84,8 @@ type Engine struct {
 	geo             *locationpolicy.Geo
 
 	hub      *hub.Hub
-	signals  *signalPlane // nil without ClickHouse
 	reading  *readingstore.Store
-	activity *signalstore.Writer // nil without ClickHouse
 	now      func() time.Time
-	alog     *activitylog.Log
-	chMu     sync.Mutex
-	ownCH    clickhouse.Conn // opened from Config.ClickHouse
 	content  *contentstore.Runtime
 	entities *entitystore.Store
 	channels *channelstore.Store
@@ -117,7 +110,6 @@ type Engine struct {
 }
 
 type engineMedia struct {
-	polls    bool // the registry declares the poll kind
 	versions *versionstore.Service
 	reg      *mediastore.Registry
 	store    media.Store
@@ -185,26 +177,17 @@ func newEngine(ctx context.Context, cfg Config, deps Deps, recovery bool) (_ *En
 			e.log.Warn("contentkit: country and subdivision rules match nobody because no GeoIP City database is configured (geoip_city_path)")
 		}
 	}
-	e.signals = e.newSignals(deps)
-	if e.hub, err = hub.New(hub.Config{PG: e.pool, PGSchema: e.schema, Tenant: cfg.Scope.AppID.String(), DefaultLanguage: cfg.Content.Languages[0],
-		SignalPlane: e.signals != nil}); err != nil {
+	if e.hub, err = hub.New(hub.Config{PG: e.pool, PGSchema: e.schema, Tenant: cfg.Scope.AppID.String(), DefaultLanguage: cfg.Content.Languages[0]}); err != nil {
 		return nil, err
 	}
-	// Similar lists need only Postgres; rankings fill from the signal plane.
 	if e.rankings, err = rankings.New(rankings.Options{Pool: e.pool, Schema: e.schema, Tenant: cfg.Scope.AppID.String(), Kinds: cfg.Content,
-		Source: e.hub, Redis: deps.Redis, Logger: e.log, Now: now}); err != nil {
+		Redis: deps.Redis, Logger: e.log, Now: now}); err != nil {
 		return nil, err
 	}
 	if e.gate, err = entitlement.NewGate(entitlement.GateConfig{Tenant: cfg.Scope.AppID.String(), Kinds: cfg.Content, Billing: deps.Billing, Logger: e.log, Now: now}); err != nil {
 		return nil, err
 	}
 	e.reading = readingstore.New(e.pool, e.schema, uuid.UUID(cfg.Scope.AppID), now)
-	e.alog = &activitylog.Log{App: uuid.UUID(cfg.Scope.AppID), Kinds: cfg.Content, Gate: e.gate, Now: now}
-	if e.signals != nil && !recovery {
-		e.activity = signalstore.NewWriter(cfg.Scope.AppID.String(), e.hub.Signals, e.log)
-		e.alog.Write = e.activity.Add
-		e.activity.Start()
-	}
 	if err := e.newCatalog(ctx, deps, now); err != nil {
 		return nil, err
 	}
@@ -230,15 +213,6 @@ func newEngine(ctx context.Context, cfg Config, deps Deps, recovery bool) (_ *En
 	}
 	e.jobs = &jobs{e: e}
 	e.probes = e.newProbes(deps)
-	if e.signals != nil {
-		if recovery {
-			first, cancel := context.WithTimeout(ctx, e.signals.bootWait)
-			e.signals.attempt(first)
-			cancel()
-		} else {
-			e.signals.start(ctx)
-		}
-	}
 	if !recovery {
 		if err := e.checkErasureReplay(ctx); err != nil {
 			return nil, err
@@ -260,12 +234,6 @@ func (e *Engine) validate(deps Deps) error {
 	var err error
 	if err := clientaddr.CheckTrusted(cfg.TrustedProxies); err != nil {
 		return fmt.Errorf("contentkit: Config.TrustedProxies: %w", err)
-	}
-	if cfg.AnonymousRetention < 0 {
-		return errors.New("contentkit: Config.AnonymousRetention is negative")
-	}
-	if cfg.AnonymousRetention == 0 {
-		cfg.AnonymousRetention = DefaultAnonymousRetention
 	}
 	if err := cfg.Content.Validate(); err != nil {
 		return fmt.Errorf("contentkit: Config.Content: %w", err)
@@ -321,12 +289,6 @@ func (e *Engine) validate(deps Deps) error {
 			}
 		}
 	}
-	if (deps.ClickHouse != nil || cfg.ClickHouse.Addr != "") && strings.TrimSpace(cfg.ClickHouse.Database) == "" {
-		return errors.New("contentkit: the signal plane needs Config.ClickHouse.Database")
-	}
-	if _, err := cfg.ClickHouse.tlsConfig(); err != nil {
-		return err
-	}
 	return nil
 }
 
@@ -367,9 +329,6 @@ func (e *Engine) migratePostgres(ctx context.Context, options MigrationOptions) 
 	}
 	if err := e.bindScope(ctx); err != nil {
 		return err
-	}
-	if err := readingstore.SeedOutcomeValues(ctx, e.pool, e.schema, uuid.UUID(e.cfg.Scope.AppID)); err != nil {
-		return fmt.Errorf("contentkit: seed outcome values: %w", err)
 	}
 	if options.explicit {
 		// A retry after a lost provider reply must converge here, not enqueue
@@ -427,9 +386,7 @@ func (e *Engine) newCatalog(ctx context.Context, deps Deps, now func() time.Time
 	if e.cfg.Media != nil {
 		opts.Covers, opts.Folders = entityCovers{e}, entityFolders{e}
 	}
-	if e.hub.SignalsConfigured() {
-		opts.Rankings = e.rankings
-	}
+	opts.Rankings = e.rankings
 	var err error
 	opts.Gate = e.gate
 	if e.entities, err = entitystore.New(opts); err != nil {
@@ -438,7 +395,7 @@ func (e *Engine) newCatalog(ctx context.Context, deps Deps, now func() time.Time
 	e.channels = channelstore.FromStore(e.entities)
 	co := catalogstore.Options{Pool: e.pool, Locks: e.locks, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Kinds: c, Auth: e.auth, Gate: e.gate, Entities: e.entities, Channels: e.channels,
 		Body: deps.BodySanitizer, Now: now, Logger: e.log,
-		EventRetention: e.cfg.EventRetention, OnPurge: e.forgetPurgedTx, AfterPurge: e.purgeSignals,
+		EventRetention: e.cfg.EventRetention, OnPurge: e.forgetPurgedTx,
 		DocumentsChanged: func(ctx context.Context, q catalogstore.Querier) error { return e.syncDocuments(ctx, q) }}
 	if e.catalog, err = catalogstore.New(ctx, co); err != nil {
 		return err
@@ -469,11 +426,6 @@ func (e *Engine) newMedia(ctx context.Context, deps Deps, now func() time.Time) 
 		return nil, err
 	}
 	m := &engineMedia{store: deps.Store, versions: e.versions}
-	declared := map[string]bool{}
-	for _, k := range reg.Kinds {
-		declared[k.Name] = true
-	}
-	m.polls = declared[pollFolder]
 	if m.reg, err = mediastore.NewRegistry(reg, m.versions.Hooks()); err != nil {
 		return nil, err
 	}
@@ -534,11 +486,12 @@ func (e *Engine) newMedia(ctx context.Context, deps Deps, now func() time.Time) 
 	if err != nil {
 		return nil, err
 	}
-	rate := func(r RateLimitConfig) mediastore.RateLimit {
-		return mediastore.RateLimit{PerSecond: r.PerSecond, Burst: r.Burst, Disabled: r.Disabled, Redis: deps.Redis}
+	appID := e.cfg.Scope.AppID.String()
+	rate := func(r RateLimitConfig, prefix string) mediastore.RateLimit {
+		return mediastore.RateLimit{PerSecond: r.PerSecond, Burst: r.Burst, Disabled: r.Disabled, Redis: deps.Redis, KeyPrefix: prefix + appID + ":"}
 	}
 	if m.uploads, err = mediastore.NewUploads(mediastore.UploadOptions{Store: deps.Store, Manifests: m.jobs.Manifests(), Processes: m.queue, Tickets: &ring,
-		ProcessOnUpload: mc.ProcessOnUpload, Commits: rate(mc.CommitLimit)}); err != nil {
+		ProcessOnUpload: mc.ProcessOnUpload, Commits: rate(mc.CommitLimit, "contentkit:media:commit:")}); err != nil {
 		return nil, err
 	}
 	if m.progress, err = workqueue.NewProgressSourceWithAccounts(e.pool, m.reg, mc.WorkerSchema, accountQueue); err != nil {
@@ -550,12 +503,11 @@ func (e *Engine) newMedia(ctx context.Context, deps Deps, now func() time.Time) 
 	}
 	if m.reader, err = mediastore.NewReader(mediastore.ReaderOptions{Manifests: m.jobs.Manifests(), Queue: m.queue, Progress: m.progress,
 		Delivery: media.Delivery{Mode: mode, CookieDomain: d.CookieDomain, Keys: ring, TTL: d.TTL, Window: d.Window},
-		Issuance: mediastore.Issuance{PerHour: mc.Issuance.PerHour, AnonymousPerHour: mc.Issuance.AnonymousPerHour, Disabled: mc.Issuance.Disabled, Redis: deps.Redis},
+		Issuance: mediastore.Issuance{PerHour: mc.Issuance.PerHour, AnonymousPerHour: mc.Issuance.AnonymousPerHour, Disabled: mc.Issuance.Disabled, Redis: deps.Redis, KeyPrefix: "contentkit:media:issue:" + appID + ":"},
 		Now:      now}); err != nil {
 		return nil, err
 	}
-	m.limit = rate(mc.ReadLimit)
-	m.limit.KeyPrefix = "contentkit:media:rl:" + e.cfg.Scope.AppID.String() + ":"
+	m.limit = rate(mc.ReadLimit, "contentkit:media:rl:")
 	if err := m.versions.Bind(versionstore.Media{Manifests: m.jobs.Manifests(), Cache: m.cache, Uploads: m.uploads, Jobs: m.jobs, Reader: m.reader}); err != nil {
 		return nil, err
 	}
@@ -579,17 +531,10 @@ func (e *Engine) contentOptions(deps Deps) contentstore.Options {
 		Accounts:              e,
 		Moderator:             deps.Moderator, ModeratorTimeout: in.ModeratorTimeout, ModeratorCooldown: in.ModeratorCooldown,
 		ProviderDataEraser: deps.ProviderDataEraser,
-		Activity:           e.alog,
-		Touch: func(ctx context.Context, tx pgx.Tx, s uuid.UUID) error {
-			return e.reading.Touch(ctx, tx, s)
-		},
 		Limits: contentstore.Limits{Disabled: l.Disabled, Redis: deps.Redis, Comment: rates(l.Comment), CommentReaction: rates(l.CommentReaction),
-			Reaction: rates(l.Reaction), Favorite: rates(l.Favorite), PollVote: rates(l.PollVote), AnonymousReaction: rates(l.AnonymousReaction)},
+			Reaction: rates(l.Reaction), Favorite: rates(l.Favorite)},
 		Anonymous: in.Anonymous, CommentMaxLength: in.CommentMaxLength, DuplicateWindow: in.DuplicateWindow,
 		Logger: e.log,
-	}
-	if e.media != nil {
-		o.Media = &contentstore.Media{Namespace: e.media.reg.Namespace(), Images: e.media.cache, Folders: e.media.jobs, Reader: e.media.reader}
 	}
 	if e.avatars != nil && e.avatars.images != nil {
 		o.Avatars = e.avatars.images
@@ -645,7 +590,7 @@ func (e *Engine) mount(deps Deps) error {
 	if e.avatars != nil {
 		avatars = e.avatars.rule
 	}
-	e.modules[httpapi.Kinds] = kindsHandler((&gate.Gate{Auth: e.auth, Log: e.log}).Guard, c, e.hub.SignalsConfigured, avatars)
+	e.modules[httpapi.Kinds] = kindsHandler((&gate.Gate{Auth: e.auth, Log: e.log}).Guard, c, avatars)
 	if e.importer, err = importstore.New(importstore.Options{Pool: e.pool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Catalog: e.catalog, Entities: e.entities, Channels: e.channels,
 		Content: e.content, Signals: e.discover, Rebuild: e.rebuild, Logger: e.log}); err != nil {
 		return err
@@ -670,8 +615,7 @@ func (e *Engine) mount(deps Deps) error {
 // mountDiscovery builds the public read routes over the catalog's rule.
 func (e *Engine) mountDiscovery(deps Deps) error {
 	o := discoverystore.Options{Pool: e.pool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Kinds: e.cfg.Content, Resolver: e.catalog.Resolver(), Gate: e.gate,
-		Entities: e.entities, Channels: e.channels, Hub: e.hub, Logger: e.log, Now: deps.Clock, Visibility: e.catalog, Reading: e.reading, Activity: e.alog,
-		Feedback: e.cfg.Interactions.Feedback, Rankings: e.rankings}
+		Entities: e.entities, Channels: e.channels, Hub: e.hub, Logger: e.log, Now: deps.Clock, Visibility: e.catalog, Reading: e.reading, Rankings: e.rankings}
 	o.Tenure, _ = deps.Billing.(access.TenureReader)
 	if e.media != nil {
 		o.Media = e.media.versions
@@ -683,6 +627,15 @@ func (e *Engine) mountDiscovery(deps Deps) error {
 	e.catalog.BindStanding(e.discover)
 	e.modules[httpapi.Discovery], err = e.discover.Handler(e.auth)
 	return err
+}
+
+// PutRankingSnapshot atomically replaces the ranking snapshot for key in
+// PostgreSQL and invalidates cached snapshots. An empty list clears key.
+func (e *Engine) PutRankingSnapshot(ctx context.Context, key string, items []discovery.RankingSnapshotItem) error {
+	if e.erasureRecovery {
+		return ErrErasureReplayRequired
+	}
+	return e.discover.PutRankingSnapshot(ctx, key, items)
 }
 
 // Start makes the engine ready to serve. It builds ContentKit's own River
@@ -758,7 +711,7 @@ func (e *Engine) StartJobs(ctx context.Context) error {
 }
 
 // Close stops the jobs StartJobs started and closes what New opened, leaving
-// the host's pool, Redis and ClickHouse connections open.
+// the host's pool and Redis connections open.
 func (e *Engine) Close(ctx context.Context) error {
 	if e == nil {
 		return nil
@@ -769,17 +722,6 @@ func (e *Engine) Close(ctx context.Context) error {
 		return nil
 	}
 	e.closed = true
-	if e.activity != nil {
-		// Write what requests queued while ClickHouse can still take it.
-		flush, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		if err := e.activity.Close(flush); err != nil {
-			e.log.Warn("contentkit: activity not written at close", "err", err)
-		}
-		cancel()
-	}
-	if e.signals != nil {
-		e.signals.close()
-	}
 	var errs []error
 	if e.geo != nil {
 		errs = append(errs, e.geo.Close())
@@ -794,11 +736,6 @@ func (e *Engine) Close(ctx context.Context) error {
 	if e.stopRun != nil {
 		e.stopRun()
 	}
-	e.chMu.Lock()
-	if e.ownCH != nil {
-		errs = append(errs, e.ownCH.Close())
-	}
-	e.chMu.Unlock()
 	return errors.Join(errs...)
 }
 
@@ -838,9 +775,6 @@ func (e *Engine) Probes() []Probe { return slices.Clone(e.probes) }
 func (e *Engine) newProbes(deps Deps) []Probe {
 	var out []Probe
 	out = append(out, Probe{Name: "contentkit_account_anonymization", Check: e.checkAccountAnonymization})
-	if e.signals != nil {
-		out = append(out, Probe{Name: "contentkit_clickhouse", Check: e.signals.check})
-	}
 	if e.media != nil {
 		store := e.media.store
 		out = append(out, Probe{Name: "contentkit_media_store", Check: func(ctx context.Context) error {

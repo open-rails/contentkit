@@ -1,17 +1,12 @@
+import { safeUrl } from "./safe-url.js";
+
 const reference = /^contentkit:(i-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
 function source(value: string, images: Readonly<Record<string, string>>): string | null {
   const name = reference.exec(value)?.[1];
   if (!name) return null;
   const url = Object.hasOwn(images, name) ? images[name] : undefined;
-  if (!url || url.trim() !== url || [...url].some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)) return "";
-  if (url.startsWith("/") && !url.startsWith("//") && !url.includes("\\")) return url;
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === "https:" || parsed.protocol === "http:" ? url : "";
-  } catch {
-    return "";
-  }
+  return safeUrl(url) ?? "";
 }
 
 /**
@@ -46,6 +41,49 @@ export function resolveInlineImageReferences(body: string, images: Readonly<Reco
     if (url === null) continue;
     if (url) image.setAttribute("src", url);
     else image.removeAttribute("src");
+  }
+  return document.body.innerHTML;
+}
+
+/**
+ * Format-aware editor preview resolution for `contentkit:` inline image refs.
+ * Supports both Quill Delta JSON (preserving query strings like `&` without
+ * HTML entity corruption) and HTML (`DOMParser` attribute mutation on `img[src]`
+ * only). Allows `http:`, `https:`, `blob:` (local upload previews), and
+ * same-origin relative `/` URLs; unresolved or unsafe references remain intact.
+ */
+export function resolveEditorInlineImages(body: string, lookup: (name: string) => string | undefined): string {
+  if (!body.includes("contentkit:")) return body;
+  const trimmed = body.trimStart();
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    try {
+      const value: unknown = JSON.parse(body);
+      const object = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+      const operations = Array.isArray(value) ? value : object && Array.isArray(object.ops) ? object.ops : null;
+      if (operations) {
+        const resolved = operations.map((operation: unknown) => {
+          if (!operation || typeof operation !== "object") return operation;
+          const op = operation as Record<string, unknown>;
+          const insert = op.insert && typeof op.insert === "object" ? op.insert as Record<string, unknown> : null;
+          if (!insert || typeof insert.image !== "string") return op;
+          const name = reference.exec(insert.image)?.[1];
+          if (!name) return op;
+          const url = safeUrl(lookup(name), { allowBlob: true });
+          return url ? { ...op, insert: { ...insert, image: url } } : op;
+        });
+        return JSON.stringify(Array.isArray(value) ? resolved : { ...object, ops: resolved });
+      }
+    } catch {
+      // Not valid JSON; fall through to HTML resolution.
+    }
+  }
+  if (typeof DOMParser === "undefined") return body;
+  const document = new DOMParser().parseFromString(body, "text/html");
+  for (const image of document.body.querySelectorAll("img[src]")) {
+    const name = reference.exec(image.getAttribute("src")!)?.[1];
+    if (!name) continue;
+    const url = safeUrl(lookup(name), { allowBlob: true });
+    if (url) image.setAttribute("src", url);
   }
   return document.body.innerHTML;
 }

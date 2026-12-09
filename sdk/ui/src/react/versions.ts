@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ContentKitClient } from "../client/client.js";
 import { ContentKitError, throwIfAborted, toContentKitError } from "../client/errors.js";
 import type { FileDownload, Pending, PlanSegment, ReadResult, ReaderPlan, RefBody } from "../client/generated/wire.js";
+import { safeUrl } from "../client/safe-url.js";
 import { isPending } from "../client/versions.js";
 import { sleep } from "../client/media/client.js";
 import { useMessages } from "../i18n/context.js";
@@ -279,8 +280,10 @@ export interface UseVersionDownload {
 
 /** Starts a granted download: the browser fetches its URL, an attachment. */
 export function startDownload(d: FileDownload): void {
+  const url = safeUrl(d.url);
+  if (!url) return;
   const a = document.createElement("a");
-  a.href = d.url;
+  a.href = url;
   a.download = d.name;
   a.rel = "noopener";
   a.style.display = "none";

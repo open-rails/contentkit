@@ -56,7 +56,7 @@ func TestImportContracts(t *testing.T) {
 			t.Fatalf("import refused the markup record: %+v", res)
 		}
 		imported, written := body(t, res.IDs[importer.RecordContent]["markup"]), body(t, authored.ID)
-		if imported != "Hello readeralert(2)" || imported != written {
+		if imported != "Hello reader" || imported != written {
 			t.Fatalf("import stored %q, an authored write %q; both must be the default sanitizer's", imported, written)
 		}
 	})

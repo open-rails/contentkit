@@ -3,7 +3,6 @@ import type { entities as en } from "./en.js";
 export const entities: typeof en = {
   entities: {
     byLetter: "Por letra",
-    directorySort: "Ordenar",
     directorySort_name: "A–Z",
     directorySort_count: "Más títulos",
     directorySort_newest: "Más recientes",
@@ -51,7 +50,6 @@ export const entities: typeof en = {
     breadcrumb: "Ruta de navegación",
     slug: "Slug",
     parent: "Superior",
-    create: "Crear",
     details: "Detalles",
     saved: "Guardado.",
     none: "Ninguno",
@@ -102,7 +100,6 @@ export const entities: typeof en = {
     add: "Añadir: {kind}",
     noKinds: "Este contenido no pertenece a ningún entidad.",
     discard: "Descartar cambios",
-    saved: "Guardado.",
     proposed: "Propuesto",
     accept: "Aceptar",
     versionOf: "Versión en {name}",

@@ -3,7 +3,6 @@ import type { entities as en } from "./en.js";
 export const entities: typeof en = {
   entities: {
     byLetter: "頭文字で絞り込む",
-    directorySort: "並び替え",
     directorySort_name: "名前順",
     directorySort_count: "作品数順",
     directorySort_newest: "新着順",
@@ -51,7 +50,6 @@ export const entities: typeof en = {
     breadcrumb: "パンくずリスト",
     slug: "スラッグ",
     parent: "親",
-    create: "作成",
     details: "詳細",
     saved: "保存しました。",
     none: "なし",
@@ -102,7 +100,6 @@ export const entities: typeof en = {
     add: "追加: {kind}",
     noKinds: "このコンテンツはどのエンティティにも属しません。",
     discard: "変更を破棄",
-    saved: "保存しました。",
     proposed: "提案",
     accept: "承認",
     versionOf: "{name}のバージョン",

@@ -2,27 +2,13 @@ package hub
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 	"sort"
-	"sync/atomic"
-
-	signalstore "github.com/open-rails/contentkit/internal/signalstore"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/open-rails/contentkit/contentref"
 	"github.com/open-rails/contentkit/internal/search"
-)
-
-var (
-	// ErrSignalPlaneDisabled is returned by signal methods while the hub has
-	// no signal plane: none is configured, or it is down (ErrSignalPlaneDown).
-	ErrSignalPlaneDisabled = errors.New("contentkit: signal plane disabled")
-	// ErrSignalPlaneDown: the configured signal plane is unreachable until
-	// SetSignals opens it again.
-	ErrSignalPlaneDown = fmt.Errorf("%w: ClickHouse is down", ErrSignalPlaneDisabled)
 )
 
 // Config configures one tenant's hub.
@@ -33,23 +19,16 @@ type Config struct {
 
 	DefaultLanguage string
 
-	// SignalPlane: a signal plane is configured that SetSignals opens later;
-	// until then signal methods return ErrSignalPlaneDown. Without it signal
-	// methods return ErrSignalPlaneDisabled.
-	SignalPlane bool
-
 	// Tenant is the single tenant of this embedded hub. Required: every
-	// document, signal, cursor and result carries it.
+	// document, cursor and result carries it.
 	Tenant string
 }
 
-// Hub is one tenant's search client and signal plane: the engine's internal
-// surface the discovery routes build on.
+// Hub is one tenant's search client: the engine's internal surface the
+// discovery routes build on.
 type Hub struct {
-	client     *Client
-	store      atomic.Pointer[signalstore.Store]
-	configured bool
-	tenant     string
+	client *Client
+	tenant string
 }
 
 // searchRRFK is the fusion constant of personalized search.
@@ -66,22 +45,12 @@ func New(cfg Config) (*Hub, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Hub{client: client, tenant: client.Tenant(), configured: cfg.SignalPlane}, nil
+	return &Hub{client: client, tenant: client.Tenant()}, nil
 }
 
 // Content returns a reference to a work of this hub's tenant.
 func (h *Hub) Content(contentKind, contentID string) ContentRef {
 	return contentref.New(h.tenant, contentKind, contentID)
-}
-
-func (h *Hub) requireStore() (*signalstore.Store, error) {
-	if s := h.store.Load(); s != nil {
-		return s, nil
-	}
-	if h.configured {
-		return nil, ErrSignalPlaneDown
-	}
-	return nil, ErrSignalPlaneDisabled
 }
 
 // --- Content plane ---
@@ -267,13 +236,3 @@ func unpersonalized(ctx context.Context, content SearchResult, offset, limit int
 func (h *Hub) Typeahead(ctx context.Context, userText string, opts TypeaheadOptions) ([]TypeaheadHit, error) {
 	return h.client.Typeahead(ctx, userText, opts)
 }
-
-// Signals is the signal plane's store; nil while there is none up.
-func (h *Hub) Signals() *signalstore.Store { return h.store.Load() }
-
-// SetSignals opens the configured signal plane over s, or takes it down
-// (nil) while ClickHouse is unreachable.
-func (h *Hub) SetSignals(s *signalstore.Store) { h.store.Store(s) }
-
-// SignalsConfigured reports whether the hub has a signal plane, up or down.
-func (h *Hub) SignalsConfigured() bool { return h.configured }

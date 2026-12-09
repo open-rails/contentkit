@@ -23,6 +23,9 @@ import (
 
 const (
 	maxVideoChunksPerRun = 5000
+	// maxCodedSide caps both coded and SAR-scaled display dimensions per axis
+	// so crafted headers cannot force huge decoder frame allocations.
+	maxCodedSide = 16384
 )
 
 // encodeRun is one stage of an upload's encode preset: its rung, encoded in
@@ -268,14 +271,30 @@ func invalidSource(err error) error {
 	return &PermanentError{&media.UploadError{Code: media.CodeInvalid, Message: err.Error()}}
 }
 
+// exceedsFrameLimits reports whether a w×h frame exceeds per-side or pixel-area
+// limits using overflow-safe arithmetic.
+func exceedsFrameLimits(w, h, maxPixels int) bool {
+	if w <= 0 || h <= 0 || w > maxCodedSide || h > maxCodedSide {
+		return true
+	}
+	if maxPixels > 0 && int64(w) > int64(maxPixels)/int64(h) {
+		return true
+	}
+	return false
+}
+
 // checkLimits refuses a source past its upload's limits: its running time,
-// its frame size, or the encode its presets plan.
+// its coded or displayed frame size, or the encode its presets plan.
 func checkLimits(pl plan, presets []*media.Private, codecs []media.Codec, l media.VideoLimits) error {
 	if pl.duration > l.MaxSeconds {
 		return &media.ImageError{Code: media.CodeVideoTooLong, Message: fmt.Sprintf("the video runs %.0f seconds; videos may run at most %.0f", pl.duration, l.MaxSeconds),
 			Details: media.ErrorDetails{Seconds: math.Round(pl.duration), MaxSeconds: l.MaxSeconds}}
 	}
-	if pl.width*pl.height > l.MaxPixels {
+	if pl.stream.Width > 0 && pl.stream.Height > 0 && exceedsFrameLimits(pl.stream.Width, pl.stream.Height, l.MaxPixels) {
+		return &media.ImageError{Code: media.CodeVideoTooLarge, Message: fmt.Sprintf("the video is %dx%d px; videos may have at most %d pixels", pl.stream.Width, pl.stream.Height, l.MaxPixels),
+			Details: media.ErrorDetails{Width: pl.stream.Width, Height: pl.stream.Height, MaxPixels: l.MaxPixels}}
+	}
+	if exceedsFrameLimits(pl.width, pl.height, l.MaxPixels) {
 		return &media.ImageError{Code: media.CodeVideoTooLarge, Message: fmt.Sprintf("the video is %dx%d px; videos may have at most %d pixels", pl.width, pl.height, l.MaxPixels),
 			Details: media.ErrorDetails{Width: pl.width, Height: pl.height, MaxPixels: l.MaxPixels}}
 	}

@@ -1,12 +1,10 @@
-// Package readingstore is the per-person reading state, interaction history
-// and identity links in PostgreSQL that the analytics job writes from
-// ClickHouse's activity log, and the immediate writes beside it: hide, sign-in
-// links, clearing history, anonymous expiry and erasure.
+// Package readingstore is the per-account reading state and viewer bookmark
+// store in PostgreSQL: immediate bookmark writes, hide, clearing history, and
+// account erasure.
 package readingstore
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
@@ -28,18 +26,16 @@ type Store struct {
 }
 
 type tables struct {
-	state, history, links, active, job, erased, reactions, searches, items, memberships, favorites, feedback string
-	hiddenAuthors, counts, comments                                                                          string
+	state, history, erased, searches string
 }
 
 // New is app's store in schema; now is the engine's clock.
 func New(pool *pgxpool.Pool, schema string, app uuid.UUID, now func() time.Time) *Store {
 	q := func(t string) string { return pgx.Identifier{schema, t}.Sanitize() }
-	return &Store{pool: pool, schema: schema, app: app, tenant: app.String(), now: now, t: tables{state: q("reading_state"), history: q("interaction_history"),
-		links: q("anonymous_links"), active: q("anonymous_activity"), job: q("analytics_job"), erased: q("content_erased_subjects"),
-		reactions: q("content_reactions"), searches: q("content_searches"), items: q("content_items"), memberships: q("content_memberships"),
-		favorites: q("content_favorites"), feedback: q("content_reaction_feedback"), hiddenAuthors: q("content_hidden_authors"),
-		counts: q("content_interaction_counts"), comments: q("content_comments")}}
+	return &Store{pool: pool, schema: schema, app: app, tenant: app.String(), now: now, t: tables{
+		state: q("reading_state"), history: q("interaction_history"),
+		erased: q("content_erased_subjects"), searches: q("content_searches"),
+	}}
 }
 
 // Outcome ordinals of reading_state.best_outcome.
@@ -150,57 +146,14 @@ ON CONFLICT (app_id, subject, content_id) DO UPDATE SET `+mergeSet,
 	return nil
 }
 
-// HistoryDay is one person's packed day.
-type HistoryDay struct {
-	Subject uuid.UUID
-	Day     time.Time
-	Actions []Action
-}
-
-// PutHistory rewrites people's days: each is recomputed whole, so repeating
-// it is harmless. A day without actions is deleted.
-func (s *Store) PutHistory(ctx context.Context, days []HistoryDay) error {
-	if len(days) == 0 {
-		return nil
-	}
-	var subjects, empty []uuid.UUID
-	var dates, emptyDates []time.Time
-	var packed [][]byte
-	for _, d := range days {
-		if len(d.Actions) == 0 {
-			empty, emptyDates = append(empty, d.Subject), append(emptyDates, utcDay(d.Day))
-			continue
-		}
-		subjects, dates, packed = append(subjects, d.Subject), append(dates, utcDay(d.Day)), append(packed, EncodeDay(d.Day, d.Actions))
-	}
-	b := &pgx.Batch{}
-	if len(subjects) > 0 {
-		b.Queue(`INSERT INTO `+s.t.history+` (app_id, subject, day, actions)
-SELECT $2::uuid, u.subject, u.day, u.actions FROM unnest($3::uuid[], $4::date[], $5::bytea[]) AS u(subject, day, actions) WHERE `+s.notErased("u.subject")+`
-ON CONFLICT (app_id, subject, day) DO UPDATE SET actions = EXCLUDED.actions`, s.tenant, s.app, subjects, dates, packed)
-	}
-	if len(empty) > 0 {
-		b.Queue(`DELETE FROM `+s.t.history+` h USING unnest($2::uuid[], $3::date[]) AS u(subject, day)
-WHERE h.app_id = $1 AND h.subject = u.subject AND h.day = u.day`, s.app, empty, emptyDates)
-	}
-	if err := s.pool.SendBatch(ctx, b).Close(); err != nil {
-		return fmt.Errorf("readingstore: write interaction history: %w", err)
-	}
-	return nil
-}
-
 // SetHidden hides or unhides a gallery for subject at once. Unhiding a
 // gallery never opened removes its row.
 func (s *Store) SetHidden(ctx context.Context, subject, content uuid.UUID, hidden bool) error {
 	if hidden {
-		return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, `INSERT INTO `+s.t.state+` AS r (app_id, subject, content_id, hidden)
+		_, err := s.pool.Exec(ctx, `INSERT INTO `+s.t.state+` AS r (app_id, subject, content_id, hidden)
 SELECT $2::uuid, $3::uuid, $4::uuid, true WHERE `+s.notErased("$3::uuid")+`
-ON CONFLICT (app_id, subject, content_id) DO UPDATE SET hidden = true`, s.tenant, s.app, subject, content); err != nil {
-				return err
-			}
-			return s.Touch(ctx, tx, subject)
-		})
+ON CONFLICT (app_id, subject, content_id) DO UPDATE SET hidden = true`, s.tenant, s.app, subject, content)
+		return err
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `DELETE FROM `+s.t.state+` WHERE app_id = $1 AND subject = $2 AND content_id = $3 AND last_seen_at IS NULL`, s.app, subject, content); err != nil {
@@ -313,29 +266,16 @@ func (s *Store) ForgetContentsTx(ctx context.Context, q execer, contents []uuid.
 	return err
 }
 
-// Erase deletes an account's reading state, history and links, and those
-// of the anonymous ids folded into it, which it records as erased so their
-// late rows never count again. anonymous is from Anonymous.
-func (s *Store) Erase(ctx context.Context, account uuid.UUID, anonymous []uuid.UUID) error {
-	subjects := append([]uuid.UUID{account}, anonymous...)
-	texts := make([]string, len(anonymous))
-	for i, a := range anonymous {
-		texts[i] = a.String()
-	}
+// Erase deletes an account's reading state, interaction history, and recent searches.
+func (s *Store) Erase(ctx context.Context, account uuid.UUID) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		for _, q := range []struct {
 			sql  string
 			args []any
 		}{
-			{`INSERT INTO ` + s.t.erased + ` (tenant_id, actor_id, engine_cleanup_complete) SELECT $1, unnest($2::text[]), true ON CONFLICT (tenant_id, actor_id) DO NOTHING`, []any{s.tenant, texts}},
-			{`DELETE FROM ` + s.t.state + ` WHERE app_id = $1 AND subject = ANY($2)`, []any{s.app, subjects}},
-			{`DELETE FROM ` + s.t.history + ` WHERE app_id = $1 AND subject = ANY($2)`, []any{s.app, subjects}},
-			{`DELETE FROM ` + s.t.links + ` WHERE app_id = $1 AND (account_id = $2 OR anonymous_id = ANY($3))`, []any{s.app, account, subjects}},
-			{`DELETE FROM ` + s.t.active + ` WHERE app_id = $1 AND subject = ANY($2)`, []any{s.app, subjects}},
-			{s.unlinkReactions("ANY($2)"), []any{s.tenant, subjects}},
-			{`DELETE FROM ` + s.t.searches + ` WHERE tenant_id = $1 AND subject = ANY($2)`, []any{s.tenant, texts}},
-			// Feedback of the anonymous ids folded in; the account's own goes with its interactions.
-			{`DELETE FROM ` + s.t.feedback + ` WHERE app_id = $1 AND anonymous_subject = ANY($2)`, []any{s.app, anonymous}},
+			{`DELETE FROM ` + s.t.state + ` WHERE app_id = $1 AND subject = $2`, []any{s.app, account}},
+			{`DELETE FROM ` + s.t.history + ` WHERE app_id = $1 AND subject = $2`, []any{s.app, account}},
+			{`DELETE FROM ` + s.t.searches + ` WHERE tenant_id = $1 AND subject = $2`, []any{s.tenant, account.String()}},
 		} {
 			if _, err := tx.Exec(ctx, q.sql, q.args...); err != nil {
 				return fmt.Errorf("readingstore: erase: %w", err)
@@ -343,56 +283,6 @@ func (s *Store) Erase(ctx context.Context, account uuid.UUID, anonymous []uuid.U
 		}
 		return nil
 	})
-}
-
-// Erased reports which subjects a recorded erasure covers.
-func (s *Store) Erased(ctx context.Context, subjects []uuid.UUID) (map[uuid.UUID]bool, error) {
-	texts := make([]string, len(subjects))
-	for i, id := range subjects {
-		texts[i] = id.String()
-	}
-	rows, err := s.pool.Query(ctx, `SELECT actor_id::uuid FROM `+s.t.erased+` WHERE tenant_id = $1 AND actor_id = ANY($2)`, s.tenant, texts)
-	if err != nil {
-		return nil, err
-	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-	out := make(map[uuid.UUID]bool, len(ids))
-	for _, id := range ids {
-		out[id] = true
-	}
-	return out, err
-}
-
-// JobProgress is where the analytics job resumes. ErasuresThrough is the
-// newest erasure the daily delete has handled, by its own clock.
-type JobProgress struct {
-	IngestedThrough, RolledUpAt, ClosedAt, ErasedAt, ErasuresThrough *time.Time
-}
-
-// Progress reads the job's progress; zero before its first run.
-func (s *Store) Progress(ctx context.Context) (JobProgress, error) {
-	var p JobProgress
-	err := s.pool.QueryRow(ctx, `SELECT ingested_through, rolled_up_at, closed_at, erased_at, erasures_through FROM `+s.t.job+` WHERE app_id = $1`, s.app).Scan(&p.IngestedThrough, &p.RolledUpAt, &p.ClosedAt, &p.ErasedAt, &p.ErasuresThrough)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return JobProgress{}, nil
-	}
-	return p, err
-}
-
-// SaveProgress records the job's progress.
-func (s *Store) SaveProgress(ctx context.Context, p JobProgress) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO `+s.t.job+` (app_id, ingested_through, rolled_up_at, closed_at, erased_at, erasures_through) VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT (app_id) DO UPDATE SET ingested_through = EXCLUDED.ingested_through, rolled_up_at = EXCLUDED.rolled_up_at,
- closed_at = EXCLUDED.closed_at, erased_at = EXCLUDED.erased_at, erasures_through = EXCLUDED.erasures_through`,
-		s.app, p.IngestedThrough, p.RolledUpAt, p.ClosedAt, p.ErasedAt, p.ErasuresThrough)
-	return err
-}
-
-// unlinkReactions is the statement that detaches signed-out subjects'
-// reactions (subjects, a SQL expression over $2, in tenant $1) from them:
-// each keeps counting as a reaction of someone no longer known.
-func (s *Store) unlinkReactions(subjects string) string {
-	return `UPDATE ` + s.t.reactions + ` SET anonymous_subject = NULL, anonymous_actor_id = gen_random_uuid() WHERE tenant_id = $1 AND anonymous_subject = ` + subjects
 }
 
 func clampInt32(v uint32) int32 { return int32(min(v, 1<<31-1)) }

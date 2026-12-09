@@ -3,6 +3,7 @@ package server
 import (
 	"net/netip"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,7 +16,6 @@ func TestLoadTransport(t *testing.T) {
 	c, err := Load([]byte(`
 engine:
   trusted_proxies: [10.0.0.0/8, "fd00::/8"]
-  clickhouse: {tls: true, ca_file: /etc/clickhouse/ca.pem}
 read_timeout: 30s
 idle_timeout: 2m
 `), func(string) string { return "" })
@@ -23,12 +23,48 @@ idle_timeout: 2m
 		t.Fatal(err)
 	}
 	want := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fd00::/8")}
-	if !slices.Equal(c.Engine.TrustedProxies, want) || !c.Engine.ClickHouse.TLS || c.Engine.ClickHouse.CAFile != "/etc/clickhouse/ca.pem" ||
+	if !slices.Equal(c.Engine.TrustedProxies, want) ||
 		c.ReadTimeout != 30*time.Second || c.IdleTimeout != 2*time.Minute {
 		t.Fatalf("loaded %+v", c)
 	}
 	if _, err := Load([]byte("engine: {trusted_proxies: [not-a-prefix]}"), func(string) string { return "" }); err == nil {
 		t.Fatal("a malformed prefix loaded")
+	}
+}
+
+func TestLoadRefusesRetiredConfigAndEnv(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		yaml string
+		want string
+	}{
+		{"engine.clickhouse", "engine:\n  clickhouse: {addr: clickhouse:9000}\n", "user-intelligence"},
+		{"top-level clickhouse", "clickhouse: {addr: clickhouse:9000}\n", "user-intelligence"},
+		{"engine.anonymous_retention", "engine:\n  anonymous_retention: 24h\n", "user-intelligence"},
+		{"engine.interactions.feedback", "engine:\n  interactions:\n    feedback: {}\n", "user-intelligence"},
+		{"engine.interactions.anonymous.reactions", "engine:\n  interactions:\n    anonymous: {reactions: true}\n", "user-intelligence"},
+		{"engine.interactions.anonymous.votes", "engine:\n  interactions:\n    anonymous: {votes: true}\n", "user-intelligence"},
+		{"engine.interactions.limits.poll_vote", "engine:\n  interactions:\n    limits: {poll_vote: []}\n", "user-intelligence"},
+		{"engine.interactions.limits.anonymous_reaction", "engine:\n  interactions:\n    limits: {anonymous_reaction: []}\n", "user-intelligence"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Load([]byte(tc.yaml), func(string) string { return "" })
+			if err == nil {
+				t.Fatalf("retired config %s was silently accepted", tc.name)
+			}
+			if !strings.Contains(err.Error(), "retired key") || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("retired config %s error = %q, want retired key referencing %q", tc.name, err.Error(), tc.want)
+			}
+		})
+	}
+	_, err := Load([]byte("engine: {}\n"), func(k string) string {
+		if k == "CONTENTKIT_CLICKHOUSE_PASSWORD" {
+			return "secret"
+		}
+		return ""
+	})
+	if err == nil || !strings.Contains(err.Error(), "CONTENTKIT_CLICKHOUSE_PASSWORD") || !strings.Contains(err.Error(), "user-intelligence") {
+		t.Fatalf("retired env var error = %v, want explicit refusal pointing to user-intelligence", err)
 	}
 }
 
@@ -112,5 +148,35 @@ func TestDistinctSchemas(t *testing.T) {
 		if err := distinctSchemas(engine, bad); err == nil {
 			t.Errorf("%+v accepted", bad)
 		}
+	}
+}
+
+func TestLoadAvatarsKey(t *testing.T) {
+	c, err := Load([]byte(`
+engine:
+  accounts:
+    avatars:
+      primary: https://primary.example/api
+`), func(v string) string {
+		if v == "CONTENTKIT_AVATARS_KEY" {
+			return "avatars-primary-secret"
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Engine.Accounts == nil || c.Engine.Accounts.Avatars == nil || c.Engine.Accounts.Avatars.Key != "avatars-primary-secret" {
+		t.Fatalf("CONTENTKIT_AVATARS_KEY did not populate Accounts.Avatars.Key: %+v", c.Engine.Accounts)
+	}
+	// When avatars are not configured, CONTENTKIT_AVATARS_KEY is safely ignored.
+	c, err = Load([]byte("engine: {}"), func(v string) string {
+		if v == "CONTENTKIT_AVATARS_KEY" {
+			return "avatars-primary-secret"
+		}
+		return ""
+	})
+	if err != nil || c.Engine.Accounts != nil {
+		t.Fatalf("unexpected accounts created: %+v, %v", c.Engine.Accounts, err)
 	}
 }

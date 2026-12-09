@@ -47,6 +47,8 @@ interface Slot {
   again?: ReturnType<typeof setTimeout>;
   /** A local patch landed after the read in flight started: that read is older than what shows. */
   stale?: boolean;
+  /** Settles when the current/owed read finishes (or the slot is replaced/dropped). */
+  pending?: { promise: Promise<void>; resolve: () => void };
 }
 
 const IDLE: ReadEntry = { read: null, loading: false, loaded: false };
@@ -128,6 +130,7 @@ export class ReadStore {
               slot.ctl?.abort();
               slot.ctl = undefined;
               clearTimeout(slot.timer);
+              this.settle(slot);
               this.update(slot, { read: null, error: undefined, loading: true });
             }
             attempt = 0;
@@ -138,6 +141,7 @@ export class ReadStore {
               slot.ctl?.abort();
               slot.ctl = undefined;
               clearTimeout(slot.timer);
+              this.settle(slot);
               this.update(slot, { read: null, error: failure, loading: false });
             }
             return;
@@ -179,6 +183,7 @@ export class ReadStore {
         slot.ctl?.abort();
         clearTimeout(slot.timer);
         clearTimeout(slot.again);
+        this.settle(slot);
         this.slots.delete(key);
         this.deferred.delete(key);
         this.stopUnusedObservers();
@@ -190,21 +195,21 @@ export class ReadStore {
     return this.slots.get(key)?.entry ?? IDLE;
   }
 
-  load(key: string, mode: LoadMode = "initial"): void {
+  load(key: string, mode: LoadMode = "initial"): Promise<void> {
     const s = this.slots.get(key);
-    if (!s) return;
-    if (mode === "initial" && (s.entry.loaded || s.ctl)) return;
-    if (mode === "refresh" && s.ctl) return;
+    if (!s) return Promise.resolve();
+    if (mode === "initial" && (s.entry.loaded || s.ctl)) return s.pending?.promise ?? Promise.resolve();
+    if (mode === "refresh" && s.ctl) return s.pending?.promise ?? Promise.resolve();
     if (mode === "changed") {
       const wait = s.ctl ? CHANGE_GAP : (s.started ?? 0) + CHANGE_GAP - Date.now();
       if (wait > 0) {
         s.again ??= setTimeout(() => {
           s.again = undefined;
-          this.load(s.key, "changed");
+          void this.load(s.key, "changed");
         }, wait);
         // A newer read is owed: what lands first is not yet final.
         if (!s.entry.loading) this.update(s, { loading: true });
-        return;
+        return this.ensurePending(s);
       }
     }
     clearTimeout(s.again);
@@ -214,17 +219,22 @@ export class ReadStore {
     s.ctl?.abort();
     clearTimeout(s.timer);
     const ctl = (s.ctl = new AbortController());
+    const pending = this.ensurePending(s);
     this.update(s, { loading: true, error: undefined });
     this.fetch(s, ctl.signal).then(
       (read) => {
         if (s.ctl !== ctl) return;
         s.ctl = undefined;
         // Never show a read older than a patch already shown; the owed read replaces it.
-        if (s.stale) return this.load(s.key, "changed");
+        if (s.stale) {
+          void this.load(s.key, "changed");
+          return;
+        }
         const before = s.entry.read;
         this.update(s, { read, loading: !!s.again, loaded: true, error: undefined });
         this.schedule(s);
         if (s.options.editor && finished(before, read)) this.reloadViewers(s.ref);
+        if (!s.again) this.settle(s);
       },
       (e) => {
         if (s.ctl !== ctl) return;
@@ -237,8 +247,10 @@ export class ReadStore {
         const keep = fault && !!before && (!before.expires || before.expires * 1000 > this.client.now());
         this.update(s, { read: keep ? before : null, loading: !!s.again, loaded: true, error });
         if (keep) this.schedule(s);
+        if (!s.again) this.settle(s);
       },
     );
+    return pending;
   }
 
   /** Replaces the read for every hook showing it, without refetching. */
@@ -251,6 +263,22 @@ export class ReadStore {
     s.again = undefined;
     this.update(s, { read, loading: false, loaded: true, error: undefined });
     this.schedule(s);
+    this.settle(s);
+  }
+
+  private ensurePending(s: Slot): Promise<void> {
+    if (!s.pending) {
+      let resolve!: () => void;
+      const promise = new Promise<void>((r) => (resolve = r));
+      s.pending = { promise, resolve };
+    }
+    return s.pending.promise;
+  }
+
+  private settle(s: Slot): void {
+    const p = s.pending;
+    s.pending = undefined;
+    p?.resolve();
   }
 
   // The client retries transport faults; a read rate limit waits it out here.
@@ -283,7 +311,10 @@ export class ReadStore {
 
   // A hidden or offline tab shows no new URLs: its refresh waits until it is active.
   private refresh(key: string): void {
-    if (pageActive()) return this.load(key, "refresh");
+    if (pageActive()) {
+      void this.load(key, "refresh");
+      return;
+    }
     this.deferred.add(key);
     this.stopWaiting ??= onPageActive(() => {
       if (!pageActive()) return;

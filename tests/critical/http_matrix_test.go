@@ -77,6 +77,8 @@ func TestHTTPAuthenticationMatrix(t *testing.T) {
 				return item.ID
 			case "{language}":
 				return "en"
+			case "{key}":
+				return "popular_week"
 			case "{path...}":
 				return "reader/master.m3u8"
 			default:

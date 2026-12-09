@@ -16,6 +16,7 @@ import (
 	"github.com/open-rails/contentkit/internal/gate"
 	mediastore "github.com/open-rails/contentkit/internal/mediastore"
 	"github.com/open-rails/contentkit/internal/resolve"
+	"github.com/open-rails/contentkit/internal/subjectfence"
 	"github.com/open-rails/contentkit/media"
 	versions "github.com/open-rails/contentkit/media/versions"
 )
@@ -117,6 +118,11 @@ func (s *Service) canEditEntity(ctx context.Context, actor access.Actor, t media
 	r, ok := rights[t.Ref.ContentID]
 	if !ok || !r.active || !r.editor {
 		return media.UploadGrant{}, nil
+	}
+	if actor.Member() {
+		if erased, err := subjectfence.Erased(ctx, s.o.Pool, s.o.Schema, s.o.Tenant, actor.AccountID()); err != nil || erased {
+			return media.UploadGrant{}, err
+		}
 	}
 	return media.UploadGrant{Allowed: true, Exempt: r.staff}, nil
 }

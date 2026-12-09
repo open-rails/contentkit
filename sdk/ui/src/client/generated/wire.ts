@@ -14,7 +14,6 @@ export type OpName = "put" | "edit" | "move" | "rename" | "remove" | "attach" | 
 export type Access = "full" | "partial" | "none";
 export type ItemState = "ready" | "processing" | "failed" | "missing";
 export type EncodePhase = "queued" | "downloading" | "probing" | "encoding" | "muxing" | "uploading" | "publishing" | "images";
-export type PollKind = "multiple_choice";
 export type ModerationState = "approved" | "held" | "rejected";
 export type ContentState = "draft" | "published" | "deleted";
 export type VersionState = "draft" | "published";
@@ -29,16 +28,6 @@ export interface AccountErasure {
   state: string;
   requested_at: string | null;
   completed_at: string | null;
-}
-
-export interface ActiveDay {
-  date: string;
-  people: number;
-  by_access: Record<string, number>;
-}
-
-export interface ActiveDays {
-  days: ActiveDay[];
 }
 
 export interface Activity {
@@ -122,12 +111,6 @@ export interface Anchor {
 
 export interface Anonymous {
   comments: boolean;
-  reactions: boolean;
-  votes: boolean;
-}
-
-export interface AnonymousLink {
-  anonymous_id: string;
 }
 
 export interface ArchiveStatus {
@@ -195,8 +178,6 @@ export interface Batch {
   comments?: CommentRecord[];
   reactions?: ReactionRecord[];
   favorites?: FavoriteRecord[];
-  polls?: PollRecord[];
-  votes?: VoteRecord[];
   legacy_reading?: LegacyReadingRecord[];
   deletes?: DeleteRecord[];
   defer_recounts?: boolean;
@@ -542,12 +523,10 @@ export interface ContentModel {
   tiers: string[];
   kinds: Record<string, Kind>;
   entity_kinds: Record<string, EntityKind>;
-  signals: boolean;
   avatars?: PresetRule;
 }
 
 export interface ContentPage {
-  popularity?: PopularitySnapshot;
   contents: Card[];
   summary?: ListingSummary;
   next_cursor?: string;
@@ -816,13 +795,10 @@ export interface EntityPage {
   entities: EntityCard[];
   next_cursor?: string;
   total?: number;
-  popularity?: PopularWindow;
 }
 
 export interface EntityPopularity {
   score: number;
-  polarization: number;
-  read_through?: ReadThrough;
 }
 
 export interface EntityRecord {
@@ -891,7 +867,7 @@ export interface ErrorReply {
   error: string;
   code: ErrorCode;
   retry_after?: number;
-  action?: "anonymous_reaction" | "comment" | "comment_reaction" | "favorite" | "poll_vote" | "reaction";
+  action?: "comment" | "comment_reaction" | "favorite" | "reaction";
   ban?: BanNotice;
   blobs?: string[];
   details?: ErrorDetails;
@@ -996,42 +972,6 @@ export interface FeedPage {
   next?: string;
 }
 
-export interface FeedbackAnswer {
-  reason: "artist" | "artwork" | "bad_art" | "bad_story" | "misleading" | "not_into" | "other" | "series" | "story" | "tag";
-  entity_id: string | null;
-  text: string | null;
-  answered_at: string;
-}
-
-export interface FeedbackEntity {
-  id: string;
-  kind: string;
-  slug: string;
-  name: string;
-  path?: string;
-  hideable: boolean;
-}
-
-export interface FeedbackFollowUp {
-  action: "browse" | "follow";
-  entity: FeedbackEntity;
-}
-
-export interface FeedbackInput {
-  reason?: "artist" | "artwork" | "bad_art" | "bad_story" | "misleading" | "not_into" | "other" | "series" | "story" | "tag";
-  entity_id?: string;
-  text?: string;
-  hide?: boolean;
-}
-
-export interface FeedbackOffer {
-  prompt: ReactionFeedback | null;
-}
-
-export interface FeedbackRequest {
-  reaction: "dislike" | "favorite" | "like";
-}
-
 export interface FileDownload {
   url: string;
   name: string;
@@ -1121,10 +1061,6 @@ export interface IPBanInput {
   network: string;
   reason?: string;
   until?: string;
-}
-
-export interface ImageInput {
-  image?: string;
 }
 
 export interface InlineImage {
@@ -1543,106 +1479,6 @@ export interface PlanTrack {
   duration?: number;
 }
 
-export interface Poll {
-  id: string;
-  kind: PollKind;
-  question: string;
-  language: string;
-  is_active: boolean;
-  image_url?: string;
-  live_at?: string;
-  closes_at?: string;
-  closed: boolean;
-  total_votes: number;
-  options: PollOption[];
-  voted: boolean;
-  my_option?: string;
-}
-
-export interface PollImage {
-  image_url: string | null;
-}
-
-export interface PollInput {
-  kind?: PollKind;
-  question: string;
-  language: string;
-  live_at?: string;
-  closes_at?: string;
-  options?: PollOptionInput[];
-}
-
-export interface PollOption {
-  id: string;
-  label: string;
-  image_url?: string;
-  position: number;
-  vote_count: number;
-}
-
-export interface PollOptionInput {
-  label: string;
-  position: number;
-}
-
-export interface PollOptionPatch {
-  label?: string;
-  position?: number;
-}
-
-export interface PollOptionRecord {
-  external_id: string;
-  id?: string;
-  label: string;
-  position: number;
-  image?: string;
-}
-
-export interface PollRecord {
-  external_id: string;
-  id?: string;
-  kind?: string;
-  question: string;
-  language?: string;
-  image?: string;
-  active?: boolean;
-  live_at?: string;
-  closes_at?: string;
-  deleted_at?: string;
-  created_at?: string;
-  updated_at?: string;
-  options?: PollOptionRecord[];
-}
-
-export interface PollUpdate {
-  question?: string;
-  is_active?: boolean;
-  live_at?: string;
-  closes_at?: string | null;
-}
-
-export interface PollVote {
-  option_id: string;
-}
-
-export interface PopularWindow {
-  window: string;
-  from: string;
-  until: string;
-  computed_at?: string;
-  ready: boolean;
-  stale?: boolean;
-}
-
-export interface PopularitySnapshot {
-  window: string;
-  from: string;
-  until: string;
-  computed_at?: string;
-  ready: boolean;
-  stale?: boolean;
-}
-
 export interface PresetRule {
   kind: string;
   name: string;
@@ -1731,25 +1567,20 @@ export interface PublishInput {
   publish_at?: string;
 }
 
+export interface RankingSnapshotInput {
+  items?: RankingSnapshotItem[];
+  content_ids?: string[];
+}
+
+export interface RankingSnapshotItem {
+  content_id: string;
+  score?: number;
+}
+
 export interface ReactionCounts {
   likes?: number;
   dislikes?: number;
   mine: number;
-}
-
-export interface ReactionFeedback {
-  content_id: string;
-  reaction: "dislike" | "favorite" | "like";
-  polarity: "dislike" | "like";
-  reasons: ("artist" | "artwork" | "bad_art" | "bad_story" | "misleading" | "not_into" | "other" | "series" | "story" | "tag")[];
-  tags: FeedbackEntity[];
-  artists: FeedbackEntity[];
-  series: FeedbackEntity[];
-  hide: FeedbackEntity | null;
-  hide_taken: boolean | null;
-  offered_at: string;
-  answer: FeedbackAnswer | null;
-  follow_up: FeedbackFollowUp | null;
 }
 
 export interface ReactionRecord {
@@ -1777,11 +1608,6 @@ export interface ReadResult {
   uploads?: UploadRule[];
   directories?: Directory[];
   files: FileInfo[];
-}
-
-export interface ReadThrough {
-  rate: number;
-  readers: number;
 }
 
 export interface ReaderDefaults {
@@ -1922,7 +1748,6 @@ export interface Rule {
 }
 
 export interface SearchPage {
-  popularity?: PopularitySnapshot;
   contents: Card[];
   summary?: ListingSummary;
   next_cursor?: string;
@@ -2159,15 +1984,6 @@ export interface VisitorLocation {
   country_name: string;
   subdivision: string;
   subdivision_name: string;
-}
-
-export interface VoteRecord {
-  poll: Ref;
-  option: Ref;
-  user_id?: string;
-  ip?: string;
-  key?: string;
-  created_at?: string;
 }
 
 export interface Written {

@@ -105,7 +105,7 @@ func passthroughCandidate(p plan, top rung) (c media.Codec, ok bool, why string)
 		return c, false, "HDR: its H.264 rendition is tone-mapped"
 	case s.Level <= 0 || s.Level > 52:
 		return c, false, "level " + strconv.Itoa(s.Level)
-	case rotated(s) || p.limitFPS:
+	case hasDisplayTransform(s) || p.limitFPS:
 		return c, false, "rotated or above the frame-rate cap"
 	case s.Width != top.w || s.Height != top.h || p.width != top.w || p.height != top.h:
 		return c, false, fmt.Sprintf("frame %dx%d, rung %dx%d", s.Width, s.Height, top.w, top.h)
@@ -136,7 +136,7 @@ func sourcePackets(ctx context.Context, src string, p plan) ([]sourcePacket, err
 		t, err1 := strconv.ParseFloat(r[0], 64)
 		size, err2 := strconv.ParseInt(r[1], 10, 64)
 		pos, err3 := strconv.ParseInt(r[2], 10, 64)
-		if err1 != nil || err2 != nil || err3 != nil || size <= 0 || size > 16<<20 || pos < 0 {
+		if err1 != nil || err2 != nil || err3 != nil || math.IsNaN(t) || math.IsInf(t, 0) || size <= 0 || size > 16<<20 || pos < 0 {
 			return nil, fmt.Errorf("packet %v", r)
 		}
 		pk.t, pk.size, pk.pos, pk.key = t-p.start, size, pos, strings.HasPrefix(r[3], "K")

@@ -1,7 +1,7 @@
 import type { ContentKitClient } from "../client/client.js";
 import { toContentKitError, type ContentKitError } from "../client/errors.js";
 import { sameTarget, type Target } from "../client/content/types.js";
-import type { Card, Comment, Content, Poll } from "../client/generated/wire.js";
+import type { Card, Comment, Content } from "../client/generated/wire.js";
 import type { ContentKitChange } from "../client/http.js";
 
 /** One shared read: its data, whether a fetch is in flight, and its last failure. */
@@ -44,6 +44,8 @@ interface Slot {
   moreCtl?: AbortController;
   /** Bumped by mark(): an optimistic write rolls back only if no newer one started. */
   version: number;
+  /** Confirmed server baseline while optimistic writes are in flight. */
+  optimistic?: { inflight: number; hasBaseline: boolean; baseline: unknown };
   /** Identifies the full read; item patches and appended pages retain it. */
   readVersion: number;
   /** When the latest fetch started, and the trailing fetch a burst of changes still owes. */
@@ -175,6 +177,10 @@ export class ResourceStore {
         if (s.ctl !== ctl) return;
         s.ctl = undefined;
         s.readVersion = ++this.version;
+        if (s.optimistic) {
+          s.optimistic.baseline = data;
+          s.optimistic.hasBaseline = true;
+        }
         // An owed trailing fetch keeps it loading: this data predates a change.
         this.update(s, { data, loading: !!s.again, loaded: true, error: undefined });
       },
@@ -215,25 +221,52 @@ export class ResourceStore {
     }
   }
 
-  /** Replaces a key's data for every hook showing it. */
+  /** Replaces a key's data for every hook showing it, cancelling any older GET in flight. */
   set<T>(key: string, data: T | ((prev: T | undefined) => T)): void {
     const s = this.slots.get(key);
     if (!s) return;
+    s.ctl?.abort();
+    s.ctl = undefined;
     const next = typeof data === "function" ? (data as (p: T | undefined) => T)(s.entry.data as T | undefined) : data;
     s.readVersion = ++this.version;
-    this.update(s, { data: next, loaded: true, error: undefined });
+    this.update(s, { data: next, loading: !!s.again, loaded: true, error: undefined });
   }
 
-  /** Starts an optimistic write on key: the token rollback() checks. */
-  mark(key: string): number {
+  /** Starts an optimistic write on key, capturing the confirmed baseline on the first concurrent write. */
+  mark(key: string, fallback?: unknown): number {
     const s = this.slots.get(key);
-    return s ? (s.version = ++this.version) : 0;
+    if (!s) return 0;
+    if (!s.optimistic) {
+      const hasData = s.entry.data !== undefined;
+      s.optimistic = {
+        inflight: 1,
+        hasBaseline: hasData || fallback !== undefined,
+        baseline: hasData ? s.entry.data : fallback,
+      };
+    } else {
+      s.optimistic.inflight++;
+    }
+    return (s.version = ++this.version);
   }
 
-  /** Restores data unless a newer optimistic write started since mark(). */
+  /** Confirms an optimistic write so later rollbacks restore this server-accepted state. */
+  commit<T>(key: string, _token: number, confirmed?: T): void {
+    const s = this.slots.get(key);
+    if (!s || !s.optimistic) return;
+    if (confirmed !== undefined) {
+      s.optimistic.baseline = confirmed;
+      s.optimistic.hasBaseline = true;
+    }
+    if (--s.optimistic.inflight <= 0) s.optimistic = undefined;
+  }
+
+  /** Restores the confirmed baseline unless a newer optimistic write started since mark(). */
   rollback<T>(key: string, token: number, data: T): void {
     const s = this.slots.get(key);
-    if (s && s.version === token) this.update(s, { data, loaded: true });
+    if (!s) return;
+    const restore = s.optimistic?.hasBaseline ? (s.optimistic.baseline as T) : data;
+    if (s.optimistic && --s.optimistic.inflight <= 0) s.optimistic = undefined;
+    if (s.version === token) this.update(s, { data: restore, loaded: true });
   }
 
   /** Applies fn to matching slots, with the read identity for scoped rollback. */
@@ -383,21 +416,6 @@ export class ResourceStore {
         items<{ id: string }>(["contents", "cards", "history", "channel-feed"], (x) => (x.id === c.id ? null : x));
         this.invalidate((t) => ((t.type === "content" || t.type === "content-detail") && t.id === c.id) || (t.type === "contents" && t.scope === "deleted") || t.type === "daily-releases");
         this.invalidate((t) => t.type === "standing" && t.target?.type === "contents" && t.target.id === c.id);
-        break;
-      case "poll.created":
-        this.invalidate((t) => t.type === "polls" || (t.type === "poll" && !t.id));
-        break;
-      case "poll.updated":
-        // A latest-poll slot has no id in its tag: match by the poll it holds.
-        patch<Poll | null>((t) => t.type === "poll", (p) => (p?.id === c.poll.id ? c.poll : p));
-        items<Poll>(["polls"], (x) => (x.id === c.poll.id ? c.poll : x));
-        break;
-      case "poll.changed":
-        this.invalidate((t) => (t.type === "poll" && (t.id === c.id || !t.id)) || t.type === "polls");
-        break;
-      case "poll.deleted":
-        items<Poll>(["polls"], (x) => (x.id === c.id ? null : x));
-        this.invalidate((t) => t.type === "poll" && !t.id);
         break;
       case "ban.saved":
       case "ban.lifted":

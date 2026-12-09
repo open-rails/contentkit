@@ -108,7 +108,11 @@ export function VideoMiniPlayer({
   const shown = poked || !playing || scrubbing || !!error;
 
   const done = useRef(false);
-  const time = () => video?.currentTime || media.time || handoff.time;
+  useEffect(() => {
+    done.current = false;
+  }, [handoff]);
+  const currentTime = started ? media.time : handoff.time;
+  const time = () => (started ? (video?.currentTime ?? media.time) : handoff.time);
   const expand = () => {
     if (done.current) return;
     done.current = true;
@@ -266,12 +270,12 @@ export function VideoMiniPlayer({
           />
         </div>
         <div className="absolute inset-x-0 bottom-3 flex items-center justify-between px-2.5">
-          <span className="text-xs font-medium tabular-nums">{dur > 0 ? `${clock(media.time || handoff.time)} / ${clock(dur)}` : clock(media.time || handoff.time)}</span>
+          <span className="text-xs font-medium tabular-nums">{dur > 0 ? `${clock(currentTime)} / ${clock(dur)}` : clock(currentTime)}</span>
           <ControlButton label={media.muted ? t("player.unmute") : t("player.mute")} icon={media.muted ? VolumeOffIcon : VolumeHighIcon} onClick={toggleMute} className={cn(overlay, "size-8")} />
         </div>
       </div>
       <div className="absolute inset-x-0 bottom-0 z-10">
-        <SeekBar thin time={media.time || handoff.time} duration={dur} buffered={media.buffered} onSeek={seek} onScrub={(v) => setScrubbing(v !== null)} />
+        <SeekBar thin time={currentTime} duration={dur} buffered={media.buffered} onSeek={seek} onScrub={(v) => setScrubbing(v !== null)} />
       </div>
       {error && (
         <div role="alert" className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-black/80 p-3 text-center text-xs">

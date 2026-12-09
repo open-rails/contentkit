@@ -146,7 +146,6 @@ export const social: typeof en = {
     final: "Tu voto es definitivo.",
     closes: "Cierra el {date}",
     closed: "Esta encuesta está cerrada.",
-    signIn: "Inicia sesión para votar",
     loadFailed: "No se pudo cargar esta encuesta.",
   },
   pollEditor: {
@@ -155,8 +154,6 @@ export const social: typeof en = {
     question: "Pregunta",
     questionPlaceholder: "¿Qué quieres preguntar?",
     language: "Idioma",
-    kind: "Tipo",
-    multipleChoice: "Opción múltiple",
     liveAt: "Se publica",
     closesAt: "Cierra (opcional)",
     active: "Abierta a votación",

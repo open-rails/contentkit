@@ -7,11 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/open-rails/contentkit/internal/analytics"
 	mediastore "github.com/open-rails/contentkit/internal/mediastore"
-	"github.com/open-rails/contentkit/internal/outcomevalue"
-	"github.com/open-rails/contentkit/internal/readingstore"
-	signalstore "github.com/open-rails/contentkit/internal/signalstore"
 
 	"github.com/jackc/pgx/v5"
 	riverhelpers "github.com/open-rails/helpers/river"
@@ -19,7 +15,6 @@ import (
 	"github.com/riverqueue/river/rivertype"
 
 	"github.com/open-rails/contentkit/internal/jobhook"
-	"github.com/open-rails/contentkit/internal/rankings"
 	"github.com/open-rails/contentkit/internal/worker"
 	"github.com/open-rails/contentkit/media"
 )
@@ -47,9 +42,6 @@ func (j *jobs) bound() *river.Client[pgx.Tx] {
 const (
 	searchSyncEvery  = 5 * time.Minute // backstop: writes queue their own sync (syncDocuments)
 	searchPruneEvery = time.Hour
-	// anonymousExpiryEvery runs the expiry often enough that its bounded
-	// runs keep up with a day's new visitors.
-	anonymousExpiryEvery = time.Hour
 )
 
 // contribution is the engine's River composition: its own workers, queues and
@@ -79,10 +71,7 @@ func (j *jobs) contribution() riverhelpers.Contribution {
 		}
 		for _, add := range []func() error{
 			func() error { return river.AddWorkerSafely(cfg.Workers, &searchSyncWorker{e: e}) },
-			func() error { return river.AddWorkerSafely(cfg.Workers, &analyticsWorker{e: e}) },
 			func() error { return river.AddWorkerSafely(cfg.Workers, &searchPruneWorker{e: e}) },
-			func() error { return river.AddWorkerSafely(cfg.Workers, &anonymousExpiryWorker{e: e}) },
-			func() error { return river.AddWorkerSafely(cfg.Workers, &rankingsWorker{e: e}) },
 		} {
 			if err := add(); err != nil {
 				return err
@@ -97,14 +86,6 @@ func (j *jobs) contribution() riverhelpers.Contribution {
 		}
 		periodic("contentkit_search_sync", searchSyncEvery, searchSyncArgs{})
 		periodic("contentkit_search_prune", searchPruneEvery, searchPruneArgs{})
-		periodic("contentkit_anonymous_expiry", anonymousExpiryEvery, anonymousExpiryArgs{})
-		if e.hub.SignalsConfigured() {
-			// One run at a time; a run can outlast its period.
-			cfg.PeriodicJobs = append(cfg.PeriodicJobs, riverhelpers.NewPeriodicJob(cfg, analytics.FoldEvery,
-				func() (river.JobArgs, *river.InsertOpts) {
-					return analyticsArgs{}, &river.InsertOpts{Queue: queueContentKit, MaxAttempts: 3, UniqueOpts: mediastore.PendingOnce}
-				}, &river.PeriodicJobOpts{ID: "contentkit_analytics", RunOnStart: true}))
-		}
 		return nil
 	}, func(_ context.Context, b riverhelpers.Binding) error {
 		if b.Pool != e.pool {
@@ -218,86 +199,6 @@ type searchPruneWorker struct {
 func (w *searchPruneWorker) Work(ctx context.Context, _ *river.Job[searchPruneArgs]) error {
 	_, err := w.e.discover.PruneSearches(ctx)
 	return err
-}
-
-type anonymousExpiryArgs struct{}
-
-func (anonymousExpiryArgs) Kind() string { return "contentkit_anonymous_expiry" }
-
-// anonymousExpiryWorker expires signed-out visitors idle longer than
-// Config.AnonymousRetention. PostgreSQL only: it runs without ClickHouse.
-type anonymousExpiryWorker struct {
-	river.WorkerDefaults[anonymousExpiryArgs]
-	e *Engine
-}
-
-func (w *anonymousExpiryWorker) Work(ctx context.Context, _ *river.Job[anonymousExpiryArgs]) error {
-	_, err := w.e.reading.ExpireIdle(ctx, w.e.now().Add(-w.e.cfg.AnonymousRetention))
-	return err
-}
-
-type analyticsArgs struct{}
-
-func (analyticsArgs) Kind() string { return "contentkit_analytics" }
-
-// analyticsWorker folds the activity log into reading state and history,
-// rebuilds the daily rollups and deletes erased rows (analytics.Job).
-type analyticsWorker struct {
-	river.WorkerDefaults[analyticsArgs]
-	e *Engine
-}
-
-func (w *analyticsWorker) Timeout(*river.Job[analyticsArgs]) time.Duration { return 30 * time.Minute }
-
-func (w *analyticsWorker) Work(ctx context.Context, _ *river.Job[analyticsArgs]) error {
-	return w.e.analyticsJob().Run(ctx)
-}
-
-// analyticsJob is the engine's analytics job.
-func (e *Engine) analyticsJob() *analytics.Job {
-	return &analytics.Job{Tenant: e.cfg.Scope.AppID.String(), Signals: e.hub.Signals, Reading: e.reading, Thresholds: signalstore.DefaultThresholds,
-		Polarizing: e.discover.PolarizingTags,
-		Values: func(ctx context.Context) (outcomevalue.Table, error) {
-			return outcomevalue.Load(ctx, e.pool, e.schema, e.cfg.Scope.AppID.String())
-		},
-		Segment: func(kind string) string { return outcomevalue.SegmentOf(e.cfg.Content.Kinds[kind].Presentation) },
-		Surface: func(name string) readingstore.Surface {
-			return readingstore.SurfaceOf(name, func(kind string) bool { _, ok := e.cfg.Content.EntityKinds[kind]; return ok })
-		},
-		Rebuilt: e.rebuilt,
-		Now:     e.now, Log: e.log}
-}
-
-// rebuilt precomputes the featured rankings after the analytics job rebuilt
-// day: a past day's rebuild is its last, so ranges through it close.
-func (e *Engine) rebuilt(ctx context.Context, day time.Time) error {
-	now := e.now().UTC()
-	r := rankings.Rebuild{Generation: now}
-	if today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC); day.Before(today) {
-		r.Final = day
-	}
-	return e.rankings.Precompute(ctx, r)
-}
-
-// rankingsArgs precompute the featured rankings after a rebuild of
-// content_daily: the analytics job's hourly run enqueues it.
-type rankingsArgs struct {
-	Generation time.Time `json:"generation"`
-	// Final is the day whose last rebuild this followed; zero hourly.
-	Final time.Time `json:"final,omitzero"`
-}
-
-func (rankingsArgs) Kind() string { return "contentkit_rankings" }
-
-type rankingsWorker struct {
-	river.WorkerDefaults[rankingsArgs]
-	e *Engine
-}
-
-func (w *rankingsWorker) Timeout(*river.Job[rankingsArgs]) time.Duration { return 30 * time.Minute }
-
-func (w *rankingsWorker) Work(ctx context.Context, job *river.Job[rankingsArgs]) error {
-	return w.e.rankings.Precompute(ctx, rankings.Rebuild{Generation: job.Args.Generation, Final: job.Args.Final})
 }
 
 func init() {

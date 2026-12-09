@@ -215,27 +215,6 @@ func TestImportIsolatesBadRecords(t *testing.T) {
 				}
 				batch.Favorites = append(batch.Favorites, f)
 			}
-			batch.Polls = []importer.PollRecord{
-				{ExternalID: "p", Question: "Which?", Language: "en", Options: []importer.PollOptionRecord{{ExternalID: "p-1", Label: "One"}, {ExternalID: "p-2", Label: "Two", Position: 1}}},
-				{ExternalID: "q", Question: "Other?", Language: "en", Options: []importer.PollOptionRecord{{ExternalID: "q-1", Label: "Only"}}}}
-			votes := map[string]int{"p-1": 0, "p-2": 0, "q-1": 0}
-			for i := range 30 {
-				v := importer.VoteRecord{Poll: importer.Ref{ExternalID: "p"}, Option: importer.Ref{ExternalID: []string{"p-1", "p-2"}[i%2]}, UserID: fmt.Sprintf("voter-%d", i)}
-				switch i {
-				case 5:
-					v.Option = importer.Ref{ExternalID: "q-1"}
-					bad(importer.SectionVotes, i, importer.CodeNotFound)
-				case 12:
-					v.UserID = erased
-					bad(importer.SectionVotes, i, importer.CodeErased)
-				case 25:
-					v.UserID = ""
-					bad(importer.SectionVotes, i, importer.CodeInvalid)
-				default:
-					votes[v.Option.ExternalID]++
-				}
-				batch.Votes = append(batch.Votes, v)
-			}
 
 			before := s.writes()
 			result, err := a.engine.Client().PostImport(ctx, batch)
@@ -244,7 +223,7 @@ func TestImportIsolatesBadRecords(t *testing.T) {
 			if got := importFailures(result); !reflect.DeepEqual(got, want) {
 				t.Fatalf("failed %+v; want %+v", got, want)
 			}
-			wantWritten := map[string]int{importer.SectionComments: 52, importer.SectionReactions: 37, importer.SectionFavorites: 1194, importer.SectionPolls: 2, importer.SectionVotes: 27}
+			wantWritten := map[string]int{importer.SectionComments: 52, importer.SectionReactions: 37, importer.SectionFavorites: 1194}
 			if !reflect.DeepEqual(result.Written, wantWritten) {
 				t.Fatalf("wrote %v; want %v", result.Written, wantWritten)
 			}
@@ -277,7 +256,7 @@ func TestImportIsolatesBadRecords(t *testing.T) {
 			qs := s.qs
 			must(t, w.pool.QueryRow(ctx, `SELECT count(*) FROM `+qs+`.content_favorites WHERE content_id=$1`, item.ID).Scan(&stored))
 			must(t, w.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM `+qs+`.content_comments WHERE user_id=$1) + (SELECT count(*) FROM `+qs+`.content_reactions WHERE user_id=$1)
- + (SELECT count(*) FROM `+qs+`.content_favorites WHERE user_id::text=$1) + (SELECT count(*) FROM `+qs+`.content_poll_votes WHERE user_id=$1)`, erased).Scan(&byErased))
+ + (SELECT count(*) FROM `+qs+`.content_favorites WHERE user_id::text=$1)`, erased).Scan(&byErased))
 			if stored != len(fans) || byErased != 0 {
 				t.Fatalf("stored %d favorites and %d rows of the erased person; want %d and 0", stored, byErased, len(fans))
 			}
@@ -287,14 +266,14 @@ func TestImportIsolatesBadRecords(t *testing.T) {
 				if got := s.counts(item.ID); got != (importCounts{}) || s.recounts(item.ID) != 0 {
 					t.Fatalf("deferred import rewrote counts %d times to %+v", s.recounts(item.ID), got)
 				}
-				// The article, the reply's thread and the voted poll.
-				if result.RecountsQueued == nil || *result.RecountsQueued != 3 {
-					t.Fatalf("queued %v targets; want 3", result.RecountsQueued)
+				// The article and the reply's thread.
+				if result.RecountsQueued == nil || *result.RecountsQueued != 2 {
+					t.Fatalf("queued %v targets; want 2", result.RecountsQueued)
 				}
 				drained, err := a.engine.Client().PostImport(ctx, importer.Batch{Source: batch.Source, Recount: importer.MaxRecount})
 				must(t, err)
-				if drained.Recounted != 3 || drained.RecountsQueued == nil || *drained.RecountsQueued != 0 {
-					t.Fatalf("drain recounted %d with %v left; want 3 and 0", drained.Recounted, drained.RecountsQueued)
+				if drained.Recounted != 2 || drained.RecountsQueued == nil || *drained.RecountsQueued != 0 {
+					t.Fatalf("drain recounted %d with %v left; want 2 and 0", drained.Recounted, drained.RecountsQueued)
 				}
 			}
 			// Comments, reactions and each favorites chunk recount once; a
@@ -307,16 +286,6 @@ func TestImportIsolatesBadRecords(t *testing.T) {
 			must(t, w.pool.QueryRow(ctx, `SELECT reply_count FROM `+qs+`.content_comments WHERE id=$1::uuid`, ids["c-0"]).Scan(&replies))
 			if replies != 1 {
 				t.Fatalf("parent reply count %d; want 1", replies)
-			}
-			options := result.IDs[importer.RecordOption]
-			got := map[string]int{}
-			for external := range votes {
-				var n int
-				must(t, w.pool.QueryRow(ctx, `SELECT vote_count FROM `+qs+`.content_poll_options WHERE id=$1::uuid`, options[external]).Scan(&n))
-				got[external] = n
-			}
-			if !maps.Equal(got, votes) {
-				t.Fatalf("option vote counts %v; want %v", got, votes)
 			}
 		})
 	}

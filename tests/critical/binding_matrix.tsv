@@ -84,7 +84,6 @@ go:MediaCommitError.Error	go	Go root factory/config/value	MediaCommitError.Error
 go:MediaCommitError.Unwrap	go	Go root factory/config/value	MediaCommitError.Unwrap	client_media.go	included critical host/value specification; use public literal values
 go:Config.MediaKinds	go	Go root factory/config/value	Config.MediaKinds	config.go	included critical host/value specification; use public literal values
 go:MigratePostgres	go	Go root factory/config/value	MigratePostgres	database.go	included critical host/value specification; use public literal values
-go:MigrateClickHouse	go	Go root factory/config/value	MigrateClickHouse	database.go	included critical host/value specification; use public literal values
 go:New	go	Go root factory/config/value	New	engine.go	included critical host/value specification; use public literal values
 go:NewForErasureReplay	go	Go root factory/config/value	NewForErasureReplay	engine.go	included critical host/value specification; use public literal values
 go:ParseRouteGroups	go	Go root factory/config/value	ParseRouteGroups	routes.go	included critical host/value specification; use public literal values
@@ -127,7 +126,6 @@ ts:DiscoveryClient.search	ts	TS class member	DiscoveryClient.search	sdk/ui/src/c
 ts:DiscoveryClient.typeahead	ts	TS class member	DiscoveryClient.typeahead	sdk/ui/src/client/discovery.ts	included-critical
 ts:DiscoveryClient.adminSuggestions	ts	TS class member	DiscoveryClient.adminSuggestions	sdk/ui/src/client/discovery.ts	included-critical
 ts:DiscoveryClient.similar	ts	TS class member	DiscoveryClient.similar	sdk/ui/src/client/discovery.ts	included-critical
-ts:DiscoveryClient.recommendations	ts	TS class member	DiscoveryClient.recommendations	sdk/ui/src/client/discovery.ts	included-critical
 ts:DiscoveryClient.releaseDates	ts	TS class member	DiscoveryClient.releaseDates	sdk/ui/src/client/discovery.ts	included-critical
 ts:DiscoveryClient.releases	ts	TS class member	DiscoveryClient.releases	sdk/ui/src/client/discovery.ts	included-critical
 ts:EntitiesClient.create	ts	TS class member	EntitiesClient.create	sdk/ui/src/client/entities.ts	included-critical
@@ -262,10 +260,8 @@ ts:ChannelsClient.uploadImage	ts	TS channel media method	ChannelsClient.uploadIm
 ts:resolveInlineImageReferences	ts	TS inline media helper	resolveInlineImageReferences	sdk/ui/src/client/inline-images.ts	included-critical edition259 contract
 go:Engine.AccountErasure	go	Go Engine member	Engine.AccountErasure	account_lifecycle.go	included-critical
 go:Client.GetAccountErasure	go	Go generated Client route	Client.GetAccountErasure	client_gen.go	included-critical
-go:Client.PostContentFeedback	go	Go generated Client route	Client.PostContentFeedback	client_gen.go	included-critical
-go:Client.PatchContentFeedback	go	Go generated Client route	Client.PatchContentFeedback	client_gen.go	included-critical
 go:Client.PostMeContentFiltersMerge	go	Go generated Client route	Client.PostMeContentFiltersMerge	client_gen.go	included-critical
-ts:FeedbackClient.ask	ts	TS class member	FeedbackClient.ask	sdk/ui/src/client/feedback.ts	included-critical
-ts:FeedbackClient.answer	ts	TS class member	FeedbackClient.answer	sdk/ui/src/client/feedback.ts	included-critical
-ts:FeedbackClient.hide	ts	TS class member	FeedbackClient.hide	sdk/ui/src/client/feedback.ts	included-critical
 ts:ReaderPreferencesClient.carryGuestFilters	ts	TS class member	ReaderPreferencesClient.carryGuestFilters	sdk/ui/src/client/reader-preferences.ts	included-critical
+go:Engine.PutRankingSnapshot	go	Go Engine method	Engine.PutRankingSnapshot	engine.go	included-critical
+go:Client.PutRankingSnapshot	go	Go Client method	Client.PutRankingSnapshot	client.go	included-critical
+ts:DiscoveryClient.putRanking	ts	TS class member	DiscoveryClient.putRanking	sdk/ui/src/client/discovery.ts	included-critical

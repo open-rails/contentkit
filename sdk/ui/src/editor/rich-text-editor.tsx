@@ -53,23 +53,36 @@ export function RichTextEditor({ value, onChange, uploadImage, disabled, placeho
   const [uploading, setUploading] = useState(0);
   const upload = useRef(uploadImage);
   const change = useRef(onChange);
+  const mounted = useRef(true);
+  const docGeneration = useRef(0);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   useEffect(() => {
     upload.current = uploadImage;
     change.current = onChange;
   });
   const insertImages = async (ed: Editor, files: File[], pos?: number) => {
-    if (!upload.current) return;
+    const uploadFn = upload.current;
+    if (!uploadFn) return;
+    const gen = docGeneration.current;
     setError(null);
     for (const file of files) {
+      if (!mounted.current || ed.isDestroyed || editorRef.current !== ed || docGeneration.current !== gen || upload.current !== uploadFn) break;
       setUploading((n) => n + 1);
       try {
-        const src = await upload.current(file);
+        const src = await uploadFn(file);
+        if (!mounted.current || ed.isDestroyed || editorRef.current !== ed || docGeneration.current !== gen || upload.current !== uploadFn) continue;
         const chain = ed.chain().focus();
-        (pos === undefined ? chain : chain.setTextSelection(pos)).setImage({ src, alt: "" }).run();
+        const clamped = pos === undefined ? undefined : Math.min(Math.max(0, pos), ed.state.doc.content.size);
+        (clamped === undefined ? chain : chain.setTextSelection(clamped)).setImage({ src, alt: "" }).run();
       } catch (e) {
-        setError(toContentKitError(e));
+        if (mounted.current) setError(toContentKitError(e));
       } finally {
-        setUploading((n) => n - 1);
+        if (mounted.current) setUploading((n) => Math.max(0, n - 1));
       }
     }
   };
@@ -107,7 +120,10 @@ export function RichTextEditor({ value, onChange, uploadImage, disabled, placeho
   useEffect(() => {
     if (!editor) return;
     const html = editor.isEmpty ? "" : editor.getHTML();
-    if (value !== html) editor.commands.setContent(value, { emitUpdate: false });
+    if (value !== html) {
+      docGeneration.current++;
+      editor.commands.setContent(value, { emitUpdate: false });
+    }
   }, [editor, value]);
   useEffect(() => {
     editor?.setEditable(!disabled);

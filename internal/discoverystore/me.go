@@ -13,7 +13,9 @@ import (
 	"github.com/open-rails/contentkit/channels"
 	discovery "github.com/open-rails/contentkit/discovery"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
+	"github.com/open-rails/contentkit/internal/gate"
 	"github.com/open-rails/contentkit/internal/httpapi"
+	"github.com/open-rails/contentkit/internal/locationpolicy"
 )
 
 // Favorites pages what the signed-in reader favorited, most recent first and
@@ -72,7 +74,19 @@ func (s *Service) mine(ctx context.Context, o discovery.MineOptions, table, valu
 	var q *sel
 	exists := fmt.Sprintf(`EXISTS (SELECT 1 FROM %s g WHERE g.tenant_id = @d_tenant AND g.id = x.content_id::text AND g.kind = x.content_kind AND g.state = 'active' AND NOT g.internal)`, s.t.entities)
 	if o.Target == discovery.TargetChannels {
+		d, _ := s.o.Kinds.DomainFor(cmp.Or(o.Host, gate.Domain(ctx)))
+		block, err := locationpolicy.Resolve(ctx, s.o.Pool, s.o.Schema, s.o.Tenant, locationpolicy.DomainName(d.Name), o.Actor.IP)
+		if err != nil {
+			return out, err
+		}
+		if block.Site {
+			return out, nil
+		}
 		exists += ` AND EXISTS(SELECT 1 FROM ` + s.t.entities + ` channel WHERE channel.tenant_id=@d_tenant AND channel.id=x.content_id::text AND channel.kind='channel' AND channel.auth_scope IS NOT NULL)`
+		if len(block.EntityIDs) > 0 {
+			exists += ` AND NOT (x.content_id::text = ANY(@d_blocked_entities::text[]))`
+			args["d_blocked_entities"] = block.EntityIDs
+		}
 	}
 	if o.Target == discovery.TargetContents {
 		if q, err = s.compile(ctx, o.Reader, Filter{Kind: o.Kind}); err != nil {

@@ -43,9 +43,9 @@ export interface UseMediaRead {
   /** Uploads are still processing (editor reads). */
   processing: boolean;
   /** Reads again now, restarting a read in flight. */
-  reload: () => void;
+  reload: () => Promise<void>;
   /** Reads again unless a read is in flight: a player's grant refresh. */
-  refresh: () => void;
+  refresh: () => Promise<void>;
   /** Replaces the read without refetching, for every hook showing it. */
   set: (r: ReadResult) => void;
 }
@@ -134,9 +134,19 @@ export function useMediaRead(ref: RefBody, o: MediaReadOptions = {}): UseMediaRe
     return (last.current = next);
   }, [store, fetching, keys]);
   const entries = useSyncExternalStore(subscribe, snapshot, snapshot);
+  const waiters = useRef<Array<() => void>>([]);
   useEffect(() => {
-    if (store && fetching) for (const k of keys) store.load(k, asked ? "reload" : "initial");
+    if (!store || !fetching) return;
+    const loads = keys.map((k) => store.load(k, asked ? "reload" : "initial"));
+    if (waiters.current.length) {
+      const pending = waiters.current.splice(0);
+      void Promise.all(loads).finally(() => pending.forEach((resolve) => resolve()));
+    }
   }, [store, fetching, keys, asked]);
+  useEffect(() => () => {
+    const pending = waiters.current.splice(0);
+    pending.forEach((resolve) => resolve());
+  }, []);
 
   const merged = useMemo(() => mergeReads(entries.map((e) => e.read)), [entries]);
   const failed = entries.some((e) => !!e.error);
@@ -150,13 +160,23 @@ export function useMediaRead(ref: RefBody, o: MediaReadOptions = {}): UseMediaRe
   }, [retainPrevious, merged, failed, entries, base, store]);
 
   const reload = useCallback(() => {
-    if (given !== undefined) setRequested({ base, given });
-    else if (store) for (const k of keys) store.load(k, "reload");
     setLocal(null);
+    if (given !== undefined) {
+      setRequested({ base, given });
+      if (!store) return Promise.resolve();
+      return new Promise<void>((resolve) => waiters.current.push(resolve));
+    }
+    if (store) return Promise.all(keys.map((k) => store.load(k, "reload"))).then(() => {});
+    return Promise.resolve();
   }, [store, keys, base, given]);
   const refresh = useCallback(() => {
-    if (given !== undefined && !asked) setRequested({ base, given });
-    else if (store) for (const k of keys) store.load(k, "refresh");
+    if (given !== undefined && !asked) {
+      setRequested({ base, given });
+      if (!store) return Promise.resolve();
+      return new Promise<void>((resolve) => waiters.current.push(resolve));
+    }
+    if (store) return Promise.all(keys.map((k) => store.load(k, "refresh"))).then(() => {});
+    return Promise.resolve();
   }, [store, keys, base, given, asked]);
   const set = useCallback(
     (read: ReadResult) => {

@@ -39,7 +39,7 @@ type RouteGroups uint
 
 const (
 	// ContentRoutes: the content model (/v1/kinds), content items and their
-	// versions, catalog totals, config, comments, reactions, favorites, polls,
+	// versions, catalog totals, config, comments, reactions, favorites,
 	// comment bans and moderation (/v1).
 	ContentRoutes RouteGroups = 1 << iota
 	// UploadRoutes: media uploads and commits (/v1/media/upload).
@@ -53,9 +53,9 @@ const (
 	// EntityRoutes: entity listings, pages and writes, and content's
 	// memberships (/v1/entities, /v1/contents/{id}/entities).
 	EntityRoutes
-	// DiscoveryRoutes: lists, search, typeahead, similar and recommended
-	// contents, release dates, the reader's content filters and history,
-	// signals and exposures (/v1/contents, /v1/search, /v1/me/history, ...).
+	// DiscoveryRoutes: lists, search, typeahead, similar contents, ranking
+	// snapshots, release dates, the reader's content filters and reading
+	// bookmarks (/v1/contents, /v1/search, /v1/rankings/{key}, /v1/me/history, ...).
 	DiscoveryRoutes
 	// ImportRoutes: the bulk import a legacy importer writes through
 	// (/v1/import).
@@ -200,9 +200,12 @@ func (e *Engine) dispatch(prefix string, modules map[httpapi.Module]http.Handler
 			r.RemoteAddr = netip.AddrPortFrom(client, 0).String()
 		}
 		spec, matched := httpapi.Match(r.Method, path)
-		reader := matched && (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
-			spec.Auth != httpapi.Staff && spec.Auth != httpapi.Editor &&
-			spec.Path != "/manage" && !strings.HasPrefix(spec.Path, "/manage/")
+		isRead := r.Method == http.MethodGet || r.Method == http.MethodHead
+		isCatalogWrite := spec.Module == httpapi.Contents && !isRead
+		reader := matched &&
+			spec.Auth != httpapi.Staff && spec.Auth != httpapi.Editor && spec.Auth != httpapi.Person &&
+			spec.Path != "/manage" && !strings.HasPrefix(spec.Path, "/manage/") &&
+			!isCatalogWrite
 		e.locationRequest(h, reader).ServeHTTP(w, r)
 	})
 }

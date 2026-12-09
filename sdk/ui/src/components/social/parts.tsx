@@ -2,6 +2,7 @@ import { cn } from "cn";
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { toContentKitError, type ContentKitError } from "../../client/errors.js";
 import type { ContentKitClient } from "../../client/client.js";
+import { safeUrl } from "../../client/safe-url.js";
 import type { PublicUser } from "../../client/generated/wire.js";
 import { useMessages } from "../../i18n/context.js";
 import type { Translator } from "../../i18n/messages.js";
@@ -103,7 +104,7 @@ export function UserAvatar({ user, name, size = "default" }: { user?: PublicUser
 /** A user's name, linked when the host gives a profile URL. */
 export function UserName({ user, name, href, className }: { user?: PublicUser; name: string; href?: (u: PublicUser) => string | undefined; className?: string }) {
   if (user?.deleted) name = "<Deleted>";
-  const url = user && !user.deleted && href?.(user);
+  const url = user && !user.deleted ? safeUrl(href?.(user)) : undefined;
   const cls = cn("font-medium text-foreground", className);
   return url ? (
     <a href={url} className={cn(cls, "hover:underline")}>
@@ -197,8 +198,9 @@ export function useContentTitles(client: ContentKitClient | undefined, ids: read
 /** Where a comment is: the content's title when known, else its kind and id. */
 export function ContentTarget({ kind, id, title, href }: { kind: string; id: string; title?: string; href?: string }) {
   const label = title || `${kind}/${id}`;
-  return href ? (
-    <a className="hover:underline" href={href}>
+  const url = safeUrl(href);
+  return url ? (
+    <a className="hover:underline" href={url}>
       {label}
     </a>
   ) : (

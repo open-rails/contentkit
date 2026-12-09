@@ -36,6 +36,7 @@ func (f *Filter) SQL(alias string, mode access.Mode) (string, map[string]any, er
 		}
 	}
 	args := map[string]any{
+		"access_now":               f.g.now().UTC(),
 		"access_tiers":             tiers,
 		"access_groups":            f.Channels(),
 		"access_versions":          f.Versions(),
@@ -43,7 +44,7 @@ func (f *Filter) SQL(alias string, mode access.Mode) (string, map[string]any, er
 		"access_groups_complete":   f.anonymous || f.entitiesComplete,
 	}
 	return fmt.Sprintf(`(%[1]s.access_level = 'public'
- OR EXISTS (SELECT 1 FROM jsonb_array_elements(%[1]s.access_releases) release WHERE (release->>'at')::timestamptz <= now()
+ OR EXISTS (SELECT 1 FROM jsonb_array_elements(%[1]s.access_releases) release WHERE (release->>'at')::timestamptz <= @access_now::timestamptz
  AND (release->>'level' = 'public'
  OR (release->>'level' = 'tier' AND ARRAY(SELECT jsonb_array_elements_text(release->'tiers')) && @access_tiers::text[])
  OR (release->>'level' = 'group' AND release->>'group_id' = ANY(@access_groups::text[]))))
@@ -51,5 +52,5 @@ func (f *Filter) SQL(alias string, mode access.Mode) (string, map[string]any, er
  OR (%[1]s.access_level = 'group' AND %[1]s.access_entity_id = ANY(@access_groups::text[]))
  OR %[1]s.version_id = ANY(@access_versions::text[])
  OR NOT @access_contents_complete::boolean
- OR (NOT @access_groups_complete::boolean AND (%[1]s.access_level = 'group' OR EXISTS (SELECT 1 FROM jsonb_array_elements(%[1]s.access_releases) release WHERE release->>'level' = 'group' AND (release->>'at')::timestamptz <= now()))))`, alias), args, nil
+ OR (NOT @access_groups_complete::boolean AND (%[1]s.access_level = 'group' OR EXISTS (SELECT 1 FROM jsonb_array_elements(%[1]s.access_releases) release WHERE release->>'level' = 'group' AND (release->>'at')::timestamptz <= @access_now::timestamptz))))`, alias), args, nil
 }

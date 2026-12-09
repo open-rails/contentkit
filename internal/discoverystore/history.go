@@ -17,7 +17,7 @@ import (
 	discovery "github.com/open-rails/contentkit/discovery"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	"github.com/open-rails/contentkit/internal/readingstore"
-	"github.com/open-rails/contentkit/internal/signalstore"
+	"github.com/open-rails/contentkit/internal/resolve"
 	"github.com/open-rails/contentkit/internal/subject"
 )
 
@@ -26,6 +26,12 @@ const (
 	historySeen       = "seen"
 	historyInProgress = "in_progress"
 	historyCompleted  = "completed"
+)
+
+// Completion and progress thresholds for synchronous reading_state bookmarks.
+const (
+	goodFraction     = 0.3
+	completeFraction = 0.9
 )
 
 // historyStatus is the reading_state predicate (alias r) of a status.
@@ -143,18 +149,8 @@ func (s *Service) History(ctx context.Context, o discovery.HistoryOptions) (disc
 	return out, nil
 }
 
-// subjectsOf are an account's subject and the anonymous ids folded into it.
-func (s *Service) subjectsOf(ctx context.Context, account uuid.UUID) ([]uuid.UUID, error) {
-	anonymous, err := s.o.Reading.Anonymous(ctx, []uuid.UUID{account})
-	if err != nil {
-		return nil, err
-	}
-	return append([]uuid.UUID{account}, anonymous[account]...), nil
-}
-
 // ForgetHistory clears the signed-in reader's reading of one content item,
-// one kind or everything: their reading state and history, and the activity
-// log's rows. Hidden galleries stay hidden.
+// one kind or everything in PostgreSQL reading_state. Hidden items stay hidden.
 func (s *Service) ForgetHistory(ctx context.Context, actor access.Actor, kind, contentID string) error {
 	if !actor.Member() {
 		return fmt.Errorf("%w: history belongs to a signed-in reader", ErrInvalid)
@@ -180,10 +176,7 @@ func (s *Service) ForgetHistory(ctx context.Context, actor access.Actor, kind, c
 		}
 		ids = []uuid.UUID{uuid.MustParse(contentID)}
 	}
-	subjects, err := s.subjectsOf(ctx, who)
-	if err != nil {
-		return err
-	}
+	subjects := []uuid.UUID{who}
 	if contentID == "" && kind != "" {
 		rows, err := s.o.Pool.Query(ctx, `SELECT r.content_id FROM `+s.t.reading+` r JOIN `+s.t.items+` c ON c.tenant_id = $1 AND c.id = r.content_id::text
  WHERE r.app_id = $2 AND r.subject = ANY($3) AND c.kind = $4`, s.o.Tenant, s.app(), subjects, kind)
@@ -195,15 +188,6 @@ func (s *Service) ForgetHistory(ctx context.Context, actor access.Actor, kind, c
 		}
 		if ids == nil {
 			ids = []uuid.UUID{}
-		}
-	}
-	if s.o.Hub.SignalsConfigured() {
-		store := s.o.Hub.Signals()
-		if store == nil {
-			return ErrSignalsDown
-		}
-		if err := store.Forget(ctx, s.o.Tenant, subjects, kind, ids); err != nil {
-			return err
 		}
 	}
 	return s.o.Reading.Forget(ctx, subjects, ids)
@@ -245,11 +229,11 @@ type length struct {
 	durationMS int64
 }
 
-// lengths are content ids' kinds and their longest version's duration; zero
-// when unknown.
+// lengths are content ids' kinds and their longest live version's duration;
+// zero when unknown.
 func (s *Service) lengths(ctx context.Context, ids []string) (map[string]length, error) {
 	rows, err := s.o.Pool.Query(ctx, `SELECT c.id, c.kind, coalesce(max(v.duration_ms), 0) FROM `+s.t.items+` c
- LEFT JOIN `+s.t.versions+` v ON v.tenant_id = c.tenant_id AND v.content_id = c.id WHERE c.tenant_id = $1 AND c.id = ANY($2) GROUP BY c.id, c.kind`, s.o.Tenant, ids)
+ LEFT JOIN `+s.t.versions+` v ON v.tenant_id = c.tenant_id AND v.content_id = c.id AND v.state <> 'deleted' WHERE c.tenant_id = $1 AND c.id = ANY($2) GROUP BY c.id, c.kind`, s.o.Tenant, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -266,22 +250,60 @@ func (s *Service) lengths(ctx context.Context, ids []string) (map[string]length,
 	return out, rows.Err()
 }
 
-// RecordActivity logs a browser's opens and progress reports for the
-// request's reader. Content that does not exist is skipped; nothing waits
-// for ClickHouse.
-func (s *Service) RecordActivity(r *http.Request, actor access.Actor, in discovery.Activity) error {
-	if !actor.Anonymous && !actor.Member() {
-		return auth.ErrForbidden
+// bookmarkOutcome classifies a synchronous reading bookmark update from event
+// type and progress fraction.
+func bookmarkOutcome(presentation string, e discovery.ActivityEvent) int16 {
+	if e.Type != discovery.ActivityProgress || e.Length == 0 {
+		return readingstore.OutcomeNeutral
 	}
-	if s.o.Activity == nil || s.o.Activity.Write == nil {
-		return ErrNoSignals
+	if presentation == "player" {
+		if float64(e.Furthest) >= float64(e.Length)*completeFraction {
+			return readingstore.OutcomeComplete
+		}
+	} else if e.Furthest >= e.Length {
+		return readingstore.OutcomeComplete
+	}
+	if float64(e.Furthest) >= float64(e.Length)*goodFraction {
+		return readingstore.OutcomeGood
+	}
+	return readingstore.OutcomeNeutral
+}
+
+// buildBookmarkUpdate builds a readingstore.StateUpdate from a validated
+// ActivityEvent for immediate synchronous PostgreSQL persistence.
+func buildBookmarkUpdate(who uuid.UUID, now time.Time, presentation string, e discovery.ActivityEvent) readingstore.StateUpdate {
+	utc := now.UTC()
+	day := time.Date(utc.Year(), utc.Month(), utc.Day(), 0, 0, 0, 0, time.UTC)
+	u := readingstore.StateUpdate{
+		Subject:   who,
+		ContentID: uuid.MustParse(e.ContentID),
+		Day:       day,
+		LastSeen:  utc,
+		Outcome:   bookmarkOutcome(presentation, e),
+	}
+	if e.Type == discovery.ActivityProgress {
+		u.Furthest = e.Furthest
+		if e.Current > 0 {
+			pos := e.Current
+			u.Position = &pos
+		}
+	}
+	return u
+}
+
+// RecordActivity synchronously upserts a signed-in reader's opens and progress
+// reports into PostgreSQL reading_state so Continue and History reflect
+// progress immediately. Content that does not exist or is invisible is skipped.
+func (s *Service) RecordActivity(r *http.Request, actor access.Actor, in discovery.Activity) error {
+	if !actor.Member() {
+		return auth.ErrForbidden
 	}
 	if len(in.Events) == 0 || len(in.Events) > discovery.MaxActivityEvents {
 		return fmt.Errorf("%w: 1-%d events", ErrInvalid, discovery.MaxActivityEvents)
 	}
-	base, ok := s.o.Activity.Row(r, actor, in.Language)
+	who, ok := subject.Account(actor.AccountID())
 	if !ok {
-		return fmt.Errorf("%w: a signed-out reader sends its anonymous id in %s", ErrInvalid, subject.Header)
+		return nil
 	}
 	ids := make([]string, 0, len(in.Events))
 	for _, e := range in.Events {
@@ -306,14 +328,33 @@ func (s *Service) RecordActivity(r *http.Request, actor access.Actor, in discove
 	if err != nil {
 		return err
 	}
-	rows := make([]signalstore.Row, 0, len(in.Events))
+	refs := make([]contentref.ContentRef, 0, len(targets))
+	for id, target := range targets {
+		if _, configured := s.o.Kinds.Kinds[target.kind]; configured {
+			refs = append(refs, contentref.New(s.o.Tenant, target.kind, id))
+		}
+	}
+	var resolved map[contentref.ContentKey]resolve.Resolution
+	if len(refs) > 0 {
+		if resolved, err = s.o.Resolver.Resolve(r.Context(), refs, actor); err != nil {
+			return err
+		}
+	}
+	now := s.o.Now()
+	updates := make([]readingstore.StateUpdate, 0, len(in.Events))
 	for _, e := range in.Events {
 		target, ok := targets[e.ContentID]
 		config, configured := s.o.Kinds.Kinds[target.kind]
 		if !ok || !configured {
 			continue
 		}
-		kind := target.kind
+		res := resolved[contentref.New(s.o.Tenant, target.kind, e.ContentID).Key()]
+		if !res.Visible {
+			continue
+		}
+		if e.Type == discovery.ActivityProgress && !res.Accessible && !res.Editor {
+			continue
+		}
 		if e.Type == discovery.ActivityProgress && config.Presentation == "player" && target.durationMS > 0 {
 			// A player's timeline may run up to two seconds past the probed
 			// duration (a longer audio track), not further.
@@ -321,56 +362,26 @@ func (s *Service) RecordActivity(r *http.Request, actor access.Actor, in discove
 				return fmt.Errorf("%w: progress of %s is past its duration", ErrInvalid, e.ContentID)
 			}
 		}
-		row := base
-		row.ContentKind, row.ContentID = kind, uuid.MustParse(e.ContentID)
-		switch e.Type {
-		case discovery.ActivityOpen:
-			row.Action, row.Surface, row.Position = signalstore.ActionOpen, e.Surface, uint16(e.Position)
-			if e.RequestID != "" {
-				row.RequestID = uuid.MustParse(e.RequestID)
-			}
-		case discovery.ActivityProgress:
-			row.Action, row.ActiveMS, row.Furthest, row.Current, row.Length = signalstore.ActionProgress, e.ActiveMS, e.Furthest, e.Current, e.Length
-			row.Unit = signalstore.UnitPage
-			if config.Presentation == "player" {
-				row.Unit = signalstore.UnitSecond
-			}
-		}
-		rows = append(rows, row)
+		updates = append(updates, buildBookmarkUpdate(who, now, config.Presentation, e))
 	}
-	s.o.Activity.Add(rows...)
-	return nil
-}
-
-// LinkAnonymous records that the browser's anonymous id signed in as the
-// actor's account; the next analytics run folds its reading in.
-func (s *Service) LinkAnonymous(ctx context.Context, actor access.Actor, in discovery.AnonymousLink) error {
-	if !actor.Member() {
-		return fmt.Errorf("%w: a link needs a signed-in reader", ErrInvalid)
-	}
-	account, ok := subject.Account(actor.AccountID())
-	if !ok {
+	if len(updates) == 0 {
 		return nil
 	}
-	anonymous, ok := subject.Anonymous(s.app(), in.AnonymousID)
-	if !ok {
-		return fmt.Errorf("%w: anonymous_id is the browser's anonymous UUID", ErrInvalid)
-	}
-	return s.o.Reading.Link(ctx, anonymous, account)
+	return s.o.Reading.Merge(r.Context(), updates)
 }
 
-// SetHidden hides a gallery from every list the reader is served, or shows
-// it again, at once. A signed-out reader hides by its anonymous id.
+// SetHidden hides a content item from every list the signed-in reader is
+// served, or shows it again, immediately in PostgreSQL reading_state.
 func (s *Service) SetHidden(r *http.Request, actor access.Actor, contentID string, hidden bool) error {
 	if err := contentref.ValidateID(contentID); err != nil {
 		return fmt.Errorf("%w: content id: %w", ErrInvalid, err)
 	}
-	if !actor.Anonymous && !actor.Member() {
+	if !actor.Member() {
 		return auth.ErrForbidden
 	}
-	who, ok := subject.FromRequest(s.app(), actor, r)
+	who, ok := subject.Account(actor.AccountID())
 	if !ok {
-		return fmt.Errorf("%w: a signed-out reader sends its anonymous id in %s", ErrInvalid, subject.Header)
+		return nil
 	}
 	kinds, err := s.kindsOf(r.Context(), []string{contentID})
 	if err != nil {
@@ -381,41 +392,44 @@ func (s *Service) SetHidden(r *http.Request, actor access.Actor, contentID strin
 		return ErrNotFound
 	}
 	id := uuid.MustParse(contentID)
-	if err := s.o.Reading.SetHidden(r.Context(), who, id, hidden); err != nil {
+	res, err := resolve.One(r.Context(), s.o.Resolver, contentref.New(s.o.Tenant, kind, contentID), actor)
+	if err != nil {
 		return err
 	}
-	if row, ok := s.o.Activity.Row(r, actor, ""); ok {
-		row.Action, row.ContentKind, row.ContentID = signalstore.ActionHide, kind, id
+	if !res.Visible {
 		if hidden {
-			row.Value = 1
+			return ErrNotFound
 		}
-		s.o.Activity.Add(row)
+		var wasHidden bool
+		if err := s.o.Pool.QueryRow(r.Context(), `SELECT EXISTS (SELECT 1 FROM `+s.t.reading+` WHERE app_id = $1 AND subject = $2 AND content_id = $3 AND hidden)`, s.app(), who, id).Scan(&wasHidden); err != nil {
+			return err
+		}
+		if !wasHidden {
+			return ErrNotFound
+		}
 	}
-	return nil
+	return s.o.Reading.SetHidden(r.Context(), who, id, hidden)
 }
 
-// subjectKey is a reader's recent-search subject: the account id, else the
-// anonymous subject.
-func (s *Service) subjectKey(actor access.Actor, anonymousID string) (string, bool) {
+// subjectKey is a signed-in reader's recent-search subject.
+func (s *Service) subjectKey(actor access.Actor) (string, bool) {
 	if actor.Member() {
 		return actor.AccountID(), true
 	}
-	who, ok := subject.Of(s.app(), actor, anonymousID)
-	return who.String(), ok
+	return "", false
 }
 
-// Continue pages the reader's galleries and videos started but not
-// finished, most recent first, each card with its position: not bounced
-// from, finished, hidden or disliked. A signed-out reader's come from its
-// anonymous id. The reader's filters and access apply.
+// Continue pages the signed-in reader's items started but not finished, most
+// recent first, each card with its position: not finished, hidden or disliked.
+// The reader's filters and access apply.
 func (s *Service) Continue(ctx context.Context, o discovery.ContinueOptions) (discovery.ContentPage, error) {
 	empty := discovery.ContentPage{Contents: []discovery.Card{}}
-	if !o.Actor.Anonymous && !o.Actor.Member() {
+	if !o.Actor.Member() {
 		return empty, auth.ErrForbidden
 	}
 	who, known := s.reader(o.Reader)
 	if !known {
-		return empty, fmt.Errorf("%w: continue reading needs a signed-in reader or an anonymous id", ErrInvalid)
+		return empty, nil
 	}
 	if o.Kind != "" {
 		if _, ok := s.o.Kinds.Kinds[o.Kind]; !ok {
@@ -433,8 +447,7 @@ func (s *Service) Continue(ctx context.Context, o discovery.ContinueOptions) (di
 	limit := pageLimit(o.Limit, 24)
 	rows, err := s.o.Pool.Query(ctx, `SELECT c.id FROM `+s.t.reading+` r JOIN `+s.t.items+` c ON c.tenant_id = $1 AND c.id = r.content_id::text
  WHERE r.app_id = $2 AND r.subject = $3 AND r.best_outcome IN ($4, $5) AND NOT r.hidden AND ($6 = '' OR c.kind = $6)
-  AND NOT EXISTS (SELECT 1 FROM `+s.t.reactions+` x WHERE x.tenant_id = $1 AND x.content_id = c.id AND x.value < 0
-   AND (x.user_id = $7 OR x.anonymous_subject = $3))
+  AND NOT EXISTS (SELECT 1 FROM `+s.t.reactions+` x WHERE x.tenant_id = $1 AND x.content_id = c.id AND x.value < 0 AND x.user_id = $7)
  ORDER BY r.last_seen_at DESC, r.content_id LIMIT $8 OFFSET $9`, s.o.Tenant, s.app(), who, readingstore.OutcomeNeutral, readingstore.OutcomeGood,
 		o.Kind, who.String(), limit+1, offset)
 	if err != nil {
