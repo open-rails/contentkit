@@ -217,6 +217,13 @@ func (e *Encoder) measure(ctx context.Context, item mediastore.Item, v media.Fil
 	if err != nil {
 		return v, invalidSource(err)
 	}
+	limits := media.DefaultVideoLimits
+	if u, ok := item.Kind().UploadOf(v.Path); ok {
+		limits = u.Video.Limits()
+	}
+	if err := checkLimits(pl, nil, nil, limits); err != nil {
+		return v, &PermanentError{err}
+	}
 	if record {
 		if _, err := e.measured(ctx, item, v, pl, nil); err != nil {
 			return v, err

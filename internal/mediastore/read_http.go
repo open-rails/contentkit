@@ -61,7 +61,7 @@ func (r *Reader) Handler(o HandlerOptions) http.Handler {
 	}
 	mux := http.NewServeMux()
 	g := &gate.Gate{Auth: o.Auth, Log: log, Then: limited(o, log)}
-	httpapi.Mount(mux, g.Guard, readHandler{r, o, log}, readRoutes)
+	httpapi.Mount(mux, g.Guard, readHandler{r: r, o: o, log: log, streams: newProgressLimiter(maxProgressStreamsPerActor, maxProgressStreamsGlobal)}, readRoutes)
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if acceptsProgress(req) {
 			mux.ServeHTTP(w, req)
@@ -72,9 +72,10 @@ func (r *Reader) Handler(o HandlerOptions) http.Handler {
 }
 
 type readHandler struct {
-	r   *Reader
-	o   HandlerOptions
-	log *slog.Logger
+	r       *Reader
+	o       HandlerOptions
+	log     *slog.Logger
+	streams *progressLimiter
 }
 
 func (h readHandler) read(w http.ResponseWriter, req *http.Request) {

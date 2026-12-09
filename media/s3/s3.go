@@ -386,7 +386,9 @@ func (s *Store) PresignGet(ctx context.Context, key string, ttl time.Duration) (
 }
 
 // PresignEditorGet uses the browser endpoint for an already-authorized exact
-// editor preview. The signed cache override prevents shared-cache retention.
+// editor preview. The signed cache and disposition overrides prevent
+// shared-cache retention and inline HTML/SVG script execution on the storage
+// origin while still allowing <img>/<video>/<audio> and fetch() loads.
 func (s *Store) PresignEditorGet(ctx context.Context, key string, ttl time.Duration) (media.PresignedRequest, error) {
 	if ttl <= 0 || ttl > 5*time.Minute {
 		return media.PresignedRequest{}, errors.New("s3: editor preview ttl must be in (0, 5m]")
@@ -395,7 +397,10 @@ func (s *Store) PresignEditorGet(ctx context.Context, key string, ttl time.Durat
 	if !valid || parsed.Area == layout.AreaManifest {
 		return media.PresignedRequest{}, errors.New("s3: invalid editor preview object")
 	}
-	query := url.Values{"response-cache-control": {"private, no-store"}}
+	query := url.Values{
+		"response-cache-control":       {"private, no-store"},
+		"response-content-disposition": {"attachment"},
+	}
 	return s.presign(ctx, s.public, http.MethodGet, key, query, nil, -1, ttl)
 }
 

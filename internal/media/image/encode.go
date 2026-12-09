@@ -123,7 +123,7 @@ func probe(src []byte, contentType string, r rules) (source, error) {
 				Details: media.ErrorDetails{Seconds: secs, MaxSeconds: r.maxSeconds}}}
 		}
 	}
-	if s.w*s.h*s.frames > r.maxPixels {
+	if exceedsImagePixels(s.w, s.h, s.frames, r.maxPixels) {
 		msg := fmt.Sprintf("images may have at most %d pixels; this one is %dx%d", r.maxPixels, s.w, s.h)
 		if s.frames > 1 {
 			msg = fmt.Sprintf("animations may have at most %d pixels over all frames; this one is %d frames of %dx%d", r.maxPixels, s.frames, s.w, s.h)
@@ -268,9 +268,43 @@ func eachFrame(img *vips.ImageRef, fn func(*vips.ImageRef) error) (*vips.ImageRe
 	return out, nil
 }
 
+// exceedsImagePixels checks w*h*frames > maxPixels without integer overflow.
+func exceedsImagePixels(w, h, frames, maxPixels int) bool {
+	if w <= 0 || h <= 0 || frames <= 0 {
+		return true
+	}
+	if maxPixels <= 0 {
+		return false
+	}
+	mp := int64(maxPixels)
+	if int64(w) > mp/int64(h) {
+		return true
+	}
+	return int64(w)*int64(h) > mp/int64(frames)
+}
+
+// ensureSRGB transforms wide-gamut ICC-profiled, CMYK, and linear-light images
+// into sRGB before exporting with StripMetadata, so stripping the profile does
+// not wash out Display P3/Adobe RGB or invert CMYK pixels.
+func ensureSRGB(img *vips.ImageRef) error {
+	if img.HasICCProfile() || img.Interpretation() == vips.InterpretationCMYK {
+		if err := img.OptimizeICCProfile(); err != nil && img.Interpretation() == vips.InterpretationCMYK {
+			return img.ToColorSpace(vips.InterpretationSRGB)
+		}
+	}
+	switch img.Interpretation() {
+	case vips.InterpretationScRGB, vips.InterpretationXYZ, vips.InterpretationLAB:
+		return img.ToColorSpace(vips.InterpretationSRGB)
+	}
+	return nil
+}
+
 // webp encodes img, every frame of an animation included, and closes it.
 func webp(img *vips.ImageRef, quality int) ([]byte, media.Dims, error) {
 	defer img.Close()
+	if err := ensureSRGB(img); err != nil {
+		return nil, media.Dims{}, permanentError{err}
+	}
 	p := vips.NewWebpExportParams()
 	p.Quality = quality
 	if p.Quality <= 0 {
@@ -345,7 +379,7 @@ func transform(img *vips.ImageRef, edit *media.Edit, s media.Image) (*vips.Image
 // output refuses a rendering of info's frames at w×h when, every frame
 // together, it would pass r's pixels: checked before anything decodes.
 func (r rules) output(info source, w, h int) error {
-	if info.frames*w*h <= r.maxPixels {
+	if !exceedsImagePixels(w, h, info.frames, r.maxPixels) {
 		return nil
 	}
 	return permanentError{&media.ImageError{Code: media.CodeImageTooLarge,
@@ -476,10 +510,16 @@ func originalFormat(img *vips.ImageRef, contentType string, quality int) ([]byte
 	var err error
 	switch contentType {
 	case "image/jpeg":
+		if err := ensureSRGB(img); err != nil {
+			return nil, media.Dims{}, permanentError{err}
+		}
 		p := vips.NewJpegExportParams()
 		p.Quality, p.StripMetadata = quality, true
 		out, _, err = img.ExportJpeg(p)
 	case "image/png":
+		if err := ensureSRGB(img); err != nil {
+			return nil, media.Dims{}, permanentError{err}
+		}
 		p := vips.NewPngExportParams()
 		p.StripMetadata = true
 		out, _, err = img.ExportPng(p)
@@ -626,6 +666,9 @@ func Lossless(src []byte) ([]byte, error) {
 		return nil, permanentError{err}
 	}
 	defer img.Close()
+	if err := ensureSRGB(img); err != nil {
+		return nil, permanentError{err}
+	}
 	p := vips.NewWebpExportParams()
 	p.Lossless, p.StripMetadata = true, true
 	out, _, err := img.ExportWebp(p)

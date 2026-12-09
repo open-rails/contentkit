@@ -76,7 +76,7 @@ func inputOptions(demuxers []string) []string {
 // internally presigned object URL. The URL never comes from a job argument.
 func remoteInputOptions(demuxers []string) []string {
 	// Bound stalled storage reads so the job can retry.
-	return []string{"-protocol_whitelist", "http,https,tcp,tls,crypto", "-format_whitelist", strings.Join(demuxers, ","), "-rw_timeout", "30000000"}
+	return []string{"-protocol_whitelist", "http,https,tcp,tls", "-format_whitelist", strings.Join(demuxers, ","), "-rw_timeout", "30000000"}
 }
 
 const (
@@ -324,7 +324,7 @@ func parsePlaylist(path string, fileSize int64) (playlist, error) {
 			pl.init = length
 		case strings.HasPrefix(line, "#EXTINF:"):
 			v, _, _ := strings.Cut(strings.TrimPrefix(line, "#EXTINF:"), ",")
-			if seconds, err = strconv.ParseFloat(v, 64); err != nil || seconds <= 0 || math.IsInf(seconds, 0) {
+			if seconds, err = strconv.ParseFloat(v, 64); err != nil || seconds <= 0 || math.IsInf(seconds, 0) || math.IsNaN(seconds) {
 				return pl, fmt.Errorf("%s: segment duration %q", path, v)
 			}
 		case strings.HasPrefix(line, "#EXT-X-BYTERANGE:"):
@@ -392,13 +392,32 @@ func renditionFrame(ctx context.Context, path string) (w, h int, err error) {
 	return 0, 0, fmt.Errorf("%s: no video stream", path)
 }
 
+// maxCommandOutput caps stdout captured in memory by command (16 MiB).
+const maxCommandOutput = 16 << 20
+
+var errCommandOutputTooLarge = errors.New("tool stdout exceeds output limit")
+
+// limitedBuffer captures at most limit bytes and fails writes past the cap so
+// malformed media cannot OOM the worker via ffprobe/ffmpeg stdout.
+type limitedBuffer struct {
+	buf   bytes.Buffer
+	limit int
+}
+
+func (l *limitedBuffer) Write(p []byte) (int, error) {
+	if l.buf.Len()+len(p) > l.limit {
+		return 0, errCommandOutputTooLarge
+	}
+	return l.buf.Write(p)
+}
+
 // command runs a tool, killing it (SIGTERM, then SIGKILL) when ctx ends.
 func command(ctx context.Context, name string, args ...string) ([]byte, error) {
-	var out bytes.Buffer
-	if err := run(ctx, &out, name, args...); err != nil {
+	out := &limitedBuffer{limit: maxCommandOutput}
+	if err := run(ctx, out, name, args...); err != nil {
 		return nil, err
 	}
-	return out.Bytes(), nil
+	return out.buf.Bytes(), nil
 }
 
 // ffmpegProgress runs ffmpeg with -progress on stdout, passing each report's

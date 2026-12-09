@@ -197,6 +197,8 @@ func (sd sideData) mastering() (mastering, bool) {
 
 // firstFrame is the side data of stream's first frame.
 func firstFrame(ctx context.Context, src string, stream int, opts []string) ([]sideData, error) {
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
 	out, err := command(ctx, "ffprobe", append(append([]string{"-v", "error"}, opts...), "-select_streams", strconv.Itoa(stream),
 		"-read_intervals", "%+#1", "-show_frames", "-show_entries", "frame=side_data_list", "-of", "json", src)...)
 	if err != nil {
