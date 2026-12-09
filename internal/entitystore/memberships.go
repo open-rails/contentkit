@@ -299,6 +299,9 @@ func (s *Store) RemoveMemberships(ctx context.Context, ms []entities.Membership)
 		return nil
 	}
 	return s.run(ctx, func(q Querier) error {
+		if err := s.LockHierarchyShared(ctx, q); err != nil {
+			return err
+		}
 		ms, err := s.versionMembers(ctx, q, ms, true)
 		if err != nil {
 			return err
@@ -321,6 +324,14 @@ func (s *Store) RemoveMemberships(ctx context.Context, ms []entities.Membership)
 			}
 			rows = append(rows, r)
 		}
+		if len(rows) == 0 {
+			return nil
+		}
+		contentIDs := contentIDsOf(rows)
+		if _, err := q.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('contentkit:groups:' || $1 || ':' || id, 0)) FROM unnest($2::text[]) AS id ORDER BY id`,
+			s.tenant, contentIDs); err != nil {
+			return err
+		}
 		data, err := json.Marshal(rows)
 		if err != nil {
 			return err
@@ -330,7 +341,7 @@ func (s *Store) RemoveMemberships(ctx context.Context, ms []entities.Membership)
 			s.table("content_memberships")), s.tenant, data); err != nil {
 			return err
 		}
-		return s.refreshFacets(ctx, q, contentIDsOf(rows))
+		return s.refreshFacets(ctx, q, contentIDs)
 	})
 }
 
@@ -570,7 +581,7 @@ func scanMemberships(rows interface {
 }
 
 type memberCursor struct {
-	Position int    `json:"p"`
+	Position *int   `json:"p,omitempty"`
 	Content  string `json:"c"`
 	Version  string `json:"v"`
 	Role     string `json:"r"`
@@ -603,7 +614,7 @@ func (s *Store) Members(ctx context.Context, id entities.EntityID, opts entities
 		}
 		after = &c
 	}
-	const sortKey = `(coalesce(m.position, 2147483647), m.content_id, coalesce(m.version_id, ''), m.role)`
+	const orderBy = `m.position ASC NULLS LAST, m.content_id ASC, coalesce(m.version_id, '') ASC, m.role ASC`
 	err := s.read(ctx, func(q Querier) error {
 		var exists bool
 		if err := q.QueryRow(ctx, fmt.Sprintf(`SELECT EXISTS (SELECT 1 FROM %s WHERE tenant_id = $1 AND id = $2)`, s.table("content_entities")), s.tenant, string(id)).Scan(&exists); err != nil {
@@ -615,11 +626,16 @@ func (s *Store) Members(ctx context.Context, id entities.EntityID, opts entities
 		args := []any{s.tenant, string(id), limit + 1}
 		where := ""
 		if after != nil {
-			args = append(args, after.Position, after.Content, after.Version, after.Role)
-			where = " AND " + sortKey + " > ($4, $5, $6, $7)"
+			if after.Position == nil {
+				args = append(args, after.Content, after.Version, after.Role)
+				where = " AND m.position IS NULL AND (m.content_id, coalesce(m.version_id, ''), m.role) > ($4, $5, $6)"
+			} else {
+				args = append(args, *after.Position, after.Content, after.Version, after.Role)
+				where = " AND (m.position IS NULL OR m.position > $4 OR (m.position = $4 AND (m.content_id, coalesce(m.version_id, ''), m.role) > ($5, $6, $7)))"
+			}
 		}
 		rows, err := q.Query(ctx, fmt.Sprintf(`SELECT %s FROM %s m WHERE m.tenant_id = $1 AND m.entity_id = $2%s ORDER BY %s LIMIT $3`,
-			membershipColumns, s.table("content_memberships"), where, strings.Trim(sortKey, "()")), args...)
+			membershipColumns, s.table("content_memberships"), where, orderBy), args...)
 		if err != nil {
 			return err
 		}
@@ -632,10 +648,7 @@ func (s *Store) Members(ctx context.Context, id entities.EntityID, opts entities
 	if len(page.Members) > limit {
 		page.Members = page.Members[:limit]
 		last := page.Members[limit-1]
-		c := memberCursor{Position: math.MaxInt32, Content: last.ContentID, Version: last.VersionID, Role: last.Role}
-		if last.Position != nil {
-			c.Position = *last.Position
-		}
+		c := memberCursor{Position: last.Position, Content: last.ContentID, Version: last.VersionID, Role: last.Role}
 		b, _ := json.Marshal(c)
 		page.NextCursor = base64.RawURLEncoding.EncodeToString(b)
 	}
@@ -729,7 +742,7 @@ func (s *Store) Reorder(ctx context.Context, orders []entities.Order) error {
 		var rows []memberRow
 		for _, o := range orders {
 			res, err := q.Query(ctx, fmt.Sprintf(`SELECT %s FROM %s m WHERE m.tenant_id = $1 AND m.entity_id = $2
- ORDER BY coalesce(m.position, 2147483647), m.content_id, coalesce(m.version_id, ''), m.role`, membershipColumns, s.table("content_memberships")), s.tenant, string(o.EntityID))
+ ORDER BY m.position ASC NULLS LAST, m.content_id ASC, coalesce(m.version_id, '') ASC, m.role ASC`, membershipColumns, s.table("content_memberships")), s.tenant, string(o.EntityID))
 			if err != nil {
 				return err
 			}

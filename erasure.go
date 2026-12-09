@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/open-rails/contentkit/internal/subjectfence"
 	"github.com/open-rails/contentkit/signal"
 )
 
@@ -104,12 +105,18 @@ func (e *Engine) completeErasure(ctx context.Context, actors []string) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if _, err := subjectfence.Lock(ctx, tx, e.schema, e.cfg.Scope.AppID.String(), actors...); err != nil {
+		return err
+	}
 	if _, err = tx.Exec(ctx, `UPDATE `+pgx.Identifier{e.schema, "content_erased_subjects"}.Sanitize()+` SET engine_cleanup_complete=true WHERE tenant_id=$1 AND actor_id=ANY($2)`, e.cfg.Scope.AppID.String(), actors); err != nil {
 		return err
 	}
 	schema, _ := e.accountStorage()
 	if _, err = tx.Exec(ctx, `INSERT INTO `+pgx.Identifier{schema, "content_account_erasure_receipts"}.Sanitize()+` (tenant_id,app_id,actor_id)
 SELECT $1,$2,unnest($3::text[]) ON CONFLICT (tenant_id,app_id,actor_id) DO NOTHING`, e.scope.TenantID.String(), e.scope.AppID.String(), actors); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE `+pgx.Identifier{e.schema, "content_account_lifecycle"}.Sanitize()+` SET state='purged',anonymous_key=NULL WHERE tenant_id=$1 AND actor_id=ANY($2) AND state='purging'`, e.cfg.Scope.AppID.String(), actors); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
