@@ -237,6 +237,7 @@ func (h handler) archive(w http.ResponseWriter, r *http.Request) {
 		// The same revision is the same bytes: the viewer's cache may keep
 		// it and a client may resume it. The URL is the viewer's ticket.
 		hdr.Set("Cache-Control", "private, max-age=31536000, immutable")
+		hdr.Set("CDN-Cache-Control", "no-store")
 		hdr.Set("ETag", `"`+a.Revision+`"`)
 		hdr.Set("Accept-Ranges", "bytes")
 		start, end, partial, ok := byteRange(r.Header.Get("Range"), a.Size)

@@ -1,6 +1,7 @@
 package catalogstore
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"regexp"
@@ -9,6 +10,7 @@ import (
 
 	catalog "github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/internal/urlstore"
+	"golang.org/x/net/html"
 )
 
 var (
@@ -98,8 +100,32 @@ func resolveBody(body string, urls map[string]string) string {
 
 type stripTags struct{}
 
-var tagRe = regexp.MustCompile(`<[^>]*>`)
-
 func (stripTags) SanitizeHTML(_ context.Context, raw string) (string, error) {
-	return strings.TrimSpace(tagRe.ReplaceAllString(raw, "")), nil
+	z := html.NewTokenizer(strings.NewReader(raw))
+	var b strings.Builder
+	skip := 0
+	for {
+		switch z.Next() {
+		case html.ErrorToken:
+			return strings.TrimSpace(b.String()), nil
+		case html.StartTagToken:
+			name, _ := z.TagName()
+			if skipBodyTag(name) {
+				skip++
+			}
+		case html.EndTagToken:
+			name, _ := z.TagName()
+			if skipBodyTag(name) && skip > 0 {
+				skip--
+			}
+		case html.TextToken:
+			if skip == 0 {
+				b.WriteString(html.EscapeString(z.Token().Data))
+			}
+		}
+	}
+}
+
+func skipBodyTag(name []byte) bool {
+	return bytes.Equal(name, []byte("script")) || bytes.Equal(name, []byte("style"))
 }

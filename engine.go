@@ -534,11 +534,12 @@ func (e *Engine) newMedia(ctx context.Context, deps Deps, now func() time.Time) 
 	if err != nil {
 		return nil, err
 	}
-	rate := func(r RateLimitConfig) mediastore.RateLimit {
-		return mediastore.RateLimit{PerSecond: r.PerSecond, Burst: r.Burst, Disabled: r.Disabled, Redis: deps.Redis}
+	appID := e.cfg.Scope.AppID.String()
+	rate := func(r RateLimitConfig, prefix string) mediastore.RateLimit {
+		return mediastore.RateLimit{PerSecond: r.PerSecond, Burst: r.Burst, Disabled: r.Disabled, Redis: deps.Redis, KeyPrefix: prefix + appID + ":"}
 	}
 	if m.uploads, err = mediastore.NewUploads(mediastore.UploadOptions{Store: deps.Store, Manifests: m.jobs.Manifests(), Processes: m.queue, Tickets: &ring,
-		ProcessOnUpload: mc.ProcessOnUpload, Commits: rate(mc.CommitLimit)}); err != nil {
+		ProcessOnUpload: mc.ProcessOnUpload, Commits: rate(mc.CommitLimit, "contentkit:media:commit:")}); err != nil {
 		return nil, err
 	}
 	if m.progress, err = workqueue.NewProgressSourceWithAccounts(e.pool, m.reg, mc.WorkerSchema, accountQueue); err != nil {
@@ -550,12 +551,11 @@ func (e *Engine) newMedia(ctx context.Context, deps Deps, now func() time.Time) 
 	}
 	if m.reader, err = mediastore.NewReader(mediastore.ReaderOptions{Manifests: m.jobs.Manifests(), Queue: m.queue, Progress: m.progress,
 		Delivery: media.Delivery{Mode: mode, CookieDomain: d.CookieDomain, Keys: ring, TTL: d.TTL, Window: d.Window},
-		Issuance: mediastore.Issuance{PerHour: mc.Issuance.PerHour, AnonymousPerHour: mc.Issuance.AnonymousPerHour, Disabled: mc.Issuance.Disabled, Redis: deps.Redis},
+		Issuance: mediastore.Issuance{PerHour: mc.Issuance.PerHour, AnonymousPerHour: mc.Issuance.AnonymousPerHour, Disabled: mc.Issuance.Disabled, Redis: deps.Redis, KeyPrefix: "contentkit:media:issue:" + appID + ":"},
 		Now:      now}); err != nil {
 		return nil, err
 	}
-	m.limit = rate(mc.ReadLimit)
-	m.limit.KeyPrefix = "contentkit:media:rl:" + e.cfg.Scope.AppID.String() + ":"
+	m.limit = rate(mc.ReadLimit, "contentkit:media:rl:")
 	if err := m.versions.Bind(versionstore.Media{Manifests: m.jobs.Manifests(), Cache: m.cache, Uploads: m.uploads, Jobs: m.jobs, Reader: m.reader}); err != nil {
 		return nil, err
 	}

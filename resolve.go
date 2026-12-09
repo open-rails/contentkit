@@ -2,6 +2,7 @@ package contentkit
 
 import (
 	"context"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/open-rails/contentkit/contentref"
 	"github.com/open-rails/contentkit/entities"
 	"github.com/open-rails/contentkit/internal/gate"
+	"github.com/open-rails/contentkit/internal/locationpolicy"
 	"github.com/open-rails/contentkit/internal/resolve"
 	"github.com/open-rails/contentkit/media"
 )
@@ -149,6 +151,14 @@ func (t interactionTargets) Resolve(ctx context.Context, refs []contentref.Conte
 	if len(ids) == 0 && len(channelIDs) == 0 {
 		return out, nil
 	}
+	domain, _ := cfg.DomainFor(gate.Domain(ctx))
+	block, err := locationpolicy.Resolve(ctx, t.e.pool, t.e.schema, t.e.cfg.Scope.AppID.String(), locationpolicy.DomainName(domain.Name), actor.IP)
+	if err != nil {
+		return nil, err
+	}
+	if block.Site {
+		return out, nil
+	}
 	found, err := t.e.entities.Entities(ctx, ids)
 	if err != nil {
 		return nil, err
@@ -188,6 +198,9 @@ func (t interactionTargets) Resolve(ctx context.Context, refs []contentref.Conte
 			}
 		}
 		if g.State != entities.StateActive || g.Internal {
+			continue
+		}
+		if slices.Contains(block.EntityIDs, ref.ContentID) || slices.Contains(block.EntityIDs, string(g.ID)) {
 			continue
 		}
 		res := resolve.Resolution{Ref: contentref.New(t.e.cfg.Scope.AppID.String(), g.Kind, string(g.ID)), Visible: true, Accessible: true, Owner: g.OwnerUserID}

@@ -104,7 +104,10 @@ func newAvatarForward(e *Engine, deps Deps, kind media.Kind, a *AvatarsConfig) (
 	c := e.cfg.Media.CommitLimit
 	return &avatarForward{kind: kind.Name, primary: strings.TrimRight(a.Primary, "/"), key: a.Key, media: base,
 		gate: &gate.Gate{Auth: e.auth, Log: e.log}, client: &http.Client{Timeout: forwardTimeout, CheckRedirect: noRedirects}, log: e.log,
-		commits: mediastore.NewCommitLimiter(mediastore.RateLimit{PerSecond: c.PerSecond, Burst: c.Burst, Disabled: c.Disabled, Redis: deps.Redis})}, nil
+		commits: mediastore.NewCommitLimiter(mediastore.RateLimit{
+			PerSecond: c.PerSecond, Burst: c.Burst, Disabled: c.Disabled, Redis: deps.Redis,
+			KeyPrefix: "contentkit:media:commit:" + e.cfg.Scope.AppID.String() + ":",
+		})}, nil
 }
 
 type forwardKey struct{}
@@ -152,7 +155,7 @@ func (f *avatarForward) match(module httpapi.Module, r *http.Request) (forwarded
 		var b struct {
 			Ref media.RefBody `json:"ref"`
 		}
-		if len(body) > maxForwardBody || json.Unmarshal(body, &b) != nil || b.Ref.Kind != f.kind {
+		if len(body) > maxForwardBody || json.NewDecoder(bytes.NewReader(body)).Decode(&b) != nil || b.Ref.Kind != f.kind {
 			return forwarded{}, false, nil
 		}
 		return forwarded{path: module.Prefix() + r.URL.Path, person: b.Ref.ID, body: body}, true, nil
@@ -170,15 +173,29 @@ func (f *avatarForward) match(module httpapi.Module, r *http.Request) (forwarded
 func (f *avatarForward) serve(w http.ResponseWriter, r *http.Request) {
 	fw := r.Context().Value(forwardKey{}).(forwarded)
 	actor := gate.Actor(r.Context())
-	if actor.AccountID() != fw.person {
+	if !actor.Member() || fw.person == "" || actor.AccountID() != fw.person {
 		fail(w, http.StatusForbidden, httpapi.CodeForbidden, "a person edits only their own avatar", 0)
 		return
 	}
-	if strings.HasSuffix(fw.path, "/commit") {
+	switch {
+	case strings.HasSuffix(fw.path, "/commit"):
+		sanitized, status, code, msg := f.validateCommit(fw.body, fw.person)
+		if status != 0 {
+			fail(w, status, code, msg, 0)
+			return
+		}
+		fw.body = sanitized
 		if ok, wait := f.commits.Allow(r.Context(), actor.AccountID()); !ok {
 			fail(w, http.StatusTooManyRequests, httpapi.CodeRateLimited, httpapi.Message(httpapi.CodeRateLimited), wait)
 			return
 		}
+	case strings.HasSuffix(fw.path, "/presign"):
+		sanitized, status, code, msg := f.validatePresign(fw.body, fw.person)
+		if status != 0 {
+			fail(w, status, code, msg, 0)
+			return
+		}
+		fw.body = sanitized
 	}
 	target := f.primary + fw.path
 	if r.URL.RawQuery != "" {
@@ -198,6 +215,9 @@ func (f *avatarForward) serve(w http.ResponseWriter, r *http.Request) {
 		if v := r.Header.Get(h); v != "" {
 			req.Header.Set(h, v)
 		}
+	}
+	if fw.body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := f.client.Do(req)
 	if err != nil {
@@ -227,6 +247,98 @@ func (f *avatarForward) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(resp.StatusCode)
 	_, _ = w.Write(out)
+}
+
+// decodeStrictJSON decodes a single JSON value while rejecting unknown fields
+// and trailing tokens.
+func decodeStrictJSON(raw []byte, dst any) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		if err == nil {
+			return errors.New("unexpected trailing JSON data")
+		}
+		return err
+	}
+	return nil
+}
+
+// validatePresign strictly decodes a forwarded avatar presign body, binds it
+// to person, and re-marshals the validated struct so raw unvalidated bytes are
+// never forwarded with the primary's root:avatars:write key.
+func (f *avatarForward) validatePresign(raw []byte, person string) ([]byte, int, string, string) {
+	var presign media.PresignBody
+	if err := decodeStrictJSON(raw, &presign); err != nil {
+		return nil, http.StatusBadRequest, httpapi.CodeInvalidRequest, httpapi.BodyError(err)
+	}
+	if presign.Ref.Kind != f.kind || presign.Ref.ID != person {
+		return nil, http.StatusForbidden, httpapi.CodeForbidden, "a person edits only their own avatar"
+	}
+	out, err := json.Marshal(presign)
+	if err != nil {
+		return nil, http.StatusInternalServerError, httpapi.CodeInternal, httpapi.Message(httpapi.CodeInternal)
+	}
+	return out, 0, "", ""
+}
+
+// validateCommit strictly decodes a forwarded avatar commit body, enforces a
+// self-edit op allowlist (blocking cross-user OpCopy, OpFrame, forced
+// regenerate, and takedown sweeps), and re-marshals the validated struct.
+func (f *avatarForward) validateCommit(raw []byte, person string) ([]byte, int, string, string) {
+	var commit media.CommitBody
+	if err := decodeStrictJSON(raw, &commit); err != nil {
+		return nil, http.StatusBadRequest, httpapi.CodeInvalidRequest, httpapi.BodyError(err)
+	}
+	if commit.Ref.Kind != f.kind || commit.Ref.ID != person {
+		return nil, http.StatusForbidden, httpapi.CodeForbidden, "a person edits only their own avatar"
+	}
+	for _, op := range commit.Ops {
+		switch op.Op {
+		case media.OpPut, media.OpEdit, media.OpMove, media.OpRename, media.OpAttach, media.OpMeta:
+			if op.From != nil {
+				return nil, http.StatusForbidden, httpapi.CodeForbidden, "a person edits only their own avatar"
+			}
+			if op.Force {
+				return nil, http.StatusForbidden, httpapi.CodeForbidden, "forced regenerate requires staff authority"
+			}
+			if op.Takedown {
+				return nil, http.StatusForbidden, httpapi.CodeForbidden, "takedown requires staff authority"
+			}
+		case media.OpCopy:
+			if op.From == nil {
+				return nil, http.StatusBadRequest, httpapi.CodeInvalidRequest, "copy op requires from"
+			}
+			if op.From.ID != person || (op.From.Kind != "" && op.From.Kind != f.kind) {
+				return nil, http.StatusForbidden, httpapi.CodeForbidden, "a person copies only from their own avatar"
+			}
+			if op.Force {
+				return nil, http.StatusForbidden, httpapi.CodeForbidden, "forced regenerate requires staff authority"
+			}
+			if op.Takedown {
+				return nil, http.StatusForbidden, httpapi.CodeForbidden, "takedown requires staff authority"
+			}
+		case media.OpRemove:
+			if op.Takedown {
+				return nil, http.StatusForbidden, httpapi.CodeForbidden, "takedown requires staff authority"
+			}
+		case media.OpRegenerate:
+			if op.Force {
+				return nil, http.StatusForbidden, httpapi.CodeForbidden, "forced regenerate requires staff authority"
+			}
+		case media.OpFrame:
+			return nil, http.StatusForbidden, httpapi.CodeForbidden, "frame op is not allowed on forwarded avatar commits"
+		default:
+			return nil, http.StatusForbidden, httpapi.CodeForbidden, "op is not allowed on forwarded avatar commits"
+		}
+	}
+	out, err := json.Marshal(commit)
+	if err != nil {
+		return nil, http.StatusInternalServerError, httpapi.CodeInternal, httpapi.Message(httpapi.CodeInternal)
+	}
+	return out, 0, "", ""
 }
 
 // rehost moves a read's file URLs to this site's media host, which serves

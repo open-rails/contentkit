@@ -17,6 +17,7 @@ import (
 	discovery "github.com/open-rails/contentkit/discovery"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	"github.com/open-rails/contentkit/internal/readingstore"
+	"github.com/open-rails/contentkit/internal/resolve"
 	"github.com/open-rails/contentkit/internal/signalstore"
 	"github.com/open-rails/contentkit/internal/subject"
 )
@@ -245,11 +246,11 @@ type length struct {
 	durationMS int64
 }
 
-// lengths are content ids' kinds and their longest version's duration; zero
-// when unknown.
+// lengths are content ids' kinds and their longest live version's duration;
+// zero when unknown.
 func (s *Service) lengths(ctx context.Context, ids []string) (map[string]length, error) {
 	rows, err := s.o.Pool.Query(ctx, `SELECT c.id, c.kind, coalesce(max(v.duration_ms), 0) FROM `+s.t.items+` c
- LEFT JOIN `+s.t.versions+` v ON v.tenant_id = c.tenant_id AND v.content_id = c.id WHERE c.tenant_id = $1 AND c.id = ANY($2) GROUP BY c.id, c.kind`, s.o.Tenant, ids)
+ LEFT JOIN `+s.t.versions+` v ON v.tenant_id = c.tenant_id AND v.content_id = c.id AND v.state <> 'deleted' WHERE c.tenant_id = $1 AND c.id = ANY($2) GROUP BY c.id, c.kind`, s.o.Tenant, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -306,11 +307,30 @@ func (s *Service) RecordActivity(r *http.Request, actor access.Actor, in discove
 	if err != nil {
 		return err
 	}
+	refs := make([]contentref.ContentRef, 0, len(targets))
+	for id, target := range targets {
+		if _, configured := s.o.Kinds.Kinds[target.kind]; configured {
+			refs = append(refs, contentref.New(s.o.Tenant, target.kind, id))
+		}
+	}
+	var resolved map[contentref.ContentKey]resolve.Resolution
+	if len(refs) > 0 {
+		if resolved, err = s.o.Resolver.Resolve(r.Context(), refs, actor); err != nil {
+			return err
+		}
+	}
 	rows := make([]signalstore.Row, 0, len(in.Events))
 	for _, e := range in.Events {
 		target, ok := targets[e.ContentID]
 		config, configured := s.o.Kinds.Kinds[target.kind]
 		if !ok || !configured {
+			continue
+		}
+		res := resolved[contentref.New(s.o.Tenant, target.kind, e.ContentID).Key()]
+		if !res.Visible {
+			continue
+		}
+		if e.Type == discovery.ActivityProgress && !res.Accessible && !res.Editor {
 			continue
 		}
 		kind := target.kind
@@ -381,6 +401,22 @@ func (s *Service) SetHidden(r *http.Request, actor access.Actor, contentID strin
 		return ErrNotFound
 	}
 	id := uuid.MustParse(contentID)
+	res, err := resolve.One(r.Context(), s.o.Resolver, contentref.New(s.o.Tenant, kind, contentID), actor)
+	if err != nil {
+		return err
+	}
+	if !res.Visible {
+		if hidden {
+			return ErrNotFound
+		}
+		var wasHidden bool
+		if err := s.o.Pool.QueryRow(r.Context(), `SELECT EXISTS (SELECT 1 FROM `+s.t.reading+` WHERE app_id = $1 AND subject = $2 AND content_id = $3 AND hidden)`, s.app(), who, id).Scan(&wasHidden); err != nil {
+			return err
+		}
+		if !wasHidden {
+			return ErrNotFound
+		}
+	}
 	if err := s.o.Reading.SetHidden(r.Context(), who, id, hidden); err != nil {
 		return err
 	}

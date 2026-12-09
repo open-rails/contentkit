@@ -114,3 +114,33 @@ func TestDistinctSchemas(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadAvatarsKey(t *testing.T) {
+	c, err := Load([]byte(`
+engine:
+  accounts:
+    avatars:
+      primary: https://primary.example/api
+`), func(v string) string {
+		if v == "CONTENTKIT_AVATARS_KEY" {
+			return "avatars-primary-secret"
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Engine.Accounts == nil || c.Engine.Accounts.Avatars == nil || c.Engine.Accounts.Avatars.Key != "avatars-primary-secret" {
+		t.Fatalf("CONTENTKIT_AVATARS_KEY did not populate Accounts.Avatars.Key: %+v", c.Engine.Accounts)
+	}
+	// When avatars are not configured, CONTENTKIT_AVATARS_KEY is safely ignored.
+	c, err = Load([]byte("engine: {}"), func(v string) string {
+		if v == "CONTENTKIT_AVATARS_KEY" {
+			return "avatars-primary-secret"
+		}
+		return ""
+	})
+	if err != nil || c.Engine.Accounts != nil {
+		t.Fatalf("unexpected accounts created: %+v, %v", c.Engine.Accounts, err)
+	}
+}
