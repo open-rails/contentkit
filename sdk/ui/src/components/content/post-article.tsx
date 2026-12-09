@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { useSyncExternalStore, type ReactNode } from "react";
+import { useMemo, useSyncExternalStore, type ReactNode } from "react";
 import type { ContentKitUiAppearance } from "../../appearance.js";
 import type { ContentKitClient } from "../../client/client.js";
 import type { Card, Content } from "../../client/generated/wire.js";
@@ -11,6 +11,7 @@ import { Comments } from "../social/comments.js";
 import { ReactionButtons } from "../social/engagement.js";
 import { ContentRail } from "./grid.js";
 import { InAppLink } from "./in-app-link.js";
+import { sanitizePostHtml } from "./sanitize-post-html.js";
 
 export interface PostArticleProps {
   /** The post, as useContentDetail reads it. */
@@ -20,7 +21,7 @@ export interface PostArticleProps {
   backLabel?: ReactNode;
   /** The byline's publication; default the post's channel. */
   publication?: ReactNode;
-  /** The body; default the stored HTML (sanitized on write) with its inline images. */
+  /** The body; default the stored HTML (sanitized on write and client-side with DOMPurify) with its inline images. */
   body?: ReactNode;
   /** Newest posts of the kind beside the article; default 6, 0 leaves them out. */
   relatedSize?: number;
@@ -53,6 +54,10 @@ export function PostArticle({ content, backHref, backLabel, publication, body, r
   const day = (iso: string) => new Intl.DateTimeFormat(m.language, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(iso));
   const url = (card: Card) => (href ? href(card) : card.path);
   const html = content.body ?? "";
+  const sanitizedHtml = useMemo(
+    () => (body != null || !hydrated ? "" : sanitizePostHtml(resolveInlineImageReferences(html, content.images ?? {}))),
+    [body, hydrated, html, content.images],
+  );
   return (
     <ContentKitUiRoot
       appearance={appearance}
@@ -87,7 +92,7 @@ export function PostArticle({ content, backHref, backLabel, publication, body, r
           {body ?? (
             <div
               className="text-foreground"
-              dangerouslySetInnerHTML={{ __html: hydrated ? resolveInlineImageReferences(html, content.images ?? {}) : html }}
+              dangerouslySetInnerHTML={{ __html: sanitizedHtml }}
             />
           )}
         </div>
