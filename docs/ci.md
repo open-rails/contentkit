@@ -15,7 +15,7 @@ The base and head branches choose the run:
 
 | Pull request | Run |
 |---|---|
-| Into `rc/**` | Light checks: workflow lint, supply-chain guards, source scan, build and vet of every module, public-surface boundaries, `Hosts link no media codecs`, and the UI package's generated contract, types, lint and packed exports. No services, no critical suite, no image builds |
+| Into `rc/**` | Light checks: workflow lint, supply-chain guards, source scan, build and vet of every module, public-surface boundaries, the location-rule unit tests against PostgreSQL, `Hosts link no media codecs`, and the UI package's generated contract, types, lint and packed exports. No critical suite, no image builds |
 | `rc/*` into `master` | Every suite, whatever changed |
 | `release/*` into `master`, or into `release/**` | Suites selected from the changed paths, below |
 | Any other head into `master` | `Source branch` fails, no suite starts and `CI Gate` fails |
