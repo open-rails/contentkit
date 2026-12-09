@@ -14,19 +14,13 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// fillLock bounds one replica's fill of a closed range.
-const fillLock = 3 * time.Minute
-
-// store holds encoded rankings and similar lists, shared through Redis or per
-// process.
+// store holds encoded ranking snapshots and similar lists, shared through Redis
+// or per process.
 type store interface {
 	get(ctx context.Context, key string) ([]byte, bool, error)
 	// set stores value for ttl; 0 keeps it without expiry.
 	set(ctx context.Context, key string, value []byte, ttl time.Duration) error
-	expire(ctx context.Context, key string, ttl time.Duration) error
-	// lock takes key for ttl; false when another holds it.
-	lock(ctx context.Context, key string, ttl time.Duration) (bool, error)
-	unlock(ctx context.Context, key string)
+	del(ctx context.Context, keys ...string) error
 }
 
 type redisStore struct {
@@ -46,15 +40,16 @@ func (r *redisStore) set(ctx context.Context, key string, value []byte, ttl time
 	return r.rdb.Set(ctx, r.prefix+key, value, ttl).Err()
 }
 
-func (r *redisStore) expire(ctx context.Context, key string, ttl time.Duration) error {
-	return r.rdb.Expire(ctx, r.prefix+key, ttl).Err()
+func (r *redisStore) del(ctx context.Context, keys ...string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	prefixed := make([]string, len(keys))
+	for i, k := range keys {
+		prefixed[i] = r.prefix + k
+	}
+	return r.rdb.Del(ctx, prefixed...).Err()
 }
-
-func (r *redisStore) lock(ctx context.Context, key string, ttl time.Duration) (bool, error) {
-	return r.rdb.SetNX(ctx, r.prefix+"lock:"+key, 1, ttl).Result()
-}
-
-func (r *redisStore) unlock(ctx context.Context, key string) { r.rdb.Del(ctx, r.prefix+"lock:"+key) }
 
 type memoryEntry struct {
 	value   []byte
@@ -99,45 +94,26 @@ func (m *memoryStore) set(_ context.Context, key string, value []byte, ttl time.
 	return nil
 }
 
-func (m *memoryStore) expire(_ context.Context, key string, ttl time.Duration) error {
+func (m *memoryStore) del(_ context.Context, keys ...string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if e, ok := m.data[key]; ok {
-		e.expires = m.now().Add(ttl)
-		m.data[key] = e
+	for _, k := range keys {
+		delete(m.data, k)
 	}
 	return nil
 }
 
-func (m *memoryStore) lock(ctx context.Context, key string, ttl time.Duration) (bool, error) {
-	if _, held, _ := m.get(ctx, "lock:"+key); held {
-		return false, nil
-	}
-	return true, m.set(ctx, "lock:"+key, nil, ttl)
-}
-
-func (m *memoryStore) unlock(_ context.Context, key string) {
-	m.mu.Lock()
-	delete(m.data, "lock:"+key)
-	m.mu.Unlock()
-}
-
-// Ranking is one ranked list, best first: the contents or entities of a
-// kind with activity in its window. A list shows them, the ones with a
-// positive or zero score first, then everything without activity (newest
-// first), then the negative ones.
+// Ranking is one ranked list, in pushed rank_order: the contents or entities of
+// a snapshot. A list shows them in order, then everything outside the snapshot
+// in the list's own fallback order (newest first for contents, count desc for
+// entities).
 type Ranking struct {
-	// Version names this ranking: a cursor that carries it keeps paging it.
-	// "" for a ranking that is not cached.
-	Version string
-	// From and Until are the UTC days [From, Until) it ranks; Computed is
-	// when.
-	From, Until, Computed time.Time
-	// Ready is false for a featured window not yet precomputed: it ranks
-	// nothing.
+	// Version names this snapshot version so a cursor carrying it keeps paging
+	// stably across concurrent updates while cached.
+	Version   string
+	UpdatedAt time.Time
+	// Ready is false when no snapshot exists for the requested key(s).
 	Ready bool
-	// Stale is a featured ranking whose hourly precompute has since failed.
-	Stale bool
 	IDs   []string
 	Stats []Stat
 
@@ -149,21 +125,14 @@ type positions struct {
 	index map[string]int
 }
 
-// Stat is one entry's measures over the ranking's window.
+// Stat is one entry's pushed score.
 type Stat struct {
-	// Score is the entry's popularity: Σ q, gated days scaled; per live day
-	// for trending; the sum of its galleries' for an entity.
 	Score float64
-	// Opens are its person-days with a read.
-	Opens uint32
-	// Polarization, from 0 to 1, is how split an entity's readers are
-	// between strong positives and strong negatives.
-	Polarization float32
 }
 
 // Position is id's place in r; false when r does not rank it.
 func (r *Ranking) Position(id string) (int, bool) {
-	if r.positions == nil {
+	if r == nil || r.positions == nil {
 		return 0, false
 	}
 	p := r.positions
@@ -177,7 +146,7 @@ func (r *Ranking) Position(id string) (int, bool) {
 	return i, ok
 }
 
-const rankingMagic = "CKR1"
+const rankingMagic = "CKR2"
 
 func encodeRanking(r *Ranking) []byte {
 	var b bytes.Buffer
@@ -187,35 +156,28 @@ func encodeRanking(r *Ranking) []byte {
 		ready = 1
 	}
 	b.WriteByte(ready)
-	_ = binary.Write(&b, binary.LittleEndian, r.From.Unix())
-	_ = binary.Write(&b, binary.LittleEndian, r.Until.Unix())
-	_ = binary.Write(&b, binary.LittleEndian, r.Computed.UnixMilli())
+	_ = binary.Write(&b, binary.LittleEndian, r.UpdatedAt.UnixMilli())
 	_ = binary.Write(&b, binary.LittleEndian, uint32(len(r.IDs)))
 	for i, id := range r.IDs {
 		u := uuid.MustParse(id)
 		b.Write(u[:])
-		s := r.Stats[i]
-		_ = binary.Write(&b, binary.LittleEndian, s.Score)
-		_ = binary.Write(&b, binary.LittleEndian, s.Opens)
-		_ = binary.Write(&b, binary.LittleEndian, s.Polarization)
+		_ = binary.Write(&b, binary.LittleEndian, r.Stats[i].Score)
 	}
 	return b.Bytes()
 }
 
-const entryBytes = 16 + 8 + 4 + 4
+const entryBytes = 16 + 8
 
 func decodeRanking(data []byte, version string) (*Ranking, error) {
 	bad := fmt.Errorf("rankings: cached ranking %s is malformed", version)
-	head := len(rankingMagic) + 1 + 8 + 8 + 8 + 4
+	head := len(rankingMagic) + 1 + 8 + 4
 	if len(data) < head || string(data[:len(rankingMagic)]) != rankingMagic {
 		return nil, bad
 	}
 	r := &Ranking{Version: version, Ready: data[len(rankingMagic)] == 1, positions: &positions{}}
 	p := len(rankingMagic) + 1
-	r.From = time.Unix(int64(binary.LittleEndian.Uint64(data[p:])), 0).UTC()
-	r.Until = time.Unix(int64(binary.LittleEndian.Uint64(data[p+8:])), 0).UTC()
-	r.Computed = time.UnixMilli(int64(binary.LittleEndian.Uint64(data[p+16:]))).UTC()
-	n := int(binary.LittleEndian.Uint32(data[p+24:]))
+	r.UpdatedAt = time.UnixMilli(int64(binary.LittleEndian.Uint64(data[p:]))).UTC()
+	n := int(binary.LittleEndian.Uint32(data[p+8:]))
 	p = head
 	if len(data) != head+n*entryBytes {
 		return nil, bad
@@ -224,15 +186,13 @@ func decodeRanking(data []byte, version string) (*Ranking, error) {
 	for i := range n {
 		u, _ := uuid.FromBytes(data[p : p+16])
 		r.IDs[i] = u.String()
-		r.Stats[i] = Stat{Score: math.Float64frombits(binary.LittleEndian.Uint64(data[p+16:])), Opens: binary.LittleEndian.Uint32(data[p+24:]),
-			Polarization: math.Float32frombits(binary.LittleEndian.Uint32(data[p+28:]))}
+		r.Stats[i] = Stat{Score: math.Float64frombits(binary.LittleEndian.Uint64(data[p+16:]))}
 		p += entryBytes
 	}
 	return r, nil
 }
 
-// localCache keeps decoded rankings in process: a page reads its ranking's
-// slice without fetching it again.
+// localCache keeps decoded rankings in process.
 type localCache struct {
 	mu      sync.Mutex
 	entries map[string]*Ranking
@@ -263,58 +223,9 @@ func (c *localCache) put(key string, r *Ranking) {
 	}
 }
 
-// flights shares one in-process fill of a key among its callers.
-type flights struct {
-	mu    sync.Mutex
-	calls map[string]*flight
-}
-
-type flight struct {
-	done chan struct{}
-	err  error
-}
-
-// do runs fn once per key at a time; a caller arriving meanwhile waits for
-// that run's error.
-func (f *flights) do(ctx context.Context, key string, fn func() error) error {
-	f.mu.Lock()
-	if f.calls == nil {
-		f.calls = map[string]*flight{}
-	}
-	if c, ok := f.calls[key]; ok {
-		f.mu.Unlock()
-		select {
-		case <-c.done:
-			return c.err
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-	c := &flight{done: make(chan struct{})}
-	f.calls[key] = c
-	f.mu.Unlock()
-	c.err = fn()
-	f.mu.Lock()
-	delete(f.calls, key)
-	f.mu.Unlock()
-	close(c.done)
-	return c.err
-}
-
-func encodeReadThrough(r ReadThrough, ok bool) []byte {
-	if !ok {
-		return []byte{0}
-	}
-	b := make([]byte, 13)
-	b[0] = 1
-	binary.LittleEndian.PutUint64(b[1:], math.Float64bits(r.Rate))
-	binary.LittleEndian.PutUint32(b[9:], uint32(r.Readers))
-	return b
-}
-
-func decodeReadThrough(b []byte) (ReadThrough, bool) {
-	if len(b) != 13 || b[0] != 1 {
-		return ReadThrough{}, false
-	}
-	return ReadThrough{Rate: math.Float64frombits(binary.LittleEndian.Uint64(b[1:])), Readers: int(binary.LittleEndian.Uint32(b[9:]))}, true
+func (c *localCache) clear() {
+	c.mu.Lock()
+	c.entries = nil
+	c.order = nil
+	c.mu.Unlock()
 }

@@ -75,7 +75,6 @@ func TestLocationRequestReaderBoundary(t *testing.T) {
 		{http.MethodDelete, "/v1/contents/item/favorite"},
 		{http.MethodPost, "/v1/contents/item/like"},
 		{http.MethodDelete, "/v1/contents/item/reaction"},
-		{http.MethodPost, "/v1/polls/pid/vote"},
 		{http.MethodPost, "/v1/activity"},
 		{http.MethodPut, "/v1/contents/item/hidden"},
 		{http.MethodDelete, "/v1/contents/item/hidden"},
@@ -102,6 +101,7 @@ func TestLocationRequestReaderBoundary(t *testing.T) {
 		{http.MethodPost, "/v1/comments/cid/release"},
 		{http.MethodGet, "/v1/channels/ch/held-comments"},
 		{http.MethodPost, "/v1/moderation/location-rules"},
+		{http.MethodPut, "/v1/rankings/popular_week"},
 	} {
 		t.Run("exempt_admin_"+tc.method+"_"+tc.path, func(t *testing.T) {
 			w := httptest.NewRecorder()

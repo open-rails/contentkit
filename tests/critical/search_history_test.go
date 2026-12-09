@@ -1,12 +1,10 @@
 package critical_test
 
 import (
-	"net/http"
 	"reflect"
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	ck "github.com/open-rails/contentkit"
 )
@@ -16,28 +14,19 @@ func TestRecentSearchHistory(t *testing.T) {
 	a := w.apps[0]
 	searches := pgx.Identifier{w.schema, "content_searches"}.Sanitize()
 	user, token := w.person(t, 0)
-	reader, anonymous := a.client(token), a.client("")
-	// A signed-out browser names itself by its anonymous id.
-	browsers := map[string]string{}
-	as := func(c *ck.Client, session string) *ck.Client {
-		if session == "" {
-			return c
-		}
-		if browsers[session] == "" {
-			browsers[session] = uuid.NewString()
-		}
-		return ck.NewClient(a.server.URL+"/content", &http.Client{Transport: readerTransport{test: t, w: w, anonymous: browsers[session]}})
-	}
-	search := func(c *ck.Client, session string, queries ...string) {
+	_, otherToken := w.person(t, 0)
+	_, expiringToken := w.person(t, 0)
+	reader, other, expiring := a.client(token), a.client(otherToken), a.client(expiringToken)
+	search := func(c *ck.Client, queries ...string) {
 		t.Helper()
 		for _, q := range queries {
-			_, err := as(c, session).GetSearch(t.Context(), ck.GetSearchQuery{Q: q, Kind: "article"})
+			_, err := c.GetSearch(t.Context(), ck.GetSearchQuery{Q: q, Kind: "article"})
 			must(t, err)
 		}
 	}
-	recent := func(c *ck.Client, session string) []string {
+	recent := func(c *ck.Client) []string {
 		t.Helper()
-		got, err := as(c, session).GetMeSearches(t.Context(), ck.GetMeSearchesQuery{Limit: 100})
+		got, err := c.GetMeSearches(t.Context(), ck.GetMeSearchesQuery{Limit: 100})
 		must(t, err)
 		out := []string{}
 		for _, s := range got.Searches {
@@ -62,40 +51,40 @@ func TestRecentSearchHistory(t *testing.T) {
 	}
 
 	t.Run("CK-J07-S21_clearing_one_or_all_recent_searches_deletes_them", func(t *testing.T) {
-		search(reader, "", "First needle", "Second needle", "Third needle")
-		search(anonymous, "browser-a", "Session needle")
-		expect(recent(reader, ""), "Third needle", "Second needle", "First needle")
+		search(reader, "First needle", "Second needle", "Third needle")
+		search(other, "Other needle")
+		expect(recent(reader), "Third needle", "Second needle", "First needle")
 
 		must(t, reader.DeleteMeSearches(t.Context(), ck.DeleteMeSearchesQuery{Query: "  second NEEDLE "}))
-		expect(recent(reader, ""), "Third needle", "First needle")
+		expect(recent(reader), "Third needle", "First needle")
 		if n := stored("subject = $1", user.ID); n != 2 {
 			t.Fatalf("one-query clear left %d stored searches, want 2", n)
 		}
 
 		must(t, reader.DeleteMeSearches(t.Context(), ck.DeleteMeSearchesQuery{}))
-		expect(recent(reader, ""))
+		expect(recent(reader))
 		if n := stored("subject = $1", user.ID); n != 0 {
 			t.Fatalf("clearing all kept %d stored searches", n)
 		}
-		expect(recent(anonymous, "browser-a"), "Session needle")
+		expect(recent(other), "Other needle")
 
-		search(reader, "", "Fourth needle")
-		expect(recent(reader, ""), "Fourth needle")
+		search(reader, "Fourth needle")
+		expect(recent(reader), "Fourth needle")
 
-		must(t, as(anonymous, "browser-a").DeleteMeSearches(t.Context(), ck.DeleteMeSearchesQuery{}))
-		expect(recent(anonymous, "browser-a"))
-		expect(recent(reader, ""), "Fourth needle")
+		must(t, other.DeleteMeSearches(t.Context(), ck.DeleteMeSearchesQuery{}))
+		expect(recent(other))
+		expect(recent(reader), "Fourth needle")
 	})
 
 	t.Run("CK-J07-S22_prune_deletes_expired_and_erased_peoples_searches", func(t *testing.T) {
-		search(anonymous, "browser-b", "Expired needle", "Retained needle")
+		search(expiring, "Expired needle", "Retained needle")
 		_, err := w.pool.Exec(t.Context(), `UPDATE `+searches+` SET searched_at = now() - $2::interval WHERE query = $1`, "Expired needle", "181 days")
 		must(t, err)
 		_, err = w.pool.Exec(t.Context(), `UPDATE `+searches+` SET searched_at = now() - $2::interval WHERE query = $1`, "Retained needle", "179 days")
 		must(t, err)
 
 		erased, erasedToken := w.person(t, 0)
-		search(a.client(erasedToken), "", "Erased needle")
+		search(a.client(erasedToken), "Erased needle")
 		must(t, a.engine.AnonymizeAccount(t.Context(), erased.ID))
 		if n := stored("subject = $1", erased.ID); n != 0 {
 			t.Fatalf("erasure kept %d searches", n)
@@ -119,10 +108,11 @@ func TestRecentSearchHistory(t *testing.T) {
 		if n := stored("query = $1", "Expired needle"); n != 0 {
 			t.Fatal("prune kept a search unused past its retention")
 		}
-		if n := stored("subject = $1", erased.ID); n != 0 {
-			t.Fatal("prune kept an erased person's search")
+		if n := stored("query = $1", "Retained needle"); n != 1 {
+			t.Fatalf("prune deleted a search still within retention: %d", n)
 		}
-		expect(recent(anonymous, "browser-b"), "Retained needle")
-		expect(recent(reader, ""), "Fourth needle")
+		if n := stored("subject = $1", erased.ID); n != 0 {
+			t.Fatalf("prune kept %d raced searches of an erased person", n)
+		}
 	})
 }

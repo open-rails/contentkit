@@ -1,4 +1,4 @@
-// Package migrations owns ContentKit's PostgreSQL and ClickHouse migrations.
+// Package migrations owns ContentKit's PostgreSQL migrations.
 package migrations
 
 import (
@@ -19,14 +19,11 @@ import (
 	"github.com/open-rails/migratekit"
 )
 
-//go:embed postgres/*.sql clickhouse/*.sql accounts/*.sql
+//go:embed postgres/*.sql accounts/*.sql
 var files embed.FS
 
 // Postgres installs ContentKit's tables in its own schema.
 var Postgres fs.FS = mustSubFS("postgres")
-
-// ClickHouse installs the signal-plane tables in the selected database.
-var ClickHouse fs.FS = mustSubFS("clickhouse")
 
 // Accounts installs ContentKit metadata in the shared tenant account schema.
 // It is a separate lineage because apps can use different catalog schemas.

@@ -136,8 +136,6 @@ func classifyErr(err error) (status int, code, msg string) {
 		return http.StatusNotFound, content.CodeNotFound, "not found"
 	case errors.Is(err, ErrForbidden), errors.Is(err, ErrSubjectErased):
 		return http.StatusForbidden, content.CodeForbidden, "forbidden"
-	case errors.Is(err, errMediaNotConfigured):
-		return http.StatusNotImplemented, content.CodeNotConfigured, "images need ContentKit media"
 	case errors.Is(err, ErrTenant):
 		return http.StatusInternalServerError, content.CodeTenantMismatch, "internal error"
 	}

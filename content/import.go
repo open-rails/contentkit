@@ -42,39 +42,3 @@ type ImportFavorite struct {
 	UserID    string
 	CreatedAt *time.Time
 }
-
-// ImportPoll is a poll with its options. Options replace the stored choices
-// even after voting starts, retaining votes only for kept IDs.
-type ImportPoll struct {
-	ID        string
-	Kind      string
-	Question  string
-	Image     *string
-	Language  string
-	Active    bool
-	LiveAt    *time.Time
-	ClosesAt  *time.Time
-	DeletedAt *time.Time
-	CreatedAt *time.Time
-	UpdatedAt *time.Time
-	Options   []ImportPollOption
-}
-
-// ImportPollOption is one option of an ImportPoll.
-type ImportPollOption struct {
-	ID       string  `json:"id"`
-	Label    string  `json:"label"`
-	Position int     `json:"position"`
-	Image    *string `json:"image"`
-}
-
-// ImportVote is a choice in a multiple-choice poll: one person's (UserID) or
-// IP's, or, keyed, the source's own vote Key, stored once per poll and key.
-type ImportVote struct {
-	PollID    string
-	OptionID  string
-	UserID    string
-	IP        string
-	Key       string
-	CreatedAt *time.Time
-}

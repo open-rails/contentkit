@@ -21,8 +21,8 @@ func init() { httpapi.Register(httpapi.Import, routes) }
 
 var routes = []httpapi.Route[*Service]{
 	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/import", Resource: "import", Auth: httpapi.Staff, Perm: string(access.ImportWrite),
-		Doc: "Imports a batch of groups, content items, memberships, aliases, comments, reactions, favorites, polls and signals, idempotently by " +
-			"external id: re-sending converges. Imported poll choices and images can change after voting; kept choice IDs retain votes. " +
+		Doc: "Imports a batch of groups, content items, memberships, aliases, comments, reactions, favorites and legacy reading, idempotently by " +
+			"external id: re-sending converges. " +
 			"Favorites and legacy reading accept removed tombstones; reaction value 0 clears an imported reaction. " +
 			"Favorite/reaction writes preserve native, unknown-origin and other-source rows. Records that fail are reported and the rest written; their rebuild jobs are queued.",
 		Request: importer.Batch{}, Responses: []httpapi.Reply{httpapi.OK(importer.Result{})}},

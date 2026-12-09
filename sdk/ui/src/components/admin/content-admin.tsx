@@ -10,16 +10,14 @@ import { labelOf, type Labels } from "../entities/parts.js";
 import { CommentModeration, type CommentModerationProps } from "../social/moderation.js";
 import { ContentManager, type ContentManagerProps } from "./content-manager.js";
 import { EntityManager, type EntityManagerProps } from "./entity-manager.js";
-import { PollManager, type PollManagerProps } from "./poll-manager.js";
 import { AdminRoot, LoadFailed, Rows, type AdminFlowProps, type AdminRouteProps } from "./shell.js";
-import { StatsDashboard } from "./stats-dashboard.js";
 import { NestedPageHeadings } from "../page-heading.js";
-import { contentAdmin, pollManager, contentManager, stats } from "../../locales/admin/en.js";
+import { contentAdmin, contentManager } from "../../locales/admin/en.js";
 
 // The admin namespaces this module shows, as English defaults.
-const WORDS = { ...contentAdmin, ...pollManager, ...contentManager, ...stats };
+const WORDS = { ...contentAdmin, ...contentManager };
 
-export type ContentAdminSection = "contents" | "entities" | "moderation" | "polls" | "statistics";
+export type ContentAdminSection = "contents" | "entities" | "moderation";
 
 /** An optional reference workbench; each section remains usable as its own component. */
 export interface ContentAdminProps extends AdminFlowProps, AdminRouteProps {
@@ -33,10 +31,9 @@ export interface ContentAdminProps extends AdminFlowProps, AdminRouteProps {
   content?: Pick<ContentManagerProps, "renderEditor" | "contentHref">;
   entities?: Pick<EntityManagerProps, "renderContent" | "contentHref">;
   moderation?: Pick<CommentModerationProps, "itemHref" | "userHref" | "sections">;
-  polls?: Pick<PollManagerProps, "maxOptions">;
 }
 
-const SECTIONS: readonly ContentAdminSection[] = ["contents", "entities", "moderation", "polls", "statistics"];
+const SECTIONS: readonly ContentAdminSection[] = ["contents", "entities", "moderation"];
 const MODERATION: readonly string[] = ["comments", "queue", "bans", "words", "ips"];
 
 /**
@@ -89,7 +86,7 @@ function childNavigation(base: string, view: string, loc: AdminLocation): AdminN
   };
 }
 
-function Workbench({ client, basePath, navigation, sections: wanted, contentKinds: requestedContents, entityKinds: requestedEntities, labels, guard, onError, content, entities, moderation, polls }: WorkbenchProps) {
+function Workbench({ client, basePath, navigation, sections: wanted, contentKinds: requestedContents, entityKinds: requestedEntities, labels, guard, onError, content, entities, moderation }: WorkbenchProps) {
   const { t } = useMessages(WORDS);
   const id = useId();
   const loc = useAdminLocation(basePath, navigation);
@@ -101,7 +98,7 @@ function Workbench({ client, basePath, navigation, sections: wanted, contentKind
   const managedEntities = entityKinds(requestedEntities, model.kinds);
   const sections = [...new Set(wanted ?? SECTIONS)].filter((section) =>
     SECTIONS.includes(section) &&
-    (section !== "contents" && section !== "statistics" || kinds.length > 0) &&
+    (section !== "contents" || kinds.length > 0) &&
     (section !== "entities" || managedEntities.length > 0) &&
     (section !== "moderation" || moderation?.sections?.length !== 0),
   );
@@ -115,8 +112,7 @@ function Workbench({ client, basePath, navigation, sections: wanted, contentKind
   const valid = sections.includes(section) &&
     (section !== "contents" || (parts[1] === undefined || requestedKind !== undefined) && kinds.includes(kind)) &&
     (section !== "entities" || parts[1] === undefined || requestedKind !== undefined && managedEntities.includes(requestedKind)) &&
-    (section !== "moderation" || !parts[1] || moderationSections.includes(parts[1])) &&
-    (section !== "statistics" || parts.length === 1 || !loc.view);
+    (section !== "moderation" || !parts[1] || moderationSections.includes(parts[1]));
   const base = basePath?.replace(/\/+$/, "") ?? "";
   const prefix = section === "contents" ? `contents/${encodeURIComponent(kind)}` : section;
   const view = loc.view || prefix;
@@ -125,7 +121,7 @@ function Workbench({ client, basePath, navigation, sections: wanted, contentKind
   const nav = childNavigation(base, effectiveView, loc);
   const shared = { client, guard, onError };
   const names: Record<ContentAdminSection, string> = {
-    contents: t("contentManager.title"), entities: t("contentAdmin.entities"), moderation: t("moderation.title"), polls: t("pollManager.title"), statistics: t("stats.title"),
+    contents: t("contentManager.title"), entities: t("contentAdmin.entities"), moderation: t("moderation.title"),
   };
   const destination = (s: ContentAdminSection) => s === "contents" ? `contents/${encodeURIComponent(kinds[0]!)}` : s;
 
@@ -159,12 +155,8 @@ function Workbench({ client, basePath, navigation, sections: wanted, contentKind
             </>
           ) : section === "entities" ? (
             <EntityManager {...shared} {...entities} labels={labels} entityKinds={managedEntities} basePath={`${base}/entities`} navigation={nav} />
-          ) : section === "moderation" ? (
-            <CommentModeration {...shared} {...moderation} contentKinds={kinds.map((value) => ({ value, label: labelOf(labels, value) }))} basePath={`${base}/moderation`} navigation={nav} />
-          ) : section === "polls" ? (
-            <PollManager {...shared} {...polls} languages={model.kinds.languages} basePath={`${base}/polls`} navigation={nav} />
           ) : (
-            <StatsDashboard {...shared} />
+            <CommentModeration {...shared} {...moderation} contentKinds={kinds.map((value) => ({ value, label: labelOf(labels, value) }))} basePath={`${base}/moderation`} navigation={nav} />
           )}
         </div>
         </NestedPageHeadings>

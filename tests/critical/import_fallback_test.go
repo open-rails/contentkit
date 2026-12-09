@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/importer"
@@ -50,22 +49,12 @@ CREATE TRIGGER critical_recount BEFORE UPDATE ON %[1]s.content_interaction_count
 	like := func(key string, value int16) importer.ReactionRecord {
 		return importer.ReactionRecord{Target: on, AnonymousKey: key, Value: value}
 	}
-	vote := func(poll, option, ip string) importer.VoteRecord {
-		return importer.VoteRecord{Poll: importer.Ref{ExternalID: poll}, Option: importer.Ref{ExternalID: option}, IP: ip}
-	}
-	poll := func(external string) importer.PollRecord {
-		return importer.PollRecord{ExternalID: external, Question: "Question " + external, Language: "en", Options: []importer.PollOptionRecord{
-			{ExternalID: external + "-1", Label: "First"}, {ExternalID: external + "-2", Label: "Second", Position: 1}}}
-	}
 	batch := importer.Batch{Source: "fallback-recount",
 		Comments: []importer.CommentRecord{comment("parent", "Parent", nil), comment("two", "Two", nil), comment("reply-one", "Reply one", parent),
 			comment("blank", "   ", nil), comment("three", "Three", nil), comment("reply-two", "Reply two", parent), comment("four", "Four", nil)},
 		Reactions: []importer.ReactionRecord{like("guest-1", 1), like("guest-2", 1), like("guest-3", 5), like("guest-4", 1),
 			{Target: importer.TargetRef{Comment: parent}, AnonymousKey: "guest-5", Value: 1}},
 		Favorites: []importer.FavoriteRecord{{Target: on, UserID: legacyAccount(1)}, {Target: on}, {Target: on, UserID: legacyAccount(2)}},
-		Polls:     []importer.PollRecord{poll("a"), poll("b")},
-		Votes: []importer.VoteRecord{vote("a", "a-1", "203.0.113.1"), vote("a", "a-1", "203.0.113.2"), vote("a", "b-1", "203.0.113.3"),
-			vote("a", "a-2", "203.0.113.4"), vote("b", "b-1", "203.0.113.5")},
 	}
 	result, err := a.engine.Client().PostImport(ctx, batch)
 	must(t, err)
@@ -83,8 +72,8 @@ CREATE TRIGGER critical_recount BEFORE UPDATE ON %[1]s.content_interaction_count
 		return out
 	}
 	wantFailed := []failure{{importer.SectionComments, 3, importer.CodeInvalid}, {importer.SectionReactions, 2, importer.CodeInvalid},
-		{importer.SectionFavorites, 1, importer.CodeInvalid}, {importer.SectionVotes, 2, importer.CodeNotFound}}
-	wantWritten := map[string]int{importer.SectionComments: 6, importer.SectionReactions: 4, importer.SectionFavorites: 2, importer.SectionPolls: 2, importer.SectionVotes: 4}
+		{importer.SectionFavorites, 1, importer.CodeInvalid}}
+	wantWritten := map[string]int{importer.SectionComments: 6, importer.SectionReactions: 4, importer.SectionFavorites: 2}
 	if got := failures(result); !reflect.DeepEqual(got, wantFailed) || !reflect.DeepEqual(result.Written, wantWritten) {
 		t.Fatalf("fallback wrote %v and failed %+v; want %v and %+v", result.Written, result.Failed, wantWritten, wantFailed)
 	}
@@ -112,16 +101,6 @@ CREATE TRIGGER critical_recount BEFORE UPDATE ON %[1]s.content_interaction_count
 	}
 	if got := readComment(t, a, item.ID, ids["parent"]); got.ReplyCount != 2 || got.Likes != 1 {
 		t.Fatalf("parent reply count %d and likes %d; want 2 and 1", got.ReplyCount, got.Likes)
-	}
-	options := result.IDs[importer.RecordOption]
-	votes := map[string]int{}
-	for _, external := range []string{"a-1", "a-2", "b-1", "b-2"} {
-		var n int
-		must(t, w.pool.QueryRow(ctx, `SELECT vote_count FROM `+qs+`.content_poll_options WHERE id=$1::uuid`, options[external]).Scan(&n))
-		votes[external] = n
-	}
-	if want := map[string]int{"a-1": 2, "a-2": 1, "b-1": 1, "b-2": 0}; !reflect.DeepEqual(votes, want) {
-		t.Fatalf("option vote counts %v; want %v", votes, want)
 	}
 
 	_, err = w.pool.Exec(ctx, fmt.Sprintf(`CREATE FUNCTION %[1]s.critical_recount_fault() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'recount fault'; END$$;
@@ -155,10 +134,10 @@ CREATE TRIGGER critical_recount_fault BEFORE UPDATE ON %[1]s.content_interaction
 func TestImportedCommentLikeLockOrder(t *testing.T) {
 	w := newWorld(t, func(cfg *ck.Config) {
 		cfg.Interactions.Limits.Disabled = true
-		cfg.Interactions.Anonymous.Reactions = true
 	})
 	a := w.apps[0]
 	_, token := w.person(t, 0)
+	_, liveToken := w.person(t, 0)
 	item := publishedArticle(t, a, "Imported comment like lock order")
 	liked := postComment(t, a.client(token), item.ID, "Liked comment")
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
@@ -207,7 +186,7 @@ CREATE TRIGGER critical_refused_like BEFORE INSERT ON %[1]s.content_reactions FO
 	}()
 	importPID := blockedBy(holder.Conn().PgConn().PID())
 	go func() {
-		_, err := browserAt(a, uuid.NewString(), "").PostCommentLike(ctx, liked.ID)
+		_, err := a.client(liveToken).PostCommentLike(ctx, liked.ID)
 		live <- err
 	}()
 	blockedBy(importPID)

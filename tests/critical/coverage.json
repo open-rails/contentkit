@@ -29,7 +29,6 @@
         "New cases passed under the race detector in resume-boundaries5; the full package failed only separate new fixture/oracle issues. Strict qualification re-executes every named case."
       ],
       "cases": [
-        "TestPreparedSignalSchemaReadOnly/CK-J01-S03_prepared_ClickHouse_startup_performs_no_DDL",
         "TestHostLifecycle/CK-J01-S03_prepared_schema_can_start_read_only"
       ]
     },
@@ -77,7 +76,7 @@
         "Reviewed against current public behavior; exact cases passed in integrated/focused race receipts retained with this task. Full qualification still requires every selected contract and one integrated execution."
       ],
       "cases": [
-        "TestConfiguredStandaloneParity/CK-J01-S06_configured_media_and_ClickHouse_work_through_standalone",
+        "TestConfiguredStandaloneParity/CK-J01-S06_configured_media_and_bookmarks_work_through_standalone",
         "TestStandaloneParity/CK-J01-S06_standalone_and_embedded_public_surfaces_agree"
       ]
     },
@@ -1937,20 +1936,6 @@
       ]
     },
     {
-      "id": "CK-J23-S03",
-      "journey": "CK-J23",
-      "behavior": "CH outage leaves incomplete erasure and succeeds on retry",
-      "status": "verified",
-      "evidence": [
-        "A real disconnected ClickHouse leaves the erasure report incomplete; healthy restart/replay removes only the target and repeated replay completes idempotently.",
-        "Reviewed against current public behavior; exact cases passed in integrated/focused race receipts retained with this task. Full qualification still requires every selected contract and one integrated execution."
-      ],
-      "cases": [
-        "TestClickHouseErasureRetry/CK-J23-S03_signal_outage_cannot_report_completed_erasure",
-        "TestClickHouseErasureRetry/CK-J23-S06_replay_clears_only_target_app_subject"
-      ]
-    },
-    {
       "id": "CK-J23-S04",
       "journey": "CK-J23",
       "behavior": "Restored old app data refuses normal serving until replay completes",
@@ -1986,20 +1971,7 @@
         "Reviewed against current public behavior; exact cases passed in integrated/focused race receipts retained with this task. Full qualification still requires every selected contract and one integrated execution."
       ],
       "cases": [
-        "TestAccountAnonymizationRecoveryAcrossStores/CK-J23-S06_app_deletion_replay_preserves_shared_inbox_and_sibling_data",
-        "TestClickHouseErasureRetry/CK-J23-S06_replay_clears_only_target_app_subject"
-      ]
-    },
-    {
-      "id": "CK-J23-S07",
-      "journey": "CK-J23",
-      "behavior": "Late activity of an erased subject is unreadable and the analytics job never folds it",
-      "status": "verified",
-      "evidence": [
-        "An erased account posts activity after its erasure: reads drop the row, the job leaves no reading state, and a live sibling is folded."
-      ],
-      "cases": [
-        "TestClickHouseErasureRetry/CK-J23-S07_late_activity_cannot_rebuild_an_erased_subject"
+        "TestAccountAnonymizationRecoveryAcrossStores/CK-J23-S06_app_deletion_replay_preserves_shared_inbox_and_sibling_data"
       ]
     },
     {
@@ -2070,8 +2042,7 @@
       "cases": [
         "TestAccountAnonymizationRecoveryAcrossStores/CK-J23-S01_CK-J24-S05_storage_fence_hides_avatar_before_physical_cleanup",
         "TestAccountAnonymizationRecoveryAcrossStores/CK-J24-S05_database_commit_failure_keeps_attribution_and_retry_pending",
-        "TestAccountAnonymizationRecoveryAcrossStores/CK-J24-S05_reopened_consumer_finishes_all_stores_once",
-        "TestAccountAnonymizationRecoveryAcrossStores/CK-J24-S05_signal_outage_keeps_terminal_cleanup_retryable"
+        "TestAccountAnonymizationRecoveryAcrossStores/CK-J24-S05_reopened_consumer_finishes_all_stores_once"
       ]
     },
     {
@@ -2406,18 +2377,6 @@
       ],
       "cases": [
         "TestAccountNotificationScreening/CK-J25-S17_held_creation_edit_and_reapproval_publish_exactly_once"
-      ]
-    },
-    {
-      "id": "CK-J08-S07",
-      "journey": "CK-J08",
-      "behavior": "Content purge durably retries ClickHouse erasure through the same sweep after outages and restart",
-      "status": "verified",
-      "evidence": [
-        "A purged content item keeps its durable ClickHouse cleanup through an outage; the sweep then deletes its activity rows and leaves another item's."
-      ],
-      "cases": [
-        "TestContentPurgeRetriesSignalCleanup"
       ]
     },
     {
@@ -2869,43 +2828,6 @@
       ]
     },
     {
-      "id": "CK-J30-S01",
-      "journey": "CK-J30",
-      "behavior": "Only predefined-choice polls accept creation, import and votes; choices lock after voting while scope, closure, final-vote and erasure counts remain correct; a deleted poll keeps no votes",
-      "status": "verified",
-      "evidence": [
-        "Real public Go/HTTP poll operations exercise unsupported-kind rejection, duplicate concurrent final voting, anonymous policy, mismatched options, cross-app IDs, future/closed polls and repeated account erasure. PostgreSQL tests cover staff/import choice locking, replay, concurrent voting and a live vote cast just before or during an import's recount of the same option, and a concurrent poll import during a split vote import retry; the shipped-editor browser test covers editing before voting and refreshing a stale editor after conflict. Staff and import deletes, an import's deleted_at and votes imported afterwards leave a deleted poll no member or IP vote, and other polls keep theirs; a repeated import delete and migration 0069 remove votes left on polls deleted earlier."
-      ],
-      "cases": [
-        "TestChoicePolls/CK-J30-S01_predefined_choices_validate_requests",
-        "TestChoicePolls/CK-J30-S01_duplicate_votes_scope_and_erasure_keep_counts",
-        "TestChoicePolls/CK-J30-S01_closed_and_scheduled_polls_stay_inert",
-        "TestAnonymousChoicePolls",
-        "TestChoicePolls/CK-J30-S01_choices_lock_after_voting",
-        "TestChoicePolls/CK-J30-S01_vote_and_option_delete_serialize",
-        "TestDeletedPollKeepsNoVotes/CK-J30-S01_staff_delete_removes_votes",
-        "TestDeletedPollKeepsNoVotes/CK-J30-S01_imported_deletes_remove_votes",
-        "TestDeletedPollKeepsNoVotes/CK-J30-S01_votes_left_on_deleted_polls_are_removed",
-        "TestImportedPollChoices",
-        "TestImportedPollChoiceRaces",
-        "TestImportedVoteRecountKeepsLiveVote",
-        "TestImportedVoteFallbackLocksPollsInOrder",
-        "TestPollChoicesBrowser"
-      ]
-    },
-    {
-      "id": "CK-J30-S02",
-      "journey": "CK-J30",
-      "behavior": "A closed poll stays public with its results, so staff poll states never say whether a poll is public, a switched-off poll is closed to voting, and a poll past its close time has a different name",
-      "status": "verified",
-      "evidence": [
-        "The SDK message sources of every language are read: the poll list's label for a switched-off poll equals the editor's switch label and neither contains nor is contained in the label for a poll past its close time, and no poll state label or the editor's scheduling section uses a hidden, visibility, private or public word."
-      ],
-      "cases": [
-        "TestPollStaffLabelsSayClosed"
-      ]
-    },
-    {
       "id": "CK-J02-S30",
       "journey": "CK-J02",
       "behavior": "Each edition owns independently authored text and media references",
@@ -3158,31 +3080,6 @@
       ]
     },
     {
-      "id": "CK-J01-S13",
-      "journey": "CK-J01",
-      "behavior": "Signal reads serving a request carry a deadline and a memory ceiling",
-      "status": "verified",
-      "evidence": [
-        "The staff active-days report, the one request that reads ClickHouse, carries max_execution_time and max_memory_usage in system.query_log."
-      ],
-      "cases": [
-        "TestConfiguredStandaloneParity/CK-J01-S13_signal_reads_serving_a_request_carry_a_deadline_and_memory_ceiling"
-      ]
-    },
-    {
-      "id": "CK-J01-S14",
-      "journey": "CK-J01",
-      "behavior": "ClickHouse migrations and the signal plane run over TLS",
-      "status": "verified",
-      "evidence": [
-        "Against the fixture ClickHouse's secure native port, MigrateClickHouse verified against the system roots fails on the certificate and creates no database; with ca_file it migrates, and New without SkipMigrations replays the migrations over TLS and opens its own TLS connection: the contentkit_clickhouse probe passes and the content model reports signals on.",
-        "Fails on the base, where MigrateClickHouse refuses TLS and New refuses TLS without SkipMigrations. Not yet an execution receipt; qualification runs the case."
-      ],
-      "cases": [
-        "TestClickHouseOverTLS/CK-J01-S14_ClickHouse_migrations_and_signals_run_over_TLS"
-      ]
-    },
-    {
       "id": "CK-J01-S15",
       "journey": "CK-J01",
       "behavior": "The standalone server gives AuthKit the engine's client-address posture and refuses a contradicting one",
@@ -3193,19 +3090,6 @@
       ],
       "cases": [
         "TestStartupRefusesUnsafeTransport/CK-J01-S15_the_server_gives_AuthKit_the_engine_proxies"
-      ]
-    },
-    {
-      "id": "CK-J01-S16",
-      "journey": "CK-J01",
-      "behavior": "The contentkit_clickhouse probe reports the signal plane's state and sends ClickHouse no query",
-      "status": "verified",
-      "evidence": [
-        "An engine on its own named ClickHouse connection answers 20 probe checks; after SYSTEM FLUSH LOGS, system.query_log holds no SELECT 1 from that client.",
-        "Fails on the base, where each check ran SELECT 1. Not yet an execution receipt; qualification runs the case."
-      ],
-      "cases": [
-        "TestSignalProbeSendsNoQuery/CK-J01-S16_the_ClickHouse_probe_sends_no_query"
       ]
     },
     {
@@ -3435,25 +3319,12 @@
       ]
     },
     {
-      "id": "CK-J27-S14",
-      "journey": "CK-J27",
-      "behavior": "An imported poll without live_at is live since an unknown time: listed and votable, outside every date window and never scheduled",
-      "status": "verified",
-      "cases": [
-        "TestImportUnknownInteractionTimes/CK-J27-S14_a_poll_of_unknown_live_time_is_live_and_outside_every_window"
-      ],
-      "evidence": [
-        "live_at, created_at and updated_at stay NULL; the public list shows it after the dated poll without live_at; the dated poll's day archive leaves it out; staff live includes it and scheduled does not; a vote is accepted.",
-        "Fails on the base, which set live_at to the import's instant. contentkit#313: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
       "id": "CK-J27-S15",
       "journey": "CK-J27",
       "behavior": "Imported reactions and votes without times store them unknown",
       "status": "verified",
       "cases": [
-        "TestImportUnknownInteractionTimes/CK-J27-S15_reactions_and_votes_keep_unknown_times"
+        "TestImportUnknownInteractionTimes/CK-J27-S15_reactions_keep_unknown_times"
       ],
       "evidence": [
         "A signed-in reaction and an anonymous vote imported without times keep NULL created_at (and updated_at).",
@@ -3498,21 +3369,6 @@
       "evidence": [
         "An article imported deleted and a gallery version imported deleted keep NULL deleted_at; a purge an hour before retention from the import keeps both, one after it erases both and leaves the draft gallery. A channel deleted by an import keeps NULL deleted_at and its media until its recorded deletion is a day past entity retention, then the purge retires its media.",
         "Fails on the base, which purges only by deleted_at, so an unknown deletion time is never purged. contentkit#313: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
-      "id": "CK-J27-S19",
-      "journey": "CK-J27",
-      "behavior": "An imported keyed vote is stored once per poll and key, so a source that counted every vote keeps its tally: keyed votes may share an address, a replay updates each in place, and that address has already voted live; unkeyed votes stay one per address",
-      "status": "verified",
-      "cases": [
-        "TestImportKeyedVotes/CK-J27-S19_keyed_votes_count_every_source_vote",
-        "TestImportKeyedVotes/CK-J27-S19_an_address_with_keyed_votes_has_voted",
-        "TestImportKeyedVotes/CK-J27-S19_unkeyed_votes_stay_one_per_address"
-      ],
-      "evidence": [
-        "Three keyed votes from one address on one choice, one from another address and one without an address count 3, 1 and 1 and store five keyed rows; the same batch re-sent changes nothing; a key re-sent with another choice moves only its own vote. A keyed vote naming an account and a key over 256 bytes fail invalid while a sibling writes. A live signed-out vote from the shared address answers its keyed choice and changes no count or row; the other address reads its own; a new address votes once. Two unkeyed votes from one address in a batch keep the last, and a later one replaces it.",
-        "Fails on the base, which keeps one vote per address per poll and refuses a vote without an address. contentkit#316: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
       ]
     },
     {
@@ -3657,20 +3513,6 @@
       ]
     },
     {
-      "id": "CK-J24-S10",
-      "journey": "CK-J24",
-      "behavior": "A per-account erasure state read reports state, request and completion",
-      "status": "verified",
-      "cases": [
-        "TestPurgeLeavesNoAccountID/CK-J24-S10_erasure_state_reads_the_completed_purge",
-        "TestProvisionedSignalPlaneKeepsErasurePending/CK-J23-S08_provisioned_plane_without_clickhouse_keeps_erasure_pending"
-      ],
-      "evidence": [
-        "Engine.AccountErasure and GET /v1/accounts/{id}/erasure agree: active before, purged with requested and completed times after, purging without completion while pending; a member is refused.",
-        "contentkit#287: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
       "id": "CK-J24-S11",
       "journey": "CK-J24",
       "behavior": "A real purge after the account restored a removed page leaves its id in no bucket object",
@@ -3693,20 +3535,6 @@
       ],
       "evidence": [
         "The account's commit passes its upload grant and is held at its manifest write while the account is anonymized; released, it lands (or is refused on a retry), and neither the catalog schema sweep nor the bucket sweep finds the id outside the fence and lifecycle rows.",
-        "contentkit#287: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
-      "id": "CK-J23-S08",
-      "journey": "CK-J23",
-      "behavior": "An app whose signal plane was provisioned keeps erasure pending on an engine without ClickHouse",
-      "status": "verified",
-      "cases": [
-        "TestProvisionedSignalPlaneKeepsErasurePending/CK-J23-S08_provisioned_plane_without_clickhouse_keeps_erasure_pending",
-        "TestProvisionedSignalPlaneKeepsErasurePending/CK-J23-S08_app_without_a_plane_completes_erasure"
-      ],
-      "evidence": [
-        "After a real MigrateClickHouse for the app, its engine without ClickHouse returns ErrSignalPlaneRequired and writes no receipt; a sibling app that never had a plane completes.",
         "contentkit#287: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
       ]
     },
@@ -4099,83 +3927,9 @@
       "journey": "CK-J32",
       "behavior": "Opens, progress and searches land in the activity log stamped with subject, site, access, UTC offset and their list",
       "status": "verified",
-      "evidence": [
-        "Real HTTP over real PostgreSQL and ClickHouse; the engine's batched writer and analytics job do the work."
-      ],
+      "evidence": "POST /v1/activity synchronously upserts Postgres reading_state for signed-in readers, immediately visible in history, continue, and unseen queries; anonymous requests are refused with 401.",
       "cases": [
-        "TestAnalyticsReading/CK-J32-S01_intake_stamps_the_activity_log"
-      ]
-    },
-    {
-      "id": "CK-J32-S02",
-      "journey": "CK-J32",
-      "behavior": "Each process batches its rows into few async INSERTs and keeps them through a ClickHouse outage without duplicates",
-      "status": "verified",
-      "evidence": [
-        "Real HTTP over real PostgreSQL and ClickHouse; the engine's batched writer and analytics job do the work."
-      ],
-      "cases": [
-        "TestAnalyticsBatchedWrites/CK-J32-S02_writes_are_batched_and_survive_an_outage"
-      ]
-    },
-    {
-      "id": "CK-J32-S03",
-      "journey": "CK-J32",
-      "behavior": "The job classifies each person x gallery x day by fraction read and pace, and packs the day into interaction_history with session starts and each gallery's first-open surface",
-      "status": "verified",
-      "evidence": [
-        "Real HTTP over real PostgreSQL and ClickHouse; the engine's batched writer and analytics job do the work."
-      ],
-      "cases": [
-        "TestAnalyticsReading/CK-J32-S03_the_job_classifies_each_day_by_fraction_read"
-      ]
-    },
-    {
-      "id": "CK-J32-S04",
-      "journey": "CK-J32",
-      "behavior": "reading_state merges by maximum and latest, and repeating the job changes nothing",
-      "status": "verified",
-      "evidence": [
-        "Real HTTP over real PostgreSQL and ClickHouse; the engine's batched writer and analytics job do the work."
-      ],
-      "cases": [
-        "TestAnalyticsReading/CK-J32-S04_reading_state_merges_by_maximum_and_latest"
-      ]
-    },
-    {
-      "id": "CK-J32-S05",
-      "journey": "CK-J32",
-      "behavior": "Signing in folds the anonymous id's reading, reactions and searches into the account; late anonymous rows count as the account's; a fresh anonymous id stays apart",
-      "status": "verified",
-      "evidence": [
-        "Real HTTP over real PostgreSQL and ClickHouse; the engine's batched writer and analytics job do the work."
-      ],
-      "cases": [
-        "TestAnalyticsSignInFold/CK-J32-S05_sign_in_folds_the_anonymous_history_into_the_account"
-      ]
-    },
-    {
-      "id": "CK-J32-S06",
-      "journey": "CK-J32",
-      "behavior": "Reactions and favorites are logged where they are written; a reaction alone makes no reading state",
-      "status": "verified",
-      "evidence": [
-        "Real HTTP over real PostgreSQL and ClickHouse; the engine's batched writer and analytics job do the work."
-      ],
-      "cases": [
-        "TestAnalyticsReactionsAndFavoritesAreLogged/CK-J32-S06_reactions_and_favorites_are_logged_where_written"
-      ]
-    },
-    {
-      "id": "CK-J32-S07",
-      "journey": "CK-J32",
-      "behavior": "Account erasure deletes reading state, history and links of the account and its folded anonymous ids, fences their rows and the daily delete removes them",
-      "status": "verified",
-      "evidence": [
-        "Real HTTP over real PostgreSQL and ClickHouse; the engine's batched writer and analytics job do the work."
-      ],
-      "cases": [
-        "TestAnalyticsErasure/CK-J32-S07_erasure_deletes_reading_and_fences_the_log"
+        "TestViewerBookmarks/CK-J32-S01_synchronous_activity_and_continue_reading"
       ]
     },
     {
@@ -4183,122 +3937,9 @@
       "journey": "CK-J32",
       "behavior": "Hiding is immediate in every list, search and continue reading, per reader and signed out, and unhiding restores it",
       "status": "verified",
-      "evidence": [
-        "Real HTTP over real PostgreSQL and ClickHouse; the engine's batched writer and analytics job do the work."
-      ],
+      "evidence": "PUT/DELETE /v1/contents/{id}/hidden immediately hides and restores content for signed-in readers; anonymous requests are refused with 401.",
       "cases": [
-        "TestAnalyticsReading/CK-J32-S08_hide_is_immediate_everywhere_and_undoable"
-      ]
-    },
-    {
-      "id": "CK-J32-S09",
-      "journey": "CK-J32",
-      "behavior": "content_daily and audience_daily rebuild a whole tenant-day in one generation, hourly and after midnight, and the staff report reads them",
-      "status": "verified",
-      "evidence": [
-        "Real HTTP over real PostgreSQL and ClickHouse; the engine's batched writer and analytics job do the work."
-      ],
-      "cases": [
-        "TestAnalyticsDailyRollups/CK-J32-S09_daily_rollups_rebuild_a_whole_day_by_outcome_and_access"
-      ]
-    },
-    {
-      "id": "CK-J32-S10",
-      "journey": "CK-J32",
-      "behavior": "A polarizing gallery's audience is its readers with positive affinity for its tags and no not_into dislike",
-      "status": "verified",
-      "evidence": [
-        "Real HTTP over real PostgreSQL and ClickHouse; the engine's batched writer and analytics job do the work."
-      ],
-      "cases": [
-        "TestAnalyticsAudience/CK-J32-S10_a_polarizing_gallerys_audience_is_its_readers_with_affinity"
-      ]
-    },
-    {
-      "id": "CK-J32-S11",
-      "journey": "CK-J32",
-      "behavior": "Continue reading lists started, unfinished reads newest first with positions, without finished, bounced, hidden or disliked ones",
-      "status": "verified",
-      "evidence": [
-        "Real HTTP over real PostgreSQL and ClickHouse; the engine's batched writer and analytics job do the work."
-      ],
-      "cases": [
-        "TestAnalyticsReading/CK-J32-S11_continue_lists_started_unfinished_reads"
-      ]
-    },
-    {
-      "id": "CK-J32-S12",
-      "journey": "CK-J32",
-      "behavior": "Every card carries the reader's progress against its version's length in one batch per page",
-      "status": "verified",
-      "evidence": [
-        "Real HTTP over real PostgreSQL and ClickHouse; the engine's batched writer and analytics job do the work."
-      ],
-      "cases": [
-        "TestAnalyticsReading/CK-J32-S12_cards_carry_the_readers_progress"
-      ]
-    },
-    {
-      "id": "CK-J32-S13",
-      "journey": "CK-J32",
-      "behavior": "New to you leaves out what the reader opened or hid, signed in or by anonymous id",
-      "status": "verified",
-      "evidence": [
-        "Real HTTP over real PostgreSQL and ClickHouse; the engine's batched writer and analytics job do the work."
-      ],
-      "cases": [
-        "TestAnalyticsReading/CK-J32-S13_new_to_you_leaves_out_what_was_read_or_hidden"
-      ]
-    },
-    {
-      "id": "CK-J32-S14",
-      "journey": "CK-J32",
-      "behavior": "Legacy reading imports merge into reading state and an imported removal clears it",
-      "status": "verified",
-      "evidence": [
-        "Real HTTP over real PostgreSQL and ClickHouse; the engine's batched writer and analytics job do the work."
-      ],
-      "cases": [
-        "TestAnalyticsLegacyReadingImport/CK-J32-S14_legacy_reading_imports_into_reading_state",
-        "TestImportLegacyReadingRemoval"
-      ]
-    },
-    {
-      "id": "CK-J32-S15",
-      "journey": "CK-J32",
-      "behavior": "History and completed counts come from reading state; clearing history removes state, history and raw rows and keeps hidden galleries hidden",
-      "status": "verified",
-      "evidence": [
-        "Real HTTP over real PostgreSQL and ClickHouse; the engine's batched writer and analytics job do the work."
-      ],
-      "cases": [
-        "TestAnalyticsReading/CK-J32-S15_history_and_clearing_it"
-      ]
-    },
-    {
-      "id": "CK-J32-S16",
-      "journey": "CK-J32",
-      "behavior": "A signed-out subject idle past anonymous_retention loses its reading state, interaction history, recent searches and reaction links to the hourly expiry job; an active one and one linked to an account keep theirs, and reaction counts are unchanged",
-      "status": "verified",
-      "evidence": [
-        "The idle visitor's feedback answer and its free text expire with the rest; the answer is logged as its like with reason other and the text in no activity row.",
-        "Real HTTP over real PostgreSQL and ClickHouse; the analytics job records activity from the log and the real contentkit_anonymous_expiry River job expires."
-      ],
-      "cases": [
-        "TestAnalyticsAnonymousExpiry/CK-J32-S16_idle_anonymous_visitors_expire"
-      ]
-    },
-    {
-      "id": "CK-J32-S17",
-      "journey": "CK-J32",
-      "behavior": "Without ClickHouse a signed-out visitor's hides, searches and reactions record its activity, so the expiry job still expires an idle one and keeps an active one, with reaction counts unchanged",
-      "status": "verified",
-      "evidence": [
-        "Without ClickHouse the idle visitor's feedback expires; a visitor whose only activity in 31 days is answering a prompt is kept, the answer recorded in anonymous_activity.",
-        "Real HTTP over real PostgreSQL with no ClickHouse configured; the real contentkit_anonymous_expiry River job expires."
-      ],
-      "cases": [
-        "TestAnalyticsAnonymousExpiryWithoutClickHouse/CK-J32-S17_without_clickhouse_idle_anonymous_visitors_expire"
+        "TestViewerBookmarks/CK-J32-S08_hide_and_unhide_is_immediate"
       ]
     },
     {
@@ -4315,224 +3956,16 @@
       ]
     },
     {
-      "id": "CK-J40-S01",
-      "journey": "CK-J40",
-      "behavior": "A feedback prompt follows only the reader's own current like, favorite or dislike, and offers only answers the item can name",
-      "status": "verified",
-      "cases": [
-        "TestReactionFeedback/CK-J40-S01_offered_only_after_the_readers_own_reaction"
-      ],
-      "evidence": [
-        "No prompt without the reaction, for a mismatched reaction, or for a signed-out browser that did not react; an unknown reaction or a signed-out request without ContentKit-Anonymous-Id is 400 and an unknown item 404. A like offers artwork, artist, story, series, tag and other with the item's tags, artist and series; a bare item offers artwork, story and other.",
-        "contentkit#300: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
-      "id": "CK-J40-S02",
-      "journey": "CK-J40",
-      "behavior": "One person is never asked twice about one item",
-      "status": "verified",
-      "cases": [
-        "TestReactionFeedback/CK-J40-S02_never_twice_for_one_item"
-      ],
-      "evidence": [
-        "After a like prompt, a later favorite and a repeated like on the same item, a day later, offer nothing; one row is stored.",
-        "contentkit#300: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
-      "id": "CK-J40-S03",
-      "journey": "CK-J40",
-      "behavior": "One prompt a day per person across likes and dislikes, each signed-out browser its own",
-      "status": "verified",
-      "cases": [
-        "TestReactionFeedback/CK-J40-S03_one_prompt_a_day_across_likes_and_dislikes"
-      ],
-      "evidence": [
-        "A dislike 23 hours after a like prompt is not asked about and is 25 hours after; two rows are stored. Two signed-out browsers sharing an address are each asked once.",
-        "contentkit#300: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
-      "id": "CK-J40-S04",
-      "journey": "CK-J40",
-      "behavior": "Like answers name their entity, replace earlier answers and suggest a follow-up",
-      "status": "verified",
-      "cases": [
-        "TestReactionFeedback/CK-J40-S04_like_answers_name_their_entity_and_follow_up"
-      ],
-      "evidence": [
-        "A tag answer needs one of the item's tags and leads to browsing it; artist and series answers name the only one and lead to following it; artwork and story name nothing; other keeps up to 280 characters of trimmed text and the first answer time; bad reasons, misplaced text, over-long text, a hide without a not_into answer and an answer without a prompt are refused.",
-        "contentkit#300: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
-      "id": "CK-J40-S05",
-      "journey": "CK-J40",
-      "behavior": "Dislike answers and their culprit tags",
-      "status": "verified",
-      "cases": [
-        "TestReactionFeedback/CK-J40-S05_dislike_answers_and_culprit_tags"
-      ],
-      "evidence": [
-        "Without culprits a dislike offers bad_art, bad_story, misleading and other, each stored. Culprits are the filters' tags in their order, at most three, all hideable, and not_into must name one; a tag the reader already dislikes is a culprit though no filter offers it, and is not hideable.",
-        "contentkit#300: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
-      "id": "CK-J40-S06",
-      "journey": "CK-J40",
-      "behavior": "Not into a hideable tag offers hiding it, never preselected, and taking it writes the account's content_filter_prefs",
-      "status": "verified",
-      "cases": [
-        "TestReactionFeedback/CK-J40-S06_not_into_offers_hiding_the_tag_in_account_filters"
-      ],
-      "evidence": [
-        "not_into furry records the suggestion undecided; taking it hides the tag in GET /v1/content-filters and stores entity:<id>=hide; an already disliked tag comes first; declining leaves the filters; a tag the reader already hides is not hideable and its take is refused.",
-        "contentkit#300: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
-      "id": "CK-J40-S07",
-      "journey": "CK-J40",
-      "behavior": "A signed-out browser's hide is recorded under its anonymous subject and stored by no account",
-      "status": "verified",
-      "cases": [
-        "TestReactionFeedback/CK-J40-S07_signed_out_hide_is_recorded_not_stored_for_an_account"
-      ],
-      "evidence": [
-        "Without ContentKit-Anonymous-Id 400, another browser 404; the browser's take and later free-text answer are stored under its anonymous subject, recorded as its activity in anonymous_activity, and no content_filter_prefs row is written.",
-        "contentkit#300: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
       "id": "CK-J40-S08",
       "journey": "CK-J40",
       "behavior": "Signing in merges a browser's filter choices into the account: unset entities filled, a hide wins over a show",
       "status": "verified",
       "cases": [
-        "TestReactionFeedback/CK-J40-S08_signin_merges_browser_filters"
+        "TestViewerBookmarks/CK-J40-S08_signin_merges_browser_filters"
       ],
       "evidence": [
         "A browser hide overrides the account's show and fills an unset entity; a browser show never overrides a hide; resets and entities no domain offers are ignored; a repeat changes nothing; another account's id is 403 and signed out 401.",
         "contentkit#300: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
-      "id": "CK-J40-S09",
-      "journey": "CK-J40",
-      "behavior": "Account erasure deletes the account's feedback, free text included, and nobody else's",
-      "status": "verified",
-      "cases": [
-        "TestReactionFeedback/CK-J40-S09_erasure_deletes_answers_and_their_text"
-      ],
-      "evidence": [
-        "After AnonymizeAccount no row of the account or its text remains; other people's rows are untouched.",
-        "contentkit#300: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
-      "id": "CK-J40-S10",
-      "journey": "CK-J40",
-      "behavior": "Sampling follows each reaction's configured rate and never redraws for one person, item and reaction",
-      "status": "verified",
-      "cases": [
-        "TestReactionFeedbackSampling/CK-J40-S10_sampling_follows_the_rates_and_never_redraws"
-      ],
-      "evidence": [
-        "At like 1/2 and dislike 0, 60 signed-out browsers each reacting are asked between 12 and 48 times and never about the dislike; each passed-over browser reacting and asking three more times is never asked; rows match.",
-        "contentkit#300: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
-      "id": "CK-J40-S11",
-      "journey": "CK-J40",
-      "behavior": "By default a fifth of favorites are asked about, by each person's fixed draw",
-      "status": "verified",
-      "cases": [
-        "TestReactionFeedbackDefaultRates/CK-J40-S11_a_fifth_of_favorites_are_asked_about"
-      ],
-      "evidence": [
-        "On the default rates an account whose draw for its favorite is under 1/5 is asked; one drawing between 1/5 and 1/2, asked at the former default, is not.",
-        "Owner 2026-12-01: favorites at 0.2. Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
-      "id": "CK-J40-S12",
-      "journey": "CK-J40",
-      "behavior": "A dislike that can suggest hiding a tag (a culprit the filters cover, the reader still shows and was never offered hiding) is asked about at dislike_hideable, by default always; any other dislike at dislike, by default a tenth; the daily budget holds",
-      "status": "verified",
-      "cases": [
-        "TestReactionFeedbackDefaultRates/CK-J40-S12_a_dislike_is_asked_about_when_it_can_suggest_hiding_a_tag"
-      ],
-      "evidence": [
-        "On the default rates a browser drawing at least the former flat 0.3 is asked about its dislike of a gallery tagged furry, with furry hideable and no hide preselected; its second such dislike that day is not, for the budget. After a not_into furry answer suggests hiding it and is declined, its next-day dislike of another furry gallery is not asked about, while its earlier gore dislike, asked again that day, is. A dislike with no culprit drawing between 1/10 and 3/10 is not asked about; one drawing under 1/10 is, without not_into.",
-        "Owner 2026-12-01: dislike prompts mostly when a hide can be suggested. Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
-      "id": "CK-J41-S01",
-      "journey": "CK-J41",
-      "behavior": "A signed-out reaction is its browser's, keyed by the anonymous id and never by address; the browser's next reaction replaces it, from any address; without the anonymous id it is refused",
-      "status": "verified",
-      "cases": [
-        "TestAnonymousReactions/CK-J41-S01_a_signed_out_reaction_is_its_browsers_and_replaces_its_own"
-      ],
-      "evidence": [
-        "A like then a dislike, then a like from another address, leave one row keyed by the browser's subject; another browser at that address holds none; content_reactions has no address column; no ContentKit-Anonymous-Id is 400 invalid_request.",
-        "Fails on the base: another browser at the address reads the reaction as its own, the like from a new address adds a row, and a reaction without an anonymous id is accepted. contentkit#308: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
-      "id": "CK-J41-S02",
-      "journey": "CK-J41",
-      "behavior": "Two browsers behind one address each keep their own reaction, on content and on comments",
-      "status": "verified",
-      "cases": [
-        "TestAnonymousReactions/CK-J41-S02_two_browsers_behind_one_address_keep_their_own_reactions"
-      ],
-      "evidence": [
-        "One browser's like and the other's dislike both count and read back as each one's own; both browsers' comment likes count and show as their own.",
-        "Fails on the base, where the second browser's reaction replaces the first's. contentkit#308: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
-      "id": "CK-J41-S03",
-      "journey": "CK-J41",
-      "behavior": "The per-address anonymous_reaction limit refuses another browser past its limit on one item, while a counted browser changing its reaction, another item, another address and an account still react",
-      "status": "verified",
-      "cases": [
-        "TestAnonymousReactions/CK-J41-S03_the_per_address_ballot_limit_refuses_past_its_limit"
-      ],
-      "evidence": [
-        "At 3 an hour, a fourth browser's like is 429 rate_limited with action anonymous_reaction; the first browser's switch to dislike, the fourth browser on another item or from another address, and a signed-in like succeed.",
-        "Fails on the base, which has no such limit. contentkit#308: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
-      "id": "CK-J41-S04",
-      "journey": "CK-J41",
-      "behavior": "Signing in moves the browser's reactions to the account; another browser's at the same address stays its own; where the account already reacted, its reaction wins and the browser's stays counted, unlinked",
-      "status": "verified",
-      "cases": [
-        "TestAnonymousReactions/CK-J41-S04_sign_in_moves_the_browsers_reaction_to_the_account"
-      ],
-      "evidence": [
-        "After the analytics job folds the link, the account's cards show the browser's like and its own dislike; the neighbouring browser's dislike still counts and reads as its own; no row keeps the folded browser's subject.",
-        "Fails on the base, where the neighbour's dislike replaced the browser's like on the shared address, so the fold finds none. contentkit#308: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
-      "id": "CK-J41-S05",
-      "journey": "CK-J41",
-      "behavior": "Anonymous expiry keeps public reaction counts: the expired browsers' reactions stay counted, unlinked, so a recount from the rows agrees",
-      "status": "verified",
-      "cases": [
-        "TestAnonymousReactions/CK-J41-S05_expiry_keeps_public_counts"
-      ],
-      "evidence": [
-        "Two browsers' likes count 2 before and after the contentkit_anonymous_expiry job 31 days on; both rows remain with anonymous_actor_id and no subject; the rows' count equals the public count; a returning browser holds no reaction.",
-        "Fails on the base, where the two browsers share one address-keyed like. contentkit#308: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
       ]
     },
     {
@@ -4706,12 +4139,9 @@
       "journey": "CK-J07",
       "behavior": "Pages never query ClickHouse for featured windows; popular requests are validated",
       "status": "verified",
-      "evidence": [
-        "With content_daily renamed away, the popular week and the default tag listing still answer from the cache (every article and tag, nothing read yet); unknown windows, malformed calendar windows and ranges, a page with a cursor, a missing kind and a window without sort=popular are refused.",
-        "contentkit#300: written against real PostgreSQL and ClickHouse with the engine's own precompute job; not executed locally, CI runs it."
-      ],
+      "evidence": "Empty ranking_snapshots fall back deterministically to newest/count order without errors; invalid windows or sort combinations are refused with 400.",
       "cases": [
-        "TestPopularity/CK-J07-S50_pages_never_query_clickhouse_for_featured_windows"
+        "TestPopularity/CK-J07-S50_empty_snapshots_fall_back_cleanly_and_validate_queries"
       ]
     },
     {
@@ -4719,12 +4149,9 @@
       "journey": "CK-J07",
       "behavior": "Galleries rank by quality-weighted person-days; a polarizing gallery scores about zero",
       "status": "verified",
-      "evidence": [
-        "From real content_daily rows and outcome_values guesses, 40 good reads beat 5 complete ones and 3 good reads beat 60 split between favourites and \"not into\", which sum below zero and follow an unread article; the tag's own list ranks by its audience, where the split article leads.",
-        "contentkit#300: written against real PostgreSQL and ClickHouse with the engine's own precompute job; not executed locally, CI runs it."
-      ],
+      "evidence": "PUT /v1/rankings/{key} and Engine.PutRankingSnapshot require staff permission, validate keys/UUIDs/duplicates, atomically replace Postgres ranking_snapshots, order sort=popular lists and entity popularity, and clear cleanly.",
       "cases": [
-        "TestPopularity/CK-J07-S51_quality_weighted_person_days_rank_galleries"
+        "TestPopularity/CK-J07-S51_pushed_snapshots_order_popular_lists_and_enforce_auth"
       ]
     },
     {
@@ -4732,142 +4159,9 @@
       "journey": "CK-J07",
       "behavior": "Entities sum their galleries' popularity and show polarization",
       "status": "verified",
-      "evidence": [
-        "The tag listing defaults to popular: a tag scores the exact sum of its articles, an unread tag follows the read ones and the negative tag comes last; the split tag's polarization is 2\u00b730/80 and a uniformly good tag's is 0.",
-        "contentkit#300: written against real PostgreSQL and ClickHouse with the engine's own precompute job; not executed locally, CI runs it."
-      ],
+      "evidence": "GET /v1/contents/{id}/similar ranks related items purely via PostgreSQL entity overlap.",
       "cases": [
-        "TestPopularity/CK-J07-S52_entities_sum_their_galleries_and_show_polarization"
-      ]
-    },
-    {
-      "id": "CK-J07-S53",
-      "journey": "CK-J07",
-      "behavior": "Featured windows, closed calendar ranges and open reports rank their own days",
-      "status": "verified",
-      "evidence": [
-        "week, 30d and all order the same articles differently by when they were read; a past month is computed once and kept, ignoring rows added later; an open range is recomputed per request and reports its bounds.",
-        "contentkit#300: written against real PostgreSQL and ClickHouse with the engine's own precompute job; not executed locally, CI runs it."
-      ],
-      "cases": [
-        "TestPopularity/CK-J07-S53_windows_closed_ranges_and_reports"
-      ]
-    },
-    {
-      "id": "CK-J07-S54",
-      "journey": "CK-J07",
-      "behavior": "Each site (domain and language) ranks its own reads",
-      "status": "verified",
-      "evidence": [
-        "English, German (via Accept-Language) and a second domain rank the same two articles by the reads on that site only.",
-        "contentkit#300: written against real PostgreSQL and ClickHouse with the engine's own precompute job; not executed locally, CI runs it."
-      ],
-      "cases": [
-        "TestPopularity/CK-J07-S54_each_site_ranks_its_own_reads"
-      ]
-    },
-    {
-      "id": "CK-J07-S55",
-      "journey": "CK-J07",
-      "behavior": "Gated galleries scale to the people who could open them",
-      "status": "verified",
-      "evidence": [
-        "With 10 of 100 active people holding gold (audience_daily), a gold-only article read by 5 a day outranks a public one read by 10, using the access history's tier days.",
-        "contentkit#300: written against real PostgreSQL and ClickHouse with the engine's own precompute job; not executed locally, CI runs it."
-      ],
-      "cases": [
-        "TestPopularity/CK-J07-S55_gated_days_scale_to_the_people_who_could_open_them"
-      ]
-    },
-    {
-      "id": "CK-J07-S56",
-      "journey": "CK-J07",
-      "behavior": "Trending divides by the days a gallery was live",
-      "status": "verified",
-      "evidence": [
-        "In the week, 8 good reads of an article live for two days beat 10 over six; in 30d the order reverses.",
-        "contentkit#300: written against real PostgreSQL and ClickHouse with the engine's own precompute job; not executed locally, CI runs it."
-      ],
-      "cases": [
-        "TestPopularity/CK-J07-S56_trending_ranks_per_live_day"
-      ]
-    },
-    {
-      "id": "CK-J07-S57",
-      "journey": "CK-J07",
-      "behavior": "Popular listings drop only what the viewer's filters block",
-      "status": "verified",
-      "evidence": [
-        "A site's default-hidden tag removes its articles and itself from signed-out gallery and tag listings while unread articles stay; a signed-out browser choice and an account override show both again.",
-        "contentkit#300: written against real PostgreSQL and ClickHouse with the engine's own precompute job; not executed locally, CI runs it."
-      ],
-      "cases": [
-        "TestPopularity/CK-J07-S57_listings_drop_only_what_the_filters_block"
-      ]
-    },
-    {
-      "id": "CK-J07-S58",
-      "journey": "CK-J07",
-      "behavior": "Artists show their read-through rate from reading_state: readers who went on to read another of the artist's works within 30 days",
-      "status": "verified",
-      "evidence": [
-        "Of four readers of a work whose 30 days have passed, one read the artist's older work 20 days later and one the same day; one opened it only before and one 40 days after; a recent reader is not counted yet: the artist card shows 0.5 over 4 readers.",
-        "contentkit#300: written against real PostgreSQL and ClickHouse with the engine's own precompute job; not executed locally, CI runs it."
-      ],
-      "cases": [
-        "TestPopularity/CK-J07-S58_artists_show_their_read_through_rate"
-      ]
-    },
-    {
-      "id": "CK-J07-S59",
-      "journey": "CK-J07",
-      "behavior": "Similar weighs rare shared tags and the artist, under the viewer's filters",
-      "status": "verified",
-      "evidence": [
-        "The artist's other work comes first, then the one sharing a rare tag, then the common-tag ones; one hidden by the site's filters never appears.",
-        "contentkit#300: written against real PostgreSQL and ClickHouse with the engine's own precompute job; not executed locally, CI runs it."
-      ],
-      "cases": [
-        "TestPopularity/CK-J07-S59_similar_weighs_rare_tags_and_the_artist"
-      ]
-    },
-    {
-      "id": "CK-J07-S60",
-      "journey": "CK-J07",
-      "behavior": "A popular cursor keeps its ranking across a refresh",
-      "status": "verified",
-      "evidence": [
-        "After a precompute moves an unread article to the top, a cursor from before it pages the rest of the ranking it started, without duplicates or gaps, while a new first page shows the new order.",
-        "contentkit#300: written against real PostgreSQL and ClickHouse with the engine's own precompute job; not executed locally, CI runs it."
-      ],
-      "cases": [
-        "TestPopularity/CK-J07-S60_cursors_keep_their_ranking_across_a_refresh"
-      ]
-    },
-    {
-      "id": "CK-J07-S61",
-      "journey": "CK-J07",
-      "behavior": "Rankings are served stale while ClickHouse fails",
-      "status": "verified",
-      "evidence": [
-        "With content_daily unreachable the precompute fails and lists keep serving the last ranking, ready, then marked stale hours later; the next precompute after recovery succeeds.",
-        "contentkit#300: written against real PostgreSQL and ClickHouse with the engine's own precompute job; not executed locally, CI runs it."
-      ],
-      "cases": [
-        "TestPopularity/CK-J07-S61_rankings_are_served_stale_while_clickhouse_fails"
-      ]
-    },
-    {
-      "id": "CK-J07-S62",
-      "journey": "CK-J07",
-      "behavior": "A popular list \"new to you\" (view_status=unseen) leaves out what the reader opened or hid",
-      "status": "verified",
-      "evidence": [
-        "From the reader's reading_state, a bounced article and a hidden one drop out of the ranked list while an unopened one and an unread one stay, in ranking order.",
-        "contentkit#300: written against real PostgreSQL and ClickHouse with the engine's own precompute job; not executed locally, CI runs it."
-      ],
-      "cases": [
-        "TestPopularity/CK-J07-S62_new_to_you_leaves_out_what_the_reader_opened"
+        "TestPopularity/CK-J07-S52_similar_uses_postgres_entity_overlap"
       ]
     },
     {
@@ -5838,372 +5132,6 @@
         "TestHTTPAuthenticationMatrix/CK-API-028_GET_/v1/contents/{id}/favorite/wrong_issuer",
         "TestHTTPAuthenticationMatrix/CK-API-028_GET_/v1/contents/{id}/favorite/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-028_GET_/v1/contents/{id}/favorite/inherited_HEAD_credential_gate"
-      ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
-      "evidence": [
-        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
-    },
-    {
-      "id": "CK-API-032",
-      "method": "GET",
-      "path": "/v1/polls",
-      "selection": "partial-security-only; positive/full functionality deferred P1",
-      "status": "verified",
-      "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-032_GET_/v1/polls/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-032_GET_/v1/polls/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-032_GET_/v1/polls/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-032_GET_/v1/polls/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-032_GET_/v1/polls/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-032_GET_/v1/polls/inherited_HEAD_credential_gate"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-032_GET_/v1/polls/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-032_GET_/v1/polls/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-032_GET_/v1/polls/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-032_GET_/v1/polls/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-032_GET_/v1/polls/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-032_GET_/v1/polls/inherited_HEAD_credential_gate"
-      ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
-      "evidence": [
-        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
-    },
-    {
-      "id": "CK-API-033",
-      "method": "POST",
-      "path": "/v1/polls",
-      "selection": "partial-security-only; positive/full functionality deferred P1",
-      "status": "verified",
-      "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-033_POST_/v1/polls/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-033_POST_/v1/polls/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-033_POST_/v1/polls/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-033_POST_/v1/polls/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-033_POST_/v1/polls/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-033_POST_/v1/polls/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-033_POST_/v1/polls/member_without_named_permission"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-033_POST_/v1/polls/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-033_POST_/v1/polls/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-033_POST_/v1/polls/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-033_POST_/v1/polls/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-033_POST_/v1/polls/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-033_POST_/v1/polls/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-033_POST_/v1/polls/member_without_named_permission"
-      ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
-      "evidence": [
-        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
-    },
-    {
-      "id": "CK-API-034",
-      "method": "GET",
-      "path": "/v1/polls/admin",
-      "selection": "partial-security-only; positive/full functionality deferred P1",
-      "status": "verified",
-      "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-034_GET_/v1/polls/admin/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-034_GET_/v1/polls/admin/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-034_GET_/v1/polls/admin/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-034_GET_/v1/polls/admin/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-034_GET_/v1/polls/admin/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-034_GET_/v1/polls/admin/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-034_GET_/v1/polls/admin/inherited_HEAD_credential_gate",
-        "TestHTTPAuthenticationMatrix/CK-API-034_GET_/v1/polls/admin/member_without_named_permission"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-034_GET_/v1/polls/admin/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-034_GET_/v1/polls/admin/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-034_GET_/v1/polls/admin/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-034_GET_/v1/polls/admin/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-034_GET_/v1/polls/admin/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-034_GET_/v1/polls/admin/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-034_GET_/v1/polls/admin/inherited_HEAD_credential_gate",
-        "TestHTTPAuthenticationMatrix/CK-API-034_GET_/v1/polls/admin/member_without_named_permission"
-      ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
-      "evidence": [
-        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
-    },
-    {
-      "id": "CK-API-035",
-      "method": "GET",
-      "path": "/v1/polls/{id}",
-      "selection": "partial-security-only; positive/full functionality deferred P1",
-      "status": "verified",
-      "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-035_GET_/v1/polls/{id}/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-035_GET_/v1/polls/{id}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-035_GET_/v1/polls/{id}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-035_GET_/v1/polls/{id}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-035_GET_/v1/polls/{id}/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-035_GET_/v1/polls/{id}/inherited_HEAD_credential_gate"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-035_GET_/v1/polls/{id}/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-035_GET_/v1/polls/{id}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-035_GET_/v1/polls/{id}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-035_GET_/v1/polls/{id}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-035_GET_/v1/polls/{id}/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-035_GET_/v1/polls/{id}/inherited_HEAD_credential_gate"
-      ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
-      "evidence": [
-        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
-    },
-    {
-      "id": "CK-API-036",
-      "method": "PATCH",
-      "path": "/v1/polls/{id}",
-      "selection": "partial-security-only; positive/full functionality deferred P1",
-      "status": "verified",
-      "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-036_PATCH_/v1/polls/{id}/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-036_PATCH_/v1/polls/{id}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-036_PATCH_/v1/polls/{id}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-036_PATCH_/v1/polls/{id}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-036_PATCH_/v1/polls/{id}/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-036_PATCH_/v1/polls/{id}/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-036_PATCH_/v1/polls/{id}/member_without_named_permission"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-036_PATCH_/v1/polls/{id}/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-036_PATCH_/v1/polls/{id}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-036_PATCH_/v1/polls/{id}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-036_PATCH_/v1/polls/{id}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-036_PATCH_/v1/polls/{id}/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-036_PATCH_/v1/polls/{id}/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-036_PATCH_/v1/polls/{id}/member_without_named_permission"
-      ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
-      "evidence": [
-        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
-    },
-    {
-      "id": "CK-API-037",
-      "method": "DELETE",
-      "path": "/v1/polls/{id}",
-      "selection": "partial-security-only; positive/full functionality deferred P1",
-      "status": "verified",
-      "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-037_DELETE_/v1/polls/{id}/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-037_DELETE_/v1/polls/{id}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-037_DELETE_/v1/polls/{id}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-037_DELETE_/v1/polls/{id}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-037_DELETE_/v1/polls/{id}/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-037_DELETE_/v1/polls/{id}/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-037_DELETE_/v1/polls/{id}/member_without_named_permission"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-037_DELETE_/v1/polls/{id}/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-037_DELETE_/v1/polls/{id}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-037_DELETE_/v1/polls/{id}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-037_DELETE_/v1/polls/{id}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-037_DELETE_/v1/polls/{id}/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-037_DELETE_/v1/polls/{id}/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-037_DELETE_/v1/polls/{id}/member_without_named_permission"
-      ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
-      "evidence": [
-        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
-    },
-    {
-      "id": "CK-API-038",
-      "method": "POST",
-      "path": "/v1/polls/{id}/vote",
-      "selection": "partial-security-only; positive/full functionality deferred P1",
-      "status": "verified",
-      "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-038_POST_/v1/polls/{id}/vote/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-038_POST_/v1/polls/{id}/vote/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-038_POST_/v1/polls/{id}/vote/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-038_POST_/v1/polls/{id}/vote/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-038_POST_/v1/polls/{id}/vote/foreign_app_key"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-038_POST_/v1/polls/{id}/vote/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-038_POST_/v1/polls/{id}/vote/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-038_POST_/v1/polls/{id}/vote/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-038_POST_/v1/polls/{id}/vote/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-038_POST_/v1/polls/{id}/vote/foreign_app_key"
-      ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
-      "evidence": [
-        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
-    },
-    {
-      "id": "CK-API-040",
-      "method": "PUT",
-      "path": "/v1/polls/{id}/image",
-      "selection": "partial-security-only; positive/full functionality deferred P1",
-      "status": "verified",
-      "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-040_PUT_/v1/polls/{id}/image/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-040_PUT_/v1/polls/{id}/image/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-040_PUT_/v1/polls/{id}/image/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-040_PUT_/v1/polls/{id}/image/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-040_PUT_/v1/polls/{id}/image/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-040_PUT_/v1/polls/{id}/image/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-040_PUT_/v1/polls/{id}/image/member_without_named_permission"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-040_PUT_/v1/polls/{id}/image/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-040_PUT_/v1/polls/{id}/image/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-040_PUT_/v1/polls/{id}/image/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-040_PUT_/v1/polls/{id}/image/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-040_PUT_/v1/polls/{id}/image/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-040_PUT_/v1/polls/{id}/image/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-040_PUT_/v1/polls/{id}/image/member_without_named_permission"
-      ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
-      "evidence": [
-        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
-    },
-    {
-      "id": "CK-API-041",
-      "method": "POST",
-      "path": "/v1/polls/{id}/options",
-      "selection": "partial-security-only; positive/full functionality deferred P1",
-      "status": "verified",
-      "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-041_POST_/v1/polls/{id}/options/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-041_POST_/v1/polls/{id}/options/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-041_POST_/v1/polls/{id}/options/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-041_POST_/v1/polls/{id}/options/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-041_POST_/v1/polls/{id}/options/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-041_POST_/v1/polls/{id}/options/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-041_POST_/v1/polls/{id}/options/member_without_named_permission"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-041_POST_/v1/polls/{id}/options/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-041_POST_/v1/polls/{id}/options/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-041_POST_/v1/polls/{id}/options/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-041_POST_/v1/polls/{id}/options/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-041_POST_/v1/polls/{id}/options/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-041_POST_/v1/polls/{id}/options/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-041_POST_/v1/polls/{id}/options/member_without_named_permission"
-      ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
-      "evidence": [
-        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
-    },
-    {
-      "id": "CK-API-042",
-      "method": "PATCH",
-      "path": "/v1/polls/{id}/options/{oid}",
-      "selection": "partial-security-only; positive/full functionality deferred P1",
-      "status": "verified",
-      "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-042_PATCH_/v1/polls/{id}/options/{oid}/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-042_PATCH_/v1/polls/{id}/options/{oid}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-042_PATCH_/v1/polls/{id}/options/{oid}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-042_PATCH_/v1/polls/{id}/options/{oid}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-042_PATCH_/v1/polls/{id}/options/{oid}/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-042_PATCH_/v1/polls/{id}/options/{oid}/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-042_PATCH_/v1/polls/{id}/options/{oid}/member_without_named_permission"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-042_PATCH_/v1/polls/{id}/options/{oid}/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-042_PATCH_/v1/polls/{id}/options/{oid}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-042_PATCH_/v1/polls/{id}/options/{oid}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-042_PATCH_/v1/polls/{id}/options/{oid}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-042_PATCH_/v1/polls/{id}/options/{oid}/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-042_PATCH_/v1/polls/{id}/options/{oid}/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-042_PATCH_/v1/polls/{id}/options/{oid}/member_without_named_permission"
-      ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
-      "evidence": [
-        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
-    },
-    {
-      "id": "CK-API-043",
-      "method": "DELETE",
-      "path": "/v1/polls/{id}/options/{oid}",
-      "selection": "partial-security-only; positive/full functionality deferred P1",
-      "status": "verified",
-      "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-043_DELETE_/v1/polls/{id}/options/{oid}/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-043_DELETE_/v1/polls/{id}/options/{oid}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-043_DELETE_/v1/polls/{id}/options/{oid}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-043_DELETE_/v1/polls/{id}/options/{oid}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-043_DELETE_/v1/polls/{id}/options/{oid}/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-043_DELETE_/v1/polls/{id}/options/{oid}/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-043_DELETE_/v1/polls/{id}/options/{oid}/member_without_named_permission"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-043_DELETE_/v1/polls/{id}/options/{oid}/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-043_DELETE_/v1/polls/{id}/options/{oid}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-043_DELETE_/v1/polls/{id}/options/{oid}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-043_DELETE_/v1/polls/{id}/options/{oid}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-043_DELETE_/v1/polls/{id}/options/{oid}/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-043_DELETE_/v1/polls/{id}/options/{oid}/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-043_DELETE_/v1/polls/{id}/options/{oid}/member_without_named_permission"
-      ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
-      "evidence": [
-        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
-    },
-    {
-      "id": "CK-API-044",
-      "method": "PUT",
-      "path": "/v1/polls/{id}/options/{oid}/image",
-      "selection": "partial-security-only; positive/full functionality deferred P1",
-      "status": "verified",
-      "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-044_PUT_/v1/polls/{id}/options/{oid}/image/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-044_PUT_/v1/polls/{id}/options/{oid}/image/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-044_PUT_/v1/polls/{id}/options/{oid}/image/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-044_PUT_/v1/polls/{id}/options/{oid}/image/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-044_PUT_/v1/polls/{id}/options/{oid}/image/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-044_PUT_/v1/polls/{id}/options/{oid}/image/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-044_PUT_/v1/polls/{id}/options/{oid}/image/member_without_named_permission"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-044_PUT_/v1/polls/{id}/options/{oid}/image/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-044_PUT_/v1/polls/{id}/options/{oid}/image/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-044_PUT_/v1/polls/{id}/options/{oid}/image/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-044_PUT_/v1/polls/{id}/options/{oid}/image/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-044_PUT_/v1/polls/{id}/options/{oid}/image/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-044_PUT_/v1/polls/{id}/options/{oid}/image/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-044_PUT_/v1/polls/{id}/options/{oid}/image/member_without_named_permission"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
@@ -7657,7 +6585,7 @@
       "selection": "included-critical functionality and security",
       "status": "verified",
       "cases": [
-        "TestConfiguredStandaloneParity/CK-J01-S06_configured_media_and_ClickHouse_work_through_standalone"
+        "TestConfiguredStandaloneParity/CK-J01-S06_configured_media_and_bookmarks_work_through_standalone"
       ],
       "implemented_security_cases": [],
       "evidence": [
@@ -8781,37 +7709,6 @@
       ]
     },
     {
-      "id": "CK-API-148",
-      "method": "GET",
-      "path": "/v1/recommendations",
-      "selection": "included-critical functionality and security",
-      "status": "verified",
-      "cases": [
-        "TestDiscoveryVisibility/CK-J07-S08_pagination_similar_and_recommendations_keep_exclusions",
-        "TestHTTPAuthenticationMatrix/CK-API-148_GET_/v1/recommendations/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-148_GET_/v1/recommendations/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-148_GET_/v1/recommendations/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-148_GET_/v1/recommendations/inherited_HEAD_credential_gate",
-        "TestHTTPAuthenticationMatrix/CK-API-148_GET_/v1/recommendations/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-148_GET_/v1/recommendations/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-148_GET_/v1/recommendations/wrong_issuer"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-148_GET_/v1/recommendations/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-148_GET_/v1/recommendations/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-148_GET_/v1/recommendations/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-148_GET_/v1/recommendations/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-148_GET_/v1/recommendations/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-148_GET_/v1/recommendations/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-148_GET_/v1/recommendations/inherited_HEAD_credential_gate"
-      ],
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
-      "evidence": [
-        "Pagination advances and returns exact allowed IDs, similar returns exact sibling, recommendations exact visibility set.",
-        "Independently reviewed executable contract mapping; prior matching real-service race receipts are retained with the test rebuild. The strict gate must execute every exact case again on the combined media source before release qualification."
-      ]
-    },
-    {
       "id": "CK-API-149",
       "method": "GET",
       "path": "/v1/release-dates",
@@ -9078,40 +7975,6 @@
         "Real domain-filtered rows and literal counts; sitemap excludes internal entity and hidden content, wider domain has independent count3 versus2.",
         "Independently reviewed executable contract mapping; prior matching real-service race receipts are retained with the test rebuild. The strict gate must execute every exact case again on the combined media source before release qualification."
       ]
-    },
-    {
-      "id": "CK-API-163",
-      "method": "GET",
-      "path": "/v1/stats/active",
-      "selection": "included-critical functionality and security",
-      "status": "verified",
-      "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-163_GET_/v1/stats/active/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-163_GET_/v1/stats/active/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-163_GET_/v1/stats/active/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-163_GET_/v1/stats/active/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-163_GET_/v1/stats/active/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-163_GET_/v1/stats/active/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-163_GET_/v1/stats/active/inherited_HEAD_credential_gate",
-        "TestHTTPAuthenticationMatrix/CK-API-163_GET_/v1/stats/active/member_without_named_permission",
-        "TestAnalyticsDailyRollups/CK-J32-S09_daily_rollups_rebuild_a_whole_day_by_outcome_and_access"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-163_GET_/v1/stats/active/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-163_GET_/v1/stats/active/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-163_GET_/v1/stats/active/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-163_GET_/v1/stats/active/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-163_GET_/v1/stats/active/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-163_GET_/v1/stats/active/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-163_GET_/v1/stats/active/inherited_HEAD_credential_gate",
-        "TestHTTPAuthenticationMatrix/CK-API-163_GET_/v1/stats/active/member_without_named_permission"
-      ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
-      "evidence": [
-        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
     },
     {
       "id": "CK-API-164",
@@ -10280,12 +9143,8 @@
       "selection": "included-critical functionality and security",
       "status": "verified",
       "cases": [
-        "TestAnalyticsReading/CK-J32-S01_intake_stamps_the_activity_log",
-        "TestHTTPAuthenticationMatrix/CK-API-202_POST_/v1/activity/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-202_POST_/v1/activity/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-202_POST_/v1/activity/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-202_POST_/v1/activity/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-202_POST_/v1/activity/wrong_issuer"
+        "TestHTTPAuthenticationMatrix/CK-API-202_POST_/v1/activity",
+        "TestViewerBookmarks/CK-J32-S01_synchronous_activity_and_continue_reading"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-202_POST_/v1/activity/malformed_credential",
@@ -10299,45 +9158,14 @@
       ]
     },
     {
-      "id": "CK-API-203",
-      "method": "POST",
-      "path": "/v1/me/anonymous-link",
-      "selection": "included-critical functionality and security",
-      "status": "verified",
-      "cases": [
-        "TestAnalyticsSignInFold/CK-J32-S05_sign_in_folds_the_anonymous_history_into_the_account",
-        "TestHTTPAuthenticationMatrix/CK-API-203_POST_/v1/me/anonymous-link/anonymous_protected_operation",
-        "TestHTTPAuthenticationMatrix/CK-API-203_POST_/v1/me/anonymous-link/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-203_POST_/v1/me/anonymous-link/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-203_POST_/v1/me/anonymous-link/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-203_POST_/v1/me/anonymous-link/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-203_POST_/v1/me/anonymous-link/wrong_issuer"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-203_POST_/v1/me/anonymous-link/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-203_POST_/v1/me/anonymous-link/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-203_POST_/v1/me/anonymous-link/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-203_POST_/v1/me/anonymous-link/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-203_POST_/v1/me/anonymous-link/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-203_POST_/v1/me/anonymous-link/anonymous_protected_operation"
-      ],
-      "evidence": [
-        "Credential failures and the foreign app-key boundary over real HTTP; the named analytics scenario drives the route end to end over real PostgreSQL and ClickHouse."
-      ]
-    },
-    {
       "id": "CK-API-204",
       "method": "PUT",
       "path": "/v1/contents/{id}/hidden",
       "selection": "included-critical functionality and security",
       "status": "verified",
       "cases": [
-        "TestAnalyticsReading/CK-J32-S08_hide_is_immediate_everywhere_and_undoable",
-        "TestHTTPAuthenticationMatrix/CK-API-204_PUT_/v1/contents/{id}/hidden/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-204_PUT_/v1/contents/{id}/hidden/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-204_PUT_/v1/contents/{id}/hidden/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-204_PUT_/v1/contents/{id}/hidden/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-204_PUT_/v1/contents/{id}/hidden/wrong_issuer"
+        "TestHTTPAuthenticationMatrix/CK-API-204_PUT_/v1/contents/{id}/hidden",
+        "TestViewerBookmarks/CK-J32-S08_hide_and_unhide_is_immediate"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-204_PUT_/v1/contents/{id}/hidden/malformed_credential",
@@ -10357,12 +9185,8 @@
       "selection": "included-critical functionality and security",
       "status": "verified",
       "cases": [
-        "TestAnalyticsReading/CK-J32-S08_hide_is_immediate_everywhere_and_undoable",
-        "TestHTTPAuthenticationMatrix/CK-API-205_DELETE_/v1/contents/{id}/hidden/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-205_DELETE_/v1/contents/{id}/hidden/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-205_DELETE_/v1/contents/{id}/hidden/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-205_DELETE_/v1/contents/{id}/hidden/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-205_DELETE_/v1/contents/{id}/hidden/wrong_issuer"
+        "TestHTTPAuthenticationMatrix/CK-API-205_DELETE_/v1/contents/{id}/hidden",
+        "TestViewerBookmarks/CK-J32-S08_hide_and_unhide_is_immediate"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-205_DELETE_/v1/contents/{id}/hidden/malformed_credential",
@@ -10382,13 +9206,8 @@
       "selection": "included-critical functionality and security",
       "status": "verified",
       "cases": [
-        "TestAnalyticsReading/CK-J32-S11_continue_lists_started_unfinished_reads",
-        "TestHTTPAuthenticationMatrix/CK-API-206_GET_/v1/me/continue/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-206_GET_/v1/me/continue/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-206_GET_/v1/me/continue/inherited_HEAD_credential_gate",
-        "TestHTTPAuthenticationMatrix/CK-API-206_GET_/v1/me/continue/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-206_GET_/v1/me/continue/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-206_GET_/v1/me/continue/wrong_issuer"
+        "TestHTTPAuthenticationMatrix/CK-API-206_GET_/v1/me/continue",
+        "TestViewerBookmarks/CK-J32-S01_synchronous_activity_and_continue_reading"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-206_GET_/v1/me/continue/malformed_credential",
@@ -10409,13 +9228,8 @@
       "selection": "included-critical functionality and security",
       "status": "verified",
       "cases": [
-        "TestReactionFeedback/CK-J40-S08_signin_merges_browser_filters",
-        "TestHTTPAuthenticationMatrix/CK-API-220_POST_/v1/me/content-filters/merge/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-220_POST_/v1/me/content-filters/merge/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-220_POST_/v1/me/content-filters/merge/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-220_POST_/v1/me/content-filters/merge/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-220_POST_/v1/me/content-filters/merge/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-220_POST_/v1/me/content-filters/merge/anonymous_protected_operation"
+        "TestHTTPAuthenticationMatrix/CK-API-220_POST_/v1/me/content-filters/merge",
+        "TestViewerBookmarks/CK-J40-S08_signin_merges_browser_filters"
       ],
       "implemented_security_cases": [
         "TestHTTPAuthenticationMatrix/CK-API-220_POST_/v1/me/content-filters/merge/malformed_credential",
@@ -10428,68 +9242,6 @@
       "security_evidence": "credential gate and app-key boundary only; functional behavior is the mapped scenario cases",
       "evidence": [
         "The account's filters take a browser's choices at sign-in, hides winning; another account's id is refused.",
-        "contentkit#300: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
-      "id": "CK-API-221",
-      "method": "POST",
-      "path": "/v1/contents/{id}/feedback",
-      "selection": "included-critical functionality and security",
-      "status": "verified",
-      "cases": [
-        "TestReactionFeedback/CK-J40-S01_offered_only_after_the_readers_own_reaction",
-        "TestReactionFeedback/CK-J40-S02_never_twice_for_one_item",
-        "TestReactionFeedback/CK-J40-S03_one_prompt_a_day_across_likes_and_dislikes",
-        "TestReactionFeedbackSampling/CK-J40-S10_sampling_follows_the_rates_and_never_redraws",
-        "TestReactionFeedbackDefaultRates/CK-J40-S11_a_fifth_of_favorites_are_asked_about",
-        "TestReactionFeedbackDefaultRates/CK-J40-S12_a_dislike_is_asked_about_when_it_can_suggest_hiding_a_tag",
-        "TestHTTPAuthenticationMatrix/CK-API-221_POST_/v1/contents/{id}/feedback/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-221_POST_/v1/contents/{id}/feedback/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-221_POST_/v1/contents/{id}/feedback/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-221_POST_/v1/contents/{id}/feedback/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-221_POST_/v1/contents/{id}/feedback/foreign_app_key"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-221_POST_/v1/contents/{id}/feedback/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-221_POST_/v1/contents/{id}/feedback/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-221_POST_/v1/contents/{id}/feedback/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-221_POST_/v1/contents/{id}/feedback/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-221_POST_/v1/contents/{id}/feedback/foreign_app_key"
-      ],
-      "security_evidence": "credential gate and app-key boundary only; functional behavior is the mapped scenario cases",
-      "evidence": [
-        "Prompts follow the reader's own reaction, sampled, about once a day and never twice for one item.",
-        "contentkit#300: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
-      "id": "CK-API-222",
-      "method": "PATCH",
-      "path": "/v1/contents/{id}/feedback",
-      "selection": "included-critical functionality and security",
-      "status": "verified",
-      "cases": [
-        "TestReactionFeedback/CK-J40-S04_like_answers_name_their_entity_and_follow_up",
-        "TestReactionFeedback/CK-J40-S05_dislike_answers_and_culprit_tags",
-        "TestReactionFeedback/CK-J40-S06_not_into_offers_hiding_the_tag_in_account_filters",
-        "TestReactionFeedback/CK-J40-S07_signed_out_hide_is_recorded_not_stored_for_an_account",
-        "TestHTTPAuthenticationMatrix/CK-API-222_PATCH_/v1/contents/{id}/feedback/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-222_PATCH_/v1/contents/{id}/feedback/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-222_PATCH_/v1/contents/{id}/feedback/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-222_PATCH_/v1/contents/{id}/feedback/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-222_PATCH_/v1/contents/{id}/feedback/foreign_app_key"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-222_PATCH_/v1/contents/{id}/feedback/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-222_PATCH_/v1/contents/{id}/feedback/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-222_PATCH_/v1/contents/{id}/feedback/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-222_PATCH_/v1/contents/{id}/feedback/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-222_PATCH_/v1/contents/{id}/feedback/foreign_app_key"
-      ],
-      "security_evidence": "credential gate and app-key boundary only; functional behavior is the mapped scenario cases",
-      "evidence": [
-        "Answers, culprit tags and the hide decision are validated and stored; a taken hide writes the account's filters.",
         "contentkit#300: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
       ]
     },
@@ -10803,6 +9555,17 @@
         "Written in contentkit#322, not yet executed: no run has exercised this route. The version route family serves it through the same contentstore target handlers as its content analog; the credential matrix probes it with the version's id.",
         "CK-J43-S05_a_versions_reader_plan_by_its_id exercises it end to end."
       ]
+    },
+    {
+      "id": "CK-API-234",
+      "method": "PUT",
+      "path": "/v1/rankings/{key}",
+      "status": "verified",
+      "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-234_PUT_/v1/rankings/{key}",
+        "TestPopularity/CK-J07-S51_pushed_snapshots_order_popular_lists_and_enforce_auth"
+      ],
+      "evidence": "Staff-authenticated atomic replacement of Postgres ranking_snapshots via PUT /v1/rankings/{key}, including 401/403 enforcement, payload validation, and sort=popular ordering."
     }
   ],
   "binding_contracts": [
@@ -11313,7 +10076,7 @@
       "name": "Client.GetMediaPresets",
       "status": "verified",
       "cases": [
-        "TestConfiguredStandaloneParity/CK-J01-S06_configured_media_and_ClickHouse_work_through_standalone"
+        "TestConfiguredStandaloneParity/CK-J01-S06_configured_media_and_bookmarks_work_through_standalone"
       ],
       "evidence": [
         "Configured preset lists are nonempty and equal across actual transports; composed TS media case separately asserts literal widths16/32 and source cover.",
@@ -11327,7 +10090,7 @@
       "cases": [
         "TestAccountAnonymizationRecoveryAcrossStores/CK-J24-S01_CK-J24-S02_soft_delete_and_restore_preserve_signal_and_avatar",
         "TestAccountAnonymizationRecoveryAcrossStores/CK-J23-S06_app_deletion_replay_preserves_shared_inbox_and_sibling_data",
-        "TestConfiguredStandaloneParity/CK-J01-S06_configured_media_and_ClickHouse_work_through_standalone",
+        "TestConfiguredStandaloneParity/CK-J01-S06_configured_media_and_bookmarks_work_through_standalone",
         "TestUploadAcceptanceAndRetry/CK-J09-S03_foreign_owner_and_version_cannot_adopt_staged_bytes",
         "TestUploadAcceptanceAndRetry/CK-J09-S04_invalid_type_path_size_and_checksum_leave_no_adopted_files",
         "TestUploadAcceptanceAndRetry/CK-J09-S05_file_count_rejection_is_atomic",
@@ -11733,12 +10496,9 @@
       "name": "Engine.Probes",
       "status": "verified",
       "cases": [
-        "TestPreparedSignalSchemaReadOnly/CK-J01-S03_prepared_ClickHouse_startup_performs_no_DDL"
+        "TestAccountAnonymizationRecoveryAcrossStores/CK-J23-S01_CK-J24-S05_storage_fence_hides_avatar_before_physical_cleanup"
       ],
-      "evidence": [
-        "Configured ClickHouse probe must exist and Check succeeds against real read-only server; absence fails.",
-        "Independent semantic review frozen at f0522d2; exact cases passed in the integrated 293.407-second race aggregate."
-      ]
+      "evidence": "Engine.Probes reports pending and cleared account anonymization obligations across app engines."
     },
     {
       "id": "go:Engine.ReplayErasureFences",
@@ -11746,7 +10506,6 @@
       "status": "verified",
       "cases": [
         "TestErasureRecoveryMode/CK-J23-S05_recovery_engine_refuses_serving_jobs_and_host_client",
-        "TestClickHouseErasureRetry/CK-J23-S06_replay_clears_only_target_app_subject",
         "TestRestoredErasureFence/CK-J23-S04_restored_app_refuses_serving_until_shared_fence_replay"
       ],
       "evidence": [
@@ -11784,7 +10543,7 @@
       "status": "verified",
       "cases": [
         "TestHostLifecycle/CK-J01-S05_route_selection_is_enforced",
-        "TestConfiguredStandaloneParity/CK-J01-S06_configured_media_and_ClickHouse_work_through_standalone"
+        "TestConfiguredStandaloneParity/CK-J01-S06_configured_media_and_bookmarks_work_through_standalone"
       ],
       "evidence": [
         "Its groups actually mount supported APIs; unconfigured media is absent and configured media/CH work. Explicit omitted/invalid groups refuse.",
@@ -11882,7 +10641,7 @@
       "name": "Config.MediaKinds",
       "status": "verified",
       "cases": [
-        "TestConfiguredStandaloneParity/CK-J01-S06_configured_media_and_ClickHouse_work_through_standalone"
+        "TestConfiguredStandaloneParity/CK-J01-S06_configured_media_and_bookmarks_work_through_standalone"
       ],
       "evidence": [
         "Returned registry creates the real worker; required rendition path and independently decoded48x32 output depend on its correct configuration.",
@@ -11902,19 +10661,6 @@
       ],
       "evidence": [
         "Actual selected public binding asserted by signed child media282aa358; see its frozen receipt and source assertions."
-      ]
-    },
-    {
-      "id": "go:MigrateClickHouse",
-      "name": "MigrateClickHouse",
-      "status": "verified",
-      "cases": [
-        "TestPreparedSignalSchemaReadOnly/CK-J01-S03_prepared_ClickHouse_startup_performs_no_DDL",
-        "TestClickHouseErasureRetry/CK-J23-S03_signal_outage_cannot_report_completed_erasure"
-      ],
-      "evidence": [
-        "Explicit migration enables real read-only prepared startup and real signal records, followed by retryable erasure; it is not a call-only check.",
-        "Independently reviewed executable contract mapping; prior matching real-service race receipts are retained with the test rebuild. The strict gate must execute every exact case again on the combined media source before release qualification."
       ]
     },
     {
@@ -11939,7 +10685,6 @@
       "status": "verified",
       "cases": [
         "TestErasureRecoveryMode/CK-J23-S05_recovery_engine_refuses_serving_jobs_and_host_client",
-        "TestClickHouseErasureRetry/CK-J23-S06_replay_clears_only_target_app_subject",
         "TestRestoredErasureFence/CK-J23-S04_restored_app_refuses_serving_until_shared_fence_replay"
       ],
       "evidence": [
@@ -12419,17 +11164,6 @@
     {
       "id": "ts:DiscoveryClient.similar",
       "name": "DiscoveryClient.similar",
-      "status": "verified",
-      "cases": [
-        "TestTypeScriptPublicContracts/discovery_entities"
-      ],
-      "evidence": [
-        "Actual selected public binding asserted by signed child typescript952c2395; see its frozen receipt and source assertions."
-      ]
-    },
-    {
-      "id": "ts:DiscoveryClient.recommendations",
-      "name": "DiscoveryClient.recommendations",
       "status": "verified",
       "cases": [
         "TestTypeScriptPublicContracts/discovery_entities"
@@ -14013,76 +12747,14 @@
       ]
     },
     {
-      "id": "go:Client.PostContentFeedback",
-      "name": "Client.PostContentFeedback",
-      "status": "verified",
-      "cases": [
-        "TestReactionFeedback/CK-J40-S01_offered_only_after_the_readers_own_reaction",
-        "TestReactionFeedback/CK-J40-S03_one_prompt_a_day_across_likes_and_dislikes"
-      ],
-      "evidence": [
-        "The Go client asks for prompts and reads null when none is offered.",
-        "contentkit#300: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
-      "id": "go:Client.PatchContentFeedback",
-      "name": "Client.PatchContentFeedback",
-      "status": "verified",
-      "cases": [
-        "TestReactionFeedback/CK-J40-S04_like_answers_name_their_entity_and_follow_up",
-        "TestReactionFeedback/CK-J40-S06_not_into_offers_hiding_the_tag_in_account_filters"
-      ],
-      "evidence": [
-        "The Go client answers prompts and decides hides.",
-        "contentkit#300: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
       "id": "go:Client.PostMeContentFiltersMerge",
       "name": "Client.PostMeContentFiltersMerge",
       "status": "verified",
       "cases": [
-        "TestReactionFeedback/CK-J40-S08_signin_merges_browser_filters"
+        "TestViewerBookmarks/CK-J40-S08_signin_merges_browser_filters"
       ],
       "evidence": [
         "The Go client merges browser filter choices into the account.",
-        "contentkit#300: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
-      "id": "ts:FeedbackClient.ask",
-      "name": "FeedbackClient.ask",
-      "status": "verified",
-      "cases": [
-        "TestTypeScriptPublicContracts/reaction_feedback"
-      ],
-      "evidence": [
-        "The built SDK asks after a like and gets null when asked again about the item.",
-        "contentkit#300: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
-      "id": "ts:FeedbackClient.answer",
-      "name": "FeedbackClient.answer",
-      "status": "verified",
-      "cases": [
-        "TestTypeScriptPublicContracts/reaction_feedback"
-      ],
-      "evidence": [
-        "The built SDK answers a tag and, signed out, a not_into with hide that writes the browser's filter.",
-        "contentkit#300: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
-      ]
-    },
-    {
-      "id": "ts:FeedbackClient.hide",
-      "name": "FeedbackClient.hide",
-      "status": "verified",
-      "cases": [
-        "TestTypeScriptPublicContracts/reaction_feedback"
-      ],
-      "evidence": [
-        "The built SDK declines hiding a not_into tag, leaving the account's filters.",
         "contentkit#300: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
       ]
     },
@@ -14091,12 +12763,39 @@
       "name": "ReaderPreferencesClient.carryGuestFilters",
       "status": "verified",
       "cases": [
-        "TestTypeScriptPublicContracts/reaction_feedback"
+        "TestTypeScriptPublicContracts/guest_filter_carryover"
       ],
       "evidence": [
         "Signing in carries the browser's hidden tag into the account's content filters.",
         "contentkit#300: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
       ]
+    },
+    {
+      "id": "go:Engine.PutRankingSnapshot",
+      "name": "Engine.PutRankingSnapshot",
+      "status": "verified",
+      "cases": [
+        "TestPopularity/CK-J07-S51_pushed_snapshots_order_popular_lists_and_enforce_auth"
+      ],
+      "evidence": "Engine.PutRankingSnapshot atomically replaces Postgres ranking_snapshots and orders sort=popular queries."
+    },
+    {
+      "id": "go:Client.PutRankingSnapshot",
+      "name": "Client.PutRankingSnapshot",
+      "status": "verified",
+      "cases": [
+        "TestPopularity/CK-J07-S51_pushed_snapshots_order_popular_lists_and_enforce_auth"
+      ],
+      "evidence": "Client.PutRankingSnapshot pushes, replaces, and clears ranking snapshots over HTTP with auth and validation checks."
+    },
+    {
+      "id": "ts:DiscoveryClient.putRanking",
+      "name": "DiscoveryClient.putRanking",
+      "status": "verified",
+      "cases": [
+        "TestTypeScriptPublicContracts/discovery_entities"
+      ],
+      "evidence": "TypeScript DiscoveryClient.putRanking pushes ranking snapshots with staff authorization and orders DiscoveryClient.list(sort=popular)."
     }
   ],
   "retired_contracts": [

@@ -4,12 +4,9 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/open-rails/contentkit/content"
-	"github.com/open-rails/contentkit/internal/hub"
 	"github.com/open-rails/contentkit/internal/subject"
 )
 
@@ -80,44 +77,14 @@ RETURNING state,coalesce(anonymous_key::text,'')`, e.cfg.Scope.AppID.String(), a
 	return e.completeErasure(ctx, []string{accountID})
 }
 
-// ErrSignalPlaneRequired keeps an account erasure pending on an engine without
-// a signal plane when the app's plane was provisioned (MigrateClickHouse):
-// its activity log still holds the account.
-var ErrSignalPlaneRequired = errors.New("contentkit: this app's signal plane is provisioned; configure ClickHouse to finish account erasure")
-
-// eraseReading erases the account's reading and that of the anonymous ids
-// folded into it: ClickHouse records them as erased first, so its reads drop
-// their rows at once and its daily delete removes them; then their reading
-// state, history and links are deleted.
+// eraseReading deletes the account's PostgreSQL reading state, history, and
+// recent searches.
 func (e *Engine) eraseReading(ctx context.Context, accountID string) error {
 	account, ok := subject.Account(accountID)
 	if !ok {
-		return nil // only a UUID account has reading state or activity
+		return nil // only a UUID account has reading state
 	}
-	linked, err := e.reading.Anonymous(ctx, []uuid.UUID{account})
-	if err != nil {
-		return err
-	}
-	anonymous := linked[account]
-	switch store := e.hub.Signals(); {
-	case store != nil:
-		if err := store.Erase(ctx, e.cfg.Scope.AppID.String(), append([]uuid.UUID{account}, anonymous...), time.Now()); err != nil {
-			return err
-		}
-	case e.hub.SignalsConfigured():
-		return hub.ErrSignalPlaneDown
-	default:
-		schema, _ := e.accountStorage()
-		var provisioned bool
-		if err := e.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM `+pgx.Identifier{schema, "content_signal_planes"}.Sanitize()+` WHERE tenant_id=$1 AND app_id=$2)`,
-			e.scope.TenantID.String(), e.scope.AppID.String()).Scan(&provisioned); err != nil {
-			return err
-		}
-		if provisioned {
-			return ErrSignalPlaneRequired
-		}
-	}
-	return e.reading.Erase(ctx, account, anonymous)
+	return e.reading.Erase(ctx, account)
 }
 
 // eraseMediaBookkeeping has nothing to remove: no media bookkeeping keeps an

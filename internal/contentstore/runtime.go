@@ -17,7 +17,6 @@ import (
 	"github.com/open-rails/contentkit/access"
 	content "github.com/open-rails/contentkit/content"
 	"github.com/open-rails/contentkit/contentref"
-	"github.com/open-rails/contentkit/internal/activitylog"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	"github.com/open-rails/contentkit/internal/gate"
 	"github.com/open-rails/contentkit/internal/ratelimit"
@@ -69,20 +68,10 @@ type Options struct {
 	// moderator after it failed repeatedly (default 30s); see CheckModerator.
 	ModeratorCooldown time.Duration
 
-	// Media stores poll images in ContentKit media; nil refuses image writes
-	// with 501 not_configured. See Media.
-	Media *Media
-
 	// ProviderDataEraser is required when moderator ports retain
 	// external personal data.
 	// Nil explicitly means stateless ports; never remove it during an outage.
 	ProviderDataEraser content.ProviderDataEraser
-	// Activity logs reactions and favorites to the activity log as they are
-	// written; nil logs none.
-	Activity *activitylog.Log
-	// Touch records a signed-out reaction as its subject's activity, in the
-	// reaction's transaction, so idle subjects expire; nil records none.
-	Touch func(ctx context.Context, tx pgx.Tx, subject uuid.UUID) error
 
 	// Limits are the per-actor interaction rate limits (limits.go); the zero
 	// value takes the defaults, counted per process.
@@ -122,13 +111,10 @@ type Runtime struct {
 	userInfo        userinfo.Lookup
 	avatars         content.Avatars
 	resolver        resolve.Resolver
-	media           *Media
 	processor       content.TextProcessor
 	moderator       content.ContentModerator
 	breaker         *moderatorBreaker
 	providerEraser  content.ProviderDataEraser
-	activity        *activitylog.Log
-	touch           func(ctx context.Context, tx pgx.Tx, subject uuid.UUID) error
 	anonymous       content.Anonymous
 	duplicateWindow time.Duration
 	commentMax      int
@@ -138,7 +124,6 @@ type Runtime struct {
 	limiters        map[content.Action]*ratelimit.Limiter
 
 	reactions *reactions
-	polls     *polls
 	comments  *comments
 	favorites *favorites
 }
@@ -173,10 +158,6 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 	if opts.CommentMaxLength < 0 {
 		return nil, fmt.Errorf("content: CommentMaxLength must not be negative")
 	}
-	media, err := newMedia(opts.Media)
-	if err != nil {
-		return nil, err
-	}
 	log := orDefault[*slog.Logger](opts.Logger, slog.Default())
 	limiters, err := newLimiters(opts.Limits, opts.Tenant, log)
 	if err != nil {
@@ -199,13 +180,10 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 		userInfo:        opts.UserInfo,
 		avatars:         opts.Avatars,
 		resolver:        opts.Resolver,
-		media:           media,
 		processor:       processor,
 		moderator:       opts.Moderator,
 		breaker:         newModeratorBreaker(opts.ModeratorTimeout, opts.ModeratorCooldown),
 		providerEraser:  opts.ProviderDataEraser,
-		activity:        opts.Activity,
-		touch:           opts.Touch,
 		anonymous:       opts.Anonymous,
 		duplicateWindow: opts.DuplicateWindow,
 		commentMax:      orDefault(opts.CommentMaxLength, content.DefaultCommentMaxLength),
@@ -222,7 +200,6 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 	}
 	// Reactions before comments, which reuse its applyTx primitive.
 	rt.reactions = newReactions(rt)
-	rt.polls = newPolls(rt)
 	rt.comments = newComments(rt)
 	rt.favorites = newFavorites(rt)
 	return rt, nil
@@ -231,11 +208,10 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 // checkSchema refuses a schema missing required ContentKit tables.
 func (rt *Runtime) checkSchema(ctx context.Context) error {
 	if _, err := rt.store.pool.Exec(ctx, `SELECT tenant_id, content_kind, content_id, content_version_id FROM `+rt.store.t.counts+` LIMIT 0;
-		SELECT anonymous_subject FROM `+rt.store.t.reactions+` LIMIT 0; SELECT value FROM `+rt.store.t.favorites+` LIMIT 0;
+		SELECT user_id FROM `+rt.store.t.reactions+` LIMIT 0; SELECT value FROM `+rt.store.t.favorites+` LIMIT 0;
 		SELECT moderation,author_hidden FROM `+rt.store.t.comments+` LIMIT 0;
 		SELECT tenant_id,actor_id FROM `+rt.hiddenAuthorsTable()+` LIMIT 0;
 		SELECT sequence,withdrawn FROM `+pgx.Identifier{rt.schema, "content_comment_notifications"}.Sanitize()+` LIMIT 0;
-		SELECT closes_at FROM `+rt.store.t.pollQuestions+` LIMIT 0;
 		SELECT scope, until FROM `+rt.store.t.commentBans+` LIMIT 0; SELECT language FROM `+rt.store.t.comments+` LIMIT 0;
 		SELECT action FROM `+rt.store.t.bannedWords+` LIMIT 0; SELECT network FROM `+rt.store.t.ipBans+` LIMIT 0`); err != nil {
 		return fmt.Errorf("content: schema %q lacks the ContentKit baseline (contentkit.New applies it): %w", rt.schema, err)
@@ -398,20 +374,4 @@ func orDefault[T comparable](v, def T) T {
 		return def
 	}
 	return v
-}
-
-// logActivity logs a reaction, favorite or their undoing of a content item
-// (not a comment) as it is written.
-func (rt *Runtime) logActivity(req *http.Request, actor access.Actor, action string, ref contentref.ContentRef, value int16) {
-	if ref.ContentKind == content.KindComment {
-		return
-	}
-	id, err := uuid.Parse(ref.ContentID)
-	if err != nil {
-		return
-	}
-	if row, ok := rt.activity.Row(req, actor, ""); ok {
-		row.Action, row.ContentKind, row.ContentID, row.Value = action, ref.ContentKind, id, int8(value)
-		rt.activity.Add(row)
-	}
 }

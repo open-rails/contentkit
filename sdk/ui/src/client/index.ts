@@ -20,7 +20,6 @@ export { CatalogClient, type CatalogTotalsQuery, type CatalogEventsQuery } from 
 export { CommentsClient, type AdminCommentQuery, type CommentQuery, type LatestQuery } from "./content/comments.js";
 export { ReactionsClient } from "./content/reactions.js";
 export { FavoritesClient, type MineQuery } from "./content/favorites.js";
-export { PollsClient, type PollAdminQuery, type PollQuery, type PollState } from "./content/polls.js";
 export { BansClient } from "./content/bans.js";
 export { ModerationClient, type HeldQuery } from "./content/moderation.js";
 export { reactionVerb, sameTarget, type BanScope, type CommentTarget, type ContentChange, type Decision, type HeldKind, type Reaction, type RuleSet, type Sort, type Target } from "./content/types.js";
@@ -52,14 +51,12 @@ export {
 } from "./discovery.js";
 export { VersionsClient, isPending } from "./versions.js";
 export { emptyReaderMeta, matchAudio, readerMetaProblems, readerNames, type AudioMatch, type ReaderMetaProblem, type ReaderNames } from "./reader-meta.js";
-export { StatsClient, type ActiveQuery } from "./stats.js";
+export { StatsClient } from "./stats.js";
 export { ActivityReporter, ProgressTracker, type ActivityReporterOptions, type OpenSource, type ProgressTrackerOptions } from "./activity.js";
-export { anonymousId, renewAnonymousId } from "./anonymous.js";
 export { LETTERS, attributeInput, fold, fromLocalInput, humanize, letterOf, parseAttribute, parseAttributes, slugify, toLocalInput } from "./entity-fields.js";
 export type { EntityNameSource } from "./entity-fields.js";
 export { CodesClient } from "./codes.js";
 export { ReaderPreferencesClient, type LanguagePreference, type ReaderPreferenceState } from "./reader-preferences.js";
-export { FeedbackClient, type FeedbackAnswerInput, type FeedbackReaction, type FeedbackReason, type FeedbackTarget } from "./feedback.js";
 export { BrowserReaderPreferences, type GuestReaderPreferences, type ReaderFilters, type ReaderFilterChoice } from "./browser-reader-preferences.js";
 export { call, routeURL, type CallOptions, type Method, type PageQuery, type PathParams, type RouteQuery, type RoutePath } from "./route.js";
 export { MediaApi, type ReadOptions } from "./media/api.js";

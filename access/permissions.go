@@ -31,9 +31,8 @@ const (
 )
 
 const (
-	// PollsWrite: create, edit and delete polls, their options and images,
-	// and see scheduled and inactive ones.
-	PollsWrite Permission = "root:polls:write"
+	// RankingsWrite: push external ranking snapshots (PUT /v1/rankings/{key}).
+	RankingsWrite Permission = "root:rankings:write"
 )
 
 const (
@@ -92,7 +91,7 @@ const (
 
 // Permissions is every application permission; hosts choose which roles hold them.
 func Permissions() []Permission {
-	return []Permission{ContentCreate, ContentEditOwn, ContentWrite, ContentViewRestricted, PollsWrite, CommentsModerate, CommentsBan, ModerationReview, EntitiesWrite, ChannelsWrite, NotificationsPublish, ImportWrite, AvatarsWrite, AccountsLifecycle, LocationsWrite}
+	return []Permission{ContentCreate, ContentEditOwn, ContentWrite, ContentViewRestricted, RankingsWrite, CommentsModerate, CommentsBan, ModerationReview, EntitiesWrite, ChannelsWrite, NotificationsPublish, ImportWrite, AvatarsWrite, AccountsLifecycle, LocationsWrite}
 }
 
 func (p Permission) String() string { return string(p) }

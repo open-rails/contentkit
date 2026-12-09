@@ -15,33 +15,20 @@ import (
 	"github.com/open-rails/contentkit/media"
 )
 
-// pollFolder is the media kind of poll images (content.Media's default).
-const pollFolder = "poll"
-
 // siteMedia is versions.Others: the media kinds neither the catalog nor
-// entities own. Poll images go through the content module. Any other kind of
-// the site's namespace holds site images, such as a cover of a record the
-// host keeps (Doujins' translation requests): anyone sees their public
-// files; root:content:write and root:import:write holders upload them.
+// entities own. Any kind of the site's namespace holds site images, such as a
+// cover of a record the host keeps: anyone sees their public files;
+// root:content:write and root:import:write holders upload them.
 type siteMedia struct{ e *Engine }
 
 func (m siteMedia) Resolve(ctx context.Context, refs []contentref.ContentRef, actor access.Actor) (map[contentref.ContentKey]resolve.Resolution, error) {
-	var polls, site []contentref.ContentRef
+	var site []contentref.ContentRef
 	for _, ref := range refs {
-		switch {
-		case ref.ContentKind == pollFolder && m.e.media.polls:
-			polls = append(polls, ref)
-		case m.site(ref):
+		if m.site(ref) {
 			site = append(site, ref)
 		}
 	}
 	out := map[contentref.ContentKey]resolve.Resolution{}
-	if len(polls) > 0 {
-		var err error
-		if out, err = m.e.content.MediaResolver().Resolve(ctx, polls, actor); err != nil {
-			return nil, err
-		}
-	}
 	if len(site) == 0 {
 		return out, nil
 	}
@@ -56,10 +43,7 @@ func (m siteMedia) Resolve(ctx context.Context, refs []contentref.ContentRef, ac
 }
 
 func (m siteMedia) CanUpload(ctx context.Context, actor access.Actor, t media.UploadTarget) (media.UploadGrant, error) {
-	switch {
-	case t.Ref.ContentKind == pollFolder && m.e.media.polls:
-		return m.e.content.CanUpload(ctx, actor, t)
-	case !m.site(t.Ref):
+	if !m.site(t.Ref) {
 		return media.UploadGrant{}, nil
 	}
 	ok, err := m.writer(ctx, actor)
@@ -68,7 +52,7 @@ func (m siteMedia) CanUpload(ctx context.Context, actor access.Actor, t media.Up
 
 // site reports a site image item in the site's own namespace.
 func (m siteMedia) site(ref contentref.ContentRef) bool {
-	return ref.ContentKind != pollFolder && ref.TenantID == m.e.media.reg.Namespace()
+	return ref.TenantID == m.e.media.reg.Namespace()
 }
 
 func (m siteMedia) writer(ctx context.Context, actor access.Actor) (bool, error) {

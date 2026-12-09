@@ -17,7 +17,6 @@ import (
 	"github.com/open-rails/contentkit/contentref"
 	"github.com/open-rails/contentkit/internal/subjectfence"
 	"github.com/open-rails/contentkit/internal/versionid"
-	"github.com/open-rails/contentkit/media"
 )
 
 var (
@@ -105,59 +104,6 @@ func (rt *Runtime) ScreenFavorites(ctx context.Context, tx pgx.Tx, in []content.
 	})
 }
 
-// ScreenVotes is ScreenComments for ImportVotes, and refuses too each vote
-// for an option its poll lacks.
-func (rt *Runtime) ScreenVotes(ctx context.Context, tx pgx.Tx, in []content.ImportVote) ([]error, error) {
-	errs, err := screen(ctx, tx, rt, in, func(v content.ImportVote) (string, error) { return v.UserID, checkVote(v) })
-	if err != nil {
-		return nil, err
-	}
-	type ask struct {
-		I        int    `json:"i"`
-		PollID   string `json:"poll_id"`
-		OptionID string `json:"option_id"`
-	}
-	var asks []ask
-	for i, v := range in {
-		if errs[i] == nil {
-			asks = append(asks, ask{i, v.PollID, v.OptionID})
-		}
-	}
-	if len(asks) == 0 {
-		return errs, nil
-	}
-	data, err := json.Marshal(asks)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := tx.Query(ctx, `SELECT r.i FROM jsonb_to_recordset($1::jsonb) AS r(i int, poll_id text, option_id text)
- WHERE NOT EXISTS (SELECT 1 FROM `+rt.store.t.pollOptions+` o
-  WHERE o.tenant_id = $2 AND o.id = r.option_id::uuid AND o.question_id = r.poll_id::uuid)`, string(data), rt.tenant)
-	if err != nil {
-		return nil, err
-	}
-	stray, err := pgx.CollectRows(rows, pgx.RowTo[int])
-	if err != nil {
-		return nil, err
-	}
-	for _, i := range stray {
-		errs[i] = fmt.Errorf("%w: option %s of a multiple-choice poll", ErrNotFound, in[i].OptionID)
-	}
-
-	// Lock the whole screened chunk before write savepoints. If a write
-	// fails and is split, successful halves still hold their poll locks.
-	polls := make(map[string]bool, len(asks))
-	for _, a := range asks {
-		if errs[a.I] == nil {
-			polls[a.PollID] = true
-		}
-	}
-	if err := rt.lockPollQuestions(ctx, tx, slices.Collect(maps.Keys(polls))); err != nil {
-		return nil, err
-	}
-	return errs, nil
-}
-
 // checkComment refuses a comment for what it holds alone.
 func (rt *Runtime) checkComment(c content.ImportComment) (keyRow, error) {
 	if err := contentref.ValidateID(c.ID); err != nil {
@@ -224,21 +170,6 @@ func (rt *Runtime) checkFavorite(f content.ImportFavorite) (keyRow, error) {
 		return k, invalidImport("a favorite's target must be a UUID")
 	}
 	return k, nil
-}
-
-// checkVote refuses a vote for what it holds alone.
-func checkVote(v content.ImportVote) error {
-	if contentref.ValidateID(v.PollID) != nil || contentref.ValidateID(v.OptionID) != nil {
-		return invalidImport("a vote names a poll and an option by id")
-	}
-	user, key := strings.TrimSpace(v.UserID), strings.TrimSpace(v.Key)
-	if user != "" && key != "" {
-		return invalidImport("a keyed vote names no user_id: an account votes once per poll")
-	}
-	if user == "" && key == "" && strings.TrimSpace(v.IP) == "" {
-		return invalidImport("a vote needs a user_id, an ip or a key")
-	}
-	return nil
 }
 
 // replyHops bounds the walk from a reply up to its thread root.
@@ -626,12 +557,11 @@ func (rt *Runtime) ImportFavorites(ctx context.Context, tx pgx.Tx, in []content.
 type Recounts struct {
 	keys    map[keyRow]bool
 	threads map[string]bool
-	polls   map[string]bool
 }
 
 // Merge adds o's recounts to r.
 func (r *Recounts) Merge(o *Recounts) {
-	r.keys, r.threads, r.polls = union(r.keys, o.keys), union(r.threads, o.threads), union(r.polls, o.polls)
+	r.keys, r.threads = union(r.keys, o.keys), union(r.threads, o.threads)
 }
 
 func union[K comparable](a, b map[K]bool) map[K]bool {
@@ -643,16 +573,13 @@ func union[K comparable](a, b map[K]bool) map[K]bool {
 }
 
 // Recount sets what r names to what its rows hold. Run after the writes that
-// left r, in their tx, it newly locks only rollups and poll options: those
-// writes hold r's comments and threads.
+// left r, in their tx, it newly locks only rollups: those writes hold r's
+// comments and threads.
 func (rt *Runtime) Recount(ctx context.Context, tx pgx.Tx, r *Recounts) error {
 	if err := rt.recount(ctx, tx, r.keys); err != nil {
 		return err
 	}
-	if err := rt.recountReplies(ctx, tx, r.threads); err != nil {
-		return err
-	}
-	return rt.recountVotes(ctx, tx, r.polls)
+	return rt.recountReplies(ctx, tx, r.threads)
 }
 
 // settle recounts r now, or leaves it to later.
@@ -666,7 +593,7 @@ func (rt *Runtime) settle(ctx context.Context, tx pgx.Tx, later *Recounts, r Rec
 
 // queued is one target a bulk import left to recount.
 type queued struct {
-	Target   string    `json:"target"` // counts, replies or votes
+	Target   string    `json:"target"` // counts or replies
 	Kind     string    `json:"kind"`
 	ID       string    `json:"id"`
 	Version  string    `json:"version,omitempty"`
@@ -685,9 +612,6 @@ func (rt *Runtime) QueueRecounts(ctx context.Context, tx pgx.Tx, r *Recounts) er
 	}
 	for id := range r.threads {
 		rows = append(rows, queued{Target: "replies", Kind: content.KindComment, ID: id})
-	}
-	for id := range r.polls {
-		rows = append(rows, queued{Target: "votes", Kind: "poll", ID: id})
 	}
 	if len(rows) == 0 {
 		return nil
@@ -753,7 +677,7 @@ func (rt *Runtime) recountQueued(ctx context.Context, n int, after *queued) ([]q
 	if err != nil || len(taken) == 0 {
 		return nil, 0, err
 	}
-	r := Recounts{keys: map[keyRow]bool{}, threads: map[string]bool{}, polls: map[string]bool{}}
+	r := Recounts{keys: map[keyRow]bool{}, threads: map[string]bool{}}
 	var comments []keyRow
 	for _, q := range taken {
 		switch q.Target {
@@ -763,8 +687,6 @@ func (rt *Runtime) recountQueued(ctx context.Context, n int, after *queued) ([]q
 		case "replies":
 			r.threads[q.ID] = true
 			comments = append(comments, keyRow{Kind: content.KindComment, ID: q.ID})
-		case "votes":
-			r.polls[q.ID] = true
 		}
 	}
 	// The threads lock with the recounted comments, before rollups.
@@ -906,346 +828,52 @@ func (rt *Runtime) recountReplies(ctx context.Context, tx pgx.Tx, threads map[st
 	return err
 }
 
-// ImportPolls replaces choices in tx, retaining votes for kept option IDs.
-// Removed options cascade to their votes; counts settle before commit.
-func (rt *Runtime) ImportPolls(ctx context.Context, tx pgx.Tx, in []content.ImportPoll) error {
-	if len(in) == 0 {
-		return nil
-	}
-	type row struct {
-		ID        string     `json:"id"`
-		Question  string     `json:"question"`
-		Image     *string    `json:"image"`
-		Language  string     `json:"language"`
-		Active    bool       `json:"active"`
-		LiveAt    *time.Time `json:"live_at"`
-		ClosesAt  *time.Time `json:"closes_at"`
-		DeletedAt *time.Time `json:"deleted_at"`
-		CreatedAt *time.Time `json:"created_at"`
-		UpdatedAt *time.Time `json:"updated_at"`
-	}
-	type optionRow struct {
-		content.ImportPollOption
-		PollID string `json:"poll_id"`
-	}
-	var rows []row
-	options := []optionRow{}
-	ids := make([]string, 0, len(in))
-	for _, p := range in {
-		if err := contentref.ValidateID(p.ID); err != nil {
-			return invalidImport("poll id: %v", err)
-		}
-		if slices.Contains(ids, p.ID) {
-			return invalidImport("poll %s is imported twice", p.ID)
-		}
-		ids = append(ids, p.ID)
-		r := row{ID: p.ID, Question: strings.TrimSpace(p.Question), Language: strings.TrimSpace(p.Language), Image: p.Image, Active: p.Active,
-			LiveAt: p.LiveAt, ClosesAt: p.ClosesAt, DeletedAt: p.DeletedAt, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
-		if p.Kind != "" && p.Kind != content.PollMultipleChoice {
-			return invalidImport("poll kind %q", p.Kind)
-		}
-		if p.Image != nil && *p.Image != "" && !media.ValidNamed(*p.Image) {
-			return invalidImport("poll %s image must be an inline image name (i-{uuid})", p.ID)
-		}
-		if r.Question == "" {
-			return invalidImport("poll %s has no question", p.ID)
-		}
-		// An omitted live_at is unknown: live since an unknown time.
-		if r.ClosesAt != nil && r.LiveAt != nil && !r.ClosesAt.After(*r.LiveAt) {
-			return invalidImport("poll %s closes before it opens", p.ID)
-		}
-		rows = append(rows, r)
-		for _, o := range p.Options {
-			if err := contentref.ValidateID(o.ID); err != nil {
-				return invalidImport("poll option id: %v", err)
-			}
-			if o.Label = strings.TrimSpace(o.Label); o.Label == "" {
-				return invalidImport("poll %s has an option without a label", p.ID)
-			}
-			if o.Image != nil && *o.Image != "" && !media.ValidNamed(*o.Image) {
-				return invalidImport("poll option %s image must be an inline image name (i-{uuid})", o.ID)
-			}
-			options = append(options, optionRow{ImportPollOption: o, PollID: p.ID})
-		}
-	}
-	s := rt.store
-	var foreign string
-	if err := tx.QueryRow(ctx, `SELECT coalesce(min(id::text), '') FROM `+s.t.pollQuestions+` WHERE id = ANY($1::uuid[]) AND tenant_id <> $2`, ids, rt.tenant).Scan(&foreign); err != nil {
-		return err
-	}
-	if foreign != "" {
-		return fmt.Errorf("%w: poll %s belongs to another tenant", ErrConflict, foreign)
-	}
-	data, err := json.Marshal(rows)
-	if err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `INSERT INTO `+s.t.pollQuestions+` AS q (id, tenant_id, question, language, is_active, live_at, closes_at, deleted_at,
- created_at, updated_at, image_name)
- SELECT r.id::uuid, $1, r.question, r.language, r.active, r.live_at, r.closes_at, r.deleted_at, r.created_at, r.updated_at, NULLIF(r.image, '')
- FROM jsonb_to_recordset($2::jsonb) AS r(id text, question text, language text, active bool, live_at timestamptz, closes_at timestamptz,
-  deleted_at timestamptz, created_at timestamptz, updated_at timestamptz, image text)
- ORDER BY r.id::uuid
- ON CONFLICT (tenant_id, id) DO UPDATE SET question = EXCLUDED.question, language = EXCLUDED.language, is_active = EXCLUDED.is_active,
-  live_at = EXCLUDED.live_at, closes_at = EXCLUDED.closes_at, deleted_at = EXCLUDED.deleted_at, created_at = EXCLUDED.created_at, updated_at = EXCLUDED.updated_at
- WHERE q.tenant_id = $1 AND (q.question, q.language, q.is_active, q.live_at, q.closes_at, q.deleted_at, q.created_at)
-  IS DISTINCT FROM (EXCLUDED.question, EXCLUDED.language, EXCLUDED.is_active, EXCLUDED.live_at, EXCLUDED.closes_at, EXCLUDED.deleted_at,
-  EXCLUDED.created_at)`, rt.tenant, string(data)); err != nil {
-		return err
-	}
-	if err := rt.dropDeletedPollVotes(ctx, tx, ids); err != nil {
-		return err
-	}
-	odata, err := json.Marshal(options)
-	if err != nil {
-		return err
-	}
-	var moved string
-	if err := tx.QueryRow(ctx, `SELECT coalesce(min(o.id::text), '') FROM jsonb_to_recordset($1::jsonb) AS r(id text, poll_id text)
- JOIN `+s.t.pollOptions+` o ON o.tenant_id = $2 AND o.id = r.id::uuid WHERE o.question_id <> r.poll_id::uuid`, string(odata), rt.tenant).Scan(&moved); err != nil {
-		return err
-	}
-	if moved != "" {
-		return fmt.Errorf("%w: poll option %s belongs to another poll", ErrConflict, moved)
-	}
-	// The ordered question upsert above conflicts with live voting's share
-	// lock. Keep option changes and recounts behind those question locks.
-	if _, err := tx.Exec(ctx, `UPDATE `+s.t.pollQuestions+` q SET image_name = NULLIF(r.image, '')
- FROM jsonb_to_recordset($1::jsonb) AS r(id text, image text)
- WHERE q.tenant_id = $2 AND q.id = r.id::uuid AND r.image IS NOT NULL
- AND q.image_name IS DISTINCT FROM NULLIF(r.image, '')`, string(data), rt.tenant); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `DELETE FROM `+s.t.pollOptions+` o WHERE o.tenant_id = $3 AND o.question_id = ANY($1::uuid[])
- AND NOT EXISTS (SELECT 1 FROM jsonb_to_recordset($2::jsonb) AS r(id text) WHERE r.id::uuid = o.id)`, ids, string(odata), rt.tenant); err != nil {
-		return err
-	}
-	if len(options) == 0 {
-		return nil
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO `+s.t.pollOptions+` AS o (tenant_id, id, question_id, label, position, image_name)
- SELECT $2, r.id::uuid, r.poll_id::uuid, r.label, r.position, NULLIF(r.image, '') FROM jsonb_to_recordset($1::jsonb) AS r(id text, poll_id text, label text, position int, image text)
- ON CONFLICT (tenant_id, id) DO UPDATE SET label = EXCLUDED.label, position = EXCLUDED.position
- WHERE (o.label, o.position) IS DISTINCT FROM (EXCLUDED.label, EXCLUDED.position)`, string(odata), rt.tenant)
-	if err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE `+s.t.pollOptions+` o SET image_name = NULLIF(r.image, '')
- FROM jsonb_to_recordset($1::jsonb) AS r(id text, image text)
- WHERE o.tenant_id = $2 AND o.id = r.id::uuid AND r.image IS NOT NULL
- AND o.image_name IS DISTINCT FROM NULLIF(r.image, '')`, string(odata), rt.tenant); err != nil {
-		return err
-	}
-	polls := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		polls[id] = true
-	}
-	return rt.recountVotes(ctx, tx, polls)
-}
-
-// ImportVotes writes votes in tx and recounts their polls' options, or
-// leaves that to later. An unkeyed vote is one per person, or IP, per poll
-// (the last wins); a keyed one is stored once per poll and key, and a
-// re-sent one that omits its time keeps the stored one.
-func (rt *Runtime) ImportVotes(ctx context.Context, tx pgx.Tx, in []content.ImportVote, later *Recounts) error {
-	if len(in) == 0 {
-		return nil
-	}
-	type row struct {
-		PollID    string     `json:"poll_id"`
-		OptionID  string     `json:"option_id"`
-		UserID    *string    `json:"user_id"`
-		IP        *string    `json:"ip"`
-		Key       *string    `json:"key"`
-		CreatedAt *time.Time `json:"created_at"`
-	}
-	index := map[string]int{}
-	var byUser, byIP, byKey []row
-	var users []string
-	polls := map[string]bool{}
-	for _, v := range in {
-		if err := checkVote(v); err != nil {
-			return err
-		}
-		x := row{PollID: v.PollID, OptionID: v.OptionID, CreatedAt: v.CreatedAt}
-		user, ip, key := strings.TrimSpace(v.UserID), strings.TrimSpace(v.IP), strings.TrimSpace(v.Key)
-		id, list := v.PollID+"\x00", &byUser
-		switch {
-		case key != "":
-			x.Key, id, list = &key, id+"k"+key, &byKey
-			if ip != "" {
-				x.IP = &ip
-			}
-		case user != "":
-			x.UserID, id = &user, id+"u"+user
-			users = append(users, user)
-		default:
-			x.IP, id, list = &ip, id+"i"+ip, &byIP
-		}
-		polls[v.PollID] = true
-		if i, ok := index[id]; ok {
-			(*list)[i] = x
-			continue
-		}
-		index[id] = len(*list)
-		*list = append(*list, x)
-	}
-	if err := rt.fenceSubjects(ctx, tx, users); err != nil {
-		return err
-	}
-	s := rt.store
-	// Match live voting's question lock before inspecting options. Stable order
-	// prevents multi-poll imports from locking the same questions in reverse.
-	if err := rt.lockPollQuestions(ctx, tx, slices.Collect(maps.Keys(polls))); err != nil {
-		return err
-	}
-	all, err := json.Marshal(slices.Concat(byUser, byIP, byKey))
-	if err != nil {
-		return err
-	}
-	var bad string
-	if err := tx.QueryRow(ctx, `SELECT coalesce(min(r.option_id), '') FROM jsonb_to_recordset($1::jsonb) AS r(poll_id text, option_id text)
- WHERE NOT EXISTS (SELECT 1 FROM `+s.t.pollOptions+` o
-  WHERE o.tenant_id = $2 AND o.id = r.option_id::uuid AND o.question_id = r.poll_id::uuid)`, string(all), rt.tenant).Scan(&bad); err != nil {
-		return err
-	}
-	if bad != "" {
-		return fmt.Errorf("%w: option %s of a multiple-choice poll", ErrNotFound, bad)
-	}
-	for _, part := range []struct {
-		rows          []row
-		target, write string
-	}{
-		{byUser, pollVoteUser, `option_id = EXCLUDED.option_id, created_at = EXCLUDED.created_at
- WHERE (v.option_id, v.created_at) IS DISTINCT FROM (EXCLUDED.option_id, EXCLUDED.created_at)`},
-		{byIP, pollVoteIP, `option_id = EXCLUDED.option_id, created_at = EXCLUDED.created_at
- WHERE (v.option_id, v.created_at) IS DISTINCT FROM (EXCLUDED.option_id, EXCLUDED.created_at)`},
-		{byKey, `(tenant_id, question_id, import_key) WHERE import_key IS NOT NULL`, `option_id = EXCLUDED.option_id, ip = EXCLUDED.ip,
- created_at = coalesce(EXCLUDED.created_at, v.created_at)
- WHERE (v.option_id, v.ip, v.created_at) IS DISTINCT FROM (EXCLUDED.option_id, EXCLUDED.ip, coalesce(EXCLUDED.created_at, v.created_at))`},
-	} {
-		if len(part.rows) == 0 {
-			continue
-		}
-		data, err := json.Marshal(part.rows)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO `+s.t.pollVotes+` AS v (tenant_id, question_id, option_id, user_id, ip, import_key, created_at)
- SELECT $2, r.poll_id::uuid, r.option_id::uuid, r.user_id, r.ip, r.key, r.created_at
- FROM jsonb_to_recordset($1::jsonb) AS r(poll_id text, option_id text, user_id text, ip text, key text, created_at timestamptz)
- ON CONFLICT `+part.target+` DO UPDATE SET `+part.write, string(data), rt.tenant); err != nil {
-			return err
-		}
-	}
-	if err := rt.dropDeletedPollVotes(ctx, tx, slices.Collect(maps.Keys(polls))); err != nil {
-		return err
-	}
-	return rt.settle(ctx, tx, later, Recounts{polls: polls})
-}
-
-func (rt *Runtime) lockPollQuestions(ctx context.Context, tx pgx.Tx, ids []string) error {
-	if len(ids) == 0 {
-		return nil
-	}
-	_, err := tx.Exec(ctx, `SELECT 1 FROM `+rt.store.t.pollQuestions+`
- WHERE tenant_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR SHARE`, rt.tenant, ids)
-	return err
-}
-
-// recountVotes sets the polls' options' vote counts to their votes.
-func (rt *Runtime) recountVotes(ctx context.Context, tx pgx.Tx, polls map[string]bool) error {
-	if len(polls) == 0 {
-		return nil
-	}
-	s := rt.store
-	ids := slices.Sorted(maps.Keys(polls))
-	// Questions lock before their options, as votes and poll imports lock
-	// them. The options lock in their own statement, so the recount's
-	// snapshot includes the live votes it waited for.
-	if err := rt.lockPollQuestions(ctx, tx, ids); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM `+s.t.pollOptions+` WHERE tenant_id = $2 AND question_id = ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE`, ids, rt.tenant); err != nil {
-		return err
-	}
-	_, err := tx.Exec(ctx, `UPDATE `+s.t.pollOptions+` o SET vote_count = n.votes FROM (SELECT x.id, coalesce(c.votes, 0) AS votes
- FROM `+s.t.pollOptions+` x LEFT JOIN (SELECT option_id, count(*)::int AS votes FROM `+s.t.pollVotes+` WHERE tenant_id = $2 AND question_id = ANY($1::uuid[])
-  GROUP BY option_id) c ON c.option_id = x.id WHERE x.tenant_id = $2 AND x.question_id = ANY($1::uuid[])) n
- WHERE o.tenant_id = $2 AND o.id = n.id AND o.vote_count <> n.votes`, ids, rt.tenant)
-	return err
-}
-
-// ImportDeletes deletes comments and polls in tx as their delete routes do:
+// ImportDeletes deletes comments in tx as their delete route does:
 // a comment is tombstoned and its reference's and thread's counts follow (or
-// later recounts them); a poll tombstone, the deletion of its votes and exact
-// media retirement intent commit together. The existing content-deletion
-// sweep erases files; other deleted rows remain for history.
-func (rt *Runtime) ImportDeletes(ctx context.Context, tx pgx.Tx, comments, polls []string, later *Recounts) error {
+// later recounts them).
+func (rt *Runtime) ImportDeletes(ctx context.Context, tx pgx.Tx, comments []string, later *Recounts) error {
+	if len(comments) == 0 {
+		return nil
+	}
 	s := rt.store
-	if len(comments) > 0 {
-		threadsQuery := `SELECT array_agg(id::text ORDER BY id), array_agg(coalesce(reply_to_id::text, '') ORDER BY id)
+	threadsQuery := `SELECT array_agg(id::text ORDER BY id), array_agg(coalesce(reply_to_id::text, '') ORDER BY id)
  FROM ` + s.t.comments + ` WHERE tenant_id = $1 AND id = ANY($2::uuid[])`
-		var ids, parents, lockedIDs, lockedParents []string
-		if err := tx.QueryRow(ctx, threadsQuery, rt.tenant, comments).Scan(&ids, &parents); err != nil {
-			return err
-		}
-		if err := rt.comments.lockThread(ctx, tx, comments...); err != nil {
-			return err
-		}
-		if err := tx.QueryRow(ctx, threadsQuery, rt.tenant, comments).Scan(&lockedIDs, &lockedParents); err != nil {
-			return err
-		}
-		if !slices.Equal(ids, lockedIDs) || !slices.Equal(parents, lockedParents) {
-			return fmt.Errorf("%w: comment threads changed during deletion; retry", ErrConflict)
-		}
-		rows, err := tx.Query(ctx, `UPDATE `+s.t.comments+` SET deleted_at = now(), updated_at = now()
+	var ids, parents, lockedIDs, lockedParents []string
+	if err := tx.QueryRow(ctx, threadsQuery, rt.tenant, comments).Scan(&ids, &parents); err != nil {
+		return err
+	}
+	if err := rt.comments.lockThread(ctx, tx, comments...); err != nil {
+		return err
+	}
+	if err := tx.QueryRow(ctx, threadsQuery, rt.tenant, comments).Scan(&lockedIDs, &lockedParents); err != nil {
+		return err
+	}
+	if !slices.Equal(ids, lockedIDs) || !slices.Equal(parents, lockedParents) {
+		return fmt.Errorf("%w: comment threads changed during deletion; retry", ErrConflict)
+	}
+	rows, err := tx.Query(ctx, `UPDATE `+s.t.comments+` SET deleted_at = now(), updated_at = now()
  WHERE tenant_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL
  RETURNING coalesce(reply_to_id::text, ''), content_kind, content_id, coalesce(content_version_id, '')`, rt.tenant, comments)
-		if err != nil {
-			return err
-		}
-		keys, threads := map[keyRow]bool{}, map[string]bool{}
-		for rows.Next() {
-			var thread string
-			var k keyRow
-			if err := rows.Scan(&thread, &k.Kind, &k.ID, &k.Version); err != nil {
-				rows.Close()
-				return err
-			}
-			if thread == "" {
-				keys[k] = true
-			} else {
-				threads[thread] = true
-			}
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		if err := rt.settle(ctx, tx, later, Recounts{keys: keys, threads: threads}); err != nil {
-			return err
-		}
-	}
-	if len(polls) == 0 {
-		return nil
-	}
-	rows, err := tx.Query(ctx, `UPDATE `+s.t.pollQuestions+` SET deleted_at = now(), updated_at = now()
- WHERE tenant_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL RETURNING id::text`, rt.tenant, polls)
 	if err != nil {
 		return err
 	}
-	gone, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return err
-	}
-	if err := rt.dropDeletedPollVotes(ctx, tx, polls); err != nil {
-		return err
-	}
-	for _, id := range gone {
-		if err := rt.deleteMediaTx(ctx, tx, pollFolder, id); err != nil {
+	keys, threads := map[keyRow]bool{}, map[string]bool{}
+	for rows.Next() {
+		var thread string
+		var k keyRow
+		if err := rows.Scan(&thread, &k.Kind, &k.ID, &k.Version); err != nil {
+			rows.Close()
 			return err
 		}
+		if thread == "" {
+			keys[k] = true
+		} else {
+			threads[thread] = true
+		}
 	}
-	return nil
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return rt.settle(ctx, tx, later, Recounts{keys: keys, threads: threads})
 }

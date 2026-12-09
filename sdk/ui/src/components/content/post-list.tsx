@@ -9,7 +9,6 @@ import type { ContentQuery, FeaturedWindow } from "../../client/discovery.js";
 import type { Card } from "../../client/generated/wire.js";
 import { useMessages } from "../../i18n/context.js";
 import { useContents, useContentsPage } from "../../react/discovery.js";
-import { useKinds } from "../../react/entities.js";
 import { usePostReads } from "../../react/post-reads.js";
 import { usePresets } from "../../react/public.js";
 import { ContentKitUiRoot } from "../../scope.js";
@@ -122,9 +121,7 @@ function PostListLayout({ kind, language, href, pageSize = 10, aspectRatio, tren
   const aspect = usePostCoverAspect(kind, aspectRatio, client);
   const url = (card: Card) => (href ? href(card) : card.path);
   const sidebar = sidebarSize > 0;
-  const { kinds } = useKinds({ client });
-  // Popularity is ranked while the site records signals.
-  const ranked = !!trending && !!kinds?.signals;
+  const ranked = !!trending;
   return (
     <ContentKitUiRoot appearance={appearance} className={cn("grid gap-6 text-sm", sidebar && "lg:grid-cols-[minmax(0,1fr)_18rem]", className)} data-ckui="post-list">
       <div ref={listRef} className="grid min-w-0 scroll-mt-20 content-start gap-3">

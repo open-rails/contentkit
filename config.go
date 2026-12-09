@@ -2,14 +2,11 @@ package contentkit
 
 import (
 	"cmp"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/netip"
-	"os"
 	"slices"
 	"time"
 
@@ -24,13 +21,11 @@ import (
 	"github.com/open-rails/contentkit/access"
 	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/content"
-	"github.com/open-rails/contentkit/discovery"
 	"github.com/open-rails/contentkit/entities"
 	"github.com/open-rails/contentkit/kinds"
 	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/avatar"
 	"github.com/open-rails/contentkit/media/versions"
-	"github.com/open-rails/contentkit/signal"
 )
 
 // Config is the engine's configuration: plain data.
@@ -50,19 +45,11 @@ type Config struct {
 	// Content is the site's content model: languages, tiers, content kinds
 	// (commentable and indexed) and entity kinds. Required.
 	Content kinds.Config `yaml:"content" json:"content"`
-	// Interactions are what comments, reactions, favorites and polls allow.
+	// Interactions are what comments, reactions, and favorites allow.
 	Interactions InteractionsConfig `yaml:"interactions" json:"interactions"`
 	// Media is the media registry and how it is served; nil runs without
-	// media (no upload or media route groups, no post and poll images).
+	// media (no upload or media route groups).
 	Media *MediaConfig `yaml:"media" json:"media"`
-	// ClickHouse is the signal plane: the activity log every open, read,
-	// reaction, favorite, hide and search is logged to, which the analytics
-	// job folds into PostgreSQL's reading state and the daily rollups.
-	// Unset, nothing is logged and reading state stays empty: the content
-	// model says so (signals: false). While a configured one is down, rows
-	// wait in each process's buffer, the contentkit_clickhouse probe fails
-	// with the cause and the engine retries in the background.
-	ClickHouse ClickHouseConfig `yaml:"clickhouse" json:"clickhouse"`
 	// Accounts declares one shared account space for avatars and account
 	// erasure records.
 	// It does not combine this site's content catalog with any other site's.
@@ -73,14 +60,7 @@ type Config struct {
 	Jobs JobsConfig `yaml:"jobs" json:"jobs"`
 	// EventRetention keeps catalog facts independently of readers; zero is fourteen days.
 	EventRetention time.Duration `yaml:"event_retention,omitempty" json:"event_retention,omitempty"`
-	// AnonymousRetention keeps a signed-out visitor's reading state, history
-	// and recent searches this long after their last activity; their
-	// reactions stay, unlinked. Zero is thirty days.
-	AnonymousRetention time.Duration `yaml:"anonymous_retention,omitempty" json:"anonymous_retention,omitempty"`
 }
-
-// DefaultAnonymousRetention is Config.AnonymousRetention's zero value.
-const DefaultAnonymousRetention = 30 * 24 * time.Hour
 
 // DatabaseConfig names the Postgres schemas New validates or migrates; the
 // pool's role owns them. Shared account metadata may use its separately configured schema.
@@ -113,9 +93,6 @@ type InteractionsConfig struct {
 	// repeatedly (default 30s).
 	ModeratorTimeout  time.Duration `yaml:"moderator_timeout" json:"moderator_timeout"`
 	ModeratorCooldown time.Duration `yaml:"moderator_cooldown" json:"moderator_cooldown"`
-	// Feedback is when readers are asked why they liked, favorited or
-	// disliked content; a kind it does not name is never asked about.
-	Feedback discovery.FeedbackConfig `yaml:"feedback" json:"feedback"`
 }
 
 // LimitsConfig is content.Limits as data: nil rates take the defaults.
@@ -125,10 +102,6 @@ type LimitsConfig struct {
 	CommentReaction []Rate `yaml:"comment_reaction" json:"comment_reaction"`
 	Reaction        []Rate `yaml:"reaction" json:"reaction"`
 	Favorite        []Rate `yaml:"favorite" json:"favorite"`
-	PollVote        []Rate `yaml:"poll_vote" json:"poll_vote"`
-	// AnonymousReaction counts the signed-out browsers reacting to one
-	// target from one client address (default 10 per day).
-	AnonymousReaction []Rate `yaml:"anonymous_reaction" json:"anonymous_reaction"`
 }
 
 // Rate is Count actions per Per.
@@ -262,53 +235,6 @@ type IssuanceConfig struct {
 	Disabled         bool `yaml:"disabled" json:"disabled"`
 }
 
-// ClickHouseConfig is the signal plane's ClickHouse database.
-type ClickHouseConfig struct {
-	// Database is the signal plane's dedicated database; required with
-	// Deps.ClickHouse or Addr.
-	Database string `yaml:"database" json:"database"`
-	// Addr (native protocol, "clickhouse:9000"), Username and Password let
-	// New apply the signal plane's migrations, and open the connection when
-	// Deps.ClickHouse is nil. Without Addr, New only checks the schema.
-	Addr     string `yaml:"addr" json:"addr"`
-	Username string `yaml:"username" json:"username"`
-	Password string `yaml:"password" json:"password"`
-	// Cluster runs DDL and account-anonymization synchronization on the whole
-	// signal replica set. It must cover one complete shard; pooled connections
-	// must route only to replicas of that shard.
-	Cluster string `yaml:"cluster" json:"cluster"`
-	// TLS connects to Addr over TLS (ClickHouse's secure native port,
-	// usually 9440), verifying the server against the system roots or
-	// CAFile. Without it the password crosses in clear: keep a plain
-	// connection on a private network.
-	TLS bool `yaml:"tls" json:"tls"`
-	// CAFile is a PEM file of the CAs that sign the server's certificate;
-	// it needs TLS.
-	CAFile string `yaml:"ca_file" json:"ca_file"`
-}
-
-// tlsConfig is the connection's TLS; nil without TLS.
-func (c ClickHouseConfig) tlsConfig() (*tls.Config, error) {
-	if !c.TLS {
-		if c.CAFile != "" {
-			return nil, errors.New("contentkit: Config.ClickHouse.CAFile needs TLS")
-		}
-		return nil, nil
-	}
-	t := &tls.Config{MinVersion: tls.VersionTLS12}
-	if c.CAFile != "" {
-		pem, err := os.ReadFile(c.CAFile)
-		if err != nil {
-			return nil, fmt.Errorf("contentkit: Config.ClickHouse.CAFile: %w", err)
-		}
-		t.RootCAs = x509.NewCertPool()
-		if !t.RootCAs.AppendCertsFromPEM(pem) {
-			return nil, fmt.Errorf("contentkit: Config.ClickHouse.CAFile %s holds no PEM certificate", c.CAFile)
-		}
-	}
-	return t, nil
-}
-
 // JobsConfig sizes the engine's own River queue.
 type JobsConfig struct {
 	// MaxWorkers is the queue's concurrency; 0 is 2.
@@ -328,11 +254,8 @@ type Deps struct {
 	// closes those connections itself. Nil dials them with Postgres's
 	// configuration, which must then be direct.
 	PostgresSession *pgxpool.Config
-	// ClickHouse is the signal plane's connection; nil opens one from
-	// Config.ClickHouse.Addr, or runs without the signal plane.
-	ClickHouse signal.Conn
-	// Redis shares rate limits and issuance counts across replicas; nil
-	// counts per process.
+	// Redis shares rate limits, issuance counts, and ranking snapshot caches
+	// across replicas; nil keeps them per process.
 	Redis redis.UniversalClient
 
 	// Auth says who a request is (authkit/auth; AuthKit's

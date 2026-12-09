@@ -15,6 +15,7 @@ import (
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/access"
 	"github.com/open-rails/contentkit/catalog"
+	"github.com/open-rails/contentkit/entities"
 	"github.com/open-rails/contentkit/importer"
 	"github.com/open-rails/contentkit/kinds"
 	"github.com/open-rails/openrails"
@@ -82,16 +83,30 @@ func TestTypeScriptPublicContracts(t *testing.T) {
 		})
 	})
 
-	t.Run("reaction_feedback", func(t *testing.T) {
-		w := feedbackWorld(t)
+	t.Run("guest_filter_carryover", func(t *testing.T) {
+		w := newWorld(t, func(c *ck.Config) {
+			c.Content.EntityKinds["tag"] = kinds.EntityKind{Route: "tags", MembershipScopes: []kinds.MembershipScope{kinds.ContentScope}}
+			kind := c.Content.Kinds["article"]
+			kind.Entities = []string{"tag"}
+			c.Content.Kinds["article"] = kind
+		})
 		a := w.apps[0]
-		f := newFeedbackFixture(t, w, a)
-		liked, furryItem, goreItem := f.item("TypeScript liked", f.plain, f.alice), f.item("TypeScript furry", f.furry), f.item("TypeScript gore", f.gore)
-		_, readerToken := w.person(t, 0)
+		tags, err := a.engine.Client().PostEntities(t.Context(), []entities.EntityInput{
+			{Kind: "tag", Slug: "furry", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Furry"}}},
+		})
+		must(t, err)
+		a.server.Close()
+		must(t, a.engine.Close(t.Context()))
+		a.cfg.Content.ContentFilters = kinds.ContentFilters{AppliesTo: []string{"article"}, Domains: []kinds.Domain{
+			{Name: "main", Filters: []kinds.ContentFilter{{Entity: kinds.EntityRef{Kind: "tag", Slug: "furry"}, Visible: true}}},
+		}}
+		a.cfg.Database.SkipMigrations = true
+		a.engine, err = ck.New(t.Context(), a.cfg, a.deps)
+		must(t, err)
+		a.server = mountEngine(t, a.engine)
 		signer, signerToken := w.person(t, 0)
-		runTypeScriptContract(t, "reaction_feedback", map[string]any{"base": a.server.URL + "/content", "reader": readerToken, "signer": signerToken, "signerID": signer.ID,
-			"liked": liked.ID, "furryItem": furryItem.ID, "goreItem": goreItem.ID, "plain": string(f.plain.ID), "furry": string(f.furry.ID), "gore": string(f.gore.ID)}, []string{
-			"FeedbackClient.ask", "FeedbackClient.answer", "FeedbackClient.hide", "ReaderPreferencesClient.carryGuestFilters",
+		runTypeScriptContract(t, "guest_filter_carryover", map[string]any{"base": a.server.URL + "/content", "signer": signerToken, "signerID": signer.ID, "furry": string(tags[0].ID)}, []string{
+			"ReaderPreferencesClient.carryGuestFilters",
 		})
 	})
 
@@ -105,13 +120,6 @@ func TestTypeScriptPublicContracts(t *testing.T) {
 		})
 		a := w.apps[0]
 		commerce := attachBilling(t, w, a)
-		configureDiscoverySignals(t, w, a)
-		a.server.Close()
-		must(t, a.engine.Close(t.Context()))
-		var err error
-		a.engine, err = ck.New(t.Context(), a.cfg, a.deps)
-		must(t, err)
-		a.server = mountEngine(t, a.engine)
 		startPublicationRuntime(t, a)
 		owner, token, channel := ownedChannel(t, w, a, "TypeScript owned channel")
 		reader, readerToken := w.person(t, 0)
@@ -136,7 +144,7 @@ func TestTypeScriptPublicContracts(t *testing.T) {
 		}
 		foreign := publishedArticle(t, w.apps[1], "TypeScriptNeedle foreign app")
 		runTypeScriptContract(t, "discovery_entities", map[string]any{"base": a.server.URL + "/content", "owner": token, "reader": readerToken, "ownerID": owner.ID, "channel": string(channel.ID), "foreign": foreign.ID, "paid": paid.ID, "paidVersion": paid.Versions[0].ID}, []string{
-			"EntitiesClient.create", "EntitiesClient.update", "EntitiesClient.remove", "ChannelsClient.mine", "ChannelsClient.create", "ChannelsClient.get", "ChannelsClient.list", "ChannelsClient.update", "ChannelsClient.entities", "ChannelsClient.setEntities", "ChannelsClient.repost", "ChannelsClient.removeRepost", "ChannelsClient.contents", "ChannelsClient.remove", "DiscoveryClient.library", "DiscoveryClient.list", "DiscoveryClient.knownCards", "DiscoveryClient.search", "DiscoveryClient.typeahead", "DiscoveryClient.adminSuggestions", "DiscoveryClient.similar", "DiscoveryClient.recommendations", "DiscoveryClient.releaseDates", "DiscoveryClient.releases",
+			"EntitiesClient.create", "EntitiesClient.update", "EntitiesClient.remove", "ChannelsClient.mine", "ChannelsClient.create", "ChannelsClient.get", "ChannelsClient.list", "ChannelsClient.update", "ChannelsClient.entities", "ChannelsClient.setEntities", "ChannelsClient.repost", "ChannelsClient.removeRepost", "ChannelsClient.contents", "ChannelsClient.remove", "DiscoveryClient.library", "DiscoveryClient.list", "DiscoveryClient.knownCards", "DiscoveryClient.search", "DiscoveryClient.typeahead", "DiscoveryClient.adminSuggestions", "DiscoveryClient.similar", "DiscoveryClient.putRanking", "DiscoveryClient.releaseDates", "DiscoveryClient.releases",
 		})
 	})
 

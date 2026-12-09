@@ -39,7 +39,7 @@ type RouteGroups uint
 
 const (
 	// ContentRoutes: the content model (/v1/kinds), content items and their
-	// versions, catalog totals, config, comments, reactions, favorites, polls,
+	// versions, catalog totals, config, comments, reactions, favorites,
 	// comment bans and moderation (/v1).
 	ContentRoutes RouteGroups = 1 << iota
 	// UploadRoutes: media uploads and commits (/v1/media/upload).
@@ -53,9 +53,9 @@ const (
 	// EntityRoutes: entity listings, pages and writes, and content's
 	// memberships (/v1/entities, /v1/contents/{id}/entities).
 	EntityRoutes
-	// DiscoveryRoutes: lists, search, typeahead, similar and recommended
-	// contents, release dates, the reader's content filters and history,
-	// signals and exposures (/v1/contents, /v1/search, /v1/me/history, ...).
+	// DiscoveryRoutes: lists, search, typeahead, similar contents, ranking
+	// snapshots, release dates, the reader's content filters and reading
+	// bookmarks (/v1/contents, /v1/search, /v1/rankings/{key}, /v1/me/history, ...).
 	DiscoveryRoutes
 	// ImportRoutes: the bulk import a legacy importer writes through
 	// (/v1/import).

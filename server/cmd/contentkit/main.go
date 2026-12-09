@@ -16,7 +16,7 @@
 //	              fails, DPoP proofs are refused
 //	CONTENTKIT_MEDIA_TOKEN_KEY, CONTENTKIT_MEDIA_TOKEN_PREVIOUS_KEY,
 //	CONTENTKIT_S3_ACCESS_KEY_ID, CONTENTKIT_S3_SECRET_ACCESS_KEY,
-//	CONTENTKIT_CLICKHOUSE_PASSWORD, CONTENTKIT_OPENRAILS_API_KEY
+//	CONTENTKIT_OPENRAILS_API_KEY
 //
 // SIGTERM drains: /readyz fails for drain_delay, then in-flight requests
 // finish and the jobs stop.

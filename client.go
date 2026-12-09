@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/open-rails/contentkit/discovery"
 	"github.com/open-rails/contentkit/internal/endpoint"
 	"github.com/open-rails/contentkit/internal/gate"
 )
@@ -94,6 +95,12 @@ func NewClient(base string, hc *http.Client) *Client {
 }
 
 func noRedirects(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+// PutRankingSnapshot atomically replaces the ranking snapshot for key via
+// PUT /v1/rankings/{key}. An empty slice clears the snapshot.
+func (c *Client) PutRankingSnapshot(ctx context.Context, key string, items []discovery.RankingSnapshotItem) error {
+	return c.PutRanking(ctx, key, discovery.RankingSnapshotInput{Items: items})
+}
 
 // Error is a refused call: the route's status and stable code
 // (docs/api/routes.md) and a message for people.

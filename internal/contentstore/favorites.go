@@ -13,7 +13,6 @@ import (
 	"github.com/open-rails/contentkit/contentref"
 	"github.com/open-rails/contentkit/internal/httpapi"
 	"github.com/open-rails/contentkit/internal/resolve"
-	"github.com/open-rails/contentkit/internal/signalstore"
 	"github.com/open-rails/contentkit/kinds"
 )
 
@@ -225,13 +224,6 @@ func (f *favorites) handleSet(typ content.TargetType, on bool) http.HandlerFunc 
 			ref, res, err = f.add(req.Context(), actor, ref)
 		} else if err == nil {
 			ref, res, err = f.remove(req.Context(), actor, ref)
-		}
-		if err == nil {
-			value := int16(0)
-			if on {
-				value = 1
-			}
-			f.rt.logActivity(req, actor, signalstore.ActionFavorite, ref, value)
 		}
 		f.writeState(w, req, actor.AccountID(), ref, res, err)
 	}

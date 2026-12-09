@@ -20,7 +20,7 @@ import (
 	"github.com/open-rails/contentkit/media/versions"
 )
 
-// GetKinds is GET /v1/kinds (open). The site's content model: languages, tiers, content kinds, entity kinds, whether activity is logged and people's avatar preset.
+// GetKinds is GET /v1/kinds (open). The site's content model: languages, tiers, content kinds, entity kinds and people's avatar preset.
 func (c *Client) GetKinds(ctx context.Context) (ContentModel, error) {
 	var out ContentModel
 	err := c.call(ctx, http.MethodGet, "/v1/kinds", nil, nil, &out)
@@ -275,21 +275,21 @@ func (c *Client) DeleteComment(ctx context.Context, cid string) error {
 	return c.call(ctx, http.MethodDelete, expand("/v1/comments/{cid}", "{cid}", url.PathEscape(cid)), nil, nil, nil)
 }
 
-// PostCommentLike is POST /v1/comments/{cid}/like (public). Likes a comment.
+// PostCommentLike is POST /v1/comments/{cid}/like (user). Likes a comment.
 func (c *Client) PostCommentLike(ctx context.Context, cid string) (content.ReactionCounts, error) {
 	var out content.ReactionCounts
 	err := c.call(ctx, http.MethodPost, expand("/v1/comments/{cid}/like", "{cid}", url.PathEscape(cid)), nil, nil, &out)
 	return out, err
 }
 
-// PostCommentDislike is POST /v1/comments/{cid}/dislike (public). Dislikes a comment.
+// PostCommentDislike is POST /v1/comments/{cid}/dislike (user). Dislikes a comment.
 func (c *Client) PostCommentDislike(ctx context.Context, cid string) (content.ReactionCounts, error) {
 	var out content.ReactionCounts
 	err := c.call(ctx, http.MethodPost, expand("/v1/comments/{cid}/dislike", "{cid}", url.PathEscape(cid)), nil, nil, &out)
 	return out, err
 }
 
-// DeleteCommentReaction is DELETE /v1/comments/{cid}/reaction (public). Clears the caller's reaction to a comment.
+// DeleteCommentReaction is DELETE /v1/comments/{cid}/reaction (user). Clears the caller's reaction to a comment.
 func (c *Client) DeleteCommentReaction(ctx context.Context, cid string) (content.ReactionCounts, error) {
 	var out content.ReactionCounts
 	err := c.call(ctx, http.MethodDelete, expand("/v1/comments/{cid}/reaction", "{cid}", url.PathEscape(cid)), nil, nil, &out)
@@ -306,21 +306,21 @@ func (c *Client) PostCommentRelease(ctx context.Context, cid string) error {
 	return c.call(ctx, http.MethodPost, expand("/v1/comments/{cid}/release", "{cid}", url.PathEscape(cid)), nil, nil, nil)
 }
 
-// PostContentLike is POST /v1/contents/{id}/like (public). Likes a content item.
+// PostContentLike is POST /v1/contents/{id}/like (user). Likes a content item.
 func (c *Client) PostContentLike(ctx context.Context, id string) (content.ReactionCounts, error) {
 	var out content.ReactionCounts
 	err := c.call(ctx, http.MethodPost, expand("/v1/contents/{id}/like", "{id}", url.PathEscape(id)), nil, nil, &out)
 	return out, err
 }
 
-// PostContentDislike is POST /v1/contents/{id}/dislike (public). Dislikes a content item.
+// PostContentDislike is POST /v1/contents/{id}/dislike (user). Dislikes a content item.
 func (c *Client) PostContentDislike(ctx context.Context, id string) (content.ReactionCounts, error) {
 	var out content.ReactionCounts
 	err := c.call(ctx, http.MethodPost, expand("/v1/contents/{id}/dislike", "{id}", url.PathEscape(id)), nil, nil, &out)
 	return out, err
 }
 
-// DeleteContentReaction is DELETE /v1/contents/{id}/reaction (public). Clears the caller's reaction to a content item.
+// DeleteContentReaction is DELETE /v1/contents/{id}/reaction (user). Clears the caller's reaction to a content item.
 func (c *Client) DeleteContentReaction(ctx context.Context, id string) (content.ReactionCounts, error) {
 	var out content.ReactionCounts
 	err := c.call(ctx, http.MethodDelete, expand("/v1/contents/{id}/reaction", "{id}", url.PathEscape(id)), nil, nil, &out)
@@ -334,21 +334,21 @@ func (c *Client) GetContentReaction(ctx context.Context, id string) (content.Rea
 	return out, err
 }
 
-// PostVersionLike is POST /v1/versions/{id}/like (public). Likes a version.
+// PostVersionLike is POST /v1/versions/{id}/like (user). Likes a version.
 func (c *Client) PostVersionLike(ctx context.Context, id string) (content.ReactionCounts, error) {
 	var out content.ReactionCounts
 	err := c.call(ctx, http.MethodPost, expand("/v1/versions/{id}/like", "{id}", url.PathEscape(id)), nil, nil, &out)
 	return out, err
 }
 
-// PostVersionDislike is POST /v1/versions/{id}/dislike (public). Dislikes a version.
+// PostVersionDislike is POST /v1/versions/{id}/dislike (user). Dislikes a version.
 func (c *Client) PostVersionDislike(ctx context.Context, id string) (content.ReactionCounts, error) {
 	var out content.ReactionCounts
 	err := c.call(ctx, http.MethodPost, expand("/v1/versions/{id}/dislike", "{id}", url.PathEscape(id)), nil, nil, &out)
 	return out, err
 }
 
-// DeleteVersionReaction is DELETE /v1/versions/{id}/reaction (public). Clears the caller's reaction to a version.
+// DeleteVersionReaction is DELETE /v1/versions/{id}/reaction (user). Clears the caller's reaction to a version.
 func (c *Client) DeleteVersionReaction(ctx context.Context, id string) (content.ReactionCounts, error) {
 	var out content.ReactionCounts
 	err := c.call(ctx, http.MethodDelete, expand("/v1/versions/{id}/reaction", "{id}", url.PathEscape(id)), nil, nil, &out)
@@ -362,21 +362,21 @@ func (c *Client) GetVersionReaction(ctx context.Context, id string) (content.Rea
 	return out, err
 }
 
-// PostEntityLike is POST /v1/entities/{id}/like (public). Likes an entity.
+// PostEntityLike is POST /v1/entities/{id}/like (user). Likes an entity.
 func (c *Client) PostEntityLike(ctx context.Context, id string) (content.ReactionCounts, error) {
 	var out content.ReactionCounts
 	err := c.call(ctx, http.MethodPost, expand("/v1/entities/{id}/like", "{id}", url.PathEscape(id)), nil, nil, &out)
 	return out, err
 }
 
-// PostEntityDislike is POST /v1/entities/{id}/dislike (public). Dislikes an entity.
+// PostEntityDislike is POST /v1/entities/{id}/dislike (user). Dislikes an entity.
 func (c *Client) PostEntityDislike(ctx context.Context, id string) (content.ReactionCounts, error) {
 	var out content.ReactionCounts
 	err := c.call(ctx, http.MethodPost, expand("/v1/entities/{id}/dislike", "{id}", url.PathEscape(id)), nil, nil, &out)
 	return out, err
 }
 
-// DeleteEntityReaction is DELETE /v1/entities/{id}/reaction (public). Clears the caller's reaction to an entity.
+// DeleteEntityReaction is DELETE /v1/entities/{id}/reaction (user). Clears the caller's reaction to an entity.
 func (c *Client) DeleteEntityReaction(ctx context.Context, id string) (content.ReactionCounts, error) {
 	var out content.ReactionCounts
 	err := c.call(ctx, http.MethodDelete, expand("/v1/entities/{id}/reaction", "{id}", url.PathEscape(id)), nil, nil, &out)
@@ -390,21 +390,21 @@ func (c *Client) GetEntityReaction(ctx context.Context, id string) (content.Reac
 	return out, err
 }
 
-// PostChannelLike is POST /v1/channels/{id}/like (public). Likes a channel.
+// PostChannelLike is POST /v1/channels/{id}/like (user). Likes a channel.
 func (c *Client) PostChannelLike(ctx context.Context, id string) (content.ReactionCounts, error) {
 	var out content.ReactionCounts
 	err := c.call(ctx, http.MethodPost, expand("/v1/channels/{id}/like", "{id}", url.PathEscape(id)), nil, nil, &out)
 	return out, err
 }
 
-// PostChannelDislike is POST /v1/channels/{id}/dislike (public). Dislikes a channel.
+// PostChannelDislike is POST /v1/channels/{id}/dislike (user). Dislikes a channel.
 func (c *Client) PostChannelDislike(ctx context.Context, id string) (content.ReactionCounts, error) {
 	var out content.ReactionCounts
 	err := c.call(ctx, http.MethodPost, expand("/v1/channels/{id}/dislike", "{id}", url.PathEscape(id)), nil, nil, &out)
 	return out, err
 }
 
-// DeleteChannelReaction is DELETE /v1/channels/{id}/reaction (public). Clears the caller's reaction to a channel.
+// DeleteChannelReaction is DELETE /v1/channels/{id}/reaction (user). Clears the caller's reaction to a channel.
 func (c *Client) DeleteChannelReaction(ctx context.Context, id string) (content.ReactionCounts, error) {
 	var out content.ReactionCounts
 	err := c.call(ctx, http.MethodDelete, expand("/v1/channels/{id}/reaction", "{id}", url.PathEscape(id)), nil, nil, &out)
@@ -478,164 +478,6 @@ func (c *Client) DeleteChannelFavorite(ctx context.Context, id string) (content.
 func (c *Client) GetChannelFavorite(ctx context.Context, id string) (content.FavoriteState, error) {
 	var out content.FavoriteState
 	err := c.call(ctx, http.MethodGet, expand("/v1/channels/{id}/favorite", "{id}", url.PathEscape(id)), nil, nil, &out)
-	return out, err
-}
-
-// GetPollsQuery is the query of GetPolls.
-type GetPollsQuery struct {
-	// only polls in this language
-	Language string
-	// only polls live in this month, YYYY-MM
-	Month string
-	// only polls live on this day, YYYY-MM-DD
-	Date string
-	// page size: 20 by default, at most 100
-	Limit int
-	// items to skip
-	Offset int
-}
-
-func (q GetPollsQuery) values() url.Values {
-	v := url.Values{}
-	if q.Language != "" {
-		v.Set("language", q.Language)
-	}
-	if q.Month != "" {
-		v.Set("month", q.Month)
-	}
-	if q.Date != "" {
-		v.Set("date", q.Date)
-	}
-	if q.Limit != 0 {
-		v.Set("limit", fmt.Sprint(q.Limit))
-	}
-	if q.Offset != 0 {
-		v.Set("offset", fmt.Sprint(q.Offset))
-	}
-	return v
-}
-
-// GetPolls is GET /v1/polls (public). Live polls, newest first.
-func (c *Client) GetPolls(ctx context.Context, q GetPollsQuery) ([]content.Poll, error) {
-	var out []content.Poll
-	err := c.call(ctx, http.MethodGet, "/v1/polls", q.values(), nil, &out)
-	return out, err
-}
-
-// GetPollsAdminQuery is the query of GetPollsAdmin.
-type GetPollsAdminQuery struct {
-	// only polls in this language
-	Language string
-	// only polls live in this month, YYYY-MM
-	Month string
-	// only polls live on this day, YYYY-MM-DD
-	Date string
-	// only live, scheduled, closed or inactive polls
-	State string
-	// only polls whose question contains this, ignoring case
-	Q string
-	// page size: 20 by default, at most 100
-	Limit int
-	// items to skip
-	Offset int
-}
-
-func (q GetPollsAdminQuery) values() url.Values {
-	v := url.Values{}
-	if q.Language != "" {
-		v.Set("language", q.Language)
-	}
-	if q.Month != "" {
-		v.Set("month", q.Month)
-	}
-	if q.Date != "" {
-		v.Set("date", q.Date)
-	}
-	if q.State != "" {
-		v.Set("state", q.State)
-	}
-	if q.Q != "" {
-		v.Set("q", q.Q)
-	}
-	if q.Limit != 0 {
-		v.Set("limit", fmt.Sprint(q.Limit))
-	}
-	if q.Offset != 0 {
-		v.Set("offset", fmt.Sprint(q.Offset))
-	}
-	return v
-}
-
-// GetPollsAdmin is GET /v1/polls/admin (staff). Every poll, scheduled and inactive ones included.
-func (c *Client) GetPollsAdmin(ctx context.Context, q GetPollsAdminQuery) ([]content.Poll, error) {
-	var out []content.Poll
-	err := c.call(ctx, http.MethodGet, "/v1/polls/admin", q.values(), nil, &out)
-	return out, err
-}
-
-// GetPoll is GET /v1/polls/{id} (public). A poll with the caller's vote; a scheduled poll only for root:polls:write holders.
-func (c *Client) GetPoll(ctx context.Context, id string) (content.Poll, error) {
-	var out content.Poll
-	err := c.call(ctx, http.MethodGet, expand("/v1/polls/{id}", "{id}", url.PathEscape(id)), nil, nil, &out)
-	return out, err
-}
-
-// PostPolls is POST /v1/polls (staff). Creates a poll with at least two predefined options; only multiple_choice is supported.
-func (c *Client) PostPolls(ctx context.Context, body content.PollInput) (content.Poll, error) {
-	var out content.Poll
-	err := c.call(ctx, http.MethodPost, "/v1/polls", nil, body, &out)
-	return out, err
-}
-
-// PatchPoll is PATCH /v1/polls/{id} (staff). Updates a poll's given fields; closes_at null reopens it until deactivated.
-func (c *Client) PatchPoll(ctx context.Context, id string, body content.PollUpdate) (content.Poll, error) {
-	var out content.Poll
-	err := c.call(ctx, http.MethodPatch, expand("/v1/polls/{id}", "{id}", url.PathEscape(id)), nil, body, &out)
-	return out, err
-}
-
-// DeletePoll is DELETE /v1/polls/{id} (staff). Deletes a poll, its votes and its media folder.
-func (c *Client) DeletePoll(ctx context.Context, id string) error {
-	return c.call(ctx, http.MethodDelete, expand("/v1/polls/{id}", "{id}", url.PathEscape(id)), nil, nil, nil)
-}
-
-// PostPollVote is POST /v1/polls/{id}/vote (public). Votes for an option of an open multiple-choice poll, signed out where Config.anonymous.votes allows it; a vote is final, and voting again changes nothing.
-func (c *Client) PostPollVote(ctx context.Context, id string, body content.PollVote) (content.Poll, error) {
-	var out content.Poll
-	err := c.call(ctx, http.MethodPost, expand("/v1/polls/{id}/vote", "{id}", url.PathEscape(id)), nil, body, &out)
-	return out, err
-}
-
-// PutPollImage is PUT /v1/polls/{id}/image (staff). Sets the question image to an inline image uploaded to the poll's media folder; "" clears it.
-func (c *Client) PutPollImage(ctx context.Context, id string, body content.ImageInput) (content.PollImage, error) {
-	var out content.PollImage
-	err := c.call(ctx, http.MethodPut, expand("/v1/polls/{id}/image", "{id}", url.PathEscape(id)), nil, body, &out)
-	return out, err
-}
-
-// PostPollOptions is POST /v1/polls/{id}/options (staff). Before voting starts, adds an option to a multiple-choice poll, at the end unless position is given.
-func (c *Client) PostPollOptions(ctx context.Context, id string, body content.PollOptionPatch) (content.PollOption, error) {
-	var out content.PollOption
-	err := c.call(ctx, http.MethodPost, expand("/v1/polls/{id}/options", "{id}", url.PathEscape(id)), nil, body, &out)
-	return out, err
-}
-
-// PatchPollOption is PATCH /v1/polls/{id}/options/{oid} (staff). Before voting starts, updates an option's label or position.
-func (c *Client) PatchPollOption(ctx context.Context, id string, oid string, body content.PollOptionPatch) (content.PollOption, error) {
-	var out content.PollOption
-	err := c.call(ctx, http.MethodPatch, expand("/v1/polls/{id}/options/{oid}", "{id}", url.PathEscape(id), "{oid}", url.PathEscape(oid)), nil, body, &out)
-	return out, err
-}
-
-// DeletePollOption is DELETE /v1/polls/{id}/options/{oid} (staff). Before voting starts, removes an option; a poll keeps at least two.
-func (c *Client) DeletePollOption(ctx context.Context, id string, oid string) error {
-	return c.call(ctx, http.MethodDelete, expand("/v1/polls/{id}/options/{oid}", "{id}", url.PathEscape(id), "{oid}", url.PathEscape(oid)), nil, nil, nil)
-}
-
-// PutPollOptionImage is PUT /v1/polls/{id}/options/{oid}/image (staff). Before voting starts, sets an option's image to an inline image uploaded to the poll's media folder; "" clears it.
-func (c *Client) PutPollOptionImage(ctx context.Context, id string, oid string, body content.ImageInput) (content.PollImage, error) {
-	var out content.PollImage
-	err := c.call(ctx, http.MethodPut, expand("/v1/polls/{id}/options/{oid}/image", "{id}", url.PathEscape(id), "{oid}", url.PathEscape(oid)), nil, body, &out)
 	return out, err
 }
 
@@ -2497,22 +2339,17 @@ func (c *Client) GetMeLibrary(ctx context.Context, q GetMeLibraryQuery) (discove
 	return out, err
 }
 
-// PostActivity is POST /v1/activity (public). Logs the reader's opens and reading progress: an open names the list it came from; progress is the active time since the last report and the furthest and current page or second. A signed-out reader sends its anonymous id in ContentKit-Anonymous-Id, and every request may send ContentKit-UTC-Offset. Unknown content is skipped.
+// PostActivity is POST /v1/activity (user). Synchronously updates the signed-in reader's PostgreSQL reading bookmark and progress (reading_state) so Continue and History reflect it immediately. Unknown or invisible content is skipped.
 func (c *Client) PostActivity(ctx context.Context, body discovery.Activity) error {
 	return c.call(ctx, http.MethodPost, "/v1/activity", nil, body, nil)
 }
 
-// PostMeAnonymousLink is POST /v1/me/anonymous-link (user). Sent once at sign-in: the browser's anonymous id is now this account, so its reading state, history, reactions and recent searches fold into the account's.
-func (c *Client) PostMeAnonymousLink(ctx context.Context, body discovery.AnonymousLink) error {
-	return c.call(ctx, http.MethodPost, "/v1/me/anonymous-link", nil, body, nil)
-}
-
-// PutContentHidden is PUT /v1/contents/{id}/hidden (public). Hides a content item from every list the reader is served ("not interested"), at once; a signed-out reader hides by its anonymous id.
+// PutContentHidden is PUT /v1/contents/{id}/hidden (user). Hides a content item from every list the signed-in reader is served ("not interested"), at once.
 func (c *Client) PutContentHidden(ctx context.Context, id string) error {
 	return c.call(ctx, http.MethodPut, expand("/v1/contents/{id}/hidden", "{id}", url.PathEscape(id)), nil, nil, nil)
 }
 
-// DeleteContentHidden is DELETE /v1/contents/{id}/hidden (public). Shows a hidden content item again: the undo of hiding it.
+// DeleteContentHidden is DELETE /v1/contents/{id}/hidden (user). Shows a hidden content item again: the undo of hiding it.
 func (c *Client) DeleteContentHidden(ctx context.Context, id string) error {
 	return c.call(ctx, http.MethodDelete, expand("/v1/contents/{id}/hidden", "{id}", url.PathEscape(id)), nil, nil, nil)
 }
@@ -2537,7 +2374,7 @@ type GetReleasesQuery struct {
 	Traits []string
 	// name:value of one of the kind's filterable attributes; repeat for more
 	Attribute []string
-	// the reader's unseen (new to them: never opened or hidden), in_progress or completed contents; a signed-out reader's by its anonymous id
+	// the signed-in reader's unseen (new to them: never opened or hidden), in_progress or completed contents
 	ViewStatus string
 	// only content with a live version in this language
 	Language string
@@ -2693,7 +2530,7 @@ type GetContentsQuery struct {
 	ReleasedOn string
 	// the IANA time zone of released_on and release dates; UTC by default
 	Tz string
-	// the reader's unseen (new to them: never opened or hidden), in_progress or completed contents; a signed-out reader's by its anonymous id
+	// the signed-in reader's unseen (new to them: never opened or hidden), in_progress or completed contents
 	ViewStatus string
 	// only content with a live version in this language
 	Language string
@@ -2707,7 +2544,7 @@ type GetContentsQuery struct {
 	CardEntities []string
 	// selection-wide total, filtered and locked counts on the first page or every numbered page
 	Summary *bool
-	// the popular sort's window of activity days: week (the default), 30d, 90d, year, all, month:YYYY-MM, year:YYYY or YYYY-MM-DD..YYYY-MM-DD (last day included)
+	// the popular sort's ranking snapshot key or window (week by default)
 	Window string
 	// the previous page's next_cursor
 	Cursor string
@@ -2821,7 +2658,7 @@ type GetSearchQuery struct {
 	ReleasedOn string
 	// the IANA time zone of released_on and release dates; UTC by default
 	Tz string
-	// the reader's unseen (new to them: never opened or hidden), in_progress or completed contents; a signed-out reader's by its anonymous id
+	// the signed-in reader's unseen (new to them: never opened or hidden), in_progress or completed contents
 	ViewStatus string
 	// only content with a live version in this language
 	Language string
@@ -2837,7 +2674,7 @@ type GetSearchQuery struct {
 	Summary *bool
 	// false ranks the reader's results as anyone's
 	Personalize *bool
-	// the popular sort's window of activity days: week (the default), 30d, 90d, year, all, month:YYYY-MM, year:YYYY or YYYY-MM-DD..YYYY-MM-DD (last day included)
+	// the popular sort's ranking snapshot key or window (week by default)
 	Window string
 	// the previous page's next_cursor
 	Cursor string
@@ -2924,7 +2761,7 @@ func (q GetSearchQuery) values() url.Values {
 	return v
 }
 
-// GetSearch is GET /v1/search (public). Keyword search over contents, grouped per content item, personalized for a reader with reading state unless sorted otherwise. A first page's request_id names the search in the activity log.
+// GetSearch is GET /v1/search (public). Keyword search over contents, grouped per content item, personalized for a signed-in reader with reading state unless sorted otherwise.
 func (c *Client) GetSearch(ctx context.Context, q GetSearchQuery) (discovery.SearchPage, error) {
 	var out discovery.SearchPage
 	err := c.call(ctx, http.MethodGet, "/v1/search", q.values(), nil, &out)
@@ -3006,7 +2843,7 @@ type GetContentSimilarQuery struct {
 	ReleasedOn string
 	// the IANA time zone of released_on and release dates; UTC by default
 	Tz string
-	// the reader's unseen (new to them: never opened or hidden), in_progress or completed contents; a signed-out reader's by its anonymous id
+	// the signed-in reader's unseen (new to them: never opened or hidden), in_progress or completed contents
 	ViewStatus string
 	// only content with a live version in this language
 	Language string
@@ -3081,116 +2918,10 @@ func (q GetContentSimilarQuery) values() url.Values {
 	return v
 }
 
-// GetContentSimilar is GET /v1/contents/{id}/similar (public). Contents like this one (co-engagement, or the configured source), of its kind unless kind names another.
+// GetContentSimilar is GET /v1/contents/{id}/similar (public). Contents sharing this item's entities and artist (pure PostgreSQL tag/entity similarity), of its kind unless kind names another.
 func (c *Client) GetContentSimilar(ctx context.Context, id string, q GetContentSimilarQuery) (discovery.ContentPage, error) {
 	var out discovery.ContentPage
 	err := c.call(ctx, http.MethodGet, expand("/v1/contents/{id}/similar", "{id}", url.PathEscape(id)), q.values(), nil, &out)
-	return out, err
-}
-
-// GetRecommendationsQuery is the query of GetRecommendations.
-type GetRecommendationsQuery struct {
-	// only this content kind
-	Kind string
-	// bounded public card hydration: 1-100 content ids, under all current visibility, domain and reader filters
-	Ids []string
-	// group ids every listed version is in; a position sort orders by the first
-	Entities []string
-	// primary channel ids: only content one of them owns
-	ChannelId []string
-	// user ids: only content one of them is credited on
-	Creators []string
-	// public (what anyone opens now), tier, group, ppv or group_ppv (what stays locked at that level): only content at one of them
-	Access []string
-	// configured tiers: only content locked behind one of them
-	Tiers []string
-	// version traits every listed version has
-	Traits []string
-	// name:value of one of the kind's filterable attributes; repeat for more
-	Attribute []string
-	// published on this day (YYYY-MM-DD) or month (YYYY-MM)
-	ReleasedOn string
-	// the IANA time zone of released_on and release dates; UTC by default
-	Tz string
-	// the reader's unseen (new to them: never opened or hidden), in_progress or completed contents; a signed-out reader's by its anonymous id
-	ViewStatus string
-	// only content with a live version in this language
-	Language string
-	// the language of titles, group names and paths, and the preferred language of each card's version; language by default
-	DisplayLanguage string
-	// lock (the default: everything listed, locked cards marked) or hide (only what the reader opens)
-	Mode string
-	// the group kinds cards name; every kind with a page by default
-	CardEntities []string
-	// 12 by default, at most 50
-	Limit int
-	// lower-bound counts within considered candidates
-	Summary *bool
-}
-
-func (q GetRecommendationsQuery) values() url.Values {
-	v := url.Values{}
-	if q.Kind != "" {
-		v.Set("kind", q.Kind)
-	}
-	if len(q.Ids) > 0 {
-		v.Set("ids", strings.Join(q.Ids, ","))
-	}
-	if len(q.Entities) > 0 {
-		v.Set("groups", strings.Join(q.Entities, ","))
-	}
-	if len(q.ChannelId) > 0 {
-		v.Set("channel_id", strings.Join(q.ChannelId, ","))
-	}
-	if len(q.Creators) > 0 {
-		v.Set("creators", strings.Join(q.Creators, ","))
-	}
-	if len(q.Access) > 0 {
-		v.Set("access", strings.Join(q.Access, ","))
-	}
-	if len(q.Tiers) > 0 {
-		v.Set("tiers", strings.Join(q.Tiers, ","))
-	}
-	if len(q.Traits) > 0 {
-		v.Set("traits", strings.Join(q.Traits, ","))
-	}
-	for _, s := range q.Attribute {
-		v.Add("attribute", s)
-	}
-	if q.ReleasedOn != "" {
-		v.Set("released_on", q.ReleasedOn)
-	}
-	if q.Tz != "" {
-		v.Set("tz", q.Tz)
-	}
-	if q.ViewStatus != "" {
-		v.Set("view_status", q.ViewStatus)
-	}
-	if q.Language != "" {
-		v.Set("language", q.Language)
-	}
-	if q.DisplayLanguage != "" {
-		v.Set("display_language", q.DisplayLanguage)
-	}
-	if q.Mode != "" {
-		v.Set("mode", q.Mode)
-	}
-	if len(q.CardEntities) > 0 {
-		v.Set("card_entities", strings.Join(q.CardEntities, ","))
-	}
-	if q.Limit != 0 {
-		v.Set("limit", fmt.Sprint(q.Limit))
-	}
-	if q.Summary != nil {
-		v.Set("summary", fmt.Sprint(*q.Summary))
-	}
-	return v
-}
-
-// GetRecommendations is GET /v1/recommendations (user). Contents for the signed-in reader from their history, filled from what is popular; seen and disliked content left out.
-func (c *Client) GetRecommendations(ctx context.Context, q GetRecommendationsQuery) (discovery.ContentPage, error) {
-	var out discovery.ContentPage
-	err := c.call(ctx, http.MethodGet, "/v1/recommendations", q.values(), nil, &out)
 	return out, err
 }
 
@@ -3220,7 +2951,7 @@ type GetReleaseDatesQuery struct {
 	ReleasedOn string
 	// the IANA time zone of released_on and release dates; UTC by default
 	Tz string
-	// the reader's unseen (new to them: never opened or hidden), in_progress or completed contents; a signed-out reader's by its anonymous id
+	// the signed-in reader's unseen (new to them: never opened or hidden), in_progress or completed contents
 	ViewStatus string
 	// only content with a live version in this language
 	Language string
@@ -3363,48 +3094,6 @@ func (c *Client) PostMeContentFiltersMerge(ctx context.Context, body discovery.C
 	return out, err
 }
 
-// PostContentFeedbackQuery is the query of PostContentFeedback.
-type PostContentFeedbackQuery struct {
-	// the language of entity names
-	Language string
-}
-
-func (q PostContentFeedbackQuery) values() url.Values {
-	v := url.Values{}
-	if q.Language != "" {
-		v.Set("language", q.Language)
-	}
-	return v
-}
-
-// PostContentFeedback is POST /v1/contents/{id}/feedback (public). Offers a feedback prompt after the reader's own like, favorite or dislike of the content or one of its versions: feedback is about the whole item. A share of each reaction is asked about, one person is offered about one prompt a day and never two for one item. The prompt is recorded as offered; prompt is null when there is none.
-func (c *Client) PostContentFeedback(ctx context.Context, id string, body discovery.FeedbackRequest, q PostContentFeedbackQuery) (discovery.FeedbackOffer, error) {
-	var out discovery.FeedbackOffer
-	err := c.call(ctx, http.MethodPost, expand("/v1/contents/{id}/feedback", "{id}", url.PathEscape(id)), q.values(), body, &out)
-	return out, err
-}
-
-// PatchContentFeedbackQuery is the query of PatchContentFeedback.
-type PatchContentFeedbackQuery struct {
-	// the language of entity names
-	Language string
-}
-
-func (q PatchContentFeedbackQuery) values() url.Values {
-	v := url.Values{}
-	if q.Language != "" {
-		v.Set("language", q.Language)
-	}
-	return v
-}
-
-// PatchContentFeedback is PATCH /v1/contents/{id}/feedback (public). Answers the reader's feedback prompt on the content, or takes or declines its hide suggestion. A taken suggestion hides the tag in an account's content filters; a signed-out browser keeps the choice itself. not_found when no prompt was offered.
-func (c *Client) PatchContentFeedback(ctx context.Context, id string, body discovery.FeedbackInput, q PatchContentFeedbackQuery) (discovery.ReactionFeedback, error) {
-	var out discovery.ReactionFeedback
-	err := c.call(ctx, http.MethodPatch, expand("/v1/contents/{id}/feedback", "{id}", url.PathEscape(id)), q.values(), body, &out)
-	return out, err
-}
-
 // GetMeHistoryQuery is the query of GetMeHistory.
 type GetMeHistoryQuery struct {
 	// only this content kind
@@ -3464,7 +3153,7 @@ func (q GetMeHistoryQuery) values() url.Values {
 	return v
 }
 
-// GetMeHistory is GET /v1/me/history (user). The contents the reader engaged with and their listing shows, most recent first, with their progress.
+// GetMeHistory is GET /v1/me/history (user). The contents the signed-in reader opened and their listing shows, most recent first, with their progress.
 func (c *Client) GetMeHistory(ctx context.Context, q GetMeHistoryQuery) (discovery.ContentPage, error) {
 	var out discovery.ContentPage
 	err := c.call(ctx, http.MethodGet, "/v1/me/history", q.values(), nil, &out)
@@ -3515,7 +3204,7 @@ func (q GetMeContinueQuery) values() url.Values {
 	return v
 }
 
-// GetMeContinue is GET /v1/me/continue (public). Continue reading and watching: the reader's contents started but not finished, most recent first, each card with its position; bounced, finished, hidden and disliked ones are left out. A signed-out reader's come from its anonymous id. Filters and access apply.
+// GetMeContinue is GET /v1/me/continue (user). Continue reading and watching: the signed-in reader's contents started but not finished, most recent first, each card with its position; finished, hidden and disliked ones are left out. Filters and access apply.
 func (c *Client) GetMeContinue(ctx context.Context, q GetMeContinueQuery) (discovery.ContentPage, error) {
 	var out discovery.ContentPage
 	err := c.call(ctx, http.MethodGet, "/v1/me/continue", q.values(), nil, &out)
@@ -3541,7 +3230,7 @@ func (q DeleteMeHistoryQuery) values() url.Values {
 	return v
 }
 
-// DeleteMeHistory is DELETE /v1/me/history (user). Erases the reader's history: of one content item, one kind or everything. Hidden contents stay hidden.
+// DeleteMeHistory is DELETE /v1/me/history (user). Erases the signed-in reader's history: of one content item, one kind or everything. Hidden contents stay hidden.
 func (c *Client) DeleteMeHistory(ctx context.Context, q DeleteMeHistoryQuery) error {
 	return c.call(ctx, http.MethodDelete, "/v1/me/history", q.values(), nil, nil)
 }
@@ -3626,7 +3315,7 @@ func (q GetMeSearchesQuery) values() url.Values {
 	return v
 }
 
-// GetMeSearches is GET /v1/me/searches (public). The reader's recent searches, newest first, since they last cleared them; a signed-out reader's are its anonymous id's (ContentKit-Anonymous-Id).
+// GetMeSearches is GET /v1/me/searches (user). The signed-in reader's recent searches, newest first, since they last cleared them.
 func (c *Client) GetMeSearches(ctx context.Context, q GetMeSearchesQuery) (discovery.RecentSearches, error) {
 	var out discovery.RecentSearches
 	err := c.call(ctx, http.MethodGet, "/v1/me/searches", q.values(), nil, &out)
@@ -3647,7 +3336,7 @@ func (q DeleteMeSearchesQuery) values() url.Values {
 	return v
 }
 
-// DeleteMeSearches is DELETE /v1/me/searches (public). Clears the reader's recent searches: one query, or every one so far.
+// DeleteMeSearches is DELETE /v1/me/searches (user). Clears the signed-in reader's recent searches: one query, or every one so far.
 func (c *Client) DeleteMeSearches(ctx context.Context, q DeleteMeSearchesQuery) error {
 	return c.call(ctx, http.MethodDelete, "/v1/me/searches", q.values(), nil, nil)
 }
@@ -3714,32 +3403,16 @@ func (c *Client) GetSitemapEntities(ctx context.Context, q GetSitemapEntitiesQue
 	return out, err
 }
 
-// GetStatsActiveQuery is the query of GetStatsActive.
-type GetStatsActiveQuery struct {
-	// the last days, today included: 10 by default, at most 90
-	Days int
-}
-
-func (q GetStatsActiveQuery) values() url.Values {
-	v := url.Values{}
-	if q.Days != 0 {
-		v.Set("days", fmt.Sprint(q.Days))
-	}
-	return v
-}
-
-// GetStatsActive is GET /v1/stats/active (staff). Distinct people active on the site for every UTC day of the period, newest first, by access (anonymous, account or the tiers an account's token claimed), from the analytics job's daily rollups; today is as of its last hourly rebuild.
-func (c *Client) GetStatsActive(ctx context.Context, q GetStatsActiveQuery) (discovery.ActiveDays, error) {
-	var out discovery.ActiveDays
-	err := c.call(ctx, http.MethodGet, "/v1/stats/active", q.values(), nil, &out)
-	return out, err
-}
-
 // GetMeStats is GET /v1/me/stats (user). The signed-in reader's account statistics: the contents they finished per kind, their comments and the reactions those received, and elapsed access seconds per tier when billing supplies its history.
 func (c *Client) GetMeStats(ctx context.Context) (discovery.MyStats, error) {
 	var out discovery.MyStats
 	err := c.call(ctx, http.MethodGet, "/v1/me/stats", nil, nil, &out)
 	return out, err
+}
+
+// PutRanking is PUT /v1/rankings/{key} (staff). Atomically replaces a ranking snapshot in PostgreSQL with externally computed ranked IDs (from a host or User Intelligence). An empty list clears the snapshot.
+func (c *Client) PutRanking(ctx context.Context, key string, body discovery.RankingSnapshotInput) error {
+	return c.call(ctx, http.MethodPut, expand("/v1/rankings/{key}", "{key}", url.PathEscape(key)), nil, body, nil)
 }
 
 // GetManageSearchSuggestionsQuery is the query of GetManageSearchSuggestions.
@@ -3793,7 +3466,7 @@ func (c *Client) GetManageSearchSuggestions(ctx context.Context, q GetManageSear
 	return out, err
 }
 
-// PostImport is POST /v1/import (staff). Imports a batch of groups, content items, memberships, aliases, comments, reactions, favorites, polls and signals, idempotently by external id: re-sending converges. Imported poll choices and images can change after voting; kept choice IDs retain votes. Favorites and legacy reading accept removed tombstones; reaction value 0 clears an imported reaction. Favorite/reaction writes preserve native, unknown-origin and other-source rows. Records that fail are reported and the rest written; their rebuild jobs are queued.
+// PostImport is POST /v1/import (staff). Imports a batch of groups, content items, memberships, aliases, comments, reactions, favorites and legacy reading, idempotently by external id: re-sending converges. Favorites and legacy reading accept removed tombstones; reaction value 0 clears an imported reaction. Favorite/reaction writes preserve native, unknown-origin and other-source rows. Records that fail are reported and the rest written; their rebuild jobs are queued.
 func (c *Client) PostImport(ctx context.Context, body importer.Batch) (importer.Result, error) {
 	var out importer.Result
 	err := c.call(ctx, http.MethodPost, "/v1/import", nil, body, &out)

@@ -40,8 +40,6 @@ type Batch struct {
 	Comments      []CommentRecord       `json:"comments,omitempty"`
 	Reactions     []ReactionRecord      `json:"reactions,omitempty"`
 	Favorites     []FavoriteRecord      `json:"favorites,omitempty"`
-	Polls         []PollRecord          `json:"polls,omitempty"`
-	Votes         []VoteRecord          `json:"votes,omitempty"`
 	LegacyReading []LegacyReadingRecord `json:"legacy_reading,omitempty"`
 	// Deletes, written last, remove records gone from the source. Records
 	// are never deleted by their absence from a batch.
@@ -265,52 +263,6 @@ type FavoriteRecord struct {
 	CreatedAt *time.Time `json:"created_at,omitempty"`
 }
 
-// PollRecord is a site poll with its options. Options replace the stored choices
-// even after voting starts; kept IDs retain votes, removed IDs lose their votes.
-type PollRecord struct {
-	ExternalID string `json:"external_id"`
-	ID         string `json:"id,omitempty"`
-	// Kind is multiple_choice (the default and only supported kind).
-	Kind     string `json:"kind,omitempty"`
-	Question string `json:"question"`
-	Language string `json:"language,omitempty"`
-	// Image is an uploaded inline image name; omitted preserves it, "" clears it.
-	Image *string `json:"image,omitempty"`
-	// Active defaults to true.
-	Active    *bool              `json:"active,omitempty"`
-	LiveAt    *time.Time         `json:"live_at,omitempty"`
-	ClosesAt  *time.Time         `json:"closes_at,omitempty"`
-	DeletedAt *time.Time         `json:"deleted_at,omitempty"`
-	CreatedAt *time.Time         `json:"created_at,omitempty"`
-	UpdatedAt *time.Time         `json:"updated_at,omitempty"`
-	Options   []PollOptionRecord `json:"options,omitempty"`
-}
-
-// PollOptionRecord is one choice of a multiple-choice poll, ordered by Position.
-type PollOptionRecord struct {
-	ExternalID string `json:"external_id"`
-	ID         string `json:"id,omitempty"`
-	Label      string `json:"label"`
-	Position   int    `json:"position"`
-	// Image is an uploaded inline image name; omitted preserves it, "" clears it.
-	Image *string `json:"image,omitempty"`
-}
-
-// VoteRecord is a choice in a poll. Unkeyed, it is one person's (UserID) or
-// one address's (IP), and the last one sent wins. Keyed, it is the source's
-// own vote Key (at most 256 bytes): stored once per poll and key, so every
-// vote the source counted counts, and a record re-sent with its key updates
-// it. Keyed votes may share an IP, kept only so a signed-out vote from that
-// address on this poll has already voted; a keyed vote names no account.
-type VoteRecord struct {
-	Poll      Ref        `json:"poll"`
-	Option    Ref        `json:"option"`
-	UserID    string     `json:"user_id,omitempty"`
-	IP        string     `json:"ip,omitempty"`
-	Key       string     `json:"key,omitempty"`
-	CreatedAt *time.Time `json:"created_at,omitempty"`
-}
-
 // LegacyReadingRecord merges an account's source bookmark and progress into
 // its reading state, by maximum and latest; it is never popularity
 // evidence. Progress reaching ProgressMax, or Completed, is a complete read.
@@ -328,12 +280,12 @@ type LegacyReadingRecord struct {
 }
 
 // DeleteRecord deletes a record the source no longer has, as its delete
-// route would: a content item, version, entity, comment or poll, by its
+// route would: a content item, version, entity or comment, by its
 // external id under the batch's source. One already deleted (or since
 // erased) stays as it is, so re-sending converges; an external id this
 // source never imported deletes nothing and is reported in Result.Unmapped.
 type DeleteRecord struct {
-	// Entity is content, version, entity, comment or poll.
+	// Entity is content, version, entity, channel or comment.
 	Entity     string `json:"entity"`
 	ExternalID string `json:"external_id"`
 }
@@ -371,14 +323,6 @@ const (
 )
 
 const (
-	SectionPolls = "polls"
-)
-
-const (
-	SectionVotes = "votes"
-)
-
-const (
 	SectionLegacyReading = "legacy_reading"
 )
 
@@ -404,14 +348,6 @@ const (
 
 const (
 	RecordComment = "comment"
-)
-
-const (
-	RecordPoll = "poll"
-)
-
-const (
-	RecordOption = "poll_option"
 )
 
 // Result reports a batch: what each section wrote, the records that failed
