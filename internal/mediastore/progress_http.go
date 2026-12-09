@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/open-rails/authkit/auth"
@@ -17,6 +18,57 @@ import (
 	media "github.com/open-rails/contentkit/media"
 	"github.com/open-rails/helpers/eventlog"
 )
+
+const (
+	maxProgressStreamsPerActor = 8
+	maxProgressStreamsGlobal   = 256
+)
+
+// progressLimiter bounds concurrent SSE progress streams per actor and across
+// the handler so open connections cannot exhaust Postgres polling capacity.
+type progressLimiter struct {
+	mu       sync.Mutex
+	perActor int
+	global   int
+	total    int
+	byActor  map[string]int
+}
+
+func newProgressLimiter(perActor, global int) *progressLimiter {
+	return &progressLimiter{perActor: perActor, global: global, byActor: map[string]int{}}
+}
+
+func (l *progressLimiter) acquire(key string) (func(), bool) {
+	if l == nil {
+		return func() {}, true
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.total >= l.global || (key != "" && l.byActor[key] >= l.perActor) {
+		return nil, false
+	}
+	l.total++
+	if key != "" {
+		l.byActor[key]++
+	}
+	released := false
+	return func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if released {
+			return
+		}
+		released = true
+		l.total--
+		if key != "" {
+			if l.byActor[key] <= 1 {
+				delete(l.byActor, key)
+			} else {
+				l.byActor[key]--
+			}
+		}
+	}, true
+}
 
 func acceptsProgress(req *http.Request) bool {
 	for _, part := range strings.Split(req.Header.Get("Accept"), ",") {
@@ -56,6 +108,18 @@ func (h readHandler) progress(w http.ResponseWriter, req *http.Request) {
 		failProgress(w, req, h, err)
 		return
 	}
+	key := viewerKey(actor)
+	if key == "" {
+		key = "anon"
+	}
+	release, ok := h.streams.acquire(key)
+	if !ok {
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("Retry-After", "5")
+		writeJSON(w, http.StatusTooManyRequests, media.ErrorReply{Code: media.CodeRate, Error: "too many concurrent progress streams"})
+		return
+	}
+	defer release()
 	if h.o.Events == nil {
 		fail(w, req, h.log, media.ErrUnavailable)
 		return

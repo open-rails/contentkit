@@ -24,5 +24,7 @@ ARG DEBIAN_SNAPSHOT
 RUN --mount=type=bind,source=cmd/media-worker/debian-snapshot.sh,target=/debian-snapshot.sh \
     sh /debian-snapshot.sh --upgrade ffmpeg libvips42t64 libheif-plugin-dav1d ca-certificates
 COPY --from=build /out/media-worker /media-worker
+# Limit glibc malloc arenas so libvips worker threads do not balloon RSS.
+ENV MALLOC_ARENA_MAX=2
 USER 65532:65532
 ENTRYPOINT ["/media-worker"]

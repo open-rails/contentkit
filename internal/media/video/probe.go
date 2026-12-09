@@ -78,23 +78,24 @@ type probeStream struct {
 }
 
 // sideData is a stream's or frame's side data as ffprobe prints it: a
-// rotation, or HDR10 static metadata (chromaticities and luminances as
-// "n/d", light levels in cd/m²).
+// rotation or display matrix, or HDR10 static metadata (chromaticities and
+// luminances as "n/d", light levels in cd/m²).
 type sideData struct {
-	Type       string  `json:"side_data_type,omitempty"`
-	Rotation   float64 `json:"rotation"`
-	RedX       string  `json:"red_x,omitempty"`
-	RedY       string  `json:"red_y,omitempty"`
-	GreenX     string  `json:"green_x,omitempty"`
-	GreenY     string  `json:"green_y,omitempty"`
-	BlueX      string  `json:"blue_x,omitempty"`
-	BlueY      string  `json:"blue_y,omitempty"`
-	WhiteX     string  `json:"white_point_x,omitempty"`
-	WhiteY     string  `json:"white_point_y,omitempty"`
-	MinLum     string  `json:"min_luminance,omitempty"`
-	MaxLum     string  `json:"max_luminance,omitempty"`
-	MaxContent int     `json:"max_content,omitempty"`
-	MaxAverage int     `json:"max_average,omitempty"`
+	Type          string  `json:"side_data_type,omitempty"`
+	DisplayMatrix string  `json:"displaymatrix,omitempty"`
+	Rotation      float64 `json:"rotation"`
+	RedX          string  `json:"red_x,omitempty"`
+	RedY          string  `json:"red_y,omitempty"`
+	GreenX        string  `json:"green_x,omitempty"`
+	GreenY        string  `json:"green_y,omitempty"`
+	BlueX         string  `json:"blue_x,omitempty"`
+	BlueY         string  `json:"blue_y,omitempty"`
+	WhiteX        string  `json:"white_point_x,omitempty"`
+	WhiteY        string  `json:"white_point_y,omitempty"`
+	MinLum        string  `json:"min_luminance,omitempty"`
+	MaxLum        string  `json:"max_luminance,omitempty"`
+	MaxContent    int     `json:"max_content,omitempty"`
+	MaxAverage    int     `json:"max_average,omitempty"`
 }
 
 // packetScan is a stream's packets as demuxed: their count and the span of
@@ -105,8 +106,12 @@ type packetScan struct {
 	End   float64 `json:"end"` // the last packet's end
 }
 
-// scanTimeout bounds reading a whole source's packets.
-const scanTimeout = 15 * time.Minute
+// scanTimeout bounds reading a whole source's packets; probeTimeout bounds
+// metadata probes (ffprobe).
+const (
+	scanTimeout  = 15 * time.Minute
+	probeTimeout = 2 * time.Minute
+)
 
 // scanPackets demuxes stream of src (no decoding) for its real packets:
 // containers declare durations and rates, the packets are what plays.
@@ -117,25 +122,10 @@ func scanPackets(ctx context.Context, src string, stream int, opts []string) (pa
 	var s packetScan
 	done := make(chan error, 1)
 	go func() {
-		sc := bufio.NewScanner(pr)
-		for sc.Scan() {
-			pts, dur, _ := strings.Cut(strings.TrimSpace(sc.Text()), ",")
-			if pts == "" {
-				continue
-			}
-			s.Count++
-			t, err := strconv.ParseFloat(pts, 64)
-			if err != nil || math.IsInf(t, 0) || math.IsNaN(t) {
-				continue
-			}
-			d, _ := strconv.ParseFloat(dur, 64)
-			if s.Count == 1 || t < s.Start {
-				s.Start = t
-			}
-			s.End = max(s.End, t+max(0, d))
-		}
+		var perr error
+		s, perr = parsePacketScan(pr)
 		_, _ = io.Copy(io.Discard, pr)
-		done <- sc.Err()
+		done <- perr
 	}()
 	args := append(append([]string{"-v", "error"}, opts...), "-select_streams", strconv.Itoa(stream),
 		"-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", src)
@@ -148,6 +138,43 @@ func scanPackets(ctx context.Context, src string, stream int, opts []string) (pa
 		err = errNoVideo
 	}
 	return s, err
+}
+
+func parsePacketScan(r io.Reader) (packetScan, error) {
+	var s packetScan
+	havePTS := false
+	sc := bufio.NewScanner(r)
+	for sc.Scan() {
+		pts, dur, _ := strings.Cut(strings.TrimSpace(sc.Text()), ",")
+		if pts == "" {
+			continue
+		}
+		s.Count++
+		t, err := strconv.ParseFloat(pts, 64)
+		if err != nil || math.IsInf(t, 0) || math.IsNaN(t) {
+			continue
+		}
+		d, derr := strconv.ParseFloat(dur, 64)
+		if derr != nil || math.IsInf(d, 0) || math.IsNaN(d) || d < 0 {
+			d = 0
+		}
+		end := t + d
+		if math.IsInf(end, 0) || math.IsNaN(end) {
+			continue
+		}
+		if !havePTS {
+			s.Start, s.End = t, end
+			havePTS = true
+		} else {
+			if t < s.Start {
+				s.Start = t
+			}
+			if end > s.End {
+				s.End = end
+			}
+		}
+	}
+	return s, sc.Err()
 }
 
 func probe(ctx context.Context, path string) (probeResult, error) {
@@ -178,6 +205,8 @@ func probeWith(ctx context.Context, path string, demuxers []string) (probeResult
 }
 
 func probeOptions(ctx context.Context, path string, opts []string) (probeResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
 	var p probeResult
 	out, err := command(ctx, "ffprobe", append(append([]string{"-v", "error"}, opts...),
 		"-show_streams", "-show_format", "-of", "json", path)...)
@@ -234,6 +263,9 @@ func newPlan(p probeResult) (plan, error) {
 	pl.duration, pl.video = d, -1
 	pl.formatName = p.Format.FormatName
 	pl.start, _ = strconv.ParseFloat(p.Format.StartTime, 64)
+	if math.IsInf(pl.start, 0) || math.IsNaN(pl.start) {
+		pl.start = 0
+	}
 	labels := map[string]int{}
 	counts := map[string]int{}
 	for _, s := range p.Streams {
@@ -252,8 +284,14 @@ func newPlan(p probeResult) (plan, error) {
 			if d := selectedVideoEnd(s, pl.start, p.Format.FormatName); d > 0 {
 				pl.duration = d
 			}
-			if n, d, ok := ratio(s.SAR); ok && n != d {
-				pl.width = max(2, int(math.Round(float64(s.Width)*float64(n)/float64(d))))
+			if n, d, set, err := parseSAR(s.SAR); err != nil {
+				return pl, err
+			} else if set && n != d {
+				scaled := math.Round(float64(s.Width) * float64(n) / float64(d))
+				if math.IsNaN(scaled) || math.IsInf(scaled, 0) || scaled > float64(math.MaxInt32) {
+					return pl, errors.New("invalid video dimensions")
+				}
+				pl.width = max(2, int(scaled))
 			}
 			r := rate(s)
 			out := min(r, maxFPS)
@@ -370,6 +408,34 @@ func selectedVideoEnd(s probeStream, containerStart float64, format string) floa
 	return end
 }
 
+// parseSAR parses a stream's sample_aspect_ratio ("n:d" or "n/d"). Unspecified
+// values ("", "N/A", "0:1", "0:0") leave set false; explicit SARs outside
+// [1/8, 8] or overflowing int64 are rejected so crafted SARs cannot shrink a
+// huge coded frame past pixel limits or overflow dimensions.
+func parseSAR(v string) (n, d int64, set bool, err error) {
+	v = strings.TrimSpace(v)
+	switch v {
+	case "", "N/A", "0:1", "0/1", "0:0", "0/0", "1:1", "1/1":
+		return 0, 0, false, nil
+	}
+	a, b, found := strings.Cut(v, ":")
+	if !found {
+		a, b, found = strings.Cut(v, "/")
+	}
+	if !found {
+		return 0, 0, false, fmt.Errorf("invalid sample aspect ratio %q", v)
+	}
+	n, err1 := strconv.ParseInt(a, 10, 64)
+	d, err2 := strconv.ParseInt(b, 10, 64)
+	if err1 != nil || err2 != nil || n <= 0 || d <= 0 {
+		return 0, 0, false, fmt.Errorf("invalid sample aspect ratio %q", v)
+	}
+	if float64(n)*8 < float64(d) || float64(n) > float64(d)*8 {
+		return 0, 0, false, fmt.Errorf("unsupported sample aspect ratio %q", v)
+	}
+	return n, d, true, nil
+}
+
 // ratio parses "n:d" or "n/d" with positive terms.
 func ratio(v string) (n, d int, ok bool) {
 	a, b, found := strings.Cut(v, ":")
@@ -391,17 +457,69 @@ func rate(s probeStream) float64 {
 	return 30
 }
 
-func rotated(s probeStream) bool {
+func streamRotation(s probeStream) float64 {
 	r := 0.0
-	if v, err := strconv.ParseFloat(s.Tags.Rotate, 64); err == nil {
+	if v, err := strconv.ParseFloat(s.Tags.Rotate, 64); err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) {
 		r = v
 	}
 	for _, sd := range s.SideData {
-		if sd.Rotation != 0 {
+		if sd.Rotation != 0 && !math.IsNaN(sd.Rotation) && !math.IsInf(sd.Rotation, 0) {
 			r = sd.Rotation
 		}
 	}
-	return int(math.Abs(r))%180 == 90
+	return r
+}
+
+// rotated reports whether the stream's display rotation swaps width and height
+// (90° or 270°).
+func rotated(s probeStream) bool {
+	return int(math.Abs(math.Round(streamRotation(s))))%180 == 90
+}
+
+// hasDisplayTransform reports whether the stream carries any non-identity
+// rotation (including 180°) or display matrix transform (such as a flip), so
+// passthrough never stream-copies a video upside down or mirrored.
+func hasDisplayTransform(s probeStream) bool {
+	if int(math.Abs(math.Round(streamRotation(s))))%360 != 0 {
+		return true
+	}
+	for _, sd := range s.SideData {
+		if sd.DisplayMatrix != "" && displayMatrixTransforms(sd.DisplayMatrix) {
+			return true
+		}
+	}
+	return false
+}
+
+// displayMatrixTransforms reports whether an ffprobe displaymatrix string
+// encodes a non-identity linear transform (rotation, reflection, or shear).
+func displayMatrixTransforms(matrix string) bool {
+	var rows [2][2]int64
+	got := 0
+	for _, line := range strings.Split(matrix, "\n") {
+		_, rest, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		fields := strings.Fields(rest)
+		if len(fields) < 2 {
+			return true
+		}
+		a, err1 := strconv.ParseInt(fields[0], 10, 64)
+		b, err2 := strconv.ParseInt(fields[1], 10, 64)
+		if err1 != nil || err2 != nil {
+			return true
+		}
+		if got < 2 {
+			rows[got] = [2]int64{a, b}
+		}
+		got++
+	}
+	if got < 2 {
+		return true
+	}
+	// Identity (or positive uniform scaling) has positive diagonal and zero off-diagonals.
+	return rows[0][0] <= 0 || rows[1][1] <= 0 || rows[0][1] != 0 || rows[1][0] != 0
 }
 
 func normalizeLanguage(v string) (bcp47, iso string) {

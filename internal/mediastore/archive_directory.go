@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 
 	media "github.com/open-rails/contentkit/media"
 )
@@ -138,6 +139,7 @@ func validateArchiveDirectory(filename string) error {
 	}
 	pos := offset
 	var actual uint64
+	spans := make([]archiveSpan, 0, min(count, archiveDirectoryEntries))
 	for pos < endAt {
 		var header [46]byte
 		if err := archiveDirectoryRead(file, header[:4], pos, endAt); err != nil {
@@ -175,20 +177,47 @@ func validateArchiveDirectory(filename string) error {
 		if err := archiveDirectoryRead(file, extra, pos+46+nameLen, endAt); err != nil {
 			return err
 		}
-		if err := archiveDirectoryEntry(file, header[:], extra, offset); err != nil {
+		span, err := archiveDirectoryEntry(file, header[:], extra, offset)
+		if err != nil {
 			return err
 		}
+		spans = append(spans, span)
 		pos += entrySize
 	}
 	if actual != count {
 		return badArchiveDirectory("declared and actual entry counts differ")
 	}
+	slices.SortFunc(spans, func(a, b archiveSpan) int {
+		if a.start < b.start {
+			return -1
+		}
+		if a.start > b.start {
+			return 1
+		}
+		if a.end < b.end {
+			return -1
+		}
+		if a.end > b.end {
+			return 1
+		}
+		return 0
+	})
+	for i := 1; i < len(spans); i++ {
+		if spans[i].start < spans[i-1].end {
+			return badArchiveDirectory("overlapping local-file entries")
+		}
+	}
 	return nil
 }
 
+type archiveSpan struct {
+	start, end uint64
+}
+
 // archiveDirectoryEntry validates disk and local-data bounds, including the
-// conditional order of fields in each entry's ZIP64 extra data.
-func archiveDirectoryEntry(file *os.File, header, extra []byte, directoryAt uint64) error {
+// conditional order of fields in each entry's ZIP64 extra data, and returns
+// the local entry's byte range [offset, offset+headerSize+compressed).
+func archiveDirectoryEntry(file *os.File, header, extra []byte, directoryAt uint64) (archiveSpan, error) {
 	compressed := uint64(binary.LittleEndian.Uint32(header[20:]))
 	uncompressed := uint64(binary.LittleEndian.Uint32(header[24:]))
 	offset := uint64(binary.LittleEndian.Uint32(header[42:]))
@@ -197,16 +226,16 @@ func archiveDirectoryEntry(file *os.File, header, extra []byte, directoryAt uint
 	var wide []byte
 	for len(extra) > 0 {
 		if len(extra) < 4 {
-			return badArchiveDirectory("truncated entry extra field")
+			return archiveSpan{}, badArchiveDirectory("truncated entry extra field")
 		}
 		kind, length := binary.LittleEndian.Uint16(extra), int(binary.LittleEndian.Uint16(extra[2:]))
 		extra = extra[4:]
 		if length > len(extra) {
-			return badArchiveDirectory("truncated entry extra data")
+			return archiveSpan{}, badArchiveDirectory("truncated entry extra data")
 		}
 		if kind == 1 {
 			if wide != nil {
-				return badArchiveDirectory("duplicate ZIP64 extra field")
+				return archiveSpan{}, badArchiveDirectory("duplicate ZIP64 extra field")
 			}
 			wide = extra[:length]
 		}
@@ -218,32 +247,32 @@ func archiveDirectoryEntry(file *os.File, header, extra []byte, directoryAt uint
 				continue
 			}
 			if len(wide) < 8 {
-				return badArchiveDirectory("missing ZIP64 entry data")
+				return archiveSpan{}, badArchiveDirectory("missing ZIP64 entry data")
 			}
 			*value, wide = binary.LittleEndian.Uint64(wide), wide[8:]
 		}
 		if disk == 0xffff {
 			if len(wide) < 4 {
-				return badArchiveDirectory("missing ZIP64 disk number")
+				return archiveSpan{}, badArchiveDirectory("missing ZIP64 disk number")
 			}
 			disk = binary.LittleEndian.Uint32(wide)
 		}
 	}
 	if disk != 0 {
-		return badArchiveDirectory("multi-disk directory entry")
+		return archiveSpan{}, badArchiveDirectory("multi-disk directory entry")
 	}
 	var local [30]byte
 	if err := archiveDirectoryRead(file, local[:], offset, directoryAt); err != nil {
-		return err
+		return archiveSpan{}, err
 	}
 	if binary.LittleEndian.Uint32(local[:]) != 0x04034b50 {
-		return badArchiveDirectory("invalid local-file offset")
+		return archiveSpan{}, badArchiveDirectory("invalid local-file offset")
 	}
 	headerSize := uint64(30) + uint64(binary.LittleEndian.Uint16(local[26:])) + uint64(binary.LittleEndian.Uint16(local[28:]))
 	if !archiveDirectoryWithin(offset, headerSize, directoryAt) || !archiveDirectoryWithin(offset+headerSize, compressed, directoryAt) {
-		return badArchiveDirectory("local-file data crosses directory bounds")
+		return archiveSpan{}, badArchiveDirectory("local-file data crosses directory bounds")
 	}
-	return nil
+	return archiveSpan{start: offset, end: offset + headerSize + compressed}, nil
 }
 
 func archiveDirectoryWithin(offset, length, limit uint64) bool {

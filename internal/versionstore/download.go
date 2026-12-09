@@ -13,11 +13,13 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"net/http"
 	"net/url"
 	"path"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -33,10 +35,89 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+const (
+	maxMarkedStreamsPerActor = 2
+	maxMarkedStreamsGlobal   = 16
+	archiveWriteTimeout      = 60 * time.Second
+)
+
+// maxMarkedPageBytes bounds the in-memory buffer of a single watermarked page
+// in streamZip so oversized blobs cannot OOM the server.
+var maxMarkedPageBytes int64 = 64 << 20
+
 type quotas struct {
 	anonymous, user *ratelimit.Limiter
 	tiers           []string
 	byTier          map[string]*ratelimit.Limiter
+	marked          *markedStreamLimiter
+}
+
+// markedStreamLimiter caps concurrent watermarked ZIP streams per actor and
+// globally so parallel in-memory page watermarking cannot exhaust RAM.
+type markedStreamLimiter struct {
+	mu       sync.Mutex
+	perActor int
+	global   int
+	total    int
+	byActor  map[string]int
+}
+
+func newMarkedStreamLimiter(perActor, global int) *markedStreamLimiter {
+	return &markedStreamLimiter{perActor: perActor, global: global, byActor: map[string]int{}}
+}
+
+func (l *markedStreamLimiter) atLimit(key string) bool {
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.total >= l.global || (key != "" && l.byActor[key] >= l.perActor)
+}
+
+func (l *markedStreamLimiter) acquire(key string) (func(), bool) {
+	if l == nil {
+		return func() {}, true
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.total >= l.global || (key != "" && l.byActor[key] >= l.perActor) {
+		return nil, false
+	}
+	l.total++
+	if key != "" {
+		l.byActor[key]++
+	}
+	released := false
+	return func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if released {
+			return
+		}
+		released = true
+		l.total--
+		if key != "" {
+			if l.byActor[key] <= 1 {
+				delete(l.byActor, key)
+			} else {
+				l.byActor[key]--
+			}
+		}
+	}, true
+}
+
+func archiveActorKey(actor access.Actor) string {
+	switch {
+	case actor.Member() && actor.AccountID() != "":
+		return "user:" + actor.AccountID()
+	case !actor.Anonymous && actor.ID != "":
+		return "actor:" + actor.ID
+	case actor.IP != "":
+		return "ip:" + clientaddr.Key(actor.IP)
+	default:
+		return "anon"
+	}
 }
 
 // newQuotas builds d's limiters; rdb shares the counts across replicas, nil
@@ -56,7 +137,7 @@ func newQuotas(d versions.Downloads, tenant string, rdb redis.UniversalClient, t
 		}
 		return l, nil
 	}
-	q := &quotas{byTier: map[string]*ratelimit.Limiter{}}
+	q := &quotas{byTier: map[string]*ratelimit.Limiter{}, marked: newMarkedStreamLimiter(maxMarkedStreamsPerActor, maxMarkedStreamsGlobal)}
 	var err error
 	if q.anonymous, err = build("anonymous", d.Anonymous); err != nil {
 		return nil, err
@@ -368,7 +449,11 @@ func (s *Service) Archive(ctx context.Context, request versions.ArchiveRequest) 
 	for _, p := range marked {
 		a.mark = append(a.mark, p-1)
 	}
-	if !a.Marked() {
+	if a.Marked() {
+		if s.dl != nil && s.dl.marked.atLimit(archiveActorKey(actor)) {
+			return nil, &versions.QuotaError{Bucket: "concurrent", RetryAfter: 5 * time.Second}
+		}
+	} else {
 		if a.Size, err = zipSize(entries); err != nil {
 			return nil, err
 		}
@@ -478,7 +563,7 @@ func (zeros) Read(p []byte) (int, error) {
 
 // WriteTo streams the download within its request's context.
 func (a *Archive) WriteTo(w io.Writer) (int64, error) {
-	out := &archiveWriter{ctx: a.ctx, Writer: w}
+	out := newArchiveWriter(a.ctx, w, w)
 	if a.file {
 		return out.n, a.s.streamFile(a.ctx, out, a.entries[0], "")
 	}
@@ -491,10 +576,10 @@ func (a *Archive) WriteTo(w io.Writer) (int64, error) {
 // skipped.
 func (a *Archive) WriteRange(w io.Writer, start, end int64) (int64, error) {
 	if a.file {
-		out := &archiveWriter{ctx: a.ctx, Writer: w}
+		out := newArchiveWriter(a.ctx, w, w)
 		return out.n, a.s.streamFile(a.ctx, out, a.entries[0], fmt.Sprintf("bytes=%d-%d", start, end))
 	}
-	out := &archiveWriter{ctx: a.ctx, Writer: &rangeWriter{w: w, skip: start, left: end - start + 1}}
+	out := newArchiveWriter(a.ctx, &rangeWriter{w: w, skip: start, left: end - start + 1}, w)
 	err := a.s.streamZip(a.ctx, out, a)
 	if errors.Is(err, errRangeDone) {
 		err = nil
@@ -546,6 +631,13 @@ func (s *Service) streamFile(ctx context.Context, w io.Writer, e zipEntry, rng s
 // streamZip zips the pages one at a time, the policy marking those its
 // ticket names; the archive closes only once every mark succeeded.
 func (s *Service) streamZip(ctx context.Context, w io.Writer, a *Archive) error {
+	if a.Marked() && s.dl != nil && s.dl.marked != nil {
+		release, ok := s.dl.marked.acquire(archiveActorKey(a.who))
+		if !ok {
+			return &versions.QuotaError{Bucket: "concurrent", RetryAfter: 5 * time.Second}
+		}
+		defer release()
+	}
 	zw := zip.NewWriter(w)
 	for i, e := range a.entries {
 		if err := ctx.Err(); err != nil {
@@ -558,10 +650,18 @@ func (s *Service) streamZip(ctx context.Context, w io.Writer, a *Archive) error 
 		name := e.Name
 		var body io.Reader = rc
 		if slices.Contains(a.mark, i) {
-			raw, err := io.ReadAll(rc)
+			if e.Size > maxMarkedPageBytes || obj.Size > maxMarkedPageBytes {
+				rc.Close()
+				return fmt.Errorf("versions: marked page %s (%d bytes) exceeds %d-byte limit", e.Key, max(e.Size, obj.Size), maxMarkedPageBytes)
+			}
+			raw, err := io.ReadAll(io.LimitReader(rc, maxMarkedPageBytes+1))
 			if err != nil {
 				rc.Close()
 				return err
+			}
+			if int64(len(raw)) > maxMarkedPageBytes {
+				rc.Close()
+				return fmt.Errorf("versions: marked page %s exceeds %d-byte limit", e.Key, maxMarkedPageBytes)
 			}
 			marked, ext, err := s.o.Policy.Mark(ctx, a.who, a.v.Version, i+1, raw)
 			if err != nil {
@@ -588,12 +688,31 @@ func (s *Service) streamZip(ctx context.Context, w io.Writer, a *Archive) error 
 type archiveWriter struct {
 	ctx context.Context
 	io.Writer
-	n int64
+	n            int64
+	rc           *http.ResponseController
+	lastDeadline time.Time
+}
+
+func newArchiveWriter(ctx context.Context, dst io.Writer, response io.Writer) *archiveWriter {
+	aw := &archiveWriter{ctx: ctx, Writer: dst}
+	if rw, ok := response.(http.ResponseWriter); ok {
+		aw.rc = http.NewResponseController(rw)
+	}
+	return aw
 }
 
 func (w *archiveWriter) Write(p []byte) (int, error) {
 	if err := w.ctx.Err(); err != nil {
 		return 0, err
+	}
+	if w.rc != nil {
+		now := time.Now()
+		if w.lastDeadline.IsZero() || now.Sub(w.lastDeadline) >= time.Second {
+			if err := w.rc.SetWriteDeadline(now.Add(archiveWriteTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+				return 0, err
+			}
+			w.lastDeadline = now
+		}
 	}
 	n, err := w.Writer.Write(p)
 	w.n += int64(n)

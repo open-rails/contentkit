@@ -302,7 +302,8 @@ func (e *Encoder) assembleRendition(ctx context.Context, dir, name string, r run
 		return 0, 0, "", err
 	}
 	defer os.Remove(listPath)
-	args := []string{"-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file,http,https,tcp,tls,crypto", "-f", "concat", "-safe", "0", "-i", listPath,
+	args := []string{"-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file,http,https,tcp,tls",
+		"-format_whitelist", "concat,mov", "-rw_timeout", "30000000", "-f", "concat", "-safe", "0", "-i", listPath,
 		"-map", "0:v:0", "-an", "-sn", "-c", "copy"}
 	args = append(args, hlsArgs(filepath.Join(dir, name+".mp4"), filepath.Join(dir, name+".m3u8"))...)
 	if _, err := command(ctx, "ffmpeg", args...); err != nil {
