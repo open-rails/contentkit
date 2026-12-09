@@ -17,4 +17,5 @@ export { VersionDownloadButton, type VersionDownloadButtonProps } from "./downlo
 export { ContentFavorites } from "./favorites.js";
 export { PostList, excerpt, usePostCoverAspect, type PostListProps } from "./post-list.js";
 export { PostArticle, type PostArticleProps } from "./post-article.js";
+export { sanitizePostHtml } from "./sanitize-post-html.js";
 export { InAppLink } from "./in-app-link.js";
