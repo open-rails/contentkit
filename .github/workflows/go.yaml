@@ -15,10 +15,10 @@ jobs:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     # The worker's build image: libvips and FFmpeg come from the worker's Debian
-    # snapshot. PostgreSQL and ClickHouse are reached by name on the job's
-    # network; MinIO shares this container's network, so browsers reach storage
-    # on localhost, which they trust as they trust an HTTPS endpoint. The
-    # runner's Docker socket is mounted in.
+    # snapshot. PostgreSQL is reached by name on the job's network; MinIO
+    # shares this container's network, so browsers reach storage on localhost,
+    # which they trust as they trust an HTTPS endpoint. The runner's Docker
+    # socket is mounted in.
     container:
       image: golang:1.27.4-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28
     # A container job's run steps default to sh; the scripts are bash.
@@ -52,11 +52,6 @@ jobs:
       CONTENTKIT_CRITICAL_S3_ENDPOINT: http://localhost:9000
       CONTENTKIT_CRITICAL_S3_USER: contentkit
       CONTENTKIT_CRITICAL_S3_PASSWORD: contentkit-secret
-      CONTENTKIT_CRITICAL_CH_ADDR: critical-clickhouse:9000
-      CONTENTKIT_CRITICAL_CH_USER: contentkit
-      CONTENTKIT_CRITICAL_CH_PASSWORD: contentkit
-      CONTENTKIT_CRITICAL_CH_CLUSTER: contentkit
-      CONTENTKIT_CRITICAL_CH_TLS_ADDR: critical-clickhouse:9440
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       with:
@@ -101,7 +96,7 @@ jobs:
         retention-days: 7
     - name: Stop only this job's stores
       if: always()
-      run: docker rm -f critical-minio critical-clickhouse
+      run: docker rm -f critical-minio
   coverage:
     name: Critical coverage
     needs: shard

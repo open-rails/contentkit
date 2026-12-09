@@ -95,12 +95,12 @@ export async function seedAlbum(h: Harness, owner: TestUser, files: string[], o:
  * global ban. The viewer's own comment awaits review.
  */
 export async function seedSocial(h: Harness, o: { viewer?: TestUser | null; lang?: string; staff?: boolean } = {}) {
-  const [creator, bob, carol, erin, editor, moderator, spammer] = await Promise.all([
-    h.user(), h.user(), h.user(), h.user(), h.user({ role: "editor" }), h.user({ role: "moderator" }), h.user(),
+  const [creator, bob, carol, erin, moderator, spammer] = await Promise.all([
+    h.user(), h.user(), h.user(), h.user(), h.user({ role: "moderator" }), h.user(),
   ]);
   const it = await h.item({ kind: "video", owner: creator.id, title: "Night Before the Counteroffensive" });
   const item = { type: "contents" as const, id: it.id };
-  const [b, c, e, ed] = [bob, carol, erin, editor].map((u) => contentKit(h, u!));
+  const [b, c, e] = [bob, carol, erin].map((u) => contentKit(h, u!));
   const first = await b!.comments.create(item, { body: "First! This trailer looks great." });
   await c!.comments.create(item, { body: "Agreed, the soundtrack at 1:20 is the best part.\nCan't wait for the full episode.", reply_to_id: first.id });
   const gone = await c!.comments.create(item, { body: "Oops, wrong thread." });
@@ -116,19 +116,11 @@ export async function seedSocial(h: Harness, o: { viewer?: TestUser | null; lang
   await c!.favorites.set(item, true);
   await c!.reactions.set(item, -1);
   if (o.viewer && !o.viewer.role) await contentKit(h, o.viewer).comments.create(item, { body: "Is this the director's cut? [hold]" });
-  const poll = await ed!.polls.create({
-    question: "Which season should we cover next?",
-    language: o.lang ?? "en",
-    options: ["Spring 2026", "Summer 2026", "Autumn 2026"].map((label, position) => ({ label, position })),
-  });
-  await b!.polls.vote(poll.id, poll.options[0]!.id);
-  await c!.polls.vote(poll.id, poll.options[1]!.id);
-  await e!.polls.vote(poll.id, poll.options[0]!.id);
   if (o.staff) {
     await e!.comments.create(item, { body: "Selling cheap keys, DM me [hold]" });
     await contentKit(h, moderator!).bans.ban("global", spammer!.id, { reason: "Repeated spam links" });
   }
-  return { item, poll };
+  return { item };
 }
 
 /** For the admin flows: a video with comments by bob (three) and carol (one), and staff to moderate them. */
@@ -141,19 +133,6 @@ export async function seedModeration(h: Harness) {
   for (const body of [`Bob one ${tag}`, `Bob two ${tag}`, `Bob three ${tag}`]) await b.comments.create(item, { body });
   await contentKit(h, carol).comments.create(item, { body: `Carol ${tag}` });
   return { item, owner, bob, carol, staff, tag };
-}
-
-/** For PollManager: a live, a scheduled and an inactive poll whose questions carry tag, and staff to manage them. */
-export async function seedPolls(h: Harness) {
-  const staff = await h.user({ role: "staff" });
-  const ck = contentKit(h, staff);
-  const tag = Math.random().toString(36).slice(2, 8);
-  const options = ["Yes", "No"].map((label, position) => ({ label, position }));
-  await ck.polls.create({ question: `Live ${tag}?`, language: "en", options });
-  await ck.polls.create({ question: `Scheduled ${tag}?`, language: "en", live_at: new Date(Date.now() + 2 * 86_400_000).toISOString(), options });
-  const off = await ck.polls.create({ question: `Inactive ${tag}?`, language: "ja", options });
-  await ck.polls.update(off.id, { is_active: false });
-  return { staff, tag };
 }
 
 /** A published content made through the catalog's routes: titles by language, its versions, its groups. */

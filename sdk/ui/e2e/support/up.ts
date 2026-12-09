@@ -38,7 +38,7 @@ try {
       `abr      ${stack.origin}/gallery.html?page=abr&${as(f.viewer)}&abr=${itemParam(f.abr)}`,
       `watch    ${stack.origin}/gallery.html?page=watch&${as(f.viewer)}&watch=${itemParam(f.watch)}`,
       `folder   ${stack.origin}/folder.html?${as(f.owner)}&post=${itemParam(f.post)}&draft=${itemParam(draft)}`,
-      `social   ${stack.origin}/social.html?${as(f.viewer)}&item=${social.item.id}&poll=${social.poll.id}`,
+      `social   ${stack.origin}/social.html?${as(f.viewer)}&item=${social.item.id}`,
       "Ctrl-C stops the stack.",
       "",
     ].join("\n"),

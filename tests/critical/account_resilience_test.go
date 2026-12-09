@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/google/uuid"
@@ -28,7 +27,6 @@ import (
 	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/layout"
 	medias3 "github.com/open-rails/contentkit/media/s3"
-	"github.com/open-rails/contentkit/signal"
 	hnotify "github.com/open-rails/helpers/notify"
 	"github.com/open-rails/user-intelligence/notify"
 )
@@ -93,13 +91,6 @@ func TestAccountAnonymizationRecoveryAcrossStores(t *testing.T) {
 		c.Accounts = &ck.AccountsConfig{Schema: "contentkit_accounts"}
 	})
 	a, sibling := w.apps[0], w.apps[1]
-	configureDiscoverySignals(t, w, a)
-	direct := a.deps.ClickHouse
-	wire := newTCPCut(t, a.cfg.ClickHouse.Addr)
-	borrowed, err := clickhouse.Open(&clickhouse.Options{Addr: []string{wire.listener.Addr().String()}, Auth: clickhouse.Auth{Database: a.cfg.ClickHouse.Database, Username: a.cfg.ClickHouse.Username, Password: a.cfg.ClickHouse.Password}, DialTimeout: time.Second, ReadTimeout: 15 * time.Second})
-	must(t, err)
-	t.Cleanup(func() { must(t, borrowed.Close()) })
-	a.deps.ClickHouse = borrowed
 	m := attachMedia(t, w, a, func(c *ck.Config) {
 		c.Accounts = &ck.AccountsConfig{Schema: "contentkit_accounts", Avatars: &ck.AvatarsConfig{}}
 	})
@@ -125,9 +116,13 @@ func TestAccountAnonymizationRecoveryAcrossStores(t *testing.T) {
 	}
 	opened(t, a.client(credential), item.ID)
 	activity := func(app *application, id string) uint64 {
-		return logged(t, direct, a.cfg.ClickHouse.Database, app.cfg.Scope.AppID.String(), uuid.MustParse(id))
+		var n uint64
+		must(t, w.pool.QueryRow(t.Context(), `SELECT count(*) FROM `+pgx.Identifier{w.schema, "reading_state"}.Sanitize()+` WHERE app_id=$1 AND subject=$2`, app.cfg.Scope.AppID.String(), id).Scan(&n))
+		return n
 	}
-	waitForWithin(t, 30*time.Second, func() bool { return activity(a, user.ID) > 0 })
+	if activity(a, user.ID) == 0 {
+		t.Fatal("synchronous reading_state bookmark missing")
+	}
 	uploadAvatar := func(id, token string) string {
 		ref := media.RefBody{Kind: "user", ID: id}
 		_, err := a.client(token).IngestMedia(t.Context(), nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "avatar.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
@@ -150,16 +145,6 @@ func TestAccountAnonymizationRecoveryAcrossStores(t *testing.T) {
 	avatarURL := uploadAvatar(user.ID, credential)
 	appReset, appResetCredential := w.person(t, 0)
 	resetAvatar := uploadAvatar(appReset.ID, appResetCredential)
-	// Both apps use one real signal database; app predicates, not separate
-	// tables or providers, must keep the untouched sibling's data intact.
-	sibling.server.Close()
-	must(t, sibling.engine.Close(t.Context()))
-	sibling.cfg.ClickHouse = a.cfg.ClickHouse
-	sibling.cfg.Database.SkipMigrations = true
-	sibling.deps.ClickHouse = direct
-	sibling.engine, err = ck.New(t.Context(), sibling.cfg, sibling.deps)
-	must(t, err)
-	sibling.server = mountEngine(t, sibling.engine)
 	// Each app's deployment views the tenant's inbox: an app-visible notice
 	// shows in its app alone, a tenant-wide one in both.
 	appNotice := map[*application]string{}
@@ -174,8 +159,10 @@ func TestAccountAnonymizationRecoveryAcrossStores(t *testing.T) {
 		_, err = target.app.publishInbox(t.Context(), inboxPublication{Notifications: []notify.Input{{Recipient: notify.Recipient{Audience: "user", ID: appReset.ID}, Origin: notify.Origin{System: "critical", Scope: target.app.cfg.Scope.AppID.String(), ID: appNotice[target.app]}, Kind: "app.private", CreatedAt: time.Now(), Data: json.RawMessage(`{"message":"App receipt"}`)}}})
 		must(t, err)
 	}
-	// Both apps hold appReset's activity before any erasure.
-	waitForWithin(t, 30*time.Second, func() bool { return activity(a, appReset.ID) > 0 && activity(sibling, appReset.ID) > 0 })
+	// Both apps hold appReset's reading_state before any erasure.
+	if activity(a, appReset.ID) == 0 || activity(sibling, appReset.ID) == 0 {
+		t.Fatal("missing appReset reading_state before erasure")
+	}
 	shared, err := a.inbox.Publisher(a.inboxScope, "critical-shared")
 	must(t, err)
 	sharedNotice := uuid.NewString()
@@ -303,12 +290,10 @@ func TestAccountAnonymizationRecoveryAcrossStores(t *testing.T) {
 	})
 	t.Run("authkit_purge_allows_restart_before_consumer", func(t *testing.T) {
 		eraseAuthKitAccount(t, w, a, user.ID)
-		wire.cut()
 		for _, app := range []*application{a, sibling} {
 			app.server.Close()
 			must(t, app.engine.Close(t.Context()))
 			app.cfg.Database.SkipMigrations = true
-			app.deps.ClickHouse = borrowed
 			app.engine, err = ck.New(t.Context(), app.cfg, app.deps)
 			must(t, err)
 			app.server = mountEngine(lifetime, app.engine)
@@ -330,12 +315,12 @@ CREATE CONSTRAINT TRIGGER critical_reject_anonymization AFTER INSERT OR UPDATE O
 			t.Fatal("failed transaction partially changed attribution")
 		}
 	})
-	t.Run("CK-J24-S05_signal_outage_keeps_terminal_cleanup_retryable", func(t *testing.T) {
-		wire.cut()
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	t.Run("CK-J23-S01_CK-J24-S05_storage_fence_hides_avatar_before_physical_cleanup", func(t *testing.T) {
+		failDelete.Store(true)
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 		defer cancel()
 		if err := a.engine.AnonymizeAccount(ctx, user.ID); err == nil {
-			t.Fatal("disconnected ClickHouse reported complete cleanup")
+			t.Fatal("failed S3 deletion reported complete anonymization")
 		}
 		masked := readComment(t, a, item.ID, comment.ID)
 		if masked.UserID != "" || masked.Author != nil || masked.AnonName != "<Deleted>" || masked.Body != comment.Body {
@@ -352,24 +337,11 @@ CREATE CONSTRAINT TRIGGER critical_reject_anonymization AFTER INSERT OR UPDATE O
 		if len(sibling.inboxItems(t, user.ID)) != 0 {
 			t.Fatal("account erasure retained the sibling's private inbox")
 		}
-		for _, replay := range []func(context.Context) (signal.ErasureReport, error){a.engine.ReplayErasureFences, a.engine.ReplayAccountErasures} {
+		for _, replay := range []func(context.Context) (ck.ErasureReport, error){a.engine.ReplayErasureFences, a.engine.ReplayAccountErasures} {
 			report, err := replay(t.Context())
 			if err == nil || report.Complete() || report.Remaining["account_plane"] == 0 {
 				t.Fatalf("failed anonymization replay lost its pending obligation: report=%+v err=%v", report, err)
 			}
-		}
-	})
-	a.server.Close()
-	must(t, a.engine.Close(t.Context()))
-	a.deps.ClickHouse = direct
-	a.engine, err = ck.New(t.Context(), a.cfg, a.deps)
-	must(t, err)
-	t.Run("CK-J23-S01_CK-J24-S05_storage_fence_hides_avatar_before_physical_cleanup", func(t *testing.T) {
-		failDelete.Store(true)
-		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-		defer cancel()
-		if err := a.engine.AnonymizeAccount(ctx, user.ID); err == nil {
-			t.Fatal("failed S3 deletion reported complete anonymization")
 		}
 		if accountObjects() == 0 {
 			t.Fatal("physical cleanup was not actually pending")
@@ -385,7 +357,6 @@ CREATE CONSTRAINT TRIGGER critical_reject_anonymization AFTER INSERT OR UPDATE O
 		}
 		sibling.server.Close()
 		must(t, sibling.engine.Close(t.Context()))
-		sibling.deps.ClickHouse = direct
 		sibling.engine, err = ck.New(t.Context(), sibling.cfg, sibling.deps)
 		must(t, err)
 		must(t, sibling.engine.AnonymizeAccount(t.Context(), user.ID))
@@ -421,17 +392,8 @@ CREATE CONSTRAINT TRIGGER critical_reject_anonymization AFTER INSERT OR UPDATE O
 		if accountObjects() != 0 {
 			t.Fatal("successful terminal retry left account media")
 		}
-		// The account's activity is fenced once, however often the purge ran.
-		rows, err := direct.Query(t.Context(), "SELECT count() FROM "+a.cfg.ClickHouse.Database+".erasures FINAL WHERE tenant=? AND subject=?", a.cfg.Scope.AppID.String(), user.ID)
-		must(t, err)
-		var fences uint64
-		if !rows.Next() {
-			t.Fatal("erasure fence missing")
-		}
-		must(t, rows.Scan(&fences))
-		must(t, rows.Close())
-		if fences != 1 || activity(a, user.ID) != 0 {
-			t.Fatalf("terminal retries left %d fences, %d readable rows", fences, activity(a, user.ID))
+		if activity(a, user.ID) != 0 {
+			t.Fatalf("terminal retries left %d readable rows", activity(a, user.ID))
 		}
 		must(t, a.engine.Close(t.Context()))
 		a.engine, err = ck.New(t.Context(), a.cfg, a.deps)

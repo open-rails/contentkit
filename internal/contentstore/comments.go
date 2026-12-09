@@ -939,9 +939,6 @@ func (c *comments) reactTx(ctx context.Context, actor access.Actor, who reactor,
 	if _, res, err := c.rt.resolveTarget(ctx, ref, actor, false); err != nil || res.Comments == content.CommentsHidden || !c.rt.shows(ref, res, kinds.ShowComments) {
 		return content.ReactionCounts{}, cmp.Or(err, ErrNotFound)
 	}
-	if err := c.rt.limitBallot(ctx, actor, who, c.rt.Ref(content.KindComment, strings.ToLower(cid)).Key()); err != nil {
-		return content.ReactionCounts{}, err
-	}
 	tx, err := c.s.beginMutation(ctx)
 	if err != nil {
 		return content.ReactionCounts{}, err
@@ -1056,8 +1053,8 @@ var otherCommentRoutes = []httpapi.Route[*comments]{
 }
 
 func commentReaction(method, verb, doc string, value int16) httpapi.Route[*comments] {
-	return httpapi.Route[*comments]{Spec: httpapi.Spec{Method: method, Path: "/comments/{cid}/" + verb, Resource: "comments", Auth: httpapi.Public,
-		Doc: doc, Responses: []httpapi.Reply{httpapi.OK(content.ReactionCounts{})}, Errors: []string{content.CodeCommentsLocked, content.CodeForbidden, content.CodeInvalidRequest, content.CodeNotFound, content.CodeRateLimited, content.CodeUnauthorized}},
+	return httpapi.Route[*comments]{Spec: httpapi.Spec{Method: method, Path: "/comments/{cid}/" + verb, Resource: "comments", Auth: httpapi.User,
+		Doc: doc, Responses: []httpapi.Reply{httpapi.OK(content.ReactionCounts{})}, Errors: []string{content.CodeCommentsLocked, content.CodeForbidden, content.CodeInvalidRequest, content.CodeNotFound, content.CodeRateLimited}},
 		Serve: func(c *comments) http.HandlerFunc { return c.handleReact(value) }}
 }
 
@@ -1214,12 +1211,8 @@ func (c *comments) handleDelete(w http.ResponseWriter, req *http.Request) {
 
 func (c *comments) handleReact(value int16) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		actor := c.rt.actor(req.Context())
+		actor, err := c.rt.requireActor(req.Context())
 		who := c.rt.reactor(req.Context(), actor)
-		err := participant(actor, c.rt.anonymous.Reactions)
-		if err == nil && !who.ok() {
-			err = errNoReactor
-		}
 		if err == nil {
 			err = c.rt.limit(req.Context(), content.ActionCommentReaction, actor)
 		}

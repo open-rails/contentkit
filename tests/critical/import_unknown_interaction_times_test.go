@@ -30,7 +30,6 @@ func TestImportUnknownInteractionTimes(t *testing.T) {
 	app := a.cfg.Scope.AppID.String()
 	qs := pgx.Identifier{w.schema}.Sanitize()
 	base := time.Now().UTC().Truncate(time.Second)
-	active := true
 	at := func(ago time.Duration) *time.Time { v := base.Add(-ago); return &v }
 	imported := func(t *testing.T, b importer.Batch) importer.Result {
 		t.Helper()
@@ -184,61 +183,12 @@ func TestImportUnknownInteractionTimes(t *testing.T) {
 		}
 	})
 
-	t.Run("CK-J27-S14_a_poll_of_unknown_live_time_is_live_and_outside_every_window", func(t *testing.T) {
-		_, token := w.person(t, 0)
-		poll := func(external string, live *time.Time) importer.PollRecord {
-			return importer.PollRecord{ExternalID: external, Question: "Question " + external, Language: "en", Active: &active, LiveAt: live,
-				Options: []importer.PollOptionRecord{{ExternalID: external + "-1", Label: "First"}, {ExternalID: external + "-2", Label: "Second", Position: 1}}}
-		}
-		dated := at(time.Hour)
-		res := imported(t, importer.Batch{Source: "unknown-poll-times", Polls: []importer.PollRecord{poll("dated", dated), poll("unknown", nil)}})
-		datedID, unknownID := res.IDs[importer.RecordPoll]["dated"], res.IDs[importer.RecordPoll]["unknown"]
-		null(t, `SELECT live_at IS NULL AND created_at IS NULL AND updated_at IS NULL FROM `+qs+`.content_poll_questions WHERE tenant_id=$1 AND id=$2`, app, unknownID)
-		ids := func(polls []content.Poll) (out []string) {
-			for _, p := range polls {
-				if p.ID == unknownID && p.LiveAt != nil {
-					t.Fatalf("poll of unknown live time shows one: %+v", p)
-				}
-				if p.ID == datedID || p.ID == unknownID {
-					out = append(out, p.ID)
-				}
-			}
-			return out
-		}
-		live, err := a.client("").GetPolls(ctx, ck.GetPollsQuery{Language: "en"})
-		must(t, err)
-		if got := ids(live); !reflect.DeepEqual(got, []string{datedID, unknownID}) {
-			t.Fatalf("public polls %v, want the dated then the unknown one live", got)
-		}
-		day, err := a.client("").GetPolls(ctx, ck.GetPollsQuery{Language: "en", Date: dated.Format("2006-01-02")})
-		must(t, err)
-		if got := ids(day); !reflect.DeepEqual(got, []string{datedID}) {
-			t.Fatalf("a day's archive %v must hold only the dated poll", got)
-		}
-		for state, want := range map[string][]string{"live": {datedID, unknownID}, "scheduled": nil} {
-			staff, err := admin.GetPollsAdmin(ctx, ck.GetPollsAdminQuery{Language: "en", State: state})
-			must(t, err)
-			if got := ids(staff); !reflect.DeepEqual(got, want) {
-				t.Fatalf("staff %s polls %v, want %v", state, got, want)
-			}
-		}
-		voted, err := a.client(token).PostPollVote(ctx, unknownID, content.PollVote{OptionID: res.IDs[importer.RecordOption]["unknown-1"]})
-		must(t, err)
-		if !voted.Voted || voted.TotalVotes != 1 {
-			t.Fatalf("a poll live since an unknown time refused a vote: %+v", voted)
-		}
-	})
-
-	t.Run("CK-J27-S15_reactions_and_votes_keep_unknown_times", func(t *testing.T) {
+	t.Run("CK-J27-S15_reactions_keep_unknown_times", func(t *testing.T) {
 		item := publishedArticle(t, a, "Imported reaction times")
 		reader, _ := w.person(t, 0)
-		res := imported(t, importer.Batch{Source: "unknown-reaction-times",
-			Reactions: []importer.ReactionRecord{{Target: importer.TargetRef{Content: &importer.Ref{ID: item.ID}}, UserID: reader.ID, Value: 1}},
-			Polls: []importer.PollRecord{{ExternalID: "voted", Question: "Voted", Language: "en", Active: &active,
-				Options: []importer.PollOptionRecord{{ExternalID: "voted-1", Label: "Only"}}}},
-			Votes: []importer.VoteRecord{{Poll: importer.Ref{ExternalID: "voted"}, Option: importer.Ref{ExternalID: "voted-1"}, IP: "203.0.113.70"}}})
+		imported(t, importer.Batch{Source: "unknown-reaction-times",
+			Reactions: []importer.ReactionRecord{{Target: importer.TargetRef{Content: &importer.Ref{ID: item.ID}}, UserID: reader.ID, Value: 1}}})
 		null(t, `SELECT created_at IS NULL AND updated_at IS NULL FROM `+qs+`.content_reactions WHERE tenant_id=$1 AND user_id=$2 AND content_id=$3`, app, reader.ID, item.ID)
-		null(t, `SELECT created_at IS NULL FROM `+qs+`.content_poll_votes WHERE tenant_id=$1 AND question_id=$2`, app, res.IDs[importer.RecordPoll]["voted"])
 	})
 
 	t.Run("CK-J27-S16_entities_and_channels_of_unknown_time_list_after_dated_ones", func(t *testing.T) {

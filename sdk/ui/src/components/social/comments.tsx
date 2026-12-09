@@ -10,7 +10,6 @@ import type { BanNotice as BanNoticeData, Comment, CommentBan, CommentStanding, 
 import type { ContentKitUiAppearance } from "../../appearance.js";
 import { useMessages } from "../../i18n/context.js";
 import { useCanComment, useCommentBans, useCommentReplies, useComments, type UseComments } from "../../react/comments.js";
-import { useContentConfig } from "../../react/config.js";
 import { ContentKitContext, useErrorReporter, type ContentKitErrorHandler } from "../../react/context.js";
 import { ContentKitUiRoot } from "../../scope.js";
 import { Badge } from "#ckui/ui/badge";
@@ -106,7 +105,6 @@ export function Comments(p: CommentsProps) {
   const [sort, setSort] = useState<Sort>(p.sort ?? "newest");
   const comments = useComments(p.item, { sort, language: p.language, pageSize: p.pageSize ?? 20, client: p.client });
   const { standing, reload: reloadStanding } = useCanComment(p.item, { language: p.language, client: p.client });
-  const { config } = useContentConfig({ client: p.client });
   const report = useErrorReporter(p.onError);
   const signIn = p.onSignIn ?? ctx?.onSignIn;
   const viewer = ctx?.viewer;
@@ -131,8 +129,8 @@ export function Comments(p: CommentsProps) {
     return out;
   }, [scopes, ownerBans.items, globalBans.items]);
 
-  // Signed out where the server refuses it: the standing says for comments, the config for reactions.
-  const mustSignIn = (kind: Act) => signedIn === false && (kind === "comment" ? standing?.anonymous === false : config?.anonymous.reactions === false);
+  // Signed out where the server refuses it: the standing says for comments; reactions require signing in.
+  const mustSignIn = (kind: Act) => signedIn === false && (kind === "comment" ? standing?.anonymous === false : true);
   const thread: Thread = {
     item: p.item,
     client: p.client,

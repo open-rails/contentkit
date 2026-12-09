@@ -15,14 +15,8 @@ import (
 	"github.com/open-rails/contentkit/internal/rankings"
 )
 
-// popularListsEverything: a popular list shows every content its filters
-// keep, the ones without activity after the ranked ones, as entity listings
-// do. False would list only the ranked contents. (The owner has yet to
-// confirm galleries work like entities.)
-const popularListsEverything = true
-
 // maxSelection is the largest selection a popular list orders in memory;
-// a larger one pages the ranking in chunks.
+// a larger one pages the snapshot in chunks.
 const maxSelection = 20_000
 
 // popularQuery is one page of a popular list.
@@ -35,12 +29,9 @@ type popularQuery struct {
 	limit        int
 	// offset is a numbered page's.
 	offset int
-	// niche lists one entity's contents: they rank by their audience's
-	// popularity, so a polarizing work ranks high where it is wanted.
-	niche bool
 	// selective filters (entities, a channel, creators, ids, a keyword
 	// match) keep few contents: order the selection instead of paging the
-	// ranking.
+	// snapshot.
 	selective bool
 }
 
@@ -54,35 +45,29 @@ func (s *Service) site(ctx context.Context, r discovery.Reader, siteLanguage str
 	return s.o.Rankings.Site(host, cmpOr(r.Language, siteLanguage))
 }
 
-// popular pages q by its kind's popularity on the reader's site over the
-// window: a chunk of the cached ranking at a time, read with q's filters and
-// access, in order.
-func (s *Service) popular(ctx context.Context, q *sel, p popularQuery) ([]pick, string, *discovery.PopularitySnapshot, error) {
+// popular pages q by its kind's pushed ranking snapshot on the reader's site,
+// falling back deterministically to newest first when no snapshot exists.
+func (s *Service) popular(ctx context.Context, q *sel, p popularQuery) ([]pick, string, error) {
 	if p.kind == "" {
-		return nil, "", nil, fmt.Errorf("%w: sort popular needs a kind", ErrInvalid)
+		return nil, "", fmt.Errorf("%w: sort popular needs a kind", ErrInvalid)
 	}
-	w, err := rankings.ParseWindow(p.window, s.o.Rankings.Now())
+	w, err := rankings.ParseWindow(p.window)
 	if err != nil {
-		return nil, "", nil, fmt.Errorf("%w: %w", ErrInvalid, err)
+		return nil, "", fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	var cur rankings.Cursor
 	if p.cursor != "" {
 		var ok bool
 		if cur, ok = rankings.DecodeCursor(p.cursor); !ok {
-			return nil, "", nil, fmt.Errorf("%w: cursor", ErrInvalid)
+			return nil, "", fmt.Errorf("%w: cursor", ErrInvalid)
 		}
 	}
-	r, err := s.o.Rankings.Ranking(ctx, s.site(ctx, p.reader, p.siteLanguage), w, rankings.List{Kind: p.kind, Audience: p.niche}, cur.Version)
+	r, err := s.o.Rankings.Ranking(ctx, s.site(ctx, p.reader, p.siteLanguage), w, rankings.List{Kind: p.kind}, cur.Version)
 	if errors.Is(err, rankings.ErrInvalid) {
-		return nil, "", nil, fmt.Errorf("%w: %w", ErrInvalid, err)
+		return nil, "", fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if err != nil {
-		return nil, "", nil, err
-	}
-	snapshot := &discovery.PopularitySnapshot{Window: w.Name, From: w.From, Until: w.Until, Ready: r.Ready, Stale: r.Stale}
-	if r.Ready {
-		at := r.Computed
-		snapshot.ComputedAt = &at
+		return nil, "", err
 	}
 	var ids []string
 	var next *rankings.Cursor
@@ -94,21 +79,21 @@ func (s *Service) popular(ctx context.Context, q *sel, p popularQuery) ([]pick, 
 		ids, next, err = rankings.Page(ctx, r, contentLister{s, q}, cur, p.limit, p.offset)
 	}
 	if err != nil {
-		return nil, "", nil, err
+		return nil, "", err
 	}
 	picks, err := s.pickAmong(ctx, q, ids)
 	if err != nil {
-		return nil, "", nil, err
+		return nil, "", err
 	}
 	token := ""
 	if next != nil {
 		token = next.Encode()
 	}
-	return picks, token, snapshot, nil
+	return picks, token, nil
 }
 
-// popularSelection orders a selective filter's contents by the ranking in
-// memory; false when the selection is too large to.
+// popularSelection orders a selective filter's contents by the ranking snapshot
+// in memory; false when the selection is too large.
 func (s *Service) popularSelection(ctx context.Context, q *sel, r *rankings.Ranking, cur rankings.Cursor, limit, skip int) ([]string, *rankings.Cursor, bool, error) {
 	args := pgx.NamedArgs{"p_limit": maxSelection + 1}
 	for k, v := range q.args {
@@ -130,12 +115,6 @@ func (s *Service) popularSelection(ctx context.Context, q *sel, r *rankings.Rank
 		x.part, x.pos = 1, 0
 		if p, ok := r.Position(x.id); ok {
 			x.part, x.pos = 0, p
-			if r.Stats[p].Score < 0 {
-				x.part = 2
-			}
-		}
-		if x.part == 1 && !popularListsEverything {
-			return nil
 		}
 		all = append(all, x)
 		return nil
@@ -161,7 +140,7 @@ func (s *Service) popularSelection(ctx context.Context, q *sel, r *rankings.Rank
 	return ids, &rankings.Cursor{Version: r.Version, Pos: end}, true, nil
 }
 
-// contentLister reads a popular list's chunks and rest with q's filters.
+// contentLister reads a popular list's chunks and fallback rest with q's filters.
 type contentLister struct {
 	s *Service
 	q *sel
@@ -188,11 +167,8 @@ func (l contentLister) Admit(ctx context.Context, ids []string) ([]string, error
 	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !kept[id] }), nil
 }
 
-// Rest lists newest first, the order of contents without activity.
+// Rest lists newest first, the deterministic fallback for unranked contents.
 func (l contentLister) Rest(ctx context.Context, after string, n int) ([]rankings.Row, error) {
-	if !popularListsEverything {
-		return nil, nil
-	}
 	const newest = "coalesce(f.published_at, 'epoch'::timestamptz)"
 	args := pgx.NamedArgs{"p_limit": n}
 	for k, v := range l.q.args {
@@ -222,10 +198,10 @@ func (l contentLister) Rest(ctx context.Context, after string, n int) ([]ranking
 	return out, err
 }
 
-// popularScores scores ids by their place in kind's featured ranking on the
-// reader's site, higher first; ids without positive popularity are absent.
+// popularScores scores ids by their place in kind's pushed ranking snapshot on
+// the reader's site, higher first; ids absent from the snapshot are omitted.
 func (s *Service) popularScores(ctx context.Context, r discovery.Reader, kind string, window string, ids []string) (map[string]float64, error) {
-	w, err := rankings.ParseWindow(window, s.o.Rankings.Now())
+	w, err := rankings.ParseWindow(window)
 	if err != nil {
 		return nil, err
 	}
@@ -235,30 +211,9 @@ func (s *Service) popularScores(ctx context.Context, r discovery.Reader, kind st
 	}
 	out := map[string]float64{}
 	for _, id := range ids {
-		if p, ok := rk.Position(id); ok && rk.Stats[p].Score > 0 {
+		if p, ok := rk.Position(id); ok {
 			out[id] = 1 / float64(p+1)
 		}
-	}
-	return out, nil
-}
-
-// topPopular is up to limit ids of kind's featured ranking with positive
-// popularity, best first.
-func (s *Service) topPopular(ctx context.Context, r discovery.Reader, kind, window string, limit int) ([]string, error) {
-	w, err := rankings.ParseWindow(window, s.o.Rankings.Now())
-	if err != nil {
-		return nil, err
-	}
-	rk, err := s.o.Rankings.Ranking(ctx, s.site(ctx, r, ""), w, rankings.List{Kind: kind}, "")
-	if err != nil {
-		return nil, err
-	}
-	var out []string
-	for i, id := range rk.IDs {
-		if len(out) == limit || rk.Stats[i].Score <= 0 {
-			break
-		}
-		out = append(out, id)
 	}
 	return out, nil
 }

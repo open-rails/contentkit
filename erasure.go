@@ -4,11 +4,28 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
 	"github.com/jackc/pgx/v5"
 
 	"github.com/open-rails/contentkit/internal/subjectfence"
-	"github.com/open-rails/contentkit/signal"
 )
+
+// ErasureReport describes one erasure replay.
+type ErasureReport struct {
+	// Remaining counts what is still to erase per store after the pass; every
+	// value is zero when erasure is complete.
+	Remaining map[string]uint64
+}
+
+// Complete reports whether nothing remains to erase.
+func (r ErasureReport) Complete() bool {
+	for _, n := range r.Remaining {
+		if n > 0 {
+			return false
+		}
+	}
+	return true
+}
 
 var ErrErasureReplayRequired = errors.New("contentkit: erasure replay required; run tools replay-content-erasures before serving restored content")
 
@@ -39,13 +56,8 @@ AND NOT EXISTS(SELECT 1 FROM `+pgx.Identifier{e.schema, "content_account_lifecyc
 // content-only restore. The restored app can have lost its local fences and
 // anonymization; the shared account store must not be restored with it. Run
 // before serving and retry until the report completes.
-func (e *Engine) ReplayErasureFences(ctx context.Context) (signal.ErasureReport, error) {
-	report := signal.ErasureReport{Remaining: map[string]uint64{}}
-	if e.erasureRecovery && e.signals != nil {
-		if conn, _ := e.signals.state(); conn == nil {
-			e.signals.attempt(ctx)
-		}
-	}
+func (e *Engine) ReplayErasureFences(ctx context.Context) (ErasureReport, error) {
+	report := ErasureReport{Remaining: map[string]uint64{}}
 	for after := ""; ; {
 		actors, err := e.erasedAccountRecipients(ctx, after, 1000)
 		if err != nil || len(actors) == 0 {
@@ -61,13 +73,8 @@ func (e *Engine) ReplayErasureFences(ctx context.Context) (signal.ErasureReport,
 // ReplayAccountErasures finishes this app's purges that never completed,
 // including its avatar responsibility. It is for the identity purge worker or
 // a privileged recovery command, never an automatic catalog restore.
-func (e *Engine) ReplayAccountErasures(ctx context.Context) (signal.ErasureReport, error) {
-	report := signal.ErasureReport{Remaining: map[string]uint64{}}
-	if e.erasureRecovery && e.signals != nil {
-		if conn, _ := e.signals.state(); conn == nil {
-			e.signals.attempt(ctx)
-		}
-	}
+func (e *Engine) ReplayAccountErasures(ctx context.Context) (ErasureReport, error) {
+	report := ErasureReport{Remaining: map[string]uint64{}}
 	_, args := e.accountErasureSubjectsQuery()
 	for after := ""; ; {
 		rows, err := e.pool.Query(ctx, `SELECT r.actor_id FROM (`+e.accountAnonymizationQuery()+`) r
@@ -89,7 +96,7 @@ ORDER BY r.actor_id LIMIT $5`, append(args, after, 1000)...)
 
 // replayAnonymize repeats the live deletion, so a restored catalog ends
 // exactly as live deletion left it.
-func (e *Engine) replayAnonymize(ctx context.Context, actors []string, report signal.ErasureReport) error {
+func (e *Engine) replayAnonymize(ctx context.Context, actors []string, report ErasureReport) error {
 	for _, id := range actors {
 		if err := e.AnonymizeAccount(ctx, id); err != nil {
 			report.Remaining["account_plane"]++

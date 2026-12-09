@@ -16,11 +16,14 @@ import (
 // popular pages one kind by its ranking on the request's site: the ranking's
 // chunks read with the listing's filters, so it drops only what they block.
 func (s *Store) popular(ctx context.Context, opts ListOptions, scope readScope) (entities.EntityPage, error) {
+	// popular pages one kind by its pushed ranking snapshot on the request's site:
+	// the snapshot's chunks read with the listing's filters, falling back to count
+	// order for entities outside the snapshot.
 	empty := entities.EntityPage{Entities: []entities.EntityCard{}}
 	kind := strings.TrimSpace(opts.Kind)
 	switch {
 	case s.rankings == nil || s.channels:
-		return empty, fmt.Errorf("%w: sort popular needs the signal plane and a descriptive entity kind", entities.ErrInvalid)
+		return empty, fmt.Errorf("%w: sort popular needs a descriptive entity kind", entities.ErrInvalid)
 	case kind == "":
 		return empty, fmt.Errorf("%w: sort popular lists one kind", entities.ErrInvalid)
 	case opts.Page < 0 || opts.Page > 0 && opts.Cursor != "":
@@ -31,7 +34,7 @@ func (s *Store) popular(ctx context.Context, opts ListOptions, scope readScope) 
 	if _, err := s.entityKind(kind); err != nil {
 		return empty, err
 	}
-	w, err := rankings.ParseWindow(opts.Window, s.rankings.Now())
+	w, err := rankings.ParseWindow(opts.Window)
 	if err != nil {
 		return empty, fmt.Errorf("%w: %w", entities.ErrInvalid, err)
 	}
@@ -71,7 +74,7 @@ func (s *Store) popular(ctx context.Context, opts ListOptions, scope readScope) 
 	if err != nil {
 		return empty, err
 	}
-	page := entities.EntityPage{Entities: make([]entities.EntityCard, 0, len(ids)), Popularity: popularWindow(w, r)}
+	page := entities.EntityPage{Entities: make([]entities.EntityCard, 0, len(ids))}
 	if opts.Page > 0 {
 		next = nil
 		o := opts
@@ -92,29 +95,12 @@ func (s *Store) popular(ctx context.Context, opts ListOptions, scope readScope) 
 		}
 		page.Total = &total
 	}
-	var artists []string
 	for _, id := range ids {
 		card := l.cards[id]
 		if p, ok := r.Position(id); ok {
-			card.Popularity = &entities.EntityPopularity{Score: r.Stats[p].Score, Polarization: float64(r.Stats[p].Polarization)}
+			card.Popularity = &entities.EntityPopularity{Score: r.Stats[p].Score}
 		}
 		page.Entities = append(page.Entities, card)
-		artists = append(artists, id)
-	}
-	if s.cfg.EntityKinds[kind].Artist && len(artists) > 0 {
-		rates, err := s.rankings.ReadThrough(ctx, artists)
-		if err != nil {
-			return empty, err
-		}
-		for i := range page.Entities {
-			g := &page.Entities[i]
-			if rate, ok := rates[string(g.ID)]; ok {
-				if g.Popularity == nil {
-					g.Popularity = &entities.EntityPopularity{}
-				}
-				g.Popularity.ReadThrough = &entities.ReadThrough{Rate: rate.Rate, Readers: rate.Readers}
-			}
-		}
 	}
 	if next != nil {
 		page.NextCursor = next.Encode()
@@ -124,15 +110,6 @@ func (s *Store) popular(ctx context.Context, opts ListOptions, scope readScope) 
 		shows[i] = cardShown(&page.Entities[i])
 	}
 	return page, s.fill(ctx, shows, opts.Language)
-}
-
-func popularWindow(w rankings.Window, r *rankings.Ranking) *entities.PopularWindow {
-	out := &entities.PopularWindow{Window: w.Name, From: w.From, Until: w.Until, Ready: r.Ready, Stale: r.Stale}
-	if r.Ready {
-		at := r.Computed
-		out.ComputedAt = &at
-	}
-	return out
 }
 
 // entityLister reads a popular listing's chunks and rest with its filters,

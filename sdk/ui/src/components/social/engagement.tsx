@@ -10,7 +10,6 @@ import type { ReactionCounts } from "../../client/generated/wire.js";
 import type { ContentKitUiAppearance } from "../../appearance.js";
 import { useMessages } from "../../i18n/context.js";
 import { ContentKitContext, useErrorReporter, type ContentKitErrorHandler } from "../../react/context.js";
-import { useContentConfig } from "../../react/config.js";
 import { useFavorite, useReaction } from "../../react/engagement.js";
 import { ContentKitUiRoot } from "../../scope.js";
 import { Button } from "#ckui/ui/button";
@@ -45,10 +44,9 @@ export function ReactionButtons({ item, counts: initial, dislike = true, onSignI
   const { t } = m;
   const r = useReaction(item, { initial, client });
   const ctx = useContext(ContentKitContext);
-  const { config } = useContentConfig({ client });
   const signIn = onSignIn ?? ctx?.onSignIn;
-  // Signed out where the server takes no anonymous reactions.
-  const mustSignIn = ctx?.viewer === null && config?.anonymous.reactions === false;
+  // Reactions require signing in.
+  const mustSignIn = ctx?.viewer === null;
   const report = useErrorReporter(onError);
   const [error, setError] = useState<ContentKitError | null>(null);
   const toggle = (v: 1 | -1) => {

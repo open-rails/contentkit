@@ -5,9 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/base64"
-	"errors"
 	"io"
-	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -15,8 +13,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/ClickHouse/clickhouse-go/v2"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -398,56 +394,6 @@ func TestErasedAccountWritesFenced(t *testing.T) {
 		delete(after, "content_account_lifecycle.actor_id")
 		if len(after) != 0 {
 			t.Fatalf("a refused write stored the erased account in %v", after)
-		}
-	})
-}
-
-// An app whose signal plane was provisioned keeps an erasure pending on an
-// engine without ClickHouse; an app that never had one completes it.
-func TestProvisionedSignalPlaneKeepsErasurePending(t *testing.T) {
-	w := newWorld(t)
-	a, never := w.apps[0], w.apps[1]
-	ctx := t.Context()
-	addr, chUser, password := os.Getenv("CONTENTKIT_CRITICAL_CH_ADDR"), os.Getenv("CONTENTKIT_CRITICAL_CH_USER"), os.Getenv("CONTENTKIT_CRITICAL_CH_PASSWORD")
-	if addr == "" || chUser == "" || password == "" {
-		t.Fatal("real owned ClickHouse settings are required for selected erasure tests")
-	}
-	database := w.schema + "_plane"
-	provisioned := a.cfg
-	provisioned.ClickHouse = ck.ClickHouseConfig{Addr: addr, Username: chUser, Password: password, Database: database, Cluster: os.Getenv("CONTENTKIT_CRITICAL_CH_CLUSTER")}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		direct, err := clickhouse.Open(&clickhouse.Options{Addr: []string{addr}, Auth: clickhouse.Auth{Username: chUser, Password: password}, DialTimeout: time.Second})
-		if err != nil {
-			t.Errorf("open ClickHouse for cleanup: %v", err)
-			return
-		}
-		defer direct.Close()
-		if err := direct.Exec(ctx, "DROP DATABASE IF EXISTS "+database+" SYNC"); err != nil {
-			t.Errorf("drop owned ClickHouse fixture: %v", err)
-		}
-	})
-	// The app's plane is migrated; its running engine has no ClickHouse.
-	must(t, ck.MigrateClickHouse(ctx, w.pool, provisioned))
-	t.Run("CK-J23-S08_provisioned_plane_without_clickhouse_keeps_erasure_pending", func(t *testing.T) {
-		user, _ := w.person(t, 0)
-		if err := a.engine.AnonymizeAccount(ctx, user.ID); !errors.Is(err, ck.ErrSignalPlaneRequired) {
-			t.Fatalf("an engine without its provisioned signal plane completed an erasure: %v", err)
-		}
-		state, err := a.engine.AccountErasure(ctx, user.ID)
-		must(t, err)
-		if state.State != content.AccountStatePurging || state.RequestedAt == nil || state.CompletedAt != nil {
-			t.Fatalf("pending erasure state: %+v", state)
-		}
-	})
-	t.Run("CK-J23-S08_app_without_a_plane_completes_erasure", func(t *testing.T) {
-		user, _ := w.person(t, 0)
-		must(t, never.engine.AnonymizeAccount(ctx, user.ID))
-		state, err := never.engine.AccountErasure(ctx, user.ID)
-		must(t, err)
-		if state.State != content.AccountStatePurged || state.CompletedAt == nil {
-			t.Fatalf("erasure without a plane: %+v", state)
 		}
 	})
 }

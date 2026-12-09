@@ -1,7 +1,7 @@
 import type { ContentKitClient } from "../client/client.js";
 import { toContentKitError, type ContentKitError } from "../client/errors.js";
 import { sameTarget, type Target } from "../client/content/types.js";
-import type { Card, Comment, Content, Poll } from "../client/generated/wire.js";
+import type { Card, Comment, Content } from "../client/generated/wire.js";
 import type { ContentKitChange } from "../client/http.js";
 
 /** One shared read: its data, whether a fetch is in flight, and its last failure. */
@@ -416,21 +416,6 @@ export class ResourceStore {
         items<{ id: string }>(["contents", "cards", "history", "channel-feed"], (x) => (x.id === c.id ? null : x));
         this.invalidate((t) => ((t.type === "content" || t.type === "content-detail") && t.id === c.id) || (t.type === "contents" && t.scope === "deleted") || t.type === "daily-releases");
         this.invalidate((t) => t.type === "standing" && t.target?.type === "contents" && t.target.id === c.id);
-        break;
-      case "poll.created":
-        this.invalidate((t) => t.type === "polls" || (t.type === "poll" && !t.id));
-        break;
-      case "poll.updated":
-        // A latest-poll slot has no id in its tag: match by the poll it holds.
-        patch<Poll | null>((t) => t.type === "poll", (p) => (p?.id === c.poll.id ? c.poll : p));
-        items<Poll>(["polls"], (x) => (x.id === c.poll.id ? c.poll : x));
-        break;
-      case "poll.changed":
-        this.invalidate((t) => (t.type === "poll" && (t.id === c.id || !t.id)) || t.type === "polls");
-        break;
-      case "poll.deleted":
-        items<Poll>(["polls"], (x) => (x.id === c.id ? null : x));
-        this.invalidate((t) => t.type === "poll" && !t.id);
         break;
       case "ban.saved":
       case "ban.lifted":

@@ -85,15 +85,14 @@ func (s *Service) List(ctx context.Context, o ListOptions) (discovery.ContentPag
 	limit := pageLimit(o.Limit, 24)
 	var picks []pick
 	var next string
-	var snapshot *discovery.PopularitySnapshot
 	var srt order
 	if sort == discovery.SortPopular {
 		var offset int
 		if offset, err = pageOffset(o.Page, limit, o.Cursor, sort); err != nil {
 			return discovery.ContentPage{Contents: []discovery.Card{}}, err
 		}
-		picks, next, snapshot, err = s.popular(ctx, q, popularQuery{reader: o.Reader, kind: o.Kind, window: o.Window, siteLanguage: o.SiteLanguage,
-			cursor: o.Cursor, limit: limit, offset: offset, niche: len(o.Filter.Entities) > 0, selective: o.Filter.selective()})
+		picks, next, err = s.popular(ctx, q, popularQuery{reader: o.Reader, kind: o.Kind, window: o.Window, siteLanguage: o.SiteLanguage,
+			cursor: o.Cursor, limit: limit, offset: offset, selective: o.Filter.selective()})
 		if err == nil {
 			srt, err = s.parseSort(ctx, discovery.SortNewest, Filter{})
 		}
@@ -112,7 +111,7 @@ func (s *Service) List(ctx context.Context, o ListOptions) (discovery.ContentPag
 	if err == nil && o.Filter.includeReposts {
 		err = s.repostContext(ctx, q, o.Filter.ChannelIDs[0], cards)
 	}
-	out := discovery.ContentPage{Contents: cards, NextCursor: next, Popularity: snapshot}
+	out := discovery.ContentPage{Contents: cards, NextCursor: next}
 	if err == nil && o.Summary && o.Cursor == "" {
 		out.Summary, err = s.cachedListingSummary(ctx, o.Filter, q, srt)
 	}

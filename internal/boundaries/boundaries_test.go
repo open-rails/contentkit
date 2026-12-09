@@ -22,7 +22,7 @@ const module = "github.com/open-rails/contentkit"
 // typePackages hold the wire and data types hosts use; their implementations
 // live in internal twins.
 var typePackages = []string{"access", "catalog", "channels", "content", "contentref", "contenturl", "discovery",
-	"entities", "importer", "kinds", "media", "media/versions", "signal"}
+	"entities", "importer", "kinds", "media", "media/versions"}
 
 // public is every package a host, server/ or adapters/* may import. The
 // gateway's Config takes token and layout values. Only worker binaries

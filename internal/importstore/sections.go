@@ -75,9 +75,6 @@ func (run *batchRun) sections() []section {
 			screen: screened(s.o.Content.ScreenReactions)},
 		{name: importer.SectionFavorites, n: len(b.Favorites), prepare: run.favorite, write: counted(s.o.Content.ImportFavorites),
 			screen: screened(s.o.Content.ScreenFavorites)},
-		{name: importer.SectionPolls, n: len(b.Polls), prepare: run.poll, write: typed(s.o.Content.ImportPolls)},
-		{name: importer.SectionVotes, n: len(b.Votes), prepare: run.vote, write: counted(s.o.Content.ImportVotes),
-			screen: screened(s.o.Content.ScreenVotes)},
 		{name: importer.SectionLegacyReading, n: len(b.LegacyReading), prepare: run.legacyReading,
 			write: typed(func(ctx context.Context, tx pgx.Tx, in []discovery.ImportLegacyReading) error {
 				return s.o.Signals.ImportLegacyReading(ctx, tx, in)
@@ -292,45 +289,6 @@ func (run *batchRun) favorite(r *resolver, i int) (any, string, error) {
 	return content.ImportFavorite{Source: run.b.Source, Ref: t.ref, UserID: user, Removed: f.Removed, CreatedAt: f.CreatedAt}, "", nil
 }
 
-func (run *batchRun) poll(r *resolver, i int) (any, string, error) {
-	p := run.b.Polls[i]
-	id, err := r.own(importer.RecordPoll, p.ExternalID, p.ID, p.CreatedAt)
-	if err != nil {
-		return nil, p.ExternalID, err
-	}
-	in := content.ImportPoll{ID: id, Kind: p.Kind, Question: p.Question, Image: p.Image, Language: p.Language, Active: p.Active == nil || *p.Active, LiveAt: p.LiveAt,
-		ClosesAt: p.ClosesAt, DeletedAt: p.DeletedAt, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
-	for _, o := range p.Options {
-		oid, err := r.own(importer.RecordOption, o.ExternalID, o.ID, p.CreatedAt)
-		if err != nil {
-			return nil, p.ExternalID, err
-		}
-		in.Options = append(in.Options, content.ImportPollOption{ID: oid, Label: o.Label, Position: o.Position, Image: o.Image})
-	}
-	return in, p.ExternalID, nil
-}
-
-func (run *batchRun) vote(r *resolver, i int) (any, string, error) {
-	v := run.b.Votes[i]
-	poll, err := r.ref(importer.RecordPoll, v.Poll)
-	if err != nil {
-		return nil, "", err
-	}
-	option, err := r.ref(importer.RecordOption, v.Option)
-	if err != nil {
-		return nil, "", err
-	}
-	user, ip, err := subject(v.UserID, v.IP)
-	if err != nil {
-		return nil, "", err
-	}
-	key := strings.TrimSpace(v.Key)
-	if len(key) > 256 {
-		return nil, "", fmt.Errorf("%w: a vote key is at most 256 bytes", errInvalid)
-	}
-	return content.ImportVote{PollID: poll, OptionID: option, UserID: user, IP: ip, Key: key, CreatedAt: v.CreatedAt}, "", nil
-}
-
 // deletion is one record to delete, resolved to its id.
 type deletion struct {
 	entity, id string
@@ -339,9 +297,9 @@ type deletion struct {
 func (run *batchRun) deletion(r *resolver, i int) (any, string, error) {
 	d := run.b.Deletes[i]
 	switch d.Entity {
-	case importer.RecordContent, importer.RecordVersion, importer.RecordEntity, importer.RecordChannel, importer.RecordComment, importer.RecordPoll:
+	case importer.RecordContent, importer.RecordVersion, importer.RecordEntity, importer.RecordChannel, importer.RecordComment:
 	default:
-		return nil, d.ExternalID, fmt.Errorf("%w: entity %q is content, version, group, channel, comment or poll", errInvalid, d.Entity)
+		return nil, d.ExternalID, fmt.Errorf("%w: entity %q is content, version, group, channel or comment", errInvalid, d.Entity)
 	}
 	if d.Entity == importer.RecordChannel && run.s.o.Channels == nil {
 		return nil, d.ExternalID, fmt.Errorf("%w: channels are not configured", errInvalid)
@@ -385,7 +343,7 @@ func (s *Service) deletes(ctx context.Context, tx pgx.Tx, in []deletion, later *
 	if err := s.o.Catalog.ImportDeletes(ctx, tx, by[importer.RecordContent], by[importer.RecordVersion]); err != nil {
 		return err
 	}
-	return s.o.Content.ImportDeletes(ctx, tx, by[importer.RecordComment], by[importer.RecordPoll], later)
+	return s.o.Content.ImportDeletes(ctx, tx, by[importer.RecordComment], later)
 }
 
 func (run *batchRun) legacyReading(r *resolver, i int) (any, string, error) {

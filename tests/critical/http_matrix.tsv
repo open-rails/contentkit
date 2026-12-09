@@ -9,34 +9,22 @@ CK-API-009	POST	/v1/comments/{cid}/restore	staff	root:comments:moderate	partial-
 CK-API-010	GET	/v1/comments/{cid}/replies	public		partial-security-only; positive/full functionality deferred P1
 CK-API-011	PATCH	/v1/comments/{cid}	public		partial-security-only; positive/full functionality deferred P1
 CK-API-012	DELETE	/v1/comments/{cid}	public		partial-security-only; positive/full functionality deferred P1
-CK-API-013	POST	/v1/comments/{cid}/like	public		partial-security-only; positive/full functionality deferred P1
-CK-API-014	POST	/v1/comments/{cid}/dislike	public		partial-security-only; positive/full functionality deferred P1
-CK-API-015	DELETE	/v1/comments/{cid}/reaction	public		partial-security-only; positive/full functionality deferred P1
+CK-API-013	POST	/v1/comments/{cid}/like	user		partial-security-only; positive/full functionality deferred P1
+CK-API-014	POST	/v1/comments/{cid}/dislike	user		partial-security-only; positive/full functionality deferred P1
+CK-API-015	DELETE	/v1/comments/{cid}/reaction	user		partial-security-only; positive/full functionality deferred P1
 CK-API-016	POST	/v1/comments/{cid}/hold	person		included-critical functionality and security
 CK-API-017	POST	/v1/comments/{cid}/release	person		included-critical functionality and security
-CK-API-018	POST	/v1/contents/{id}/like	public		partial-security-only; positive/full functionality deferred P1
-CK-API-019	POST	/v1/contents/{id}/dislike	public		partial-security-only; positive/full functionality deferred P1
-CK-API-020	DELETE	/v1/contents/{id}/reaction	public		partial-security-only; positive/full functionality deferred P1
+CK-API-018	POST	/v1/contents/{id}/like	user		partial-security-only; positive/full functionality deferred P1
+CK-API-019	POST	/v1/contents/{id}/dislike	user		partial-security-only; positive/full functionality deferred P1
+CK-API-020	DELETE	/v1/contents/{id}/reaction	user		partial-security-only; positive/full functionality deferred P1
 CK-API-021	GET	/v1/contents/{id}/reaction	public		partial-security-only; positive/full functionality deferred P1
-CK-API-022	POST	/v1/entities/{id}/like	public		partial-security-only; positive/full functionality deferred P1
-CK-API-023	POST	/v1/entities/{id}/dislike	public		partial-security-only; positive/full functionality deferred P1
-CK-API-024	DELETE	/v1/entities/{id}/reaction	public		partial-security-only; positive/full functionality deferred P1
+CK-API-022	POST	/v1/entities/{id}/like	user		partial-security-only; positive/full functionality deferred P1
+CK-API-023	POST	/v1/entities/{id}/dislike	user		partial-security-only; positive/full functionality deferred P1
+CK-API-024	DELETE	/v1/entities/{id}/reaction	user		partial-security-only; positive/full functionality deferred P1
 CK-API-025	GET	/v1/entities/{id}/reaction	public		partial-security-only; positive/full functionality deferred P1
 CK-API-026	POST	/v1/contents/{id}/favorite	user		partial-security-only; positive/full functionality deferred P1
 CK-API-027	DELETE	/v1/contents/{id}/favorite	user		partial-security-only; positive/full functionality deferred P1
 CK-API-028	GET	/v1/contents/{id}/favorite	public		partial-security-only; positive/full functionality deferred P1
-CK-API-032	GET	/v1/polls	public		partial-security-only; positive/full functionality deferred P1
-CK-API-033	POST	/v1/polls	staff	root:polls:write	partial-security-only; positive/full functionality deferred P1
-CK-API-034	GET	/v1/polls/admin	staff	root:polls:write	partial-security-only; positive/full functionality deferred P1
-CK-API-035	GET	/v1/polls/{id}	public		partial-security-only; positive/full functionality deferred P1
-CK-API-036	PATCH	/v1/polls/{id}	staff	root:polls:write	partial-security-only; positive/full functionality deferred P1
-CK-API-037	DELETE	/v1/polls/{id}	staff	root:polls:write	partial-security-only; positive/full functionality deferred P1
-CK-API-038	POST	/v1/polls/{id}/vote	public		partial-security-only; positive/full functionality deferred P1
-CK-API-040	PUT	/v1/polls/{id}/image	staff	root:polls:write	partial-security-only; positive/full functionality deferred P1
-CK-API-041	POST	/v1/polls/{id}/options	staff	root:polls:write	partial-security-only; positive/full functionality deferred P1
-CK-API-042	PATCH	/v1/polls/{id}/options/{oid}	staff	root:polls:write	partial-security-only; positive/full functionality deferred P1
-CK-API-043	DELETE	/v1/polls/{id}/options/{oid}	staff	root:polls:write	partial-security-only; positive/full functionality deferred P1
-CK-API-044	PUT	/v1/polls/{id}/options/{oid}/image	staff	root:polls:write	partial-security-only; positive/full functionality deferred P1
 CK-API-045	GET	/v1/comment-bans	user		included-critical functionality and security
 CK-API-046	PUT	/v1/comment-bans/{user}	user		included-critical functionality and security
 CK-API-047	DELETE	/v1/comment-bans/{user}	user		included-critical functionality and security
@@ -122,27 +110,25 @@ CK-API-144	GET	/v1/content-cards	public		included-critical functionality and sec
 CK-API-145	GET	/v1/search	public		included-critical functionality and security
 CK-API-146	GET	/v1/typeahead	public		included-critical functionality and security
 CK-API-147	GET	/v1/contents/{id}/similar	public		included-critical functionality and security
-CK-API-148	GET	/v1/recommendations	user		included-critical functionality and security
 CK-API-149	GET	/v1/release-dates	public		included-critical functionality and security
 CK-API-150	GET	/v1/content-filters	public		partial-security-only; positive/full functionality deferred P1
 CK-API-151	PATCH	/v1/me/content-filters	user		partial-security-only; positive/full functionality deferred P1
 CK-API-153	GET	/v1/me/history	user		partial-security-only; positive/full functionality deferred P1
 CK-API-154	DELETE	/v1/me/history	user		partial-security-only; positive/full functionality deferred P1
 CK-API-157	GET	/v1/me/favorites	user		partial-security-only; positive/full functionality deferred P1
-CK-API-159	GET	/v1/me/searches	public		partial-security-only; positive/full functionality deferred P1
-CK-API-160	DELETE	/v1/me/searches	public		partial-security-only; positive/full functionality deferred P1
+CK-API-159	GET	/v1/me/searches	user		partial-security-only; positive/full functionality deferred P1
+CK-API-160	DELETE	/v1/me/searches	user		partial-security-only; positive/full functionality deferred P1
 CK-API-161	GET	/v1/sitemap/contents	open		included-critical functionality and security
 CK-API-162	GET	/v1/sitemap/entities	open		included-critical functionality and security
-CK-API-163	GET	/v1/stats/active	staff	root:content:view-restricted	partial-security-only; positive/full functionality deferred P1
 CK-API-164	GET	/v1/me/stats	user		partial-security-only; positive/full functionality deferred P1
 CK-API-165	GET	/v1/manage/search-suggestions	editor	root:content:write	included-critical functionality and security
 CK-API-166	POST	/v1/import	staff	root:import:write	partial-security-reply-counts-import-recounts-and-merged-entity-aliases; other functionality deferred P1
 CK-API-167	POST	/v1/import/external-ids	staff	root:import:write	partial-security-only; positive/full functionality deferred P1
 CK-API-168	GET	/v1/channels/{id}/comments	public		included-critical functionality and security
 CK-API-169	POST	/v1/channels/{id}/comments	public		included-critical functionality and security
-CK-API-170	POST	/v1/channels/{id}/like	public		included-critical functionality and security
-CK-API-171	POST	/v1/channels/{id}/dislike	public		included-critical functionality and security
-CK-API-172	DELETE	/v1/channels/{id}/reaction	public		included-critical functionality and security
+CK-API-170	POST	/v1/channels/{id}/like	user		included-critical functionality and security
+CK-API-171	POST	/v1/channels/{id}/dislike	user		included-critical functionality and security
+CK-API-172	DELETE	/v1/channels/{id}/reaction	user		included-critical functionality and security
 CK-API-173	GET	/v1/channels/{id}/reaction	public		included-critical functionality and security
 CK-API-174	POST	/v1/channels/{id}/favorite	user		included-critical functionality and security
 CK-API-175	DELETE	/v1/channels/{id}/favorite	user		included-critical functionality and security
@@ -172,22 +158,20 @@ CK-API-198	GET	/v1/moderation/location-rules/history	staff	root:locations:write	
 CK-API-199	GET	/v1/moderation/location-rules/{id}/history	staff	root:locations:write	included-critical functionality and security
 CK-API-200	GET	/v1/moderation/location-rules/check	staff	root:locations:write	included-critical functionality and security
 CK-API-201	GET	/v1/accounts/{id}/erasure	staff	root:accounts:lifecycle	included-critical functionality and security
-CK-API-202	POST	/v1/activity	public		included-critical functionality and security
-CK-API-203	POST	/v1/me/anonymous-link	user		included-critical functionality and security
-CK-API-204	PUT	/v1/contents/{id}/hidden	public		included-critical functionality and security
-CK-API-205	DELETE	/v1/contents/{id}/hidden	public		included-critical functionality and security
-CK-API-206	GET	/v1/me/continue	public		included-critical functionality and security
+CK-API-202	POST	/v1/activity	user		included-critical functionality and security
+CK-API-204	PUT	/v1/contents/{id}/hidden	user		included-critical functionality and security
+CK-API-205	DELETE	/v1/contents/{id}/hidden	user		included-critical functionality and security
+CK-API-206	GET	/v1/me/continue	user		included-critical functionality and security
 CK-API-220	POST	/v1/me/content-filters/merge	user		included-critical functionality and security
-CK-API-221	POST	/v1/contents/{id}/feedback	public		included-critical functionality and security
-CK-API-222	PATCH	/v1/contents/{id}/feedback	public		included-critical functionality and security
 CK-API-223	GET	/v1/versions/{id}/comments	public		partial-security-only; positive/full functionality deferred P1
 CK-API-224	POST	/v1/versions/{id}/comments	public		partial-security-only; positive/full functionality deferred P1
 CK-API-225	GET	/v1/versions/{id}/can-comment	public		included-critical functionality and security
-CK-API-226	POST	/v1/versions/{id}/like	public		partial-security-only; positive/full functionality deferred P1
-CK-API-227	POST	/v1/versions/{id}/dislike	public		partial-security-only; positive/full functionality deferred P1
-CK-API-228	DELETE	/v1/versions/{id}/reaction	public		partial-security-only; positive/full functionality deferred P1
+CK-API-226	POST	/v1/versions/{id}/like	user		partial-security-only; positive/full functionality deferred P1
+CK-API-227	POST	/v1/versions/{id}/dislike	user		partial-security-only; positive/full functionality deferred P1
+CK-API-228	DELETE	/v1/versions/{id}/reaction	user		partial-security-only; positive/full functionality deferred P1
 CK-API-229	GET	/v1/versions/{id}/reaction	public		partial-security-only; positive/full functionality deferred P1
 CK-API-230	POST	/v1/versions/{id}/favorite	user		partial-security-only; positive/full functionality deferred P1
 CK-API-231	DELETE	/v1/versions/{id}/favorite	user		partial-security-only; positive/full functionality deferred P1
 CK-API-232	GET	/v1/versions/{id}/favorite	public		partial-security-only; positive/full functionality deferred P1
 CK-API-233	GET	/v1/versions/{id}/reader	public		partial-security-only; positive/full functionality deferred P1
+CK-API-234	PUT	/v1/rankings/{key}	staff	root:rankings:write	verified; positive, auth and validation tests in rankings_test.go

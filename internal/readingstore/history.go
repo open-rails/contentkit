@@ -21,7 +21,6 @@ type ActionKind uint8
 const (
 	ActionGallery ActionKind = 0
 	ActionSearch  ActionKind = 1
-	ActionFollow  ActionKind = 2
 )
 
 // Reaction is a gallery action's reaction that day.
@@ -94,8 +93,8 @@ func SurfaceOf(name string, entityKind func(string) bool) Surface {
 // maxQueryBytes bounds a search's stored query.
 const maxQueryBytes = 255
 
-// Action is one entry of a person's day: a gallery at its first open, a
-// search or a follow, in time order.
+// Action is one entry of a person's day: a gallery at its first open or a
+// search, in time order.
 type Action struct {
 	Kind ActionKind
 	// At is the action's time, kept to the minute.
@@ -105,7 +104,7 @@ type Action struct {
 	// SessionStart marks the first action after a gap of over 30 minutes
 	// in the person's raw activity.
 	SessionStart bool
-	// Gallery and Follow: the gallery or entity.
+	// Gallery: the content id.
 	ID uuid.UUID
 	// Gallery: tenths read (0-10), active seconds, the reaction and where
 	// the day's first open came from.
@@ -143,8 +142,6 @@ func EncodeDay(day time.Time, actions []Action) []byte {
 			q := truncate(a.Query, maxQueryBytes)
 			out = binary.AppendUvarint(out, uint64(len(q)))
 			out = append(out, q...)
-		case ActionFollow:
-			out = append(out, a.ID[:]...)
 		}
 	}
 	return out
@@ -192,12 +189,6 @@ func DecodeDay(day time.Time, b []byte) ([]Action, error) {
 			i += n
 			a.Query = string(b[i : i+int(size)])
 			i += int(size)
-		case ActionFollow:
-			if len(b)-i < 16 {
-				return nil, errHistory
-			}
-			copy(a.ID[:], b[i:i+16])
-			i += 16
 		default:
 			return nil, errHistory
 		}

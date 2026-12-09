@@ -216,7 +216,6 @@ func newTestDiscoveryHarness(t *testing.T, pool *pgxpool.Pool, schema string, te
 			normalize:   q("contentkit_keyword_normalize"),
 			reposts:     q("content_channel_reposts"),
 			reading:     q("reading_state"),
-			feedback:    q("content_reaction_feedback"),
 		},
 	}
 }

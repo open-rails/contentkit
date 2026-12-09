@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"os"
 	"reflect"
 	"slices"
 	"sort"
@@ -16,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/open-rails/authkit"
@@ -86,7 +84,6 @@ func TestDiscoveryVisibility(t *testing.T) {
 		{Name: "wide", Hosts: []string{"wide.invalid"}},
 	}}
 	a.cfg.Database.SkipMigrations = true
-	configureDiscoverySignals(t, w, a)
 	a.engine, err = ck.New(t.Context(), a.cfg, a.deps)
 	must(t, err)
 	a.server = mountEngine(t, a.engine)
@@ -694,12 +691,9 @@ func TestDiscoveryVisibility(t *testing.T) {
 		similar, err := public.GetContentSimilar(t.Context(), one.ID, ck.GetContentSimilarQuery{Kind: "article", Mode: "hide"})
 		must(t, err)
 		assertCards(t, similar, two.ID)
-		recommended, err := viewer.GetRecommendations(t.Context(), ck.GetRecommendationsQuery{Kind: "article", Mode: "hide"})
-		must(t, err)
-		assertCards(t, recommended, one.ID, two.ID)
 	})
 	t.Run("location_rules_cover_all_visitor_read_paths", func(t *testing.T) {
-		user, token := w.person(t, 0)
+		_, token := w.person(t, 0)
 		signed := reader("restricted.invalid", token)
 		for _, item := range []catalog.Content{one, two} {
 			_, err := signed.PostContentFavorite(t.Context(), item.ID)
@@ -707,10 +701,6 @@ func TestDiscoveryVisibility(t *testing.T) {
 			opened(t, signed, item.ID)
 			postComment(t, signed, item.ID, "Location rule comment fixture")
 		}
-		waitForWithin(t, 30*time.Second, func() bool {
-			return logged(t, a.deps.ClickHouse, a.cfg.ClickHouse.Database, a.cfg.Scope.AppID.String(), uuid.MustParse(user.ID)) >= 4
-		})
-		w.runAnalytics(t)
 		before, err := signed.GetMeHistory(t.Context(), ck.GetMeHistoryQuery{Kind: "article"})
 		must(t, err)
 		assertCards(t, before, one.ID, two.ID)
@@ -739,9 +729,6 @@ func TestDiscoveryVisibility(t *testing.T) {
 		assertCards(t, found.ContentPage)
 		_, err = public.GetContentSimilar(t.Context(), one.ID, ck.GetContentSimilarQuery{Kind: "article", Mode: "hide"})
 		requireError(t, err, 404, "not_found")
-		recommended, err := signed.GetRecommendations(t.Context(), ck.GetRecommendationsQuery{Kind: "article", Mode: "hide"})
-		must(t, err)
-		assertCards(t, recommended)
 		history, err := signed.GetMeHistory(t.Context(), ck.GetMeHistoryQuery{Kind: "article"})
 		must(t, err)
 		assertCards(t, history)
@@ -812,27 +799,5 @@ func TestExactVersionVisibility(t *testing.T) {
 		if !control.Decision.Allowed || control.Body == "" {
 			t.Fatal("open sibling positive control absent")
 		}
-	})
-}
-
-func configureDiscoverySignals(t *testing.T, w *world, a *application) {
-	t.Helper()
-	addr, user, password := os.Getenv("CONTENTKIT_CRITICAL_CH_ADDR"), os.Getenv("CONTENTKIT_CRITICAL_CH_USER"), os.Getenv("CONTENTKIT_CRITICAL_CH_PASSWORD")
-	if addr == "" || user == "" || password == "" {
-		t.Fatal("owned ClickHouse required for selected recommendation behavior")
-	}
-	database := w.schema + "_signals"
-	a.cfg.ClickHouse = ck.ClickHouseConfig{Addr: addr, Username: user, Password: password, Database: database, Cluster: os.Getenv("CONTENTKIT_CRITICAL_CH_CLUSTER")}
-	must(t, ck.MigrateClickHouse(t.Context(), w.pool, a.cfg))
-	conn, err := clickhouse.Open(&clickhouse.Options{Addr: []string{addr}, Auth: clickhouse.Auth{Database: database, Username: user, Password: password}, DialTimeout: time.Second})
-	must(t, err)
-	a.deps.ClickHouse = conn
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		a.server.Close()
-		must(t, a.engine.Close(ctx))
-		must(t, conn.Exec(ctx, "DROP DATABASE IF EXISTS "+database+" SYNC"))
-		must(t, conn.Close())
 	})
 }

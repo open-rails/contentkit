@@ -34,14 +34,13 @@ export class ActivityReporter {
   private queue: ActivityEvent[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
   private offUntil = 0;
-  private enabled: Promise<boolean> | undefined;
   private generation = 0;
   private readonly opened = new Map<string, number>();
   private readonly delay: number;
   private readonly recheck: number;
 
   constructor(
-    private readonly client: Pick<ContentKitClient, "discovery" | "kinds"> & Partial<Pick<ContentKitClient, "preferences">>,
+    private readonly client: Pick<ContentKitClient, "discovery"> & Partial<Pick<ContentKitClient, "kinds" | "preferences">>,
     o: ActivityReporterOptions = {},
     private readonly now: () => number = Date.now,
   ) {
@@ -51,6 +50,7 @@ export class ActivityReporter {
       this.generation++;
       clearTimeout(this.timer);
       this.timer = undefined;
+      this.offUntil = 0;
       this.queue = [];
       this.opened.clear();
     });
@@ -88,7 +88,7 @@ export class ActivityReporter {
     this.timer = undefined;
     const generation = this.generation;
     const events = this.queue.splice(0);
-    if (!events.length || this.paused() || !(await this.recording()) || generation !== this.generation) return;
+    if (!events.length || this.paused() || generation !== this.generation) return;
     const sends: Promise<void>[] = [];
     for (let i = 0; i < events.length; i += MAX_EVENTS) sends.push(this.client.discovery.activity(events.slice(i, i + MAX_EVENTS), { keepalive }));
     const done = await Promise.allSettled(sends);
@@ -110,18 +110,10 @@ export class ActivityReporter {
 
   private pause(): void {
     this.offUntil = this.now() + this.recheck;
-    this.enabled = undefined;
-  }
-
-  private recording(): Promise<boolean> {
-    return (this.enabled ??= this.client.kinds().then((m) => m.signals, () => true).then((on) => {
-      if (!on) this.pause();
-      return on;
-    }));
   }
 }
 
-const unavailable = (error: unknown) => ["not_configured", "unavailable", "server_unavailable"].includes(toContentKitError(error).code);
+const unavailable = (error: unknown) => ["unauthorized", "not_configured", "unavailable", "server_unavailable"].includes(toContentKitError(error).code);
 
 export interface ProgressTrackerOptions {
   contentId: string;

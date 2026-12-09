@@ -16,16 +16,14 @@ import (
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	"github.com/open-rails/contentkit/internal/gate"
 	"github.com/open-rails/contentkit/internal/httpapi"
-	"github.com/open-rails/contentkit/internal/hub"
 	"github.com/open-rails/contentkit/internal/search"
-	"github.com/open-rails/contentkit/internal/subject"
 )
 
-// Handler serves the discovery routes: lists, search, typeahead, similar and
-// "for you" lists, the release date index, the reader's content filters and
-// history, and the signals and exposures clients send. a says who each
-// request is; each request runs in access.WithMemo, so a page costs one
-// billing read.
+// Handler serves the discovery routes: lists, search, typeahead, similar
+// contents, external ranking snapshot writes, the release date index, the
+// reader's content filters, and synchronous Postgres viewer bookmarks/history.
+// a says who each request is; each request runs in access.WithMemo, so a page
+// costs one billing read.
 func (s *Service) Handler(a auth.Authenticator) (http.Handler, error) {
 	if err := gate.Check(a); err != nil {
 		return nil, fmt.Errorf("discovery: Handler: %w", err)
@@ -41,6 +39,7 @@ func (s *Service) Handler(a auth.Authenticator) (http.Handler, error) {
 	httpapi.Mount(mux, g.Guard, handler{s}, searchRoutes)
 	httpapi.Mount(mux, g.Guard, handler{s}, sitemapRoutes)
 	httpapi.Mount(mux, g.Guard, handler{s}, statsRoutes)
+	httpapi.Mount(mux, g.Guard, handler{s}, rankingRoutes)
 	httpapi.Mount(mux, g.Guard, handler{s}, managementRoutes)
 	return mux, nil
 }
@@ -51,6 +50,7 @@ func init() {
 	httpapi.Register(httpapi.Discovery, searchRoutes)
 	httpapi.Register(httpapi.Discovery, sitemapRoutes)
 	httpapi.Register(httpapi.Discovery, statsRoutes)
+	httpapi.Register(httpapi.Discovery, rankingRoutes)
 	httpapi.Register(httpapi.Discovery, managementRoutes)
 }
 
@@ -77,7 +77,7 @@ var (
 		httpapi.Repeated("attribute", "name:value of one of the kind's filterable attributes; repeat for more"),
 		httpapi.Text("released_on", "published on this day (YYYY-MM-DD) or month (YYYY-MM)"),
 		httpapi.Text("tz", "the IANA time zone of released_on and release dates; UTC by default"),
-		httpapi.Text("view_status", "the reader's unseen (new to them: never opened or hidden), in_progress or completed contents; a signed-out reader's by its anonymous id"),
+		httpapi.Text("view_status", "the signed-in reader's unseen (new to them: never opened or hidden), in_progress or completed contents"),
 	}
 )
 
@@ -98,13 +98,9 @@ var (
 )
 
 var (
-	activityParams = []httpapi.Param{
-		httpapi.Text("window", "the popular sort's window of activity days: week (the default), 30d, 90d, year, all, month:YYYY-MM, year:YYYY or YYYY-MM-DD..YYYY-MM-DD (last day included)"),
+	rankingParams = []httpapi.Param{
+		httpapi.Text("window", "the popular sort's ranking snapshot key or window (week by default)"),
 	}
-)
-
-var (
-	signals = []string{"not_configured"}
 )
 
 func params(entities ...[]httpapi.Param) []httpapi.Param {
@@ -133,16 +129,13 @@ var routes = []httpapi.Route[handler]{
 		Doc:       "Content covered by the reader's purchased content or version entitlements, within the current domain's hard visibility boundary.",
 		Query:     []httpapi.Param{httpapi.Text("language", "title language"), httpapi.Text("cursor", "previous next_cursor"), httpapi.Int("limit", "page size: 20 by default, at most 100")},
 		Responses: []httpapi.Reply{httpapi.OK(discovery.LibraryPage{})}}, Serve: httpapi.H(handler.library)},
-	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/activity", Resource: "discovery", Auth: httpapi.Public,
-		Doc:     "Logs the reader's opens and reading progress: an open names the list it came from; progress is the active time since the last report and the furthest and current page or second. A signed-out reader sends its anonymous id in ContentKit-Anonymous-Id, and every request may send ContentKit-UTC-Offset. Unknown content is skipped.",
-		Request: discovery.Activity{}, Responses: []httpapi.Reply{httpapi.NoContent}, Errors: signals}, Serve: httpapi.H(handler.activity)},
-	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/me/anonymous-link", Resource: "discovery", Auth: httpapi.User,
-		Doc:     "Sent once at sign-in: the browser's anonymous id is now this account, so its reading state, history, reactions and recent searches fold into the account's.",
-		Request: discovery.AnonymousLink{}, Responses: []httpapi.Reply{httpapi.NoContent}}, Serve: httpapi.H(handler.link)},
-	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/contents/{id}/hidden", Resource: "discovery", Auth: httpapi.Public,
-		Doc:       "Hides a content item from every list the reader is served (\"not interested\"), at once; a signed-out reader hides by its anonymous id.",
+	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/activity", Resource: "discovery", Auth: httpapi.User,
+		Doc:     "Synchronously updates the signed-in reader's PostgreSQL reading bookmark and progress (reading_state) so Continue and History reflect it immediately. Unknown or invisible content is skipped.",
+		Request: discovery.Activity{}, Responses: []httpapi.Reply{httpapi.NoContent}}, Serve: httpapi.H(handler.activity)},
+	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/contents/{id}/hidden", Resource: "discovery", Auth: httpapi.User,
+		Doc:       "Hides a content item from every list the signed-in reader is served (\"not interested\"), at once.",
 		Responses: []httpapi.Reply{httpapi.NoContent}, Errors: []string{httpapi.CodeNotFound}}, Serve: httpapi.H(handler.hide)},
-	{Spec: httpapi.Spec{Method: httpapi.DELETE, Path: "/contents/{id}/hidden", Resource: "discovery", Auth: httpapi.Public,
+	{Spec: httpapi.Spec{Method: httpapi.DELETE, Path: "/contents/{id}/hidden", Resource: "discovery", Auth: httpapi.User,
 		Doc:       "Shows a hidden content item again: the undo of hiding it.",
 		Responses: []httpapi.Reply{httpapi.NoContent}, Errors: []string{httpapi.CodeNotFound}}, Serve: httpapi.H(handler.unhide)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/releases", Resource: "discovery", Auth: httpapi.Public,
@@ -155,14 +148,13 @@ var routes = []httpapi.Route[handler]{
 		Responses: []httpapi.Reply{httpapi.OK(discovery.ContentPage{})}}, Serve: httpapi.H(handler.knownCards)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/contents", Resource: "discovery", Auth: httpapi.Public,
 		Doc:   "Lists contents as cards, one per content item with the version that fits the reader, under their visibility, site and content filters.",
-		Query: params(filterParams, readerParams, []httpapi.Param{sortParam, cardEntities, httpapi.Bool("summary", "selection-wide total, filtered and locked counts on the first page or every numbered page")}, activityParams, pageParams, []httpapi.Param{numberedPage}), Responses: []httpapi.Reply{httpapi.OK(discovery.ContentPage{})},
-		Errors: signals}, Serve: httpapi.H(handler.list)},
+		Query: params(filterParams, readerParams, []httpapi.Param{sortParam, cardEntities, httpapi.Bool("summary", "selection-wide total, filtered and locked counts on the first page or every numbered page")}, rankingParams, pageParams, []httpapi.Param{numberedPage}), Responses: []httpapi.Reply{httpapi.OK(discovery.ContentPage{})}}, Serve: httpapi.H(handler.list)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/search", Resource: "discovery", Auth: httpapi.Public,
-		Doc: "Keyword search over contents, grouped per content item, personalized for a reader with reading state unless sorted otherwise. A first page's request_id names the search in the activity log.",
+		Doc: "Keyword search over contents, grouped per content item, personalized for a signed-in reader with reading state unless sorted otherwise.",
 		Query: params([]httpapi.Param{httpapi.Text("q", "the query")}, filterParams, readerParams,
 			[]httpapi.Param{httpapi.Text("sort", "relevance (the default) or a list sort of every match"), cardEntities, httpapi.Bool("summary", "selection-wide total, filtered and locked counts on the first page or every numbered page"),
-				httpapi.Bool("personalize", "false ranks the reader's results as anyone's")}, activityParams, pageParams, []httpapi.Param{numberedPage}),
-		Responses: []httpapi.Reply{httpapi.OK(discovery.SearchPage{})}, Errors: signals}, Serve: httpapi.H(handler.search)},
+				httpapi.Bool("personalize", "false ranks the reader's results as anyone's")}, rankingParams, pageParams, []httpapi.Param{numberedPage}),
+		Responses: []httpapi.Reply{httpapi.OK(discovery.SearchPage{})}}, Serve: httpapi.H(handler.search)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/typeahead", Resource: "discovery", Auth: httpapi.Public,
 		Doc: "Completes literal own title and entity-name/alias substrings while the reader types (name prefixes only under three characters), with prefixes first and common fillers ignored; excludes contextual keywords and typos.",
 		Query: params([]httpapi.Param{httpapi.Text("q", "the partial query"), httpapi.Text("kind", "only contents of this kind"),
@@ -170,18 +162,14 @@ var routes = []httpapi.Route[handler]{
 			[]httpapi.Param{httpapi.Int("limit", "per section: 8 by default, at most 20")}),
 		Responses: []httpapi.Reply{httpapi.OK(discovery.Typeahead{})}}, Serve: httpapi.H(handler.typeahead)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/contents/{id}/similar", Resource: "discovery", Auth: httpapi.Public,
-		Doc:       "Contents like this one (co-engagement, or the configured source), of its kind unless kind names another.",
+		Doc:       "Contents sharing this item's entities and artist (pure PostgreSQL tag/entity similarity), of its kind unless kind names another.",
 		Query:     params(filterParams, readerParams, []httpapi.Param{cardEntities, httpapi.Int("limit", "12 by default, at most 50"), httpapi.Bool("summary", "lower-bound counts within considered candidates")}),
-		Responses: []httpapi.Reply{httpapi.OK(discovery.ContentPage{})}, Errors: append([]string{httpapi.CodeNotFound}, signals...)}, Serve: httpapi.H(handler.similar)},
-	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/recommendations", Resource: "discovery", Auth: httpapi.User,
-		Doc:       "Contents for the signed-in reader from their history, filled from what is popular; seen and disliked content left out.",
-		Query:     params(filterParams, readerParams, []httpapi.Param{cardEntities, httpapi.Int("limit", "12 by default, at most 50"), httpapi.Bool("summary", "lower-bound counts within considered candidates")}),
-		Responses: []httpapi.Reply{httpapi.OK(discovery.ContentPage{})}, Errors: signals}, Serve: httpapi.H(handler.recommendations)},
+		Responses: []httpapi.Reply{httpapi.OK(discovery.ContentPage{})}, Errors: []string{httpapi.CodeNotFound}}, Serve: httpapi.H(handler.similar)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/release-dates", Resource: "discovery", Auth: httpapi.Public,
 		Doc: "The release date index: per day or month, newest first, the contents the reader's listing shows released then and how many are free.",
 		Query: params([]httpapi.Param{httpapi.Text("by", "month (the default) or day")}, filterParams, readerParams,
 			[]httpapi.Param{httpapi.Text("cursor", "the previous page's next_cursor"), httpapi.Int("limit", "60 by default, at most 1000")}),
-		Responses: []httpapi.Reply{httpapi.OK(discovery.ReleaseDates{})}, Errors: signals}, Serve: httpapi.H(handler.releaseDates)},
+		Responses: []httpapi.Reply{httpapi.OK(discovery.ReleaseDates{})}}, Serve: httpapi.H(handler.releaseDates)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/content-filters", Resource: "discovery", Auth: httpapi.Public,
 		Doc:   "The current reader's configured content filters and settings. Anonymous requests may supply ContentKit-Reader-Preferences JSON with filters [{entity_id,visible}]; one choice applies across applies_to kinds. Account settings take precedence when signed in.",
 		Query: []httpapi.Param{httpapi.Text("language", "the language of labels and group names")}, Responses: []httpapi.Reply{httpapi.OK(discovery.ContentFilters{})}},
@@ -194,28 +182,20 @@ var routes = []httpapi.Route[handler]{
 		Doc:   "Carries a signed-out browser's content filter choices into account_id's settings at sign-in: a choice fills an entity the account has not set, and a hide wins over the account's show. account_id must be the authenticated account; resets and entities no domain offers are ignored.",
 		Query: []httpapi.Param{httpapi.Text("language", "the language of labels and group names")}, Request: discovery.ContentFiltersMerge{},
 		Responses: []httpapi.Reply{httpapi.OK(discovery.ContentFilters{})}, Errors: []string{httpapi.CodeForbidden}}, Serve: httpapi.H(handler.mergeContentFilters)},
-	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/contents/{id}/feedback", Resource: "discovery", Auth: httpapi.Public,
-		Doc:   "Offers a feedback prompt after the reader's own like, favorite or dislike of the content or one of its versions: feedback is about the whole item. A share of each reaction is asked about, one person is offered about one prompt a day and never two for one item. The prompt is recorded as offered; prompt is null when there is none.",
-		Query: []httpapi.Param{httpapi.Text("language", "the language of entity names")}, Request: discovery.FeedbackRequest{},
-		Responses: []httpapi.Reply{httpapi.OK(discovery.FeedbackOffer{})}, Errors: []string{httpapi.CodeNotFound}}, Serve: httpapi.H(handler.offerFeedback)},
-	{Spec: httpapi.Spec{Method: httpapi.PATCH, Path: "/contents/{id}/feedback", Resource: "discovery", Auth: httpapi.Public,
-		Doc:   "Answers the reader's feedback prompt on the content, or takes or declines its hide suggestion. A taken suggestion hides the tag in an account's content filters; a signed-out browser keeps the choice itself. not_found when no prompt was offered.",
-		Query: []httpapi.Param{httpapi.Text("language", "the language of entity names")}, Request: discovery.FeedbackInput{},
-		Responses: []httpapi.Reply{httpapi.OK(discovery.ReactionFeedback{})}, Errors: []string{httpapi.CodeForbidden, httpapi.CodeNotFound}}, Serve: httpapi.H(handler.answerFeedback)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/me/history", Resource: "discovery", Auth: httpapi.User,
-		Doc: "The contents the reader engaged with and their listing shows, most recent first, with their progress.",
+		Doc: "The contents the signed-in reader opened and their listing shows, most recent first, with their progress.",
 		Query: params([]httpapi.Param{httpapi.Text("kind", "only this content kind"), httpapi.Text("status", "seen, in_progress or completed; any by default"),
 			httpapi.Bool("summary", "selection-wide total, filtered and locked counts on the first page or every numbered page"), cardEntities}, readerParams, pageParams, []httpapi.Param{numberedPage}),
 		Responses: []httpapi.Reply{httpapi.OK(discovery.ContentPage{})}}, Serve: httpapi.H(handler.history)},
-	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/me/continue", Resource: "discovery", Auth: httpapi.Public,
-		Doc: "Continue reading and watching: the reader's contents started but not finished, most recent first, each card with its position; bounced, finished, hidden and disliked ones are left out. A signed-out reader's come from its anonymous id. Filters and access apply.",
+	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/me/continue", Resource: "discovery", Auth: httpapi.User,
+		Doc: "Continue reading and watching: the signed-in reader's contents started but not finished, most recent first, each card with its position; finished, hidden and disliked ones are left out. Filters and access apply.",
 		Query: params([]httpapi.Param{httpapi.Text("kind", "only this content kind"), cardEntities}, readerParams,
 			[]httpapi.Param{httpapi.Text("cursor", "the previous page's next_cursor"), httpapi.Int("limit", "page size: 24 by default, at most 100")}),
 		Responses: []httpapi.Reply{httpapi.OK(discovery.ContentPage{})}}, Serve: httpapi.H(handler.continueReading)},
 	{Spec: httpapi.Spec{Method: httpapi.DELETE, Path: "/me/history", Resource: "discovery", Auth: httpapi.User,
-		Doc:       "Erases the reader's history: of one content item, one kind or everything. Hidden contents stay hidden.",
+		Doc:       "Erases the signed-in reader's history: of one content item, one kind or everything. Hidden contents stay hidden.",
 		Query:     []httpapi.Param{httpapi.Text("kind", "only this content kind"), httpapi.Text("content_id", "only this content item")},
-		Responses: []httpapi.Reply{httpapi.NoContent}, Errors: append([]string{httpapi.CodeNotFound}, signals...)}, Serve: httpapi.H(handler.forget)},
+		Responses: []httpapi.Reply{httpapi.NoContent}, Errors: []string{httpapi.CodeNotFound}}, Serve: httpapi.H(handler.forget)},
 }
 
 func list(v string) []string {
@@ -261,7 +241,7 @@ func (h handler) siteLanguage(r *http.Request) string {
 func readerOf(r *http.Request) discovery.Reader {
 	q := r.URL.Query()
 	return discovery.Reader{Actor: gate.Actor(r.Context()), Host: r.Host, Language: q.Get("language"), DisplayLanguage: q.Get("display_language"),
-		Mode: access.Mode(q.Get("mode")), AnonymousID: r.Header.Get(subject.Header)}
+		Mode: access.Mode(q.Get("mode"))}
 }
 
 func filterOf(r *http.Request) Filter {
@@ -365,32 +345,22 @@ func (h handler) typeahead(w http.ResponseWriter, r *http.Request) {
 	h.reply(w, r, out, err)
 }
 
-func (h handler) recOptions(r *http.Request) (RecommendationOptions, error) {
+func (h handler) similarOptions(r *http.Request) (SimilarOptions, error) {
 	limit, err := intParam(r, "limit")
 	summary, flagErr := optionalFlag(r, "summary")
 	if err == nil {
 		err = flagErr
 	}
-	return RecommendationOptions{Reader: readerOf(r), Filter: filterOf(r), CardEntities: list(r.URL.Query().Get("card_entities")), Limit: limit, Summary: summary}, err
+	return SimilarOptions{Reader: readerOf(r), Filter: filterOf(r), CardEntities: list(r.URL.Query().Get("card_entities")), Limit: limit, Summary: summary}, err
 }
 
 func (h handler) similar(w http.ResponseWriter, r *http.Request) {
-	o, err := h.recOptions(r)
+	o, err := h.similarOptions(r)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
 	page, err := h.s.Similar(r.Context(), r.PathValue("id"), o)
-	h.reply(w, r, page, err)
-}
-
-func (h handler) recommendations(w http.ResponseWriter, r *http.Request) {
-	o, err := h.recOptions(r)
-	if err != nil {
-		h.fail(w, r, err)
-		return
-	}
-	page, err := h.s.Recommendations(r.Context(), o)
 	h.reply(w, r, page, err)
 }
 
@@ -435,27 +405,6 @@ func (h handler) mergeContentFilters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.contentFilters(w, r)
-}
-
-func (h handler) offerFeedback(w http.ResponseWriter, r *http.Request) {
-	var in discovery.FeedbackRequest
-	if err := decode(r, &in); err != nil {
-		h.fail(w, r, err)
-		return
-	}
-	q := r.URL.Query()
-	out, err := h.s.OfferFeedback(r.Context(), gate.Actor(r.Context()), r.Header.Get(subject.Header), r.PathValue("id"), q.Get("language"), in)
-	h.reply(w, r, out, err)
-}
-
-func (h handler) answerFeedback(w http.ResponseWriter, r *http.Request) {
-	var in discovery.FeedbackInput
-	if err := decode(r, &in); err != nil {
-		h.fail(w, r, err)
-		return
-	}
-	out, err := h.s.AnswerFeedback(r, gate.Actor(r.Context()), r.PathValue("id"), r.URL.Query().Get("language"), in)
-	h.reply(w, r, out, err)
 }
 
 func (h handler) history(w http.ResponseWriter, r *http.Request) {
@@ -504,15 +453,6 @@ func (h handler) activity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.done(w, r, h.s.RecordActivity(r, gate.Actor(r.Context()), in))
-}
-
-func (h handler) link(w http.ResponseWriter, r *http.Request) {
-	var in discovery.AnonymousLink
-	if err := decode(r, &in); err != nil {
-		h.fail(w, r, err)
-		return
-	}
-	h.done(w, r, h.s.LinkAnonymous(r.Context(), gate.Actor(r.Context()), in))
 }
 
 func (h handler) hide(w http.ResponseWriter, r *http.Request) {
@@ -566,11 +506,6 @@ func (h handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		code, msg, failed = httpapi.CodeInvalidRequest, httpapi.Rule(err, httpapi.CodeInvalidRequest), false
 	case errors.Is(err, ErrNotFound):
 		code, failed = httpapi.CodeNotFound, false
-	case errors.Is(err, ErrSignalsDown), errors.Is(err, hub.ErrSignalPlaneDown):
-		// The engine warns once while the plane is down, not per refusal.
-		code, msg, failed = httpapi.CodeUnavailable, "Signals are unavailable right now; try again later.", false
-	case errors.Is(err, ErrNoSignals), errors.Is(err, hub.ErrSignalPlaneDisabled):
-		code, msg, failed = "not_configured", "This site records no signals.", false
 	case errors.Is(err, entitlement.ErrUnavailable), errors.Is(err, auth.ErrUnavailable):
 		code = httpapi.CodeUnavailable
 	case errors.Is(err, search.ErrTimeout):

@@ -11,7 +11,7 @@
         "tags": [
           "kinds"
         ],
-        "summary": "The site's content model: languages, tiers, content kinds, entity kinds, whether activity is logged and people's avatar preset.",
+        "summary": "The site's content model: languages, tiers, content kinds, entity kinds and people's avatar preset.",
         "responses": {
           "200": {
             "description": "OK",
@@ -1009,20 +1009,18 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "content",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "user",
         "x-contentkit-errors": [
           "comments_locked",
           "forbidden",
           "invalid_request",
           "not_found",
-          "rate_limited",
-          "unauthorized"
+          "rate_limited"
         ],
         "x-contentkit-error-sets": [
           "module:content",
@@ -1063,20 +1061,18 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "content",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "user",
         "x-contentkit-errors": [
           "comments_locked",
           "forbidden",
           "invalid_request",
           "not_found",
-          "rate_limited",
-          "unauthorized"
+          "rate_limited"
         ],
         "x-contentkit-error-sets": [
           "module:content",
@@ -1117,20 +1113,18 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "content",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "user",
         "x-contentkit-errors": [
           "comments_locked",
           "forbidden",
           "invalid_request",
           "not_found",
-          "rate_limited",
-          "unauthorized"
+          "rate_limited"
         ],
         "x-contentkit-error-sets": [
           "module:content",
@@ -1256,19 +1250,17 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "content",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "user",
         "x-contentkit-errors": [
           "forbidden",
           "invalid_request",
           "not_found",
-          "rate_limited",
-          "unauthorized"
+          "rate_limited"
         ],
         "x-contentkit-error-sets": [
           "module:content",
@@ -1309,19 +1301,17 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "content",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "user",
         "x-contentkit-errors": [
           "forbidden",
           "invalid_request",
           "not_found",
-          "rate_limited",
-          "unauthorized"
+          "rate_limited"
         ],
         "x-contentkit-error-sets": [
           "module:content",
@@ -1362,19 +1352,17 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "content",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "user",
         "x-contentkit-errors": [
           "forbidden",
           "invalid_request",
           "not_found",
-          "rate_limited",
-          "unauthorized"
+          "rate_limited"
         ],
         "x-contentkit-error-sets": [
           "module:content",
@@ -1473,19 +1461,17 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "content",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "user",
         "x-contentkit-errors": [
           "forbidden",
           "invalid_request",
           "not_found",
-          "rate_limited",
-          "unauthorized"
+          "rate_limited"
         ],
         "x-contentkit-error-sets": [
           "module:content",
@@ -1526,19 +1512,17 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "content",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "user",
         "x-contentkit-errors": [
           "forbidden",
           "invalid_request",
           "not_found",
-          "rate_limited",
-          "unauthorized"
+          "rate_limited"
         ],
         "x-contentkit-error-sets": [
           "module:content",
@@ -1579,19 +1563,17 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "content",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "user",
         "x-contentkit-errors": [
           "forbidden",
           "invalid_request",
           "not_found",
-          "rate_limited",
-          "unauthorized"
+          "rate_limited"
         ],
         "x-contentkit-error-sets": [
           "module:content",
@@ -1689,19 +1671,17 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "content",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "user",
         "x-contentkit-errors": [
           "forbidden",
           "invalid_request",
           "not_found",
-          "rate_limited",
-          "unauthorized"
+          "rate_limited"
         ],
         "x-contentkit-error-sets": [
           "module:content",
@@ -1742,19 +1722,17 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "content",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "user",
         "x-contentkit-errors": [
           "forbidden",
           "invalid_request",
           "not_found",
-          "rate_limited",
-          "unauthorized"
+          "rate_limited"
         ],
         "x-contentkit-error-sets": [
           "module:content",
@@ -1795,19 +1773,17 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "content",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "user",
         "x-contentkit-errors": [
           "forbidden",
           "invalid_request",
           "not_found",
-          "rate_limited",
-          "unauthorized"
+          "rate_limited"
         ],
         "x-contentkit-error-sets": [
           "module:content",
@@ -1905,19 +1881,17 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "content",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "user",
         "x-contentkit-errors": [
           "forbidden",
           "invalid_request",
           "not_found",
-          "rate_limited",
-          "unauthorized"
+          "rate_limited"
         ],
         "x-contentkit-error-sets": [
           "module:content",
@@ -1958,19 +1932,17 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "content",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "user",
         "x-contentkit-errors": [
           "forbidden",
           "invalid_request",
           "not_found",
-          "rate_limited",
-          "unauthorized"
+          "rate_limited"
         ],
         "x-contentkit-error-sets": [
           "module:content",
@@ -2011,19 +1983,17 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "content",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "user",
         "x-contentkit-errors": [
           "forbidden",
           "invalid_request",
           "not_found",
-          "rate_limited",
-          "unauthorized"
+          "rate_limited"
         ],
         "x-contentkit-error-sets": [
           "module:content",
@@ -2552,772 +2522,6 @@
         "x-contentkit-auth": "public",
         "x-contentkit-errors": [
           "invalid_request",
-          "not_found"
-        ],
-        "x-contentkit-error-sets": [
-          "module:content",
-          "auth",
-          "request"
-        ]
-      }
-    },
-    "/v1/polls": {
-      "get": {
-        "tags": [
-          "polls"
-        ],
-        "summary": "Live polls, newest first.",
-        "parameters": [
-          {
-            "name": "language",
-            "in": "query",
-            "description": "only polls in this language",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "month",
-            "in": "query",
-            "description": "only polls live in this month, YYYY-MM",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "date",
-            "in": "query",
-            "description": "only polls live on this day, YYYY-MM-DD",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "page size: 20 by default, at most 100",
-            "schema": {
-              "type": "integer"
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "description": "items to skip",
-            "schema": {
-              "type": "integer"
-            }
-          },
-          {
-            "name": "ContentKit-Reader-Preferences",
-            "in": "header",
-            "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
-            "schema": {
-              "type": "string",
-              "maxLength": 8192
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Poll"
-                  }
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {},
-          {
-            "host": []
-          }
-        ],
-        "x-contentkit-module": "content",
-        "x-contentkit-auth": "public",
-        "x-contentkit-errors": [],
-        "x-contentkit-error-sets": [
-          "module:content",
-          "auth",
-          "request"
-        ]
-      },
-      "post": {
-        "tags": [
-          "polls"
-        ],
-        "summary": "Creates a poll with at least two predefined options; only multiple_choice is supported.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PollInput"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Poll"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "host": []
-          }
-        ],
-        "x-contentkit-module": "content",
-        "x-contentkit-auth": "staff",
-        "x-contentkit-permission": "root:polls:write",
-        "x-contentkit-errors": [
-          "invalid_request"
-        ],
-        "x-contentkit-error-sets": [
-          "module:content",
-          "auth",
-          "request"
-        ]
-      }
-    },
-    "/v1/polls/admin": {
-      "get": {
-        "tags": [
-          "polls"
-        ],
-        "summary": "Every poll, scheduled and inactive ones included.",
-        "parameters": [
-          {
-            "name": "language",
-            "in": "query",
-            "description": "only polls in this language",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "month",
-            "in": "query",
-            "description": "only polls live in this month, YYYY-MM",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "date",
-            "in": "query",
-            "description": "only polls live on this day, YYYY-MM-DD",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "state",
-            "in": "query",
-            "description": "only live, scheduled, closed or inactive polls",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "description": "only polls whose question contains this, ignoring case",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "page size: 20 by default, at most 100",
-            "schema": {
-              "type": "integer"
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "description": "items to skip",
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Poll"
-                  }
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "host": []
-          }
-        ],
-        "x-contentkit-module": "content",
-        "x-contentkit-auth": "staff",
-        "x-contentkit-permission": "root:polls:write",
-        "x-contentkit-errors": [],
-        "x-contentkit-error-sets": [
-          "module:content",
-          "auth",
-          "request"
-        ]
-      }
-    },
-    "/v1/polls/{id}": {
-      "get": {
-        "tags": [
-          "polls"
-        ],
-        "summary": "A poll with the caller's vote; a scheduled poll only for root:polls:write holders.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "ContentKit-Reader-Preferences",
-            "in": "header",
-            "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
-            "schema": {
-              "type": "string",
-              "maxLength": 8192
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Poll"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {},
-          {
-            "host": []
-          }
-        ],
-        "x-contentkit-module": "content",
-        "x-contentkit-auth": "public",
-        "x-contentkit-errors": [
-          "not_found"
-        ],
-        "x-contentkit-error-sets": [
-          "module:content",
-          "auth",
-          "request"
-        ]
-      },
-      "patch": {
-        "tags": [
-          "polls"
-        ],
-        "summary": "Updates a poll's given fields; closes_at null reopens it until deactivated.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PollUpdate"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Poll"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "host": []
-          }
-        ],
-        "x-contentkit-module": "content",
-        "x-contentkit-auth": "staff",
-        "x-contentkit-permission": "root:polls:write",
-        "x-contentkit-errors": [
-          "invalid_request",
-          "not_found"
-        ],
-        "x-contentkit-error-sets": [
-          "module:content",
-          "auth",
-          "request"
-        ]
-      },
-      "delete": {
-        "tags": [
-          "polls"
-        ],
-        "summary": "Deletes a poll, its votes and its media folder.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "host": []
-          }
-        ],
-        "x-contentkit-module": "content",
-        "x-contentkit-auth": "staff",
-        "x-contentkit-permission": "root:polls:write",
-        "x-contentkit-errors": [
-          "not_found"
-        ],
-        "x-contentkit-error-sets": [
-          "module:content",
-          "auth",
-          "request"
-        ]
-      }
-    },
-    "/v1/polls/{id}/vote": {
-      "post": {
-        "tags": [
-          "polls"
-        ],
-        "summary": "Votes for an option of an open multiple-choice poll, signed out where Config.anonymous.votes allows it; a vote is final, and voting again changes nothing.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PollVote"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Poll"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {},
-          {
-            "host": []
-          }
-        ],
-        "x-contentkit-module": "content",
-        "x-contentkit-auth": "public",
-        "x-contentkit-errors": [
-          "forbidden",
-          "not_found",
-          "rate_limited",
-          "unauthorized"
-        ],
-        "x-contentkit-error-sets": [
-          "module:content",
-          "auth",
-          "request"
-        ]
-      }
-    },
-    "/v1/polls/{id}/image": {
-      "put": {
-        "tags": [
-          "polls"
-        ],
-        "summary": "Sets the question image to an inline image uploaded to the poll's media folder; \"\" clears it.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ImageInput"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PollImage"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "host": []
-          }
-        ],
-        "x-contentkit-module": "content",
-        "x-contentkit-auth": "staff",
-        "x-contentkit-permission": "root:polls:write",
-        "x-contentkit-errors": [
-          "not_configured",
-          "not_found"
-        ],
-        "x-contentkit-error-sets": [
-          "module:content",
-          "auth",
-          "request"
-        ]
-      }
-    },
-    "/v1/polls/{id}/options": {
-      "post": {
-        "tags": [
-          "polls"
-        ],
-        "summary": "Before voting starts, adds an option to a multiple-choice poll, at the end unless position is given.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PollOptionPatch"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PollOption"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "host": []
-          }
-        ],
-        "x-contentkit-module": "content",
-        "x-contentkit-auth": "staff",
-        "x-contentkit-permission": "root:polls:write",
-        "x-contentkit-errors": [
-          "conflict",
-          "invalid_request",
-          "not_found"
-        ],
-        "x-contentkit-error-sets": [
-          "module:content",
-          "auth",
-          "request"
-        ]
-      }
-    },
-    "/v1/polls/{id}/options/{oid}": {
-      "patch": {
-        "tags": [
-          "polls"
-        ],
-        "summary": "Before voting starts, updates an option's label or position.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "oid",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PollOptionPatch"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PollOption"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "host": []
-          }
-        ],
-        "x-contentkit-module": "content",
-        "x-contentkit-auth": "staff",
-        "x-contentkit-permission": "root:polls:write",
-        "x-contentkit-errors": [
-          "conflict",
-          "invalid_request",
-          "not_configured",
-          "not_found"
-        ],
-        "x-contentkit-error-sets": [
-          "module:content",
-          "auth",
-          "request"
-        ]
-      },
-      "delete": {
-        "tags": [
-          "polls"
-        ],
-        "summary": "Before voting starts, removes an option; a poll keeps at least two.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "oid",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "host": []
-          }
-        ],
-        "x-contentkit-module": "content",
-        "x-contentkit-auth": "staff",
-        "x-contentkit-permission": "root:polls:write",
-        "x-contentkit-errors": [
-          "conflict",
-          "invalid_request",
-          "not_found"
-        ],
-        "x-contentkit-error-sets": [
-          "module:content",
-          "auth",
-          "request"
-        ]
-      }
-    },
-    "/v1/polls/{id}/options/{oid}/image": {
-      "put": {
-        "tags": [
-          "polls"
-        ],
-        "summary": "Before voting starts, sets an option's image to an inline image uploaded to the poll's media folder; \"\" clears it.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "oid",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ImageInput"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PollImage"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "host": []
-          }
-        ],
-        "x-contentkit-module": "content",
-        "x-contentkit-auth": "staff",
-        "x-contentkit-permission": "root:polls:write",
-        "x-contentkit-errors": [
-          "conflict",
-          "not_configured",
           "not_found"
         ],
         "x-contentkit-error-sets": [
@@ -6103,7 +5307,7 @@
           {
             "name": "view_status",
             "in": "query",
-            "description": "the reader's unseen (new to them: never opened or hidden), in_progress or completed contents; a signed-out reader's by its anonymous id",
+            "description": "the signed-in reader's unseen (new to them: never opened or hidden), in_progress or completed contents",
             "schema": {
               "type": "string"
             }
@@ -6164,7 +5368,7 @@
           {
             "name": "window",
             "in": "query",
-            "description": "the popular sort's window of activity days: week (the default), 30d, 90d, year, all, month:YYYY-MM, year:YYYY or YYYY-MM-DD..YYYY-MM-DD (last day included)",
+            "description": "the popular sort's ranking snapshot key or window (week by default)",
             "schema": {
               "type": "string"
             }
@@ -6227,9 +5431,7 @@
         ],
         "x-contentkit-module": "discovery",
         "x-contentkit-auth": "public",
-        "x-contentkit-errors": [
-          "not_configured"
-        ],
+        "x-contentkit-errors": [],
         "x-contentkit-error-sets": [
           "module:discovery",
           "auth",
@@ -10454,55 +9656,13 @@
         "tags": [
           "discovery"
         ],
-        "summary": "Logs the reader's opens and reading progress: an open names the list it came from; progress is the active time since the last report and the furthest and current page or second. A signed-out reader sends its anonymous id in ContentKit-Anonymous-Id, and every request may send ContentKit-UTC-Offset. Unknown content is skipped.",
+        "summary": "Synchronously updates the signed-in reader's PostgreSQL reading bookmark and progress (reading_state) so Continue and History reflect it immediately. Unknown or invisible content is skipped.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/Activity"
-              }
-            }
-          }
-        },
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {},
-          {
-            "host": []
-          }
-        ],
-        "x-contentkit-module": "discovery",
-        "x-contentkit-auth": "public",
-        "x-contentkit-errors": [
-          "not_configured"
-        ],
-        "x-contentkit-error-sets": [
-          "module:discovery",
-          "auth",
-          "request"
-        ]
-      }
-    },
-    "/v1/me/anonymous-link": {
-      "post": {
-        "tags": [
-          "discovery"
-        ],
-        "summary": "Sent once at sign-in: the browser's anonymous id is now this account, so its reading state, history, reactions and recent searches fold into the account's.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AnonymousLink"
               }
             }
           }
@@ -10535,7 +9695,7 @@
         "tags": [
           "discovery"
         ],
-        "summary": "Hides a content item from every list the reader is served (\"not interested\"), at once; a signed-out reader hides by its anonymous id.",
+        "summary": "Hides a content item from every list the signed-in reader is served (\"not interested\"), at once.",
         "parameters": [
           {
             "name": "id",
@@ -10555,13 +9715,12 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "discovery",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "user",
         "x-contentkit-errors": [
           "not_found"
         ],
@@ -10595,13 +9754,12 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "discovery",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "user",
         "x-contentkit-errors": [
           "not_found"
         ],
@@ -10734,7 +9892,7 @@
           {
             "name": "view_status",
             "in": "query",
-            "description": "the reader's unseen (new to them: never opened or hidden), in_progress or completed contents; a signed-out reader's by its anonymous id",
+            "description": "the signed-in reader's unseen (new to them: never opened or hidden), in_progress or completed contents",
             "schema": {
               "type": "string"
             }
@@ -10962,7 +10120,7 @@
         "tags": [
           "discovery"
         ],
-        "summary": "Keyword search over contents, grouped per content item, personalized for a reader with reading state unless sorted otherwise. A first page's request_id names the search in the activity log.",
+        "summary": "Keyword search over contents, grouped per content item, personalized for a signed-in reader with reading state unless sorted otherwise.",
         "parameters": [
           {
             "name": "q",
@@ -11103,7 +10261,7 @@
           {
             "name": "view_status",
             "in": "query",
-            "description": "the reader's unseen (new to them: never opened or hidden), in_progress or completed contents; a signed-out reader's by its anonymous id",
+            "description": "the signed-in reader's unseen (new to them: never opened or hidden), in_progress or completed contents",
             "schema": {
               "type": "string"
             }
@@ -11172,7 +10330,7 @@
           {
             "name": "window",
             "in": "query",
-            "description": "the popular sort's window of activity days: week (the default), 30d, 90d, year, all, month:YYYY-MM, year:YYYY or YYYY-MM-DD..YYYY-MM-DD (last day included)",
+            "description": "the popular sort's ranking snapshot key or window (week by default)",
             "schema": {
               "type": "string"
             }
@@ -11235,9 +10393,7 @@
         ],
         "x-contentkit-module": "discovery",
         "x-contentkit-auth": "public",
-        "x-contentkit-errors": [
-          "not_configured"
-        ],
+        "x-contentkit-errors": [],
         "x-contentkit-error-sets": [
           "module:discovery",
           "auth",
@@ -11360,7 +10516,7 @@
         "tags": [
           "discovery"
         ],
-        "summary": "Contents like this one (co-engagement, or the configured source), of its kind unless kind names another.",
+        "summary": "Contents sharing this item's entities and artist (pure PostgreSQL tag/entity similarity), of its kind unless kind names another.",
         "parameters": [
           {
             "name": "id",
@@ -11501,7 +10657,7 @@
           {
             "name": "view_status",
             "in": "query",
-            "description": "the reader's unseen (new to them: never opened or hidden), in_progress or completed contents; a signed-out reader's by its anonymous id",
+            "description": "the signed-in reader's unseen (new to them: never opened or hidden), in_progress or completed contents",
             "schema": {
               "type": "string"
             }
@@ -11594,237 +10750,7 @@
         "x-contentkit-module": "discovery",
         "x-contentkit-auth": "public",
         "x-contentkit-errors": [
-          "not_found",
-          "not_configured"
-        ],
-        "x-contentkit-error-sets": [
-          "module:discovery",
-          "auth",
-          "request"
-        ]
-      }
-    },
-    "/v1/recommendations": {
-      "get": {
-        "tags": [
-          "discovery"
-        ],
-        "summary": "Contents for the signed-in reader from their history, filled from what is popular; seen and disliked content left out.",
-        "parameters": [
-          {
-            "name": "kind",
-            "in": "query",
-            "description": "only this content kind",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "ids",
-            "in": "query",
-            "description": "bounded public card hydration: 1-100 content ids, under all current visibility, domain and reader filters",
-            "style": "form",
-            "explode": false,
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          {
-            "name": "groups",
-            "in": "query",
-            "description": "group ids every listed version is in; a position sort orders by the first",
-            "style": "form",
-            "explode": false,
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          {
-            "name": "channel_id",
-            "in": "query",
-            "description": "primary channel ids: only content one of them owns",
-            "style": "form",
-            "explode": false,
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          {
-            "name": "creators",
-            "in": "query",
-            "description": "user ids: only content one of them is credited on",
-            "style": "form",
-            "explode": false,
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          {
-            "name": "access",
-            "in": "query",
-            "description": "public (what anyone opens now), tier, group, ppv or group_ppv (what stays locked at that level): only content at one of them",
-            "style": "form",
-            "explode": false,
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          {
-            "name": "tiers",
-            "in": "query",
-            "description": "configured tiers: only content locked behind one of them",
-            "style": "form",
-            "explode": false,
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          {
-            "name": "traits",
-            "in": "query",
-            "description": "version traits every listed version has",
-            "style": "form",
-            "explode": false,
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          {
-            "name": "attribute",
-            "in": "query",
-            "description": "name:value of one of the kind's filterable attributes; repeat for more",
-            "style": "form",
-            "explode": true,
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          {
-            "name": "released_on",
-            "in": "query",
-            "description": "published on this day (YYYY-MM-DD) or month (YYYY-MM)",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "tz",
-            "in": "query",
-            "description": "the IANA time zone of released_on and release dates; UTC by default",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "view_status",
-            "in": "query",
-            "description": "the reader's unseen (new to them: never opened or hidden), in_progress or completed contents; a signed-out reader's by its anonymous id",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "language",
-            "in": "query",
-            "description": "only content with a live version in this language",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "display_language",
-            "in": "query",
-            "description": "the language of titles, group names and paths, and the preferred language of each card's version; language by default",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "mode",
-            "in": "query",
-            "description": "lock (the default: everything listed, locked cards marked) or hide (only what the reader opens)",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "card_entities",
-            "in": "query",
-            "description": "the group kinds cards name; every kind with a page by default",
-            "style": "form",
-            "explode": false,
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "12 by default, at most 50",
-            "schema": {
-              "type": "integer"
-            }
-          },
-          {
-            "name": "summary",
-            "in": "query",
-            "description": "lower-bound counts within considered candidates",
-            "schema": {
-              "type": "boolean"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ContentPage"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "host": []
-          }
-        ],
-        "x-contentkit-module": "discovery",
-        "x-contentkit-auth": "user",
-        "x-contentkit-errors": [
-          "not_configured"
+          "not_found"
         ],
         "x-contentkit-error-sets": [
           "module:discovery",
@@ -11979,7 +10905,7 @@
           {
             "name": "view_status",
             "in": "query",
-            "description": "the reader's unseen (new to them: never opened or hidden), in_progress or completed contents; a signed-out reader's by its anonymous id",
+            "description": "the signed-in reader's unseen (new to them: never opened or hidden), in_progress or completed contents",
             "schema": {
               "type": "string"
             }
@@ -12058,9 +10984,7 @@
         ],
         "x-contentkit-module": "discovery",
         "x-contentkit-auth": "public",
-        "x-contentkit-errors": [
-          "not_configured"
-        ],
+        "x-contentkit-errors": [],
         "x-contentkit-error-sets": [
           "module:discovery",
           "auth",
@@ -12239,145 +11163,12 @@
         ]
       }
     },
-    "/v1/contents/{id}/feedback": {
-      "post": {
-        "tags": [
-          "discovery"
-        ],
-        "summary": "Offers a feedback prompt after the reader's own like, favorite or dislike of the content or one of its versions: feedback is about the whole item. A share of each reaction is asked about, one person is offered about one prompt a day and never two for one item. The prompt is recorded as offered; prompt is null when there is none.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "language",
-            "in": "query",
-            "description": "the language of entity names",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FeedbackRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeedbackOffer"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {},
-          {
-            "host": []
-          }
-        ],
-        "x-contentkit-module": "discovery",
-        "x-contentkit-auth": "public",
-        "x-contentkit-errors": [
-          "not_found"
-        ],
-        "x-contentkit-error-sets": [
-          "module:discovery",
-          "auth",
-          "request"
-        ]
-      },
-      "patch": {
-        "tags": [
-          "discovery"
-        ],
-        "summary": "Answers the reader's feedback prompt on the content, or takes or declines its hide suggestion. A taken suggestion hides the tag in an account's content filters; a signed-out browser keeps the choice itself. not_found when no prompt was offered.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "language",
-            "in": "query",
-            "description": "the language of entity names",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FeedbackInput"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReactionFeedback"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {},
-          {
-            "host": []
-          }
-        ],
-        "x-contentkit-module": "discovery",
-        "x-contentkit-auth": "public",
-        "x-contentkit-errors": [
-          "forbidden",
-          "not_found"
-        ],
-        "x-contentkit-error-sets": [
-          "module:discovery",
-          "auth",
-          "request"
-        ]
-      }
-    },
     "/v1/me/history": {
       "get": {
         "tags": [
           "discovery"
         ],
-        "summary": "The contents the reader engaged with and their listing shows, most recent first, with their progress.",
+        "summary": "The contents the signed-in reader opened and their listing shows, most recent first, with their progress.",
         "parameters": [
           {
             "name": "kind",
@@ -12498,7 +11289,7 @@
         "tags": [
           "discovery"
         ],
-        "summary": "Erases the reader's history: of one content item, one kind or everything. Hidden contents stay hidden.",
+        "summary": "Erases the signed-in reader's history: of one content item, one kind or everything. Hidden contents stay hidden.",
         "parameters": [
           {
             "name": "kind",
@@ -12533,8 +11324,7 @@
         "x-contentkit-module": "discovery",
         "x-contentkit-auth": "user",
         "x-contentkit-errors": [
-          "not_found",
-          "not_configured"
+          "not_found"
         ],
         "x-contentkit-error-sets": [
           "module:discovery",
@@ -12548,7 +11338,7 @@
         "tags": [
           "discovery"
         ],
-        "summary": "Continue reading and watching: the reader's contents started but not finished, most recent first, each card with its position; bounced, finished, hidden and disliked ones are left out. A signed-out reader's come from its anonymous id. Filters and access apply.",
+        "summary": "Continue reading and watching: the signed-in reader's contents started but not finished, most recent first, each card with its position; finished, hidden and disliked ones are left out. Filters and access apply.",
         "parameters": [
           {
             "name": "kind",
@@ -12610,16 +11400,6 @@
             "schema": {
               "type": "integer"
             }
-          },
-          {
-            "name": "ContentKit-Reader-Preferences",
-            "in": "header",
-            "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
-            "schema": {
-              "type": "string",
-              "maxLength": 8192
-            }
           }
         ],
         "responses": {
@@ -12638,13 +11418,12 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "discovery",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "user",
         "x-contentkit-errors": [],
         "x-contentkit-error-sets": [
           "module:discovery",
@@ -12781,7 +11560,7 @@
         "tags": [
           "discovery"
         ],
-        "summary": "The reader's recent searches, newest first, since they last cleared them; a signed-out reader's are its anonymous id's (ContentKit-Anonymous-Id).",
+        "summary": "The signed-in reader's recent searches, newest first, since they last cleared them.",
         "parameters": [
           {
             "name": "limit",
@@ -12789,16 +11568,6 @@
             "description": "10 by default, at most 100",
             "schema": {
               "type": "integer"
-            }
-          },
-          {
-            "name": "ContentKit-Reader-Preferences",
-            "in": "header",
-            "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
-            "schema": {
-              "type": "string",
-              "maxLength": 8192
             }
           }
         ],
@@ -12818,13 +11587,12 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "discovery",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "user",
         "x-contentkit-errors": [],
         "x-contentkit-error-sets": [
           "module:discovery",
@@ -12836,7 +11604,7 @@
         "tags": [
           "discovery"
         ],
-        "summary": "Clears the reader's recent searches: one query, or every one so far.",
+        "summary": "Clears the signed-in reader's recent searches: one query, or every one so far.",
         "parameters": [
           {
             "name": "query",
@@ -12856,13 +11624,12 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "discovery",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "user",
         "x-contentkit-errors": [],
         "x-contentkit-error-sets": [
           "module:discovery",
@@ -12989,55 +11756,6 @@
         ]
       }
     },
-    "/v1/stats/active": {
-      "get": {
-        "tags": [
-          "stats"
-        ],
-        "summary": "Distinct people active on the site for every UTC day of the period, newest first, by access (anonymous, account or the tiers an account's token claimed), from the analytics job's daily rollups; today is as of its last hourly rebuild.",
-        "parameters": [
-          {
-            "name": "days",
-            "in": "query",
-            "description": "the last days, today included: 10 by default, at most 90",
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ActiveDays"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "host": []
-          }
-        ],
-        "x-contentkit-module": "discovery",
-        "x-contentkit-auth": "staff",
-        "x-contentkit-permission": "root:content:view-restricted",
-        "x-contentkit-errors": [
-          "not_configured"
-        ],
-        "x-contentkit-error-sets": [
-          "module:discovery",
-          "auth",
-          "request"
-        ]
-      }
-    },
     "/v1/me/stats": {
       "get": {
         "tags": [
@@ -13070,6 +11788,56 @@
         "x-contentkit-error-sets": [
           "module:discovery",
           "auth"
+        ]
+      }
+    },
+    "/v1/rankings/{key}": {
+      "put": {
+        "tags": [
+          "rankings"
+        ],
+        "summary": "Atomically replaces a ranking snapshot in PostgreSQL with externally computed ranked IDs (from a host or User Intelligence). An empty list clears the snapshot.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RankingSnapshotInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "host": []
+          }
+        ],
+        "x-contentkit-module": "discovery",
+        "x-contentkit-auth": "staff",
+        "x-contentkit-permission": "root:rankings:write",
+        "x-contentkit-errors": [],
+        "x-contentkit-error-sets": [
+          "module:discovery",
+          "auth",
+          "request"
         ]
       }
     },
@@ -13187,7 +11955,7 @@
         "tags": [
           "import"
         ],
-        "summary": "Imports a batch of groups, content items, memberships, aliases, comments, reactions, favorites, polls and signals, idempotently by external id: re-sending converges. Imported poll choices and images can change after voting; kept choice IDs retain votes. Favorites and legacy reading accept removed tombstones; reaction value 0 clears an imported reaction. Favorite/reaction writes preserve native, unknown-origin and other-source rows. Records that fail are reported and the rest written; their rebuild jobs are queued.",
+        "summary": "Imports a batch of groups, content items, memberships, aliases, comments, reactions, favorites and legacy reading, idempotently by external id: re-sending converges. Favorites and legacy reading accept removed tombstones; reaction value 0 clears an imported reaction. Favorite/reaction writes preserve native, unknown-origin and other-source rows. Records that fail are reported and the rest written; their rebuild jobs are queued.",
         "requestBody": {
           "required": true,
           "content": {
@@ -13324,42 +12092,6 @@
           "state",
           "requested_at",
           "completed_at"
-        ]
-      },
-      "ActiveDay": {
-        "type": "object",
-        "properties": {
-          "date": {
-            "type": "string"
-          },
-          "people": {
-            "type": "integer"
-          },
-          "by_access": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "integer"
-            }
-          }
-        },
-        "required": [
-          "date",
-          "people",
-          "by_access"
-        ]
-      },
-      "ActiveDays": {
-        "type": "object",
-        "properties": {
-          "days": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ActiveDay"
-            }
-          }
-        },
-        "required": [
-          "days"
         ]
       },
       "Activity": {
@@ -13607,27 +12339,11 @@
         "properties": {
           "comments": {
             "type": "boolean"
-          },
-          "reactions": {
-            "type": "boolean"
-          },
-          "votes": {
-            "type": "boolean"
           }
         },
         "required": [
-          "comments",
-          "reactions",
-          "votes"
+          "comments"
         ]
-      },
-      "AnonymousLink": {
-        "type": "object",
-        "properties": {
-          "anonymous_id": {
-            "type": "string"
-          }
-        }
       },
       "ArchiveStatus": {
         "type": "object",
@@ -13859,18 +12575,6 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/FavoriteRecord"
-            }
-          },
-          "polls": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PollRecord"
-            }
-          },
-          "votes": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/VoteRecord"
             }
           },
           "legacy_reading": {
@@ -15093,9 +13797,6 @@
               "$ref": "#/components/schemas/EntityKind"
             }
           },
-          "signals": {
-            "type": "boolean"
-          },
           "avatars": {
             "$ref": "#/components/schemas/PresetRule"
           }
@@ -15104,16 +13805,12 @@
           "languages",
           "tiers",
           "kinds",
-          "entity_kinds",
-          "signals"
+          "entity_kinds"
         ]
       },
       "ContentPage": {
         "type": "object",
         "properties": {
-          "popularity": {
-            "$ref": "#/components/schemas/PopularitySnapshot"
-          },
           "contents": {
             "type": "array",
             "items": {
@@ -16005,9 +14702,6 @@
           },
           "total": {
             "type": "integer"
-          },
-          "popularity": {
-            "$ref": "#/components/schemas/PopularWindow"
           }
         },
         "required": [
@@ -16019,17 +14713,10 @@
         "properties": {
           "score": {
             "type": "number"
-          },
-          "polarization": {
-            "type": "number"
-          },
-          "read_through": {
-            "$ref": "#/components/schemas/ReadThrough"
           }
         },
         "required": [
-          "score",
-          "polarization"
+          "score"
         ]
       },
       "EntityRecord": {
@@ -16247,11 +14934,9 @@
           "action": {
             "type": "string",
             "enum": [
-              "anonymous_reaction",
               "comment",
               "comment_reaction",
               "favorite",
-              "poll_vote",
               "reaction"
             ]
           },
@@ -16592,165 +15277,6 @@
           "items"
         ]
       },
-      "FeedbackAnswer": {
-        "type": "object",
-        "properties": {
-          "reason": {
-            "type": "string",
-            "enum": [
-              "artist",
-              "artwork",
-              "bad_art",
-              "bad_story",
-              "misleading",
-              "not_into",
-              "other",
-              "series",
-              "story",
-              "tag"
-            ]
-          },
-          "entity_id": {
-            "oneOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "text": {
-            "oneOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "answered_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "reason",
-          "entity_id",
-          "text",
-          "answered_at"
-        ]
-      },
-      "FeedbackEntity": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "slug": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "path": {
-            "type": "string"
-          },
-          "hideable": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "id",
-          "kind",
-          "slug",
-          "name",
-          "hideable"
-        ]
-      },
-      "FeedbackFollowUp": {
-        "type": "object",
-        "properties": {
-          "action": {
-            "type": "string",
-            "enum": [
-              "browse",
-              "follow"
-            ]
-          },
-          "entity": {
-            "$ref": "#/components/schemas/FeedbackEntity"
-          }
-        },
-        "required": [
-          "action",
-          "entity"
-        ]
-      },
-      "FeedbackInput": {
-        "type": "object",
-        "properties": {
-          "reason": {
-            "type": "string",
-            "enum": [
-              "artist",
-              "artwork",
-              "bad_art",
-              "bad_story",
-              "misleading",
-              "not_into",
-              "other",
-              "series",
-              "story",
-              "tag"
-            ]
-          },
-          "entity_id": {
-            "type": "string"
-          },
-          "text": {
-            "type": "string"
-          },
-          "hide": {
-            "type": "boolean"
-          }
-        }
-      },
-      "FeedbackOffer": {
-        "type": "object",
-        "properties": {
-          "prompt": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ReactionFeedback"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "prompt"
-        ]
-      },
-      "FeedbackRequest": {
-        "type": "object",
-        "properties": {
-          "reaction": {
-            "type": "string",
-            "enum": [
-              "dislike",
-              "favorite",
-              "like"
-            ]
-          }
-        }
-      },
       "FileDownload": {
         "type": "object",
         "properties": {
@@ -17028,21 +15554,6 @@
           "until": {
             "type": "string",
             "format": "date-time"
-          }
-        }
-      },
-      "ImageInput": {
-        "type": "object",
-        "properties": {
-          "image": {
-            "oneOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         }
       },
@@ -18462,365 +16973,6 @@
           "path"
         ]
       },
-      "Poll": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/PollKind"
-          },
-          "question": {
-            "type": "string"
-          },
-          "language": {
-            "type": "string"
-          },
-          "is_active": {
-            "type": "boolean"
-          },
-          "image_url": {
-            "type": "string"
-          },
-          "live_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "closes_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "closed": {
-            "type": "boolean"
-          },
-          "total_votes": {
-            "type": "integer"
-          },
-          "options": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PollOption"
-            }
-          },
-          "voted": {
-            "type": "boolean"
-          },
-          "my_option": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "kind",
-          "question",
-          "language",
-          "is_active",
-          "closed",
-          "total_votes",
-          "options",
-          "voted"
-        ]
-      },
-      "PollImage": {
-        "type": "object",
-        "properties": {
-          "image_url": {
-            "oneOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "image_url"
-        ]
-      },
-      "PollInput": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "$ref": "#/components/schemas/PollKind"
-          },
-          "question": {
-            "type": "string"
-          },
-          "language": {
-            "type": "string"
-          },
-          "live_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "closes_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "options": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PollOptionInput"
-            }
-          }
-        }
-      },
-      "PollOption": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "image_url": {
-            "type": "string"
-          },
-          "position": {
-            "type": "integer"
-          },
-          "vote_count": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "label",
-          "position",
-          "vote_count"
-        ]
-      },
-      "PollOptionInput": {
-        "type": "object",
-        "properties": {
-          "label": {
-            "type": "string"
-          },
-          "position": {
-            "type": "integer"
-          }
-        }
-      },
-      "PollOptionPatch": {
-        "type": "object",
-        "properties": {
-          "label": {
-            "oneOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "position": {
-            "oneOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        }
-      },
-      "PollOptionRecord": {
-        "type": "object",
-        "properties": {
-          "external_id": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "position": {
-            "type": "integer"
-          },
-          "image": {
-            "type": "string"
-          }
-        }
-      },
-      "PollRecord": {
-        "type": "object",
-        "properties": {
-          "external_id": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "question": {
-            "type": "string"
-          },
-          "language": {
-            "type": "string"
-          },
-          "image": {
-            "type": "string"
-          },
-          "active": {
-            "type": "boolean"
-          },
-          "live_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "closes_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "deleted_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "options": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PollOptionRecord"
-            }
-          }
-        }
-      },
-      "PollUpdate": {
-        "type": "object",
-        "properties": {
-          "question": {
-            "oneOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "is_active": {
-            "oneOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "live_at": {
-            "oneOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "closes_at": {
-            "oneOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        }
-      },
-      "PollVote": {
-        "type": "object",
-        "properties": {
-          "option_id": {
-            "type": "string"
-          }
-        }
-      },
-      "PopularWindow": {
-        "type": "object",
-        "properties": {
-          "window": {
-            "type": "string"
-          },
-          "from": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "until": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "computed_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "ready": {
-            "type": "boolean"
-          },
-          "stale": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "window",
-          "from",
-          "until",
-          "ready"
-        ]
-      },
-      "PopularitySnapshot": {
-        "type": "object",
-        "properties": {
-          "window": {
-            "type": "string"
-          },
-          "from": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "until": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "computed_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "ready": {
-            "type": "boolean"
-          },
-          "stale": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "window",
-          "from",
-          "until",
-          "ready"
-        ]
-      },
       "PresetRule": {
         "type": "object",
         "properties": {
@@ -19093,6 +17245,34 @@
           }
         }
       },
+      "RankingSnapshotInput": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RankingSnapshotItem"
+            }
+          },
+          "content_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "RankingSnapshotItem": {
+        "type": "object",
+        "properties": {
+          "content_id": {
+            "type": "string"
+          },
+          "score": {
+            "type": "number"
+          }
+        }
+      },
       "ReactionCounts": {
         "type": "object",
         "properties": {
@@ -19108,123 +17288,6 @@
         },
         "required": [
           "mine"
-        ]
-      },
-      "ReactionFeedback": {
-        "type": "object",
-        "properties": {
-          "content_id": {
-            "type": "string"
-          },
-          "reaction": {
-            "type": "string",
-            "enum": [
-              "dislike",
-              "favorite",
-              "like"
-            ]
-          },
-          "polarity": {
-            "type": "string",
-            "enum": [
-              "dislike",
-              "like"
-            ]
-          },
-          "reasons": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "artist",
-                "artwork",
-                "bad_art",
-                "bad_story",
-                "misleading",
-                "not_into",
-                "other",
-                "series",
-                "story",
-                "tag"
-              ]
-            }
-          },
-          "tags": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FeedbackEntity"
-            }
-          },
-          "artists": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FeedbackEntity"
-            }
-          },
-          "series": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FeedbackEntity"
-            }
-          },
-          "hide": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/FeedbackEntity"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "hide_taken": {
-            "oneOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "offered_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "answer": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/FeedbackAnswer"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "follow_up": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/FeedbackFollowUp"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "content_id",
-          "reaction",
-          "polarity",
-          "reasons",
-          "tags",
-          "artists",
-          "series",
-          "hide",
-          "hide_taken",
-          "offered_at",
-          "answer",
-          "follow_up"
         ]
       },
       "ReactionRecord": {
@@ -19324,21 +17387,6 @@
           "offset",
           "limit",
           "files"
-        ]
-      },
-      "ReadThrough": {
-        "type": "object",
-        "properties": {
-          "rate": {
-            "type": "number"
-          },
-          "readers": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "rate",
-          "readers"
         ]
       },
       "ReaderDefaults": {
@@ -19848,9 +17896,6 @@
       "SearchPage": {
         "type": "object",
         "properties": {
-          "popularity": {
-            "$ref": "#/components/schemas/PopularitySnapshot"
-          },
           "contents": {
             "type": "array",
             "items": {
@@ -20659,30 +18704,6 @@
           "subdivision_name"
         ]
       },
-      "VoteRecord": {
-        "type": "object",
-        "properties": {
-          "poll": {
-            "$ref": "#/components/schemas/Ref"
-          },
-          "option": {
-            "$ref": "#/components/schemas/Ref"
-          },
-          "user_id": {
-            "type": "string"
-          },
-          "ip": {
-            "type": "string"
-          },
-          "key": {
-            "type": "string"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
       "Written": {
         "type": "object",
         "properties": {
@@ -20792,12 +18813,6 @@
           "uploading",
           "publishing",
           "images"
-        ]
-      },
-      "PollKind": {
-        "type": "string",
-        "enum": [
-          "multiple_choice"
         ]
       },
       "ModerationState": {

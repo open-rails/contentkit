@@ -71,7 +71,6 @@ func hlsEnd(t *testing.T, reader *ck.Client, ref media.RefBody, master string) f
 func TestVideoCompletion(t *testing.T) {
 	w := newWorld(t)
 	a := w.apps[0]
-	configureDiscoverySignals(t, w, a)
 	attachMedia(t, w, a, func(c *ck.Config) {
 		c.Content.Kinds["clip"] = kinds.Kind{Route: "clips", Presentation: "player", Versions: kinds.VersionRules{Languages: "one", Hidden: true}}
 		c.Media.Config.Kinds = append(c.Media.Config.Kinds, media.Kind{Name: "clip", KeepOriginals: true,
@@ -118,7 +117,7 @@ func TestVideoCompletion(t *testing.T) {
 	}
 	stored := uint32(*version.DurationMS)
 
-	person, credential := w.person(t, 0)
+	_, credential := w.person(t, 0)
 	reader := a.client(credential)
 	end := uint32(math.Round(hlsEnd(t, reader, ref.Media(), "streams/master.m3u8") * 1000))
 	if end <= stored {
@@ -137,10 +136,6 @@ func TestVideoCompletion(t *testing.T) {
 		if err := reader.PostActivity(ctx, watched(end)); err != nil {
 			t.Fatalf("watching %d ms of a rendition stored as %d ms was refused: %v", end, stored, err)
 		}
-		waitForWithin(t, 30*time.Second, func() bool {
-			return logged(t, a.deps.ClickHouse, a.cfg.ClickHouse.Database, a.cfg.Scope.AppID.String(), uuid.MustParse(person.ID)) >= 2
-		})
-		w.runAnalytics(t)
 		done, err := reader.GetMeHistory(ctx, ck.GetMeHistoryQuery{Kind: "clip", Status: "completed"})
 		must(t, err)
 		if len(done.Contents) != 1 || done.Contents[0].ID != ref.ID {

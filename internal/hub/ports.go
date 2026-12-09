@@ -1,6 +1,5 @@
-// Package hub is the engine's search and signal planes for one tenant:
-// keyword search and typeahead, and the ClickHouse signal plane. The
-// discovery routes and the engine's jobs use it; hosts reach it only through
+// Package hub is the engine's keyword search and typeahead client for one
+// tenant. The discovery routes use it; hosts reach it only through
 // ContentKit's API.
 package hub
 

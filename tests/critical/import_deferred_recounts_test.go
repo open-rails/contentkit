@@ -10,7 +10,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	ck "github.com/open-rails/contentkit"
-	"github.com/open-rails/contentkit/content"
 	"github.com/open-rails/contentkit/importer"
 	"github.com/open-rails/contentkit/internal/readingstore"
 )
@@ -58,11 +57,6 @@ CREATE TRIGGER critical_recount BEFORE UPDATE ON %[1]s.content_interaction_count
 	like := func(key string, value int16) importer.ReactionRecord {
 		return importer.ReactionRecord{Target: on, AnonymousKey: key, Value: value}
 	}
-	vote := func(option, ip string) importer.VoteRecord {
-		return importer.VoteRecord{Poll: importer.Ref{ExternalID: "poll"}, Option: importer.Ref{ExternalID: option}, IP: ip}
-	}
-	poll := importer.PollRecord{ExternalID: "poll", Question: "Deferred question", Language: "en", Options: []importer.PollOptionRecord{
-		{ExternalID: "first", Label: "First"}, {ExternalID: "second", Label: "Second", Position: 1}}}
 	queued := func(r importer.Result) int {
 		t.Helper()
 		if r.RecountsQueued == nil {
@@ -76,21 +70,18 @@ CREATE TRIGGER critical_recount BEFORE UPDATE ON %[1]s.content_interaction_count
 			comment("blank", "   ", nil), comment("three", "Three", nil), comment("reply-two", "Reply two", parent)},
 		Reactions: []importer.ReactionRecord{like("guest-1", 1), like("guest-2", 1), {Target: importer.TargetRef{Comment: parent}, AnonymousKey: "guest-3", Value: 1}},
 		Favorites: []importer.FavoriteRecord{{Target: on, UserID: legacyAccount(1)}},
-		Polls:     []importer.PollRecord{poll},
-		Votes:     []importer.VoteRecord{vote("first", "203.0.113.1"), vote("first", "203.0.113.2")},
 	}
 	result, err := a.engine.Client().PostImport(ctx, first)
 	must(t, err)
-	wantWritten := map[string]int{importer.SectionComments: 5, importer.SectionReactions: 3, importer.SectionFavorites: 1, importer.SectionPolls: 1, importer.SectionVotes: 2}
+	wantWritten := map[string]int{importer.SectionComments: 5, importer.SectionReactions: 3, importer.SectionFavorites: 1}
 	if len(result.Failed) != 1 || result.Failed[0].Index != 3 || !reflect.DeepEqual(result.Written, wantWritten) {
 		t.Fatalf("bulk import wrote %v and failed %+v; want %v and the blank comment", result.Written, result.Failed, wantWritten)
 	}
-	// The article's counts, the parent's comment counts and replies, and the poll.
-	if n := queued(result); n != 4 {
-		t.Fatalf("queued %d targets; want 4", n)
+	// The article's counts, and the parent's comment counts and replies.
+	if n := queued(result); n != 3 {
+		t.Fatalf("queued %d targets; want 3", n)
 	}
-	ids, options := result.IDs[importer.RecordComment], result.IDs[importer.RecordOption]
-	pollID := result.IDs[importer.RecordPoll]["poll"]
+	ids := result.IDs[importer.RecordComment]
 	if got := counts(); got != before || rewrites() != 0 {
 		t.Fatalf("bulk import rewrote the counts %d times to %+v; want them left at %+v", rewrites(), got, before)
 	}
@@ -105,8 +96,6 @@ CREATE TRIGGER critical_recount BEFORE UPDATE ON %[1]s.content_interaction_count
 	must(t, err)
 	_, err = live.PostContentFavorite(ctx, item.ID)
 	must(t, err)
-	_, err = live.PostPollVote(ctx, pollID, content.PollVote{OptionID: options["second"]})
-	must(t, err)
 
 	// A later batch touches the same targets, deleting a comment too: they
 	// stay queued once and the counts hold only the live writes.
@@ -114,22 +103,21 @@ CREATE TRIGGER critical_recount BEFORE UPDATE ON %[1]s.content_interaction_count
 		Comments:  []importer.CommentRecord{comment("four", "Four", nil)},
 		Reactions: []importer.ReactionRecord{like("guest-4", 1)},
 		Favorites: []importer.FavoriteRecord{{Target: on, UserID: legacyAccount(2)}},
-		Votes:     []importer.VoteRecord{vote("second", "203.0.113.4")},
 		Deletes:   []importer.DeleteRecord{{Entity: importer.RecordComment, ExternalID: "two"}}}
 	result, err = a.engine.Client().PostImport(ctx, second)
 	must(t, err)
-	if len(result.Failed) != 0 || queued(result) != 4 {
-		t.Fatalf("second bulk batch failed %+v or queued %v; want 4 targets", result.Failed, result.RecountsQueued)
+	if len(result.Failed) != 0 || queued(result) != 3 {
+		t.Fatalf("second bulk batch failed %+v or queued %v; want 3 targets", result.Failed, result.RecountsQueued)
 	}
 	if got, want := counts(), (recount{before.comments + 1, 1, 1}); got != want {
 		t.Fatalf("second bulk batch recounted to %+v; want only the live writes %+v", got, want)
 	}
 	drained := rewrites()
 
-	result, err = a.engine.Client().PostImport(ctx, importer.Batch{Source: first.Source, Recount: 3})
+	result, err = a.engine.Client().PostImport(ctx, importer.Batch{Source: first.Source, Recount: 2})
 	must(t, err)
-	if result.Recounted != 3 || queued(result) != 1 {
-		t.Fatalf("recounted %d with %v left; want 3 and 1", result.Recounted, result.RecountsQueued)
+	if result.Recounted != 2 || queued(result) != 1 {
+		t.Fatalf("recounted %d with %v left; want 2 and 1", result.Recounted, result.RecountsQueued)
 	}
 	result, err = a.engine.Client().PostImport(ctx, importer.Batch{Source: first.Source, Recount: importer.MaxRecount})
 	must(t, err)
@@ -146,15 +134,6 @@ CREATE TRIGGER critical_recount BEFORE UPDATE ON %[1]s.content_interaction_count
 	}
 	if got := readComment(t, a, item.ID, ids["parent"]); got.ReplyCount != 2 || got.Likes != 1 {
 		t.Fatalf("parent reply count %d and likes %d; want 2 and 1", got.ReplyCount, got.Likes)
-	}
-	votes := map[string]int{}
-	for _, external := range []string{"first", "second"} {
-		var n int
-		must(t, w.pool.QueryRow(ctx, `SELECT vote_count FROM `+qs+`.content_poll_options WHERE id=$1::uuid`, options[external]).Scan(&n))
-		votes[external] = n
-	}
-	if want := map[string]int{"first": 2, "second": 2}; !reflect.DeepEqual(votes, want) {
-		t.Fatalf("option vote counts %v; want %v", votes, want)
 	}
 	if _, err := a.engine.Client().PostImport(ctx, importer.Batch{Source: first.Source, Recount: importer.MaxRecount + 1}); err == nil {
 		t.Fatal("a recount above the limit was accepted")

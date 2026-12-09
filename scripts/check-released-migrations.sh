@@ -5,7 +5,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-dirs=(internal/migrations/postgres internal/migrations/accounts internal/migrations/clickhouse internal/media/workqueue/migrations)
+# Owner decision (2026-12-08): ClickHouse and internal/migrations/clickhouse
+# were removed from ContentKit (behavioral telemetry moved to user-intelligence).
+dirs=(internal/migrations/postgres internal/migrations/accounts internal/media/workqueue/migrations)
 # v0.147.0's baselines replaced every earlier chain; older releases are not compared.
 first=v0.147.0
 
