@@ -3,7 +3,6 @@ import type { entities as en } from "./en.js";
 export const entities: typeof en = {
   entities: {
     byLetter: "첫 글자별",
-    directorySort: "정렬",
     directorySort_name: "가나다순",
     directorySort_count: "작품 많은 순",
     directorySort_newest: "최신순",
@@ -51,7 +50,6 @@ export const entities: typeof en = {
     breadcrumb: "이동 경로",
     slug: "슬러그",
     parent: "상위 엔터티",
-    create: "만들기",
     details: "세부 정보",
     saved: "저장했습니다.",
     none: "없음",
@@ -102,7 +100,6 @@ export const entities: typeof en = {
     add: "추가: {kind}",
     noKinds: "이 콘텐츠는 어떤 엔터티에도 속하지 않습니다.",
     discard: "변경 취소",
-    saved: "저장했습니다.",
     proposed: "제안됨",
     accept: "수락",
     versionOf: "{name}의 버전",

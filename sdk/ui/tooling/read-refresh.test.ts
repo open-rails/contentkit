@@ -501,3 +501,100 @@ test("a plan's first-window read serves its files; only the rest is read", () =>
   assert.equal(merged.expires, 1500, "the earlier grant bounds the merged read");
   assert.equal(mergePlanRead(null, ["low/1.webp"], rest), rest);
 });
+
+test("ReadStore.load returns a Promise that settles only after the in-flight or started read finishes", async () => {
+  let resolveRead!: (r: ReadResult) => void;
+  let calls = 0;
+  const grant = (url: string): ReadResult =>
+    ({ access: "full", expires: Math.floor(Date.now() / 1000) + 300, total: 1, offset: 0, limit: 1, files: [{ path: "v/master.m3u8", url }] }) as ReadResult;
+  const client = {
+    subscribe: () => () => {},
+    now: () => Date.now(),
+    media: {
+      read: () => {
+        calls++;
+        return new Promise<ReadResult>((resolve) => {
+          resolveRead = resolve;
+        });
+      },
+    },
+  } as unknown as ContentKitClient;
+  const store = new ReadStore(client);
+  const off = store.subscribe("hls", { kind: "video", id: "v1" }, {}, () => {});
+
+  let settled1 = false;
+  let settled2 = false;
+  const p1 = store.load("hls", "initial").then(() => {
+    settled1 = true;
+  });
+  const p2 = store.load("hls", "refresh").then(() => {
+    settled2 = true;
+  });
+  assert.equal(calls, 1, "refresh joins the read already in flight");
+  await settle();
+  assert.equal(settled1, false, "must not settle before the read completes");
+  assert.equal(settled2, false, "joined refresh must await the in-flight read");
+
+  resolveRead(grant("https://cdn.example.test/v1/fresh.m3u8"));
+  await Promise.all([p1, p2]);
+  assert.equal(settled1, true);
+  assert.equal(settled2, true);
+  assert.equal(store.snapshot("hls").read?.files[0]?.url, "https://cdn.example.test/v1/fresh.m3u8");
+
+  // Starting a fresh refresh waits for the new request, and unsubscribing settles without hanging.
+  let settled3 = false;
+  const p3 = store.load("hls", "refresh").then(() => {
+    settled3 = true;
+  });
+  assert.equal(calls, 2);
+  await settle();
+  assert.equal(settled3, false);
+  off();
+  await p3;
+  assert.equal(settled3, true, "dropping the slot settles pending callers");
+});
+
+test("ResourceStore optimistic double-failure rolls back to confirmed baseline and set() cancels stale GETs", async () => {
+  const store = new ResourceStore({ subscribe: () => () => {} } as unknown as ContentKitClient);
+  let resolveGet!: (v: { likes: number; mine: number }) => void;
+  let aborted = false;
+  store.subscribe("rx", { type: "reaction" }, () => {});
+  store.bind(
+    "rx",
+    (signal) =>
+      new Promise((resolve) => {
+        signal.addEventListener("abort", () => {
+          aborted = true;
+        });
+        resolveGet = resolve;
+      }),
+  );
+
+  // Stale in-flight GET must be aborted when set() writes a newer state.
+  store.load("rx");
+  store.set("rx", { likes: 10, mine: 0 });
+  assert.equal(aborted, true, "set() aborts older in-flight GET");
+  resolveGet({ likes: 999, mine: 0 });
+  await settle();
+  assert.deepEqual(store.snapshot("rx").data, { likes: 10, mine: 0 });
+
+  // Double optimistic failure: write 1 (like) and write 2 (dislike) both fail -> restores original {10, 0}.
+  const base = { likes: 10, mine: 0 };
+  const t1 = store.mark("rx", base);
+  store.set("rx", { likes: 11, mine: 1 });
+  const t2 = store.mark("rx", { likes: 11, mine: 1 });
+  store.set("rx", { likes: 10, mine: -1 });
+  store.rollback("rx", t1, base);
+  assert.deepEqual(store.snapshot("rx").data, { likes: 10, mine: -1 }, "superseded write 1 rollback does not clobber write 2");
+  store.rollback("rx", t2, { likes: 11, mine: 1 });
+  assert.deepEqual(store.snapshot("rx").data, base, "write 2 rollback restores confirmed baseline, not failed write 1");
+
+  // Confirmed write 1 followed by failed write 2 -> restores write 1's confirmed state.
+  const t3 = store.mark("rx", base);
+  store.set("rx", { likes: 11, mine: 1 });
+  const t4 = store.mark("rx", { likes: 11, mine: 1 });
+  store.set("rx", { likes: 10, mine: -1 });
+  store.commit("rx", t3, { likes: 11, mine: 1 });
+  store.rollback("rx", t4, base);
+  assert.deepEqual(store.snapshot("rx").data, { likes: 11, mine: 1 }, "rollback restores latest confirmed write");
+});

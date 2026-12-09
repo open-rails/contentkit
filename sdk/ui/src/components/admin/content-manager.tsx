@@ -4,7 +4,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { ContentKitClient } from "../../client/client.js";
 import { toContentKitError, type ContentKitError } from "../../client/errors.js";
-import { imageRefs } from "../../client/contents.js";
+import { resolveEditorInlineImages } from "../../client/inline-images.js";
 import { selectedEdition } from "../../client/edition-access.js";
 import { allowsEntityScope } from "../../client/entity-scopes.js";
 import type { Content, EntityCard, EntityDetail, ManageCount, Rule, Version } from "../../client/generated/wire.js";
@@ -808,10 +808,11 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
   }, [item, language, ed.version]);
   const { imageSrc } = ed;
   const shown = useMemo(
-    () => (form?.body ?? "").replace(imageRefs(), (ref, name: string) => {
-      const src = imageSrc(name);
-      return src && src !== name ? src.replaceAll("&", "&amp;") : ref;
-    }),
+    () =>
+      resolveEditorInlineImages(form?.body ?? "", (name) => {
+        const src = imageSrc(name);
+        return src && src !== name ? src : undefined;
+      }),
     [form?.body, imageSrc],
   );
   // A text save sends the version revision its edits were made against (409

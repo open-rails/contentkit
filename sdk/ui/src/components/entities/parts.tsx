@@ -3,6 +3,7 @@ import { cn } from "cn";
 import { useCallback, useContext, useEffect, useId, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import type { ContentKitClient } from "../../client/client.js";
 import { humanize } from "../../client/entity-fields.js";
+import { isSameOriginUrl, safeUrl } from "../../client/safe-url.js";
 import type { Avatar, EntityCard, EntitiesCover, EntityKind } from "../../client/generated/wire.js";
 import { useMessages } from "../../i18n/context.js";
 import { ContentKitContext } from "../../react/context.js";
@@ -50,10 +51,10 @@ export function EntityAvatar({ entity, ...props }: EntityCoverProps) {
 /** A link to a entity's page: `href`, else its canonical path; in-app through the provider's navigate. */
 export function EntityLink({ entity, href, className, children }: { entity: EntityLike; href?: (g: EntityLike) => string | undefined; className?: string; children: ReactNode }) {
   const navigate = useContext(ContentKitContext)?.navigate;
-  const url = href ? href(entity) : entity.path;
+  const url = safeUrl(href ? href(entity) : entity.path);
   const onClick = useCallback(
     (e: MouseEvent<HTMLAnchorElement>) => {
-      if (!navigate || !url || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (!navigate || !url || !isSameOriginUrl(url) || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       e.preventDefault();
       navigate(url);
     },

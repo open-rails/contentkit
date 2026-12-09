@@ -35,10 +35,12 @@ export function useReaction(target: Target, o: { initial?: ReactionCounts; clien
   const set = useCallback(
     async (value: Reaction) => {
       const prev = store.snapshot<ReactionCounts>(key).data ?? counts;
-      const token = store.mark(key);
-      store.set(key, withReaction(prev, value));
+      const next = withReaction(prev, value);
+      const token = store.mark(key, prev);
+      store.set(key, next);
       try {
         await client.reactions.set({ type, id }, value);
+        store.commit(key, token, next);
       } catch (e) {
         store.rollback(key, token, prev);
         throw toContentKitError(e);
@@ -75,21 +77,28 @@ export function useFavorite(target: CommentTarget, o: { initial?: FavoriteState;
     initial: o.initial,
   });
   const favorited = !!r.data?.favorited;
-  const [pending, setPending] = useState(false);
+  const [inflight, setInflight] = useState(0);
+  const pending = inflight > 0;
   const set = useCallback(
     async (next: boolean) => {
       const prev = store.snapshot<FavoriteState>(key).data;
-      const token = store.mark(key);
-      if (prev && prev.favorited !== next)
-        store.set<FavoriteState>(key, { favorited: next, count: prev.count === undefined ? undefined : Math.max(0, prev.count + (next ? 1 : -1)) });
-      setPending(true);
+      const optimistic: FavoriteState | undefined = prev
+        ? prev.favorited === next
+          ? prev
+          : { favorited: next, count: prev.count === undefined ? undefined : Math.max(0, prev.count + (next ? 1 : -1)) }
+        : undefined;
+      const token = store.mark(key, prev);
+      if (optimistic && optimistic !== prev) store.set<FavoriteState>(key, optimistic);
+      setInflight((n) => n + 1);
       try {
         await client.favorites.set({ type, id }, next);
+        store.commit(key, token, optimistic);
       } catch (e) {
         if (prev) store.rollback(key, token, prev);
+        else store.commit(key, token);
         throw toContentKitError(e);
       } finally {
-        setPending(false);
+        setInflight((n) => Math.max(0, n - 1));
       }
     },
     [client, store, key, type, id],

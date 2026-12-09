@@ -313,14 +313,6 @@ export function VideoPlayer({
     was.current = { fs: fs.active, pip: pip.active };
   }, [fs.active, pip.active, send]);
 
-  // A new resume point for the playing source seeks to it.
-  const lastStart = useRef(start);
-  useEffect(() => {
-    if (lastStart.current === start) return;
-    lastStart.current = start;
-    if (video && started) video.currentTime = start;
-  }, [start, video, started]);
-
   // Controls show on pointer movement and hide after a pause in it while playing.
   const [poked, setPoked] = useState(false);
   const idle = useRef<ReturnType<typeof setTimeout>>(undefined);

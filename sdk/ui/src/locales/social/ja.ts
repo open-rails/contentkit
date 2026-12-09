@@ -146,7 +146,6 @@ export const social: typeof en = {
     final: "投票は変更できません。",
     closes: "{date} に締め切り",
     closed: "この投票は締め切られました。",
-    signIn: "ログインして投票",
     loadFailed: "この投票を読み込めませんでした。",
   },
   pollEditor: {
@@ -155,8 +154,6 @@ export const social: typeof en = {
     question: "質問",
     questionPlaceholder: "何を聞きますか？",
     language: "言語",
-    kind: "種類",
-    multipleChoice: "選択式",
     liveAt: "公開日時",
     closesAt: "締め切り（任意）",
     active: "投票受付中",

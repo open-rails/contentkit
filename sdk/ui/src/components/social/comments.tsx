@@ -57,6 +57,7 @@ export interface CommentsProps {
 
 interface Thread {
   item: CommentTarget;
+  client?: ContentKitClient;
   comments: UseComments;
   standing: CommentStanding | null;
   /** undefined: not known yet. */
@@ -116,6 +117,9 @@ export function Comments(p: CommentsProps) {
   const [banning, setBanning] = useState<{ user: { id: string; name: string }; ban?: CommentBan } | null>(null);
   const [lifting, setLifting] = useState<{ id: string; name: string } | null>(null);
   const [refusal, setRefusal] = useState<BanNoticeData | null>(null);
+  useEffect(() => {
+    setRefusal(null);
+  }, [p.item.type, p.item.id, viewer]);
 
   const banned = useMemo(() => {
     const out = new Map<string, { scope: BanScope; ban: CommentBan }[]>();
@@ -131,6 +135,7 @@ export function Comments(p: CommentsProps) {
   const mustSignIn = (kind: Act) => signedIn === false && (kind === "comment" ? standing?.anonymous === false : config?.anonymous.reactions === false);
   const thread: Thread = {
     item: p.item,
+    client: p.client,
     comments,
     standing,
     signedIn,
@@ -300,7 +305,7 @@ function TopLevel({ comment }: { comment: Comment }) {
   const thread = useThread();
   const [open, setOpen] = useState(false);
   const [replyTo, setReplyTo] = useState<{ name: string; mention: boolean } | null>(null);
-  const replies = useCommentReplies(comment.id, { pageSize: thread.repliesPageSize, enabled: open });
+  const replies = useCommentReplies(comment.id, { pageSize: thread.repliesPageSize, enabled: open, client: thread.client });
   // Replies stay one level deep, so answering a reply starts with its
   // author's name to say whom it answers.
   const startReply = (name: string, mention = false) =>

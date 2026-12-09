@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
+import { useIsomorphicLayoutEffect as useLayoutEffect } from "../../react/use-isomorphic-layout-effect.js";
 import { useReducedMotion } from "../../react/inline-preview.js";
 
 /** A local layout transition for a cached reveal, not an image-loading policy. */

@@ -2,7 +2,8 @@ import { ArrowLeft01Icon, ArrowRight01Icon, VolumeHighIcon, VolumeLowIcon, Volum
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { Slider as SliderPrimitive } from "@base-ui/react/slider";
 import { cn } from "cn";
-import { useContext, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type PointerEvent } from "react";
+import { useContext, useRef, useState, type ComponentProps, type KeyboardEvent, type PointerEvent } from "react";
+import { useIsomorphicLayoutEffect as useLayoutEffect } from "../react/use-isomorphic-layout-effect.js";
 import { formatDuration } from "../client/gallery.js";
 import { ARROW_SEEK, spriteCueAt } from "../client/player.js";
 import { useMessages } from "../i18n/context.js";

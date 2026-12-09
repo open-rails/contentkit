@@ -145,7 +145,6 @@ export const social = {
     final: "Your vote is final.",
     closes: "Closes {date}",
     closed: "This poll is closed.",
-    signIn: "Sign in to vote",
     loadFailed: "This poll couldn't be loaded.",
   },
   pollEditor: {
@@ -154,8 +153,6 @@ export const social = {
     question: "Question",
     questionPlaceholder: "What do you want to ask?",
     language: "Language",
-    kind: "Type",
-    multipleChoice: "Multiple choice",
     liveAt: "Goes live",
     closesAt: "Closes (optional)",
     active: "Open for voting",
