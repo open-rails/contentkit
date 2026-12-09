@@ -38,7 +38,7 @@ func TestHostClientSkipsViewerLimits(t *testing.T) {
 		}
 		persona, err := w.auth.Persona("app")
 		must(t, err)
-		key, err := w.tenant[0].CreateAPIKey(t.Context(), iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "Limited staff reader", Role: persona.OwnerRole()})
+		key, err := w.tenant[0].APIKeys().Create(t.Context(), iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "Limited staff reader", Role: persona.OwnerRole()})
 		must(t, err)
 		staff := a.client(key.Secret)
 		for range 2 {

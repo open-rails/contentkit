@@ -23,7 +23,7 @@ func TestInheritedAuthorityCredentialCeilings(t *testing.T) {
 	a := w.apps[0]
 	tenantID, err := iam.ParseTenantID(a.cfg.Scope.TenantID.String())
 	must(t, err)
-	_, err = w.auth.CreateGroup(t.Context(), iam.NewGroup{ID: tenantID.String(), TenantID: tenantID, Persona: iam.TenantPersona()})
+	_, err = w.auth.Groups().Create(t.Context(), iam.NewGroup{ID: tenantID.String(), TenantID: tenantID, Persona: iam.TenantPersona()})
 	must(t, err)
 	tenantScope, err := w.auth.Scope(t.Context(), iam.GroupByID(tenantID.String()))
 	must(t, err)
@@ -58,7 +58,7 @@ func TestInheritedAuthorityCredentialCeilings(t *testing.T) {
 				credential := authtest.SignIn(t, w.tenant[0], user).AccessToken
 				authtest.GrantRole(t, w.auth, sample.group, iam.UserSubject(user.ID), sample.role)
 				who := authtest.Identity(t, w.tenant[0], credential)
-				limited, err := w.auth.CreateAPIKey(t.Context(), who, sample.group, iam.NewAPIKey{Name: "Read-only critical key", Role: sample.limited})
+				limited, err := w.auth.APIKeys().Create(t.Context(), who, sample.group, iam.NewAPIKey{Name: "Read-only critical key", Role: sample.limited})
 				must(t, err)
 				full, narrow := a.client(credential), a.client(limited.Secret)
 				input := catalog.ContentInput{Kind: "article", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: sample.name + " writer", Body: "Real owned content"}}}}}
@@ -92,7 +92,7 @@ func TestInheritedAuthorityCredentialCeilings(t *testing.T) {
 				} else {
 					requireError(t, err, 403, "forbidden")
 				}
-				must(t, w.auth.RevokeAPIKey(t.Context(), who, sample.group, limited.APIKey.ID))
+				must(t, w.auth.APIKeys().Revoke(t.Context(), who, sample.group, limited.APIKey.ID))
 				_, err = narrow.ListEvents(t.Context(), catalog.EventQuery{})
 				requireError(t, err, 401, "unauthorized")
 			})

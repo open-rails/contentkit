@@ -73,7 +73,7 @@ func newAuth(ctx context.Context, origin string, pool *pgxpool.Pool) (*authkit.C
 	if err != nil {
 		return nil, nil, err
 	}
-	if _, err := auth.CreateGroup(ctx, iam.NewGroup{ID: appID, TenantID: tenantID, Persona: persona}); err != nil {
+	if _, err := auth.Groups().Create(ctx, iam.NewGroup{ID: appID, TenantID: tenantID, Persona: persona}); err != nil {
 		return nil, nil, err
 	}
 	return auth, outbox, nil

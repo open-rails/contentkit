@@ -158,13 +158,13 @@ func importedPerson(t *testing.T, w *world) (iam.User, string) {
 	name := "legacy" + strings.ReplaceAll(uuid.NewString(), "-", "")[:16]
 	id := uuid.NewSHA1(uuid.NameSpaceURL, []byte("https://legacy.invalid/members/"+name)).String()
 	auth := w.tenant[0]
-	imported, err := auth.ImportUsers(t.Context(), []iam.ImportUser{{ID: id, Email: name + "@example.com", Username: name}}, iam.ImportOptions{})
+	imported, err := auth.Imports().Users(t.Context(), []iam.ImportUser{{ID: id, Email: name + "@example.com", Username: name}}, iam.ImportOptions{})
 	must(t, err)
 	if imported.Inserted != 1 || len(imported.Rows) != 1 || imported.Rows[0].UserID != id {
 		t.Fatalf("import did not keep the UUIDv5: %+v", imported)
 	}
 	password, verified := authtest.Password, true
-	user, err := auth.UpdateUser(t.Context(), iam.SystemIdentity(), id, iam.UserUpdate{Password: &password, EmailVerified: &verified})
+	user, err := auth.Users().Update(t.Context(), iam.SystemIdentity(), id, iam.UserUpdate{Password: &password, EmailVerified: &verified})
 	must(t, err)
 	if user.ID != id || id[14] != '5' {
 		t.Fatalf("account id %q is not the imported UUIDv5 %q", user.ID, id)

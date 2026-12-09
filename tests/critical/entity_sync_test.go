@@ -103,7 +103,7 @@ func TestEntityLifecycleWithoutReconciliation(t *testing.T) {
 		must(t, a.client(token).DeleteChannel(t.Context(), channel.ID))
 		groupID, err := ckauth.ChannelScopeID(*a.cfg.Scope, channel.ID)
 		must(t, err)
-		group, err := w.auth.Group(t.Context(), iam.GroupByID(groupID))
+		group, err := w.auth.Groups().Get(t.Context(), iam.GroupByID(groupID))
 		must(t, err)
 		if group.DeletedAt == nil {
 			t.Fatal("channel deletion returned before group retirement")
@@ -142,7 +142,7 @@ func TestEntityLifecycleWithoutReconciliation(t *testing.T) {
 		}
 		groupID, err := ckauth.ChannelScopeID(*a.cfg.Scope, channel.ID)
 		must(t, err)
-		group, err := w.auth.Group(t.Context(), iam.GroupByID(groupID))
+		group, err := w.auth.Groups().Get(t.Context(), iam.GroupByID(groupID))
 		must(t, err)
 		if group.DeletedAt == nil {
 			t.Fatal("import deletion returned before retiring channel group")

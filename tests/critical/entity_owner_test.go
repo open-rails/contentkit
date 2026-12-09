@@ -19,9 +19,9 @@ func TestEntityOwnerAssignmentBoundary(t *testing.T) {
 	foreign, foreignToken := w.person(t, 1)
 	groupID, err := ckauth.ChannelScopeID(*a.cfg.Scope, entity.AuthScope)
 	must(t, err)
-	groupBefore, err := w.auth.Group(t.Context(), iam.GroupByID(groupID))
+	groupBefore, err := w.auth.Groups().Get(t.Context(), iam.GroupByID(groupID))
 	must(t, err)
-	membershipsBefore, err := w.auth.ListMemberships(t.Context(), iam.UserSubject(foreign.ID), iam.PageRequest{Limit: 100})
+	membershipsBefore, err := w.auth.Groups().Memberships(t.Context(), iam.UserSubject(foreign.ID), iam.PageRequest{Limit: 100})
 	must(t, err)
 	t.Run("CK-J03-S07_staff_owner_assignment_does_not_provision_foreign_membership", func(t *testing.T) {
 		_, err := a.client(ownerToken).PatchChannel(t.Context(), string(entity.ID), channels.Update{OwnerUserID: &foreign.ID})
@@ -38,12 +38,12 @@ func TestEntityOwnerAssignmentBoundary(t *testing.T) {
 		if changed.OwnerUserID != foreign.ID || changed.AuthScope != entity.AuthScope {
 			t.Fatalf("owner assignment changed scope identity: %+v", changed)
 		}
-		membershipsAfter, err := w.auth.ListMemberships(t.Context(), iam.UserSubject(foreign.ID), iam.PageRequest{Limit: 100})
+		membershipsAfter, err := w.auth.Groups().Memberships(t.Context(), iam.UserSubject(foreign.ID), iam.PageRequest{Limit: 100})
 		must(t, err)
 		if !reflect.DeepEqual(membershipsBefore, membershipsAfter) {
 			t.Fatal("owner reference fabricated an identity membership")
 		}
-		groupAfter, err := w.auth.Group(t.Context(), iam.GroupByID(groupID))
+		groupAfter, err := w.auth.Groups().Get(t.Context(), iam.GroupByID(groupID))
 		must(t, err)
 		if groupAfter.ID != groupBefore.ID || groupAfter.TenantID != groupBefore.TenantID || groupAfter.Persona != groupBefore.Persona {
 			t.Fatal("owner assignment rebound the authorization scope")

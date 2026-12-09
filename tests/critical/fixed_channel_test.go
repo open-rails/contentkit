@@ -31,7 +31,7 @@ func TestFixedSiteChannelPolicy(t *testing.T) {
 	a := w.apps[0]
 	persona, err := w.auth.Persona("app")
 	must(t, err)
-	key, err := w.tenant[0].CreateAPIKey(t.Context(), iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "Official blog editor", Role: persona.OwnerRole()})
+	key, err := w.tenant[0].APIKeys().Create(t.Context(), iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "Official blog editor", Role: persona.OwnerRole()})
 	must(t, err)
 	staff, public := a.client(key.Secret), a.client("")
 	input := catalog.ContentInput{Kind: "article", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Official news", Body: "A free public announcement"}}}}}

@@ -181,9 +181,11 @@ func newWorldAuth(t *testing.T, configureAuth func(*authkit.Config), configure .
 	})
 	for i := range w.tenant {
 		tid := iam.NewTenantID()
-		must(t, w.auth.CreateTenant(ctx, iam.Tenant{ID: tid, Slug: "ck-" + tid.String()}))
-		w.tenant[i], err = w.auth.ForTenant(ctx, tid)
-		must(t, err)
+		must(t, w.auth.Tenants().Create(ctx, iam.Tenant{ID: tid, Slug: "ck-" + tid.String()}))
+		w.tenant[i] = authtest.Replica(t, w.auth, authtest.WithConfig(func(c *authkit.Config) {
+			c.DefaultTenantID = tid
+			c.Database.SkipMigrations = true
+		}))
 		for n := 0; n < 2; n++ {
 			w.apps = append(w.apps, w.newApplication(t, w.tenant[i], tid))
 		}
@@ -197,7 +199,7 @@ func (w *world) newApplication(t *testing.T, tenant *authkit.Client, tid iam.Ten
 	aid := ck.NewAppID()
 	persona, err := w.auth.Persona("app")
 	must(t, err)
-	_, err = tenant.CreateGroup(ctx, iam.NewGroup{ID: aid.String(), TenantID: tid, Persona: persona})
+	_, err = tenant.Groups().Create(ctx, iam.NewGroup{ID: aid.String(), TenantID: tid, Persona: persona})
 	must(t, err)
 	group := iam.GroupByID(aid.String())
 	permissionScope, err := tenant.Scope(ctx, group)

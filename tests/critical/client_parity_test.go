@@ -18,7 +18,7 @@ func TestClientEquivalentStaffOperations(t *testing.T) {
 	a := w.apps[0]
 	persona, err := w.auth.Persona("app")
 	must(t, err)
-	key, err := w.tenant[0].CreateAPIKey(t.Context(), iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "Equivalent staff client", Role: persona.OwnerRole()})
+	key, err := w.tenant[0].APIKeys().Create(t.Context(), iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "Equivalent staff client", Role: persona.OwnerRole()})
 	must(t, err)
 	embedded, remote := a.engine.Client(), a.client(key.Secret)
 	t.Run("CK-J29-S01_embedded_host_and_remote_staff_match_shared_operations", func(t *testing.T) {

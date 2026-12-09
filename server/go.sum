@@ -242,6 +242,8 @@ github.com/open-rails/authkit v1.65.0 h1:HgQtS9Sy5AZdKM+7y11wXgpIIU1h625RARxKvRQ
 github.com/open-rails/authkit v1.65.0/go.mod h1:VU9H9g0ZLu0SbyC58UxfTjVCQv9a51ye24RbLzwpHRk=
 github.com/open-rails/authkit v1.66.0 h1:Q8WHUvZ1yG+B84BJU5LISEDW/MM+qTyM1FWzdjODwt8=
 github.com/open-rails/authkit v1.66.0/go.mod h1:M00L7HQ1zxbPBdTSQN+ssFttrzEWlqgpDrf3iezsuyk=
+github.com/open-rails/authkit v1.67.0 h1:bVGsVigiQFwITl8fH9y7p9tFKCGz7V1kgJe+qRwnW84=
+github.com/open-rails/authkit v1.67.0/go.mod h1:M00L7HQ1zxbPBdTSQN+ssFttrzEWlqgpDrf3iezsuyk=
 github.com/open-rails/contentkit v0.135.0 h1:rn/DVTKrZQS3L8z36AMYERzmRXlZYBMSiaesfMNCrA4=
 github.com/open-rails/contentkit v0.135.0/go.mod h1:dBLZgNWLLp2RqgkvA/Z3nGhcJNtL/5I3iDnVySb1XZo=
 github.com/open-rails/contentkit/adapters/authkit v0.14.0 h1:SLL1Xf1HPLnKNPAiurb6QuTLtcC7j49t1do2KfPyfQ8=

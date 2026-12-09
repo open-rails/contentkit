@@ -111,7 +111,7 @@ func TestConfiguredOwnerProvisioning(t *testing.T) {
 	}
 	groupID, err := ckauth.ChannelScopeID(*cfg.Scope, id)
 	must(t, err)
-	group, err := w.auth.Group(ctx, iam.GroupByID(groupID))
+	group, err := w.auth.Groups().Get(ctx, iam.GroupByID(groupID))
 	must(t, err)
 	provider.after = nil
 	must(t, ck.MigratePostgres(ctx, pool, cfg, ck.MigrationOptions{Scopes: provider}))
@@ -137,7 +137,7 @@ func TestConfiguredOwnerProvisioning(t *testing.T) {
 	must(t, err)
 	before, err := admin.GetManageChannel(ctx, id, ck.GetManageChannelQuery{})
 	must(t, err)
-	memberships, err := w.auth.ListMemberships(ctx, iam.UserSubject(member.ID), iam.PageRequest{})
+	memberships, err := w.auth.Groups().Memberships(ctx, iam.UserSubject(member.ID), iam.PageRequest{})
 	must(t, err)
 	// The ordinary entity edit above may have its own lifecycle work; compare
 	// only the migration calls, not that separate application mutation.
@@ -158,9 +158,9 @@ func TestConfiguredOwnerProvisioning(t *testing.T) {
 	}
 	after, err := admin.GetManageChannel(ctx, id, ck.GetManageChannelQuery{})
 	must(t, err)
-	newGroup, err := w.auth.Group(ctx, iam.GroupByID(groupID))
+	newGroup, err := w.auth.Groups().Get(ctx, iam.GroupByID(groupID))
 	must(t, err)
-	newMemberships, err := w.auth.ListMemberships(ctx, iam.UserSubject(member.ID), iam.PageRequest{})
+	newMemberships, err := w.auth.Groups().Memberships(ctx, iam.UserSubject(member.ID), iam.PageRequest{})
 	must(t, err)
 	if after.Revision != before.Revision || !reflect.DeepEqual(after.Names, before.Names) || newGroup.ID != group.ID || !reflect.DeepEqual(newMemberships, memberships) {
 		t.Fatal("repeated/concurrent provisioning changed names, identities or editor assignments")
@@ -171,8 +171,8 @@ func TestConfiguredOwnerProvisioning(t *testing.T) {
 	}
 	// A manually retired AuthKit group is not an invitation to recreate it and
 	// wipe its grants on the next ordinary application migration.
-	must(t, w.auth.DeleteGroup(ctx, iam.GroupByID(groupID)))
-	deleted, err := w.auth.Group(ctx, iam.GroupByID(groupID))
+	must(t, w.auth.Groups().Delete(ctx, iam.GroupByID(groupID)))
+	deleted, err := w.auth.Groups().Get(ctx, iam.GroupByID(groupID))
 	must(t, err)
 	if deleted.DeletedAt == nil {
 		t.Fatal("fixture group was not retired")
@@ -180,7 +180,7 @@ func TestConfiguredOwnerProvisioning(t *testing.T) {
 	if err := ck.MigratePostgres(ctx, pool, cfg, ck.MigrationOptions{Scopes: provider}); err == nil {
 		t.Fatal("configuration silently revived a retired group")
 	}
-	stillDeleted, err := w.auth.Group(ctx, iam.GroupByID(groupID))
+	stillDeleted, err := w.auth.Groups().Get(ctx, iam.GroupByID(groupID))
 	must(t, err)
 	if stillDeleted.DeletedAt == nil || !reflect.DeepEqual(stillDeleted, deleted) {
 		t.Fatal("refused provisioning altered the retired group")
@@ -188,7 +188,7 @@ func TestConfiguredOwnerProvisioning(t *testing.T) {
 	// The runtime's deliberate entity-restore operation retains its existing
 	// semantics; only configuration-driven provisioning refuses resurrection.
 	must(t, a.deps.Scopes.Provision(ctx, []entities.Scope{{ID: id, Kind: "channel", Restore: true}}))
-	restored, err := w.auth.Group(ctx, iam.GroupByID(groupID))
+	restored, err := w.auth.Groups().Get(ctx, iam.GroupByID(groupID))
 	must(t, err)
 	if restored.DeletedAt != nil {
 		t.Fatal("explicit entity restoration no longer provisions its group")
@@ -238,7 +238,7 @@ func configuredOwnerKeylessAdapter(t *testing.T, w *world) {
 	id := string(channels.Channels[0].ID)
 	groupID, err := ckauth.ChannelScopeID(*a.cfg.Scope, id)
 	must(t, err)
-	group, err := w.auth.Group(ctx, iam.GroupByID(groupID))
+	group, err := w.auth.Groups().Get(ctx, iam.GroupByID(groupID))
 	must(t, err)
 	if group.TenantID.String() != a.cfg.Scope.TenantID.String() || group.Persona.String() != "channel" {
 		t.Fatal("keyless provisioning crossed the app identity")
@@ -255,11 +255,11 @@ func configuredOwnerKeylessAdapter(t *testing.T, w *world) {
 	if post.ChannelID != id {
 		t.Fatal("declared channel did not own its post")
 	}
-	must(t, w.auth.DeleteGroup(ctx, iam.GroupByID(groupID)))
+	must(t, w.auth.Groups().Delete(ctx, iam.GroupByID(groupID)))
 	if err := ck.MigratePostgres(ctx, pool, a.cfg, ck.MigrationOptions{Scopes: provider}); err == nil {
 		t.Fatal("keyless migration revived a retired group")
 	}
-	group, err = w.auth.Group(ctx, iam.GroupByID(groupID))
+	group, err = w.auth.Groups().Get(ctx, iam.GroupByID(groupID))
 	must(t, err)
 	if group.DeletedAt == nil {
 		t.Fatal("keyless migration removed the group tombstone")
