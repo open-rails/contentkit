@@ -88,8 +88,9 @@ queue: nothing drains it on its own. At the end, send batches with `recount`
 recounts the oldest queued targets and takes them off the queue (`recounted`),
 and the counts then include every row, live writes made meanwhile among them.
 A target an import holds or queues again during a recount stays queued for
-the next one, as does the rest of a recount that fails; the batch's records
-are unaffected. One drain at a time is enough: drains in parallel take the
+the next one. A target whose recount fails stays queued too and is counted in
+`recounts_failed`; the recount moves on to the targets after it, and the
+batch's records are unaffected. One drain at a time is enough: drains in parallel take the
 same oldest targets.
 Channel lifecycle changes finish through direct idempotent AuthKit calls. There
 is no channel-sync worker. Incomplete channels remain unavailable for authoring.

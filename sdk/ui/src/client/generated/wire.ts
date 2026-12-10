@@ -1722,6 +1722,7 @@ export interface Result {
   unmapped?: UnmappedDelete[];
   ids: Record<string, Record<string, string>>;
   recounted?: number;
+  recounts_failed?: number;
   recounts_queued?: number;
 }
 

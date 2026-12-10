@@ -166,7 +166,7 @@ func (s *Service) ForgetHistory(ctx context.Context, actor access.Actor, kind, c
 	}
 	var ids []uuid.UUID
 	if contentID != "" {
-		kinds, err := s.kindsOf(ctx, []string{contentID})
+		kinds, err := s.kindsOf(ctx, s.o.Pool, []string{contentID})
 		if err != nil {
 			return err
 		}
@@ -193,8 +193,11 @@ func (s *Service) ForgetHistory(ctx context.Context, actor access.Actor, kind, c
 	return s.o.Reading.Forget(ctx, subjects, ids)
 }
 
-func (s *Service) kindsOf(ctx context.Context, ids []string) (map[string]string, error) {
-	rows, err := s.o.Pool.Query(ctx, `SELECT id, kind FROM `+s.t.items+` WHERE tenant_id = $1 AND id = ANY($2)`, s.o.Tenant, ids)
+// kindsOf reads content ids' kinds in q, a pool or a transaction.
+func (s *Service) kindsOf(ctx context.Context, q interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, ids []string) (map[string]string, error) {
+	rows, err := q.Query(ctx, `SELECT id, kind FROM `+s.t.items+` WHERE tenant_id = $1 AND id = ANY($2)`, s.o.Tenant, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -383,7 +386,7 @@ func (s *Service) SetHidden(r *http.Request, actor access.Actor, contentID strin
 	if !ok {
 		return nil
 	}
-	kinds, err := s.kindsOf(r.Context(), []string{contentID})
+	kinds, err := s.kindsOf(r.Context(), s.o.Pool, []string{contentID})
 	if err != nil {
 		return err
 	}
