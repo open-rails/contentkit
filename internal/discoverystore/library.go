@@ -48,7 +48,7 @@ func (s *Service) Library(ctx context.Context, actor access.Actor, q discovery.L
 	}
 	scope, args := hard.SQL("f", "library_domain")
 	d, _ := s.o.Kinds.DomainFor(gate.Domain(ctx))
-	block, err := locationpolicy.Resolve(ctx, s.o.Pool, s.o.Schema, s.o.Tenant, locationpolicy.DomainName(d.Name), actor.IP)
+	block, err := locationpolicy.Resolve(ctx, s.readPool(), s.o.Schema, s.o.Tenant, locationpolicy.DomainName(d.Name), actor.IP)
 	if err != nil {
 		return page, err
 	}
@@ -71,7 +71,7 @@ func (s *Service) Library(ctx context.Context, actor access.Actor, q discovery.L
 	// As in catalog direct reads, only a matured live_from permits disclosure;
 	// a grant never publishes an unreleased edition. Deleted purchased editions
 	// retain live_from and can still appear.
-	rows, err := s.o.Pool.Query(ctx, `SELECT c.id,c.kind,c.state='deleted' OR c.deleted_at IS NOT NULL,
+	rows, err := s.readPool().Query(ctx, `SELECT c.id,c.kind,c.state='deleted' OR c.deleted_at IS NOT NULL,
  coalesce(ed.title,''),coalesce(ed.language,''),
  ed.ids
  FROM `+s.t.items+` c
@@ -118,5 +118,5 @@ func (s *Service) Library(ctx context.Context, actor access.Actor, q discovery.L
 // libraryDomain resolves hard content boundaries for the current request.
 func (s *Service) libraryDomain(ctx context.Context) (domainpolicy.Policies, error) {
 	d, _ := s.o.Kinds.DomainFor(gate.Domain(ctx))
-	return domainpolicy.Resolve(ctx, s.o.Pool, s.t.entities, s.o.Tenant, d, s.o.Kinds.ContentFilters.AppliesTo)
+	return domainpolicy.Resolve(ctx, s.readPool(), s.t.entities, s.o.Tenant, d, s.o.Kinds.ContentFilters.AppliesTo)
 }

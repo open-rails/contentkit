@@ -51,7 +51,7 @@ func (e *Engine) Similar(ctx context.Context, kind, anchor string) ([]string, er
 	}
 	slices.Sort(artists)
 	memberships, entities, facets := e.table("content_memberships"), e.table("content_entities"), e.table("content_facets")
-	rows, err := e.o.Pool.Query(ctx, `WITH anchor AS (
+	rows, err := e.o.ReadPool.Query(ctx, `WITH anchor AS (
  SELECT DISTINCT a.entity_id FROM `+facets+` f CROSS JOIN LATERAL unnest(f.entity_ids) a(entity_id)
  WHERE f.tenant_id = $1 AND f.content_id = $2 AND NOT f.deleted
 ), weighted AS (
@@ -98,7 +98,7 @@ func (e *Engine) kindSize(ctx context.Context, kind string) (int, error) {
 		return v.(kindSize).n, nil
 	}
 	var n int
-	err := e.o.Pool.QueryRow(ctx, `SELECT count(DISTINCT content_id) FROM `+e.table("content_facets")+` WHERE tenant_id = $1 AND kind = $2 AND NOT deleted`, e.o.Tenant, kind).Scan(&n)
+	err := e.o.ReadPool.QueryRow(ctx, `SELECT count(DISTINCT content_id) FROM `+e.table("content_facets")+` WHERE tenant_id = $1 AND kind = $2 AND NOT deleted`, e.o.Tenant, kind).Scan(&n)
 	if err == nil {
 		e.sizes.Store(key, kindSize{n, time.Now()})
 	}

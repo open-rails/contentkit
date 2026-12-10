@@ -17,6 +17,7 @@ import (
 	entities "github.com/open-rails/contentkit/entities"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	"github.com/open-rails/contentkit/internal/rankings"
+	"github.com/open-rails/contentkit/internal/resolve"
 	"github.com/open-rails/contentkit/internal/search"
 	"github.com/open-rails/contentkit/kinds"
 )
@@ -48,8 +49,11 @@ type Querier interface {
 
 // Options configures one tenant's store.
 type Options struct {
-	Pool   *pgxpool.Pool
-	Schema string
+	Pool *pgxpool.Pool
+	// ReadPool is an optional read-only replica pool for non-transactional
+	// reads. Nil falls back to Pool.
+	ReadPool *pgxpool.Pool
+	Schema   string
 	Tenant string
 	// Kinds is the site's content model; its EntityKinds govern every write.
 	Kinds kinds.Config
@@ -102,6 +106,7 @@ type Options struct {
 type Store struct {
 	channels bool // private reserved-channel storage handle
 	pool     *pgxpool.Pool
+	readPool *pgxpool.Pool
 	tx       pgx.Tx
 	qs       string
 	schema   string
@@ -151,7 +156,11 @@ func New(opts Options) (*Store, error) {
 	if keep <= 0 {
 		keep = entities.DefaultDeletedRetention
 	}
-	return &Store{pool: opts.Pool, qs: qs, schema: strings.TrimSpace(opts.Schema), tenant: tenant, cfg: opts.Kinds, changed: opts.ContentChanged, renamed: opts.NamesChanged, recorded: opts.EntitiesChanged, merged: opts.Merged,
+	readPool := opts.ReadPool
+	if readPool == nil {
+		readPool = opts.Pool
+	}
+	return &Store{pool: opts.Pool, readPool: readPool, qs: qs, schema: strings.TrimSpace(opts.Schema), tenant: tenant, cfg: opts.Kinds, changed: opts.ContentChanged, renamed: opts.NamesChanged, recorded: opts.EntitiesChanged, merged: opts.Merged,
 		covers: opts.Covers, gate: opts.Gate, scopes: opts.Scopes, folders: opts.Folders, keep: keep, owned: opts.Owned,
 		rankings: opts.Rankings, hidden: opts.Hidden, log: log}, nil
 }
@@ -176,14 +185,21 @@ func (s *Store) run(ctx context.Context, fn func(q Querier) error) error {
 	return tx.Commit(ctx)
 }
 
-// read executes fn against the bound transaction or the pool. When s.tx == nil,
-// queries inside fn (including hasFutureLive + rollup reads) execute as
-// separate READ COMMITTED statements on the pool.
+// read executes fn against the bound transaction or the read pool (primary
+// pool during editor/mutation reads). When s.tx == nil, queries inside fn
+// execute as separate READ COMMITTED statements on the pool.
 func (s *Store) read(ctx context.Context, fn func(q Querier) error) error {
 	if s.tx != nil {
 		return mapPGError(fn(s.tx))
 	}
-	return mapPGError(fn(s.pool))
+	return mapPGError(fn(s.reader(ctx)))
+}
+
+func (s *Store) reader(ctx context.Context) *pgxpool.Pool {
+	if s.readPool != nil && !resolve.EditorRead(ctx) {
+		return s.readPool
+	}
+	return s.pool
 }
 
 func (s *Store) table(name string) string { return s.qs + "." + name }

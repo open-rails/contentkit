@@ -284,7 +284,7 @@ func threadWhere(k contentref.ContentKey, viewer, language string) (string, []an
 func (c *comments) threadCount(ctx context.Context, actor access.Actor, ref contentref.ContentRef, language string) (int, error) {
 	var n int
 	where, args, _ := threadWhere(ref.Key(), viewerID(actor), language)
-	err := c.s.pool.QueryRow(ctx, `SELECT count(*) FROM `+c.s.t.comments+` WHERE `+where, args...).Scan(&n)
+	err := c.s.readPool.QueryRow(ctx, `SELECT count(*) FROM `+c.s.t.comments+` WHERE `+where, args...).Scan(&n)
 	return n, err
 }
 
@@ -300,7 +300,7 @@ func (c *comments) list(ctx context.Context, actor access.Actor, target contentr
 	}
 	where, args, next := threadWhere(ref.Key(), viewerID(actor), language)
 	args = append(args, limit, offset)
-	rows, err := c.s.pool.Query(ctx, fmt.Sprintf(`SELECT %s FROM %s
+	rows, err := c.s.readPool.Query(ctx, fmt.Sprintf(`SELECT %s FROM %s
 		WHERE %s
 		%s
 		LIMIT $%d OFFSET $%d`, commentCols, c.s.t.comments, where, orderBy(sort, "likes", "dislikes", "created_at", "id"), next, next+1), args...)
@@ -317,14 +317,14 @@ func (c *comments) replies(ctx context.Context, actor access.Actor, replyToID st
 	if !uuidRe.MatchString(replyToID) {
 		return nil, ErrNotFound
 	}
-	ref, err := c.refOf(ctx, c.s.pool, replyToID)
+	ref, err := c.refOf(ctx, c.s.readPool, replyToID)
 	if err != nil {
 		return nil, err
 	}
 	if _, res, err := c.rt.resolveTarget(ctx, ref, actor, false); err != nil || res.Comments == content.CommentsHidden || !c.rt.shows(ref, res, kinds.ShowComments) {
 		return []content.Comment{}, err
 	}
-	rows, err := c.s.pool.Query(ctx, `SELECT `+commentCols+` FROM `+c.s.t.comments+`
+	rows, err := c.s.readPool.Query(ctx, `SELECT `+commentCols+` FROM `+c.s.t.comments+`
 		WHERE tenant_id = $5 AND reply_to_id = $1 AND `+visiblePred(2)+` ORDER BY created_at ASC NULLS LAST, id ASC LIMIT $3 OFFSET $4`, replyToID, viewerID(actor), limit, offset, c.s.tenant)
 	if err != nil {
 		return nil, err
@@ -449,7 +449,7 @@ func (c *comments) latest(ctx context.Context, actor access.Actor, language, cur
 		query = `SELECT * FROM ((` + dated + innerOrder + `) UNION ALL (` + from + ` AND created_at IS NULL` + innerOrder + `)) latest
 		ORDER BY created_at DESC NULLS LAST, id::uuid DESC LIMIT $3 OFFSET $4`
 	}
-	rows, err := c.s.pool.Query(ctx, query, args...)
+	rows, err := c.s.readPool.Query(ctx, query, args...)
 	if err != nil {
 		return page, err
 	}

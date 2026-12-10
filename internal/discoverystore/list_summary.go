@@ -296,14 +296,14 @@ SELECT
 		deadline = time.Now().Add(2 * time.Second)
 	}
 	run := func() (truncated bool, total, lockedCount, filteredCount int, rawCounts []byte, lockedOwners []string, err error) {
-		queryRow := s.o.Pool.QueryRow
+		queryRow := s.readPool().QueryRow
 		var tx pgx.Tx
 		if timeout {
 			remainingMS := int(time.Until(deadline).Milliseconds())
 			if remainingMS <= 0 {
 				return false, 0, 0, 0, nil, nil, search.Timeout(ctx, ctx, context.DeadlineExceeded)
 			}
-			tx, err = s.o.Pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+			tx, err = s.readPool().BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 			if err != nil {
 				return false, 0, 0, 0, nil, nil, search.Timeout(ctx, ctx, err)
 			}
@@ -387,14 +387,14 @@ func (s *Service) summaryRows(ctx context.Context, q *sel, sort order, counted [
 	// Descriptive associations only support filter counts; they never open content.
 	args["summary_entities"] = counted
 	entityIDs := "ARRAY(SELECT e FROM unnest(f.entity_ids) e WHERE e = ANY(@summary_entities::text[]))"
-	query := s.o.Pool.Query
+	query := s.readPool().Query
 	queryCtx := ctx
 	var tx pgx.Tx
 	if timeout {
 		var cancel context.CancelFunc
 		queryCtx, cancel = context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
-		tx, err = s.o.Pool.BeginTx(queryCtx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+		tx, err = s.readPool().BeginTx(queryCtx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 		if err != nil {
 			return false, false, search.Timeout(ctx, queryCtx, err)
 		}

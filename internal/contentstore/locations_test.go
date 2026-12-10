@@ -104,7 +104,7 @@ DELETE FROM content_entities WHERE tenant_id='tenant' AND id='deleted-tag';`); e
 	if err := tx.Commit(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	rt := &Runtime{store: newStore(pool, schema, "tenant"), schema: schema, tenant: "tenant", cfg: kinds.Config{Languages: []string{"en", "de"}, ContentFilters: kinds.ContentFilters{Domains: []kinds.Domain{{Name: "z"}, {Name: "a"}}}}}
+	rt := &Runtime{store: newStore(pool, nil, schema, "tenant"), schema: schema, tenant: "tenant", cfg: kinds.Config{Languages: []string{"en", "de"}, ContentFilters: kinds.ContentFilters{Domains: []kinds.Domain{{Name: "z"}, {Name: "a"}}}}}
 	ctx := locationpolicy.WithBlock(t.Context(), "tenant", "z", locationpolicy.Block{Site: true, ContentIDs: []string{"one", "two"}, EntityIDs: []string{"tag"}})
 	trace.queries = nil
 	page, err := rt.locationRules(ctx, 100, 0)

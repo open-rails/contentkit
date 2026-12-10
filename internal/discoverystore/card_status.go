@@ -19,7 +19,7 @@ func (s *Service) cardStatus(ctx context.Context, rows []cardRow, staff bool) er
 	for i, c := range rows {
 		vids[i] = c.Version.ID
 	}
-	got, err := s.o.Pool.Query(ctx, fmt.Sprintf(`SELECT p.ord, f.deleted, GREATEST(
+	got, err := s.readPool().Query(ctx, fmt.Sprintf(`SELECT p.ord, f.deleted, GREATEST(
  (SELECT max(o.published_at) FROM %[2]s o WHERE o.tenant_id = v.tenant_id AND o.content_id = v.content_id AND o.id <> v.id
   AND o.state = 'published' AND o.published_at > coalesce(v.published_at, f.published_at)),
  CASE WHEN v.pages_added_at > coalesce(v.published_at, f.published_at) THEN v.pages_added_at END)

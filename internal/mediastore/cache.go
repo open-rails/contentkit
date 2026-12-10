@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/open-rails/contentkit/contentref"
+	"github.com/open-rails/contentkit/internal/resolve"
 	media "github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/layout"
 	"github.com/open-rails/helpers/eventlog"
@@ -22,8 +23,9 @@ import (
 // is rebuilt from the bucket (Rebuild); nothing about files is kept
 // elsewhere in Postgres.
 type PGCache struct {
-	pool   *pgxpool.Pool
-	schema string
+	pool     *pgxpool.Pool
+	readPool *pgxpool.Pool
+	schema   string
 	table  string
 	reg    *Registry
 	routes map[string]*PGCache
@@ -32,6 +34,9 @@ type PGCache struct {
 
 // CacheOptions are what a recorded write sets off.
 type CacheOptions struct {
+	// ReadPool is an optional read-only replica pool for cache reads.
+	// Nil falls back to the primary pool.
+	ReadPool *pgxpool.Pool
 	// Lock runs first in every recording transaction, before the item's row
 	// is locked: the catalog's rows are always locked before the cache's, as
 	// catalog writers lock them. Optional.
@@ -68,7 +73,11 @@ func NewPGCache(pool *pgxpool.Pool, schema string, reg *Registry, o CacheOptions
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	return &PGCache{pool: pool, schema: schema, table: pgx.Identifier{schema, "content_media_items"}.Sanitize(), reg: reg, o: o}, nil
+	readPool := o.ReadPool
+	if readPool == nil {
+		readPool = pool
+	}
+	return &PGCache{pool: pool, readPool: readPool, schema: schema, table: pgx.Identifier{schema, "content_media_items"}.Sanitize(), reg: reg, o: o}, nil
 }
 
 // RouteCache sends the account partition's items to account.
@@ -280,7 +289,11 @@ func (c *PGCache) read(ctx context.Context, refs []contentref.ContentRef) (map[c
 				cols[i] = append(cols[i], v)
 			}
 		}
-		rows, err := q.pool.Query(ctx, `SELECT t.tenant_id,t.content_kind,t.content_id,t.rev,t.etag,t.state,t.deleted,t.images
+		p := q.readPool
+		if p == nil || resolve.EditorRead(ctx) {
+			p = q.pool
+		}
+		rows, err := p.Query(ctx, `SELECT t.tenant_id,t.content_kind,t.content_id,t.rev,t.etag,t.state,t.deleted,t.images
 FROM unnest($1::text[],$2::text[],$3::text[]) AS k(tenant_id,content_kind,content_id)
 JOIN `+q.table+` t USING (tenant_id,content_kind,content_id)`, cols[0], cols[1], cols[2])
 		if err != nil {

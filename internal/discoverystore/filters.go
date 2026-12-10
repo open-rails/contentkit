@@ -43,7 +43,7 @@ func (s *Service) filterEntities(ctx context.Context) (filterInventory, error) {
 func (s *Service) filterEntitiesForDomains(ctx context.Context, domains []kinds.Domain) (filterInventory, error) {
 	out := filterInventory{}
 	for _, d := range domains {
-		policies, err := domainpolicy.Resolve(ctx, s.o.Pool, s.t.entities, s.o.Tenant, d, s.o.Kinds.ContentFilters.AppliesTo)
+		policies, err := domainpolicy.Resolve(ctx, s.readPool(), s.t.entities, s.o.Tenant, d, s.o.Kinds.ContentFilters.AppliesTo)
 		if err != nil {
 			return nil, err
 		}
@@ -59,7 +59,7 @@ func (s *Service) filterEntitiesForDomains(ctx context.Context, domains []kinds.
 
 func (s *Service) prefs(ctx context.Context, userID string) (map[string]string, error) {
 	var raw []byte
-	err := s.o.Pool.QueryRow(ctx, `SELECT overrides FROM `+s.t.prefs+` WHERE tenant_id = $1 AND user_id = $2`,
+	err := s.readPool().QueryRow(ctx, `SELECT overrides FROM `+s.t.prefs+` WHERE tenant_id = $1 AND user_id = $2`,
 		s.o.Tenant, userID).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return map[string]string{}, nil

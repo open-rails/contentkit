@@ -40,8 +40,11 @@ type List struct {
 
 // Options configure an Engine.
 type Options struct {
-	Pool   *pgxpool.Pool
-	Schema string
+	Pool *pgxpool.Pool
+	// ReadPool is an optional read-only replica pool for snapshot and similarity
+	// reads. Nil falls back to Pool.
+	ReadPool *pgxpool.Pool
+	Schema   string
 	Tenant string
 	Kinds  kinds.Config
 	// Redis shares ranking snapshots and similar lists across replicas; nil
@@ -74,6 +77,9 @@ func New(o Options) (*Engine, error) {
 	}
 	if len(o.Kinds.Languages) == 0 {
 		return nil, errors.New("rankings: Kinds needs a language")
+	}
+	if o.ReadPool == nil {
+		o.ReadPool = o.Pool
 	}
 	if o.Logger == nil {
 		o.Logger = slog.Default()
@@ -275,7 +281,7 @@ func (e *Engine) loadSnapshotFromDB(ctx context.Context, candidates []string) (*
 		return &Ranking{}, nil
 	}
 	table := e.table("ranking_snapshots")
-	rows, err := e.o.Pool.Query(ctx, `WITH chosen AS (
+	rows, err := e.o.ReadPool.Query(ctx, `WITH chosen AS (
  SELECT ranking_key FROM `+table+`
  WHERE app_id = $1 AND ranking_key = ANY($2::text[])
  GROUP BY ranking_key

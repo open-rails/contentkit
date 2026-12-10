@@ -146,7 +146,7 @@ func (s *Store) loadTotals(ctx context.Context, keys []totalsKey) (map[totalsKey
 // anyone and every tier, a tier row to its tiers, others to nobody. Versions collapse to
 // their content item, once per language and once per kind.
 func (s *Store) countTotals(ctx context.Context, site kinds.Domain, kindNames []string) (map[string]catalog.Total, error) {
-	policies, err := domainpolicy.Resolve(ctx, s.pool, s.t.entities, s.tenant, site, s.cfg.ContentFilters.AppliesTo)
+	policies, err := domainpolicy.Resolve(ctx, s.reader(ctx), s.t.entities, s.tenant, site, s.cfg.ContentFilters.AppliesTo)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +178,7 @@ func (s *Store) countTotals(ctx context.Context, site kinds.Domain, kindNames []
 	for k, v := range args {
 		named[k] = v
 	}
-	rows, err := s.pool.Query(ctx, `SELECT a.kind, coalesce(a.language, ''), GROUPING(a.language) = 1, a.audience, count(DISTINCT a.content_id) FROM (
+	rows, err := s.reader(ctx).Query(ctx, `SELECT a.kind, coalesce(a.language, ''), GROUPING(a.language) = 1, a.audience, count(DISTINCT a.content_id) FROM (
  SELECT DISTINCT f.kind, f.content_id, l.language, au.audience FROM `+s.t.facets+` f
  CROSS JOIN LATERAL unnest(f.languages) AS l(language)
  CROSS JOIN LATERAL unnest(`+audiences+`) AS au(audience)
