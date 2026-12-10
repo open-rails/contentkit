@@ -1,13 +1,11 @@
 package critical_test
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"reflect"
 	"slices"
 	"sort"
@@ -158,11 +156,6 @@ func TestDiscoveryVisibility(t *testing.T) {
 		current, err := public.GetContent(t.Context(), locked.ID, ck.GetContentQuery{})
 		return err == nil && !current.Decision.Allowed
 	})
-	waitForWithin(t, 45*time.Second, func() bool {
-		found, err := public.GetSearch(t.Context(), ck.GetSearchQuery{Q: "CriticalVis", Kind: "article", Mode: "hide"})
-		must(t, err)
-		return len(found.Contents) == 2
-	})
 	t.Run("CK-J07-S01_locked_detail_hides_body_and_real_interaction_counts", func(t *testing.T) {
 		got, err := public.GetContent(t.Context(), locked.ID, ck.GetContentQuery{})
 		must(t, err)
@@ -210,21 +203,10 @@ func TestDiscoveryVisibility(t *testing.T) {
 		}
 	})
 	t.Run("CK-J07-S03_search_and_typeahead_conceal_internal_names_and_invisible_content", func(t *testing.T) {
-		found, err := public.GetSearch(t.Context(), ck.GetSearchQuery{Q: "CriticalVis", Kind: "article", Mode: "hide"})
+		secret, err := public.GetEntities(t.Context(), ck.GetEntitiesQuery{Q: "HiddenClassificationNeedle", Kind: "tag"})
 		must(t, err)
-		assertCards(t, found.ContentPage, one.ID, two.ID)
-		typeahead, err := public.GetTypeahead(t.Context(), ck.GetTypeaheadQuery{Q: "CriticalVis", Kind: "article", Mode: "hide"})
-		must(t, err)
-		assertCards(t, discovery.ContentPage{Contents: typeahead.Contents}, one.ID, two.ID)
-		secret, err := public.GetTypeahead(t.Context(), ck.GetTypeaheadQuery{Q: "HiddenClassificationNeedle", EntityKinds: []string{"tag"}})
-		must(t, err)
-		if len(secret.Entities) != 0 || len(secret.Contents) != 0 {
-			t.Fatalf("public typeahead disclosed internal classification: %+v", secret)
-		}
-		secretSearch, err := public.GetSearch(t.Context(), ck.GetSearchQuery{Q: "HiddenClassificationNeedle", Kind: "article"})
-		must(t, err)
-		if len(secretSearch.Contents) != 0 {
-			t.Fatalf("search indexed an internal classification: %+v", secretSearch)
+		if len(secret.Entities) != 0 {
+			t.Fatalf("public entity lookup disclosed internal classification: %+v", secret)
 		}
 		include := true
 		managed, err := admin.GetManageSearchSuggestions(t.Context(), ck.GetManageSearchSuggestionsQuery{Q: "HiddenClassificationNeedle", IncludeEntities: &include, EntityKinds: []string{"tag"}})
@@ -234,30 +216,6 @@ func TestDiscoveryVisibility(t *testing.T) {
 		}
 		_, err = public.GetManageSearchSuggestions(t.Context(), ck.GetManageSearchSuggestionsQuery{Q: "HiddenClassificationNeedle", IncludeEntities: &include, EntityKinds: []string{"tag"}})
 		requireError(t, err, 401, "unauthorized")
-	})
-	t.Run("CK-J07-S09_search_finds_works_by_entity_alias_and_offers_visible_matching_entities", func(t *testing.T) {
-		found, err := public.GetSearch(t.Context(), ck.GetSearchQuery{Q: "MandatoryAliasNeedle", Kind: "article", Mode: "hide"})
-		must(t, err)
-		assertCards(t, found.ContentPage, one.ID, two.ID)
-		if len(found.Entities) != 1 || found.Entities[0].ID != required.ID {
-			t.Fatalf("search did not offer the tag matching its alias: %+v", found.Entities)
-		}
-		later, err := public.GetSearch(t.Context(), ck.GetSearchQuery{Q: "MandatoryAliasNeedle", Kind: "article", Mode: "hide", Page: 2})
-		must(t, err)
-		if len(later.Entities) != 0 {
-			t.Fatalf("search offered entities past the first page: %+v", later.Entities)
-		}
-		hidden, err := public.GetSearch(t.Context(), ck.GetSearchQuery{Q: "ElsewhereOnlyNeedle", Kind: "article", Mode: "hide"})
-		must(t, err)
-		if len(hidden.Entities) != 0 || len(hidden.Contents) != 0 {
-			t.Fatalf("search offered a tag whose only work is outside the domain: %+v", hidden)
-		}
-		control, err := wide.GetSearch(t.Context(), ck.GetSearchQuery{Q: "ElsewhereOnlyNeedle", Kind: "article", Mode: "hide"})
-		must(t, err)
-		assertCards(t, control.ContentPage, excluded.ID)
-		if len(control.Entities) != 1 || control.Entities[0].ID != elsewhere.ID {
-			t.Fatalf("wide domain did not offer the tag of its visible work: %+v", control.Entities)
-		}
 	})
 	rawGet := func(t *testing.T, token, path string) (*http.Response, []byte) {
 		t.Helper()
@@ -280,12 +238,12 @@ func TestDiscoveryVisibility(t *testing.T) {
 		}
 	}
 	t.Run("CK-J07-S27_typeahead_and_entity_covers_stay_inside_the_read_boundary", func(t *testing.T) {
-		outside, err := public.GetTypeahead(t.Context(), ck.GetTypeaheadQuery{Q: "ElsewhereOnlyNeedle", EntityKinds: []string{"tag"}})
+		outside, err := public.GetEntities(t.Context(), ck.GetEntitiesQuery{Q: "ElsewhereOnlyNeedle", Kind: "tag"})
 		must(t, err)
 		if len(outside.Entities) != 0 {
-			t.Fatalf("typeahead suggested a tag whose only work is outside the domain: %+v", outside.Entities)
+			t.Fatalf("entity lookup suggested a tag whose only work is outside the domain: %+v", outside.Entities)
 		}
-		control, err := wide.GetTypeahead(t.Context(), ck.GetTypeaheadQuery{Q: "ElsewhereOnlyNeedle", EntityKinds: []string{"tag"}})
+		control, err := wide.GetEntities(t.Context(), ck.GetEntitiesQuery{Q: "ElsewhereOnlyNeedle", Kind: "tag"})
 		must(t, err)
 		if len(control.Entities) != 1 || control.Entities[0].ID != elsewhere.ID {
 			t.Fatalf("wide domain lost the tag of its visible work: %+v", control.Entities)
@@ -297,38 +255,33 @@ func TestDiscoveryVisibility(t *testing.T) {
 		must(t, err)
 		cover := func(t *testing.T, reader *ck.Client, want string) {
 			t.Helper()
-			suggested, err := reader.GetTypeahead(t.Context(), ck.GetTypeaheadQuery{Q: "ChoiceNeedle", EntityKinds: []string{"tag"}})
+			listed, err := reader.GetEntities(t.Context(), ck.GetEntitiesQuery{Q: "ChoiceNeedle", Kind: "tag"})
 			must(t, err)
-			found, err := reader.GetSearch(t.Context(), ck.GetSearchQuery{Q: "ChoiceNeedle", Kind: "article"})
-			must(t, err)
-			for _, cards := range [][]entities.EntityCard{suggested.Entities, found.Entities} {
-				if len(cards) != 1 || cards[0].ID != optional.ID || cards[0].Cover == nil || cards[0].Cover.ContentID != want {
-					got := ""
-					if len(cards) == 1 && cards[0].Cover != nil {
-						got = cards[0].Cover.ContentID
-					}
-					t.Fatalf("optional tag's automatic cover is content %q, want %s: %+v", got, want, cards)
+			cards := listed.Entities
+			if len(cards) != 1 || cards[0].ID != optional.ID || cards[0].Cover == nil || cards[0].Cover.ContentID != want {
+				got := ""
+				if len(cards) == 1 && cards[0].Cover != nil {
+					got = cards[0].Cover.ContentID
 				}
+				t.Fatalf("optional tag's automatic cover is content %q, want %s: %+v", got, want, cards)
 			}
 		}
 		cover(t, public, two.ID)
 		cover(t, wide, excluded.ID)
 	})
 	t.Run("CK-J07-S28_oversized_queries_are_refused_before_retrieval", func(t *testing.T) {
+		include := true
 		for _, q := range []string{
 			strings.Repeat("a", 257),
 			// NFKD spells each as six letters: one 132-letter word.
 			strings.Repeat("\u3316", 22),
 			strings.TrimSpace(strings.Repeat("word ", 17)),
 		} {
-			for _, route := range []string{"/v1/search", "/v1/typeahead"} {
-				refused(t, route+"?q="+url.QueryEscape(q))
-			}
+			_, err := admin.GetManageSearchSuggestions(t.Context(), ck.GetManageSearchSuggestionsQuery{Q: q, IncludeContents: &include})
+			requireError(t, err, http.StatusBadRequest, "invalid_request")
 		}
-		response, body := rawGet(t, "", "/v1/search?q="+url.QueryEscape(strings.TrimSpace(strings.Repeat("CriticalVis ", 16))))
-		if response.StatusCode != http.StatusOK {
-			t.Fatalf("a query at the bounds was refused: %d %s", response.StatusCode, body)
-		}
+		_, err := admin.GetManageSearchSuggestions(t.Context(), ck.GetManageSearchSuggestionsQuery{Q: strings.TrimSpace(strings.Repeat("CriticalVis ", 16)), IncludeContents: &include})
+		must(t, err)
 	})
 	t.Run("CK-J07-S29_malformed_cursors_seeds_and_zones_are_refused", func(t *testing.T) {
 		cursor := func(fields map[string]string) string {
@@ -343,14 +296,8 @@ func TestDiscoveryVisibility(t *testing.T) {
 			"/v1/contents?kind=article&sort=random&cursor=" + cursor(map[string]string{"s": "random", "v": "0", "id": one.ID, "r": strings.Repeat("f", 64)}),
 			"/v1/contents?kind=article&released_on=2026-11&tz=Local",
 			"/v1/release-dates?kind=article&tz=Local",
-			"/v1/search?q=CriticalVis&cursor=" + cursor(map[string]string{"s": "relevance", "v": "10000", "id": one.ID}),
 		} {
 			refused(t, path)
-		}
-		edge, err := public.GetSearch(t.Context(), ck.GetSearchQuery{Q: "CriticalVis", Limit: 20, Cursor: cursor(map[string]string{"s": "relevance", "v": "9990", "id": one.ID})})
-		must(t, err)
-		if len(edge.Contents) > 10 || edge.NextCursor != "" {
-			t.Fatalf("the last relevance page past offset 9,990 returned %d contents and cursor %q", len(edge.Contents), edge.NextCursor)
 		}
 		first, err := public.GetContents(t.Context(), ck.GetContentsQuery{Kind: "article", Sort: "newest", Limit: 1, Mode: "hide"})
 		must(t, err)
@@ -361,74 +308,6 @@ func TestDiscoveryVisibility(t *testing.T) {
 		must(t, err)
 		if len(next.Contents) != 1 || next.Contents[0].ID == first.Contents[0].ID {
 			t.Fatalf("a served cursor no longer continues its list: %+v then %+v", first, next)
-		}
-	})
-	t.Run("CK-J07-S70_search_results_survive_a_summary_timeout", func(t *testing.T) {
-		summary, personalize := true, false
-		query := ck.GetSearchQuery{Q: "AZ", Kind: "article", Mode: "hide", Sort: "newest", Summary: &summary, Personalize: &personalize}
-		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-		defer cancel()
-
-		// Pause the page's viewer-state read after card hydration has read creators.
-		viewerState, err := w.pool.Begin(ctx)
-		must(t, err)
-		defer viewerState.Rollback(context.Background())
-		_, err = viewerState.Exec(ctx, "LOCK TABLE "+pgx.Identifier{w.schema, "content_favorites"}.Sanitize()+" IN ACCESS EXCLUSIVE MODE")
-		must(t, err)
-		var page discovery.SearchPage
-		done := make(chan error, 1)
-		go func() {
-			var err error
-			page, err = viewer.GetSearch(ctx, query)
-			done <- err
-		}()
-		waitForWithin(t, 5*time.Second, func() bool {
-			select {
-			case err := <-done:
-				t.Fatalf("search returned before reading viewer state: %v, cards: %v", err, page.Contents)
-			default:
-			}
-			var waiting bool
-			must(t, w.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)))`, viewerState.Conn().PgConn().PID()).Scan(&waiting))
-			return waiting
-		})
-
-		tx, err := w.pool.Begin(ctx)
-		must(t, err)
-		defer tx.Rollback(context.Background())
-		_, err = tx.Exec(ctx, "LOCK TABLE "+pgx.Identifier{w.schema, "content_creators"}.Sanitize()+" IN ACCESS EXCLUSIVE MODE")
-		must(t, err)
-		must(t, viewerState.Rollback(ctx))
-		must(t, <-done)
-		assertCards(t, page.ContentPage, two.ID)
-		if page.Summary != nil || len(page.Entities) != 1 || page.Entities[0].ID != optional.ID {
-			t.Fatalf("search with a timed-out summary returned summary %+v and matching entities %+v", page.Summary, page.Entities)
-		}
-		must(t, tx.Rollback(t.Context()))
-		page, err = viewer.GetSearch(t.Context(), query)
-		must(t, err)
-		if page.Summary == nil || page.Summary.Total != 1 {
-			t.Fatalf("search after the lock returned summary %+v, want total 1", page.Summary)
-		}
-		// Retrieval and typeahead stop at their own two seconds too.
-		tx, err = w.pool.Begin(t.Context())
-		must(t, err)
-		defer tx.Rollback(context.Background())
-		_, err = tx.Exec(t.Context(), "LOCK TABLE "+pgx.Identifier{w.schema, "content_search_documents"}.Sanitize()+" IN ACCESS EXCLUSIVE MODE")
-		must(t, err)
-		paths := []string{"/v1/search?q=CriticalVis", "/v1/typeahead?q=CriticalVis"}
-		for _, path := range paths {
-			start := time.Now()
-			response, body := rawGet(t, "", path)
-			if response.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(body), `"unavailable"`) || time.Since(start) > 2500*time.Millisecond {
-				t.Fatalf("%s with search documents locked answered %d after %s, want 503 unavailable within 2.5 s: %s", path, response.StatusCode, time.Since(start), body)
-			}
-		}
-		must(t, tx.Rollback(t.Context()))
-		for _, path := range paths {
-			if response, body := rawGet(t, "", path); response.StatusCode != http.StatusOK {
-				t.Fatalf("%s after the lock answered %d: %s", path, response.StatusCode, body)
-			}
 		}
 	})
 	t.Run("CK-J07-S30_codes_of_unknown_kinds_resolve_nothing", func(t *testing.T) {
@@ -557,12 +436,6 @@ func TestDiscoveryVisibility(t *testing.T) {
 		hide := false
 		_, err := filterReader.PatchMeContentFilters(t.Context(), discovery.ContentFiltersUpdate{Filters: []discovery.GuestFilterSetting{{EntityID: string(optional.ID), Visible: &hide}}}, ck.PatchMeContentFiltersQuery{})
 		must(t, err)
-		named, err := filterReader.GetSearch(t.Context(), ck.GetSearchQuery{Q: "ChoiceNeedle", Kind: "article", Mode: "hide"})
-		must(t, err)
-		assertCards(t, named.ContentPage, two.ID)
-		unnamed, err := filterReader.GetSearch(t.Context(), ck.GetSearchQuery{Q: "CriticalVis", Kind: "article", Mode: "hide"})
-		must(t, err)
-		assertCards(t, unnamed.ContentPage, one.ID)
 		// The list summary names the hidden tag but not the member it hides as its cover.
 		summary := true
 		listed, err := filterReader.GetContents(t.Context(), ck.GetContentsQuery{Kind: "article", Mode: "hide", Summary: &summary})
@@ -572,25 +445,6 @@ func TestDiscoveryVisibility(t *testing.T) {
 		}
 		if filtered := listed.Summary.FilteredEntities[0]; filtered.Entity.ID != optional.ID || filtered.Count != 1 || filtered.Entity.Cover != nil {
 			t.Fatalf("summary's hidden tag: %+v", filtered)
-		}
-	})
-	t.Run("CK-J07-S12_search_tolerates_one_edit_per_word", func(t *testing.T) {
-		for q, want := range map[string][]string{
-			"CriticalVsi": {one.ID, two.ID},
-			"allowed twp": {two.ID},
-			"allowed tow": {two.ID},
-			"CritclVis":   {},
-		} {
-			found, err := public.GetSearch(t.Context(), ck.GetSearchQuery{Q: q, Kind: "article", Mode: "hide"})
-			must(t, err)
-			assertCards(t, found.ContentPage, want...)
-		}
-	})
-	t.Run("CK-J07-S13_short_typeahead_completes_name_prefixes", func(t *testing.T) {
-		for q, want := range map[string][]string{"cr": {one.ID, two.ID}, "al": {}, "all": {one.ID, two.ID}} {
-			got, err := public.GetTypeahead(t.Context(), ck.GetTypeaheadQuery{Q: q, Kind: "article", Mode: "hide"})
-			must(t, err)
-			assertCards(t, discovery.ContentPage{Contents: got.Contents}, want...)
 		}
 	})
 	t.Run("CK-J07-S06_code_resolution_retains_parent_and_domain_authority", func(t *testing.T) {
@@ -755,9 +609,6 @@ func TestDiscoveryVisibility(t *testing.T) {
 		listed, err := public.GetContents(t.Context(), ck.GetContentsQuery{Kind: "article", Mode: "hide"})
 		must(t, err)
 		assertCards(t, listed)
-		found, err := public.GetSearch(t.Context(), ck.GetSearchQuery{Q: "CriticalVis", Kind: "article", Mode: "hide"})
-		must(t, err)
-		assertCards(t, found.ContentPage)
 		_, err = public.GetContentSimilar(t.Context(), one.ID, ck.GetContentSimilarQuery{Kind: "article", Mode: "hide"})
 		requireError(t, err, 404, "not_found")
 		history, err := signed.GetMeHistory(t.Context(), ck.GetMeHistoryQuery{Kind: "article"})
@@ -782,9 +633,9 @@ func TestDiscoveryVisibility(t *testing.T) {
 			_, err = a.engine.VisitorClient(netip.MustParseAddr("203.0.113.45"), "restricted.invalid").GetContent(t.Context(), item.ID, ck.GetContentQuery{})
 			must(t, err)
 		}
-		uncovered, err := a.engine.VisitorClient(netip.MustParseAddr("203.0.113.45"), "restricted.invalid").GetSearch(t.Context(), ck.GetSearchQuery{Q: "CriticalVis", Kind: "article", Mode: "hide"})
+		uncovered, err := a.engine.VisitorClient(netip.MustParseAddr("203.0.113.45"), "restricted.invalid").GetContents(t.Context(), ck.GetContentsQuery{Kind: "article", Mode: "hide"})
 		must(t, err)
-		assertCards(t, uncovered.ContentPage, one.ID, two.ID)
+		assertCards(t, uncovered, one.ID, two.ID)
 	})
 
 }

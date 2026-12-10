@@ -219,9 +219,6 @@ func (s *Store) bindFixedOwnerContents(ctx context.Context, tx pgx.Tx, model kin
 		if _, err := tx.Exec(ctx, `UPDATE `+s.t.facets+` SET owner_entity_id=$3,updated_at=clock_timestamp() WHERE tenant_id=$1 AND content_id=ANY($2)`, tenant, ids, owner); err != nil {
 			return err
 		}
-		if err := s.markDocuments(ctx, tx, ids); err != nil {
-			return err
-		}
 	}
 	return nil
 }

@@ -74,17 +74,6 @@ func (s *Store) Merge(ctx context.Context, merges []entities.Merge) ([]entities.
 		if err := s.syncCodes(ctx, q, list); err != nil {
 			return err
 		}
-		final, err := s.byIDs(ctx, q, list)
-		if err != nil {
-			return err
-		}
-		marks := make([]entities.Entity, 0, len(final))
-		for _, g := range final {
-			marks = append(marks, g)
-		}
-		if err := s.markDirty(ctx, q, marks); err != nil {
-			return err
-		}
 		return s.record(ctx, q, changes)
 	})
 	if err != nil {

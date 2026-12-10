@@ -411,14 +411,6 @@ func (s *Service) SetHidden(r *http.Request, actor access.Actor, contentID strin
 	return s.o.Reading.SetHidden(r.Context(), who, id, hidden)
 }
 
-// subjectKey is a signed-in reader's recent-search subject.
-func (s *Service) subjectKey(actor access.Actor) (string, bool) {
-	if actor.Member() {
-		return actor.AccountID(), true
-	}
-	return "", false
-}
-
 // Continue pages the signed-in reader's items started but not finished, most
 // recent first, each card with its position: not finished, hidden or disliked.
 // The reader's filters and access apply.

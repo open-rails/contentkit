@@ -1,10 +1,9 @@
 import { cn } from "cn";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ContentQuery, SearchQuery } from "../../client/discovery.js";
-import { useMessages } from "../../i18n/context.js";
-import { useContentsPage, useLockedCount, useSearchPage, type UseContentsPage } from "../../react/discovery.js";
+import type { ContentQuery } from "../../client/discovery.js";
+import { useContentsPage, useLockedCount, type UseContentsPage } from "../../react/discovery.js";
 import { ContentKitUiRoot } from "../../scope.js";
-import { CardGrid, cardListMode, SearchEntities, type CardListProps, type SearchResultsProps } from "./grid.js";
+import { CardGrid, cardListMode, type CardListProps } from "./grid.js";
 import { Pagination } from "./pagination.js";
 
 /** A numbered page's cards unless the list's pageSize or query limit says otherwise; the API's default. */
@@ -113,36 +112,5 @@ export function PagedContentGrid({ query, locked = "show", ...p }: CardListProps
       filterKinds={query.kind ? [query.kind] : undefined}
       filterLanguage={query.display_language ?? query.language}
     />
-  );
-}
-
-/** SearchResults' numbered pages; nothing until the query has text. */
-export function PagedSearchResults({ query, entityHref, ...p }: SearchResultsProps) {
-  const { t } = useMessages();
-  const { page: _page, cursor: _cursor, ...base } = query;
-  const q = useMemo<SearchQuery>(
-    () => ({ ...base, summary: true, limit: base.limit ?? p.pageSize ?? NUMBERED_PAGE_SIZE, mode: cardListMode(p.locked, base.mode) }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [JSON.stringify(base), p.pageSize, p.locked],
-  );
-  const [page, setPage] = usePage(p, q);
-  const result = useSearchPage(q, page, { client: p.client });
-  if (!query.q.trim()) return null;
-  return (
-    <>
-      <SearchEntities entities={result.entities} href={entityHref} />
-      <NumberedCards
-        surface="search"
-        empty={t("contents.noResults", { q: query.q.trim() })}
-        {...p}
-        pageSize={q.limit}
-        result={result}
-        page={page}
-        setPage={setPage}
-        render={JSON.stringify([q, page])}
-        filterKinds={query.kind ? [query.kind] : undefined}
-        filterLanguage={query.display_language ?? query.language}
-      />
-    </>
   );
 }

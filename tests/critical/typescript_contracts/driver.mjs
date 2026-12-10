@@ -528,34 +528,6 @@ if (group === "catalog_publication") {
   });
   assert.deepEqual(ids(known), [two.id, one.id]);
   proved("DiscoveryClient.knownCards");
-  const deadline = Date.now() + 30_000;
-  let found;
-  do {
-    found = await anonymous.discovery.search({
-      ...query,
-      q: "TypeScriptNeedle",
-    });
-    if (ids(found).length === 2) break;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  } while (Date.now() < deadline);
-  assert.deepEqual(ids(found).sort(), expected);
-  proved("DiscoveryClient.search");
-  const ahead = await anonymous.discovery.typeahead({
-    q: "TypeScriptNeedle",
-    kind: "article",
-    mode: "hide",
-  });
-  assert.deepEqual(ahead.contents.map((x) => x.id).sort(), expected);
-  assert.equal(
-    (
-      await anonymous.discovery.typeahead({
-        q: "InternalTypeScriptSecret",
-        entity_kinds: ["tag"],
-      })
-    ).entities.length,
-    0,
-  );
-  proved("DiscoveryClient.typeahead");
   const adminQuery = {
     q: "InternalTypeScriptSecret",
     include_contents: false,

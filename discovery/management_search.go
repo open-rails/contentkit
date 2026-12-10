@@ -5,7 +5,15 @@ import (
 
 	"github.com/open-rails/contentkit/access"
 	"github.com/open-rails/contentkit/catalog"
+	"github.com/open-rails/contentkit/entities"
 )
+
+// Typeahead is the management quick-search suggestions: content cards and
+// entities, best first.
+type Typeahead struct {
+	Contents []Card                `json:"contents"`
+	Entities []entities.EntityCard `json:"entities"`
+}
 
 // ManagementCatalog keeps editor authorization with the catalog. The standard
 // *catalog.Store implements it; a custom Visibility may forward this capability.

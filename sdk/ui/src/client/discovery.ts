@@ -7,14 +7,11 @@ import type {
   DailyReleases,
   LibraryPage,
   RankingSnapshotItem,
-  RecentSearches,
   ReleaseDates,
-  SearchPage,
   Typeahead,
 } from "./generated/wire.js";
 import type { Http } from "./http.js";
 import { call, routeURL } from "./route.js";
-import { browserSearchHistory, type BrowserSearchHistory } from "./browser-search-history.js";
 
 /** A featured popularity window: rolling, today included so far. */
 export type FeaturedWindow = "week" | "30d" | "90d" | "year" | "all";
@@ -96,22 +93,6 @@ export function popularBetween(from: string, last: string, filters: PopularQuery
   return popularQuery(`${from}..${last}`, filters);
 }
 
-export type SearchQuery = ContentFilterQuery &
-  ReaderQuery &
-  CardQuery &
-  PageQuery &
-  NumberedPageQuery & {
-    q: string;
-    sort?: "relevance" | ListSort;
-    /** The popular sort's window. */
-    window?: PopularWindow;
-    personalize?: boolean;
-    summary?: boolean;
-  };
-export interface RecentSearchesQuery {
-  /** 10 by default, at most 100. */
-  limit?: number;
-}
 export type RailQuery = ContentFilterQuery & ReaderQuery & CardQuery & { limit?: number; summary?: boolean };
 export type ReleaseDatesQuery = ContentFilterQuery & ReaderQuery & PageQuery & { by?: "month" | "day" };
 /** Complete daily metadata for one calendar window, without pagination. */
@@ -131,15 +112,6 @@ export type HistoryQuery = ReaderQuery & CardQuery & PageQuery & NumberedPageQue
 };
 /** Continue reading and watching: started, not finished, newest first. */
 export type ContinueQuery = ReaderQuery & CardQuery & PageQuery & { kind?: string };
-export interface TypeaheadQuery extends ReaderQuery {
-  q: string;
-  /** Only contents of this kind. */
-  kind?: string;
-  /** The group kinds suggested; every kind with a page by default. */
-  entity_kinds?: readonly string[];
-  /** Per section: 8 by default, at most 20. */
-  limit?: number;
-}
 
 /** Private editor navigation. Each requested section must be chosen explicitly. */
 export interface AdminSuggestionsQuery {
@@ -164,17 +136,12 @@ export function query(q: object): Record<string, string | number | boolean | rea
 }
 
 /**
- * Discovery: lists, search, typeahead, similar and recommended contents,
- * release dates, the reader's content filters, history, continue reading,
- * hidden contents and activity reports.
+ * Discovery: lists, similar contents, release dates, the reader's content
+ * filters, history, continue reading, hidden contents, management suggestions,
+ * and activity reports.
  */
 export class DiscoveryClient {
-  /** Local anonymous history, isolated from authenticated server history. */
-  readonly browserSearches: BrowserSearchHistory;
-
-  constructor(private readonly http: Http) {
-    this.browserSearches = browserSearchHistory(http.mount("discovery"));
-  }
+  constructor(private readonly http: Http) {}
 
   /** Content unlocked by the reader's purchased entitlements. */
   library(q: { language?: string; cursor?: string; limit?: number } = {}, signal?: AbortSignal): Promise<LibraryPage> {
@@ -188,27 +155,6 @@ export class DiscoveryClient {
   /** Hydrates at most 100 known IDs in caller order; records no engagement. */
   knownCards(q: KnownCardsQuery, signal?: AbortSignal): Promise<ContentPage> {
     return call(this.http, "GET", "/content-cards", { query: query(q) as never, signal });
-  }
-  /** A first page is kept among the reader's recent searches. */
-  async search(q: SearchQuery, signal?: AbortSignal): Promise<SearchPage> {
-    const emit = q.cursor || (q.page ?? 1) > 1 ? null : this.http.captureChanges();
-    const out: SearchPage = await call(this.http, "GET", "/search", { query: query(q) as never, signal });
-    emit?.({ type: "searches.changed" });
-    return out;
-  }
-  /** The reader's recent searches, newest first, since they last cleared them; signed out, the browser's anonymous id's. */
-  recentSearches(q: RecentSearchesQuery = {}, signal?: AbortSignal): Promise<RecentSearches> {
-    return call(this.http, "GET", "/me/searches", { query: q, signal });
-  }
-  /** Clears one recent search, or all of them. */
-  async clearSearches(o: { query?: string } = {}): Promise<void> {
-    const emit = this.http.captureChanges();
-    await call(this.http, "DELETE", "/me/searches", { query: o });
-    emit({ type: "searches.changed" });
-  }
-  /** Contents and groups while the reader types. */
-  typeahead(q: TypeaheadQuery, signal?: AbortSignal): Promise<Typeahead> {
-    return call(this.http, "GET", "/typeahead", { query: query(q) as never, signal });
   }
   /** Current names of authorized draft/hidden content and entities; no public search fallback. */
   adminSuggestions(q: AdminSuggestionsQuery, signal?: AbortSignal): Promise<Typeahead> {

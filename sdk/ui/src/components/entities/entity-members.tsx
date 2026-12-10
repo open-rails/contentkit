@@ -4,13 +4,12 @@ import { cn } from "cn";
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import type { ContentKitUiAppearance } from "../../appearance.js";
 import type { ContentKitClient } from "../../client/client.js";
-import type { TypeaheadQuery } from "../../client/discovery.js";
 import { ratio } from "../../client/aspect.js";
 import { allowsEntityScope } from "../../client/entity-scopes.js";
 import type { Card, Content, EntityDetail, EntityKind, Membership } from "../../client/generated/wire.js";
 import { useMessages } from "../../i18n/context.js";
 import { useContentKitClient, type ContentKitErrorHandler } from "../../react/context.js";
-import { useTypeahead } from "../../react/discovery.js";
+import { useTypeahead, type TypeaheadLookupQuery } from "../../react/discovery.js";
 import { useEntityMembers, useKinds, type Member } from "../../react/entities.js";
 import { usePresets } from "../../react/public.js";
 import { ContentKitUiRoot } from "../../scope.js";
@@ -302,7 +301,7 @@ function AddContent({ spec, labels, client, onAdd }: { spec: EntityKind; labels?
   const [version, setVersion] = useState("");
   const [role, setRole] = useState("");
   const request = useCallback(
-    (q: TypeaheadQuery, signal: AbortSignal) =>
+    (q: TypeaheadLookupQuery, signal: AbortSignal) =>
       client.discovery.adminSuggestions({ q: q.q, display_language: q.display_language, include_contents: true, include_entities: false, limit: 8 }, signal),
     [client],
   );

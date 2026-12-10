@@ -43,11 +43,8 @@ export {
   type PopularQuery,
   type RailQuery,
   type ReaderQuery,
-  type RecentSearchesQuery,
   type ReleaseDatesQuery,
   type DailyReleasesQuery,
-  type SearchQuery,
-  type TypeaheadQuery,
 } from "./discovery.js";
 export { VersionsClient, isPending } from "./versions.js";
 export { emptyReaderMeta, matchAudio, readerMetaProblems, readerNames, type AudioMatch, type ReaderMetaProblem, type ReaderNames } from "./reader-meta.js";

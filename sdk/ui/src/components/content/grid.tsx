@@ -1,14 +1,12 @@
-import { useEntityName } from "../../react/context.js";
 import { cn } from "cn";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useIsomorphicLayoutEffect as useLayoutEffect } from "../../react/use-isomorphic-layout-effect.js";
 import type { ContentKitUiAppearance } from "../../appearance.js";
 import type { ContentKitClient } from "../../client/client.js";
-import type { AccessMode, ContentQuery, HistoryQuery, RailQuery, SearchQuery } from "../../client/discovery.js";
-import type { Card, EntityCard, ListingSummary } from "../../client/generated/wire.js";
-import { EntityLink, type EntityLike } from "../entities/parts.js";
+import type { AccessMode, ContentQuery, HistoryQuery, RailQuery } from "../../client/discovery.js";
+import type { Card, ListingSummary } from "../../client/generated/wire.js";
 import { useMessages } from "../../i18n/context.js";
-import { useContents, useHistory, useOpen, useSearch, useSimilar, type UseRail } from "../../react/discovery.js";
+import { useContents, useHistory, useOpen, useSimilar, type UseRail } from "../../react/discovery.js";
 import { useKinds } from "../../react/entities.js";
 import type { UseList } from "../../react/use-resource.js";
 import { ContentKitContext } from "../../react/context.js";
@@ -22,7 +20,7 @@ import { ContentFilterDialog } from "./filter-dialog.js";
 import { useReleaseReveal } from "./release-reveal.js";
 import { ContentSummaryTile } from "./summary-tile.js";
 import { ContentCard, type ContentCardProps } from "./card.js";
-import { PagedContentGrid, PagedSearchResults } from "./paged-grid.js";
+import { PagedContentGrid } from "./paged-grid.js";
 
 export interface CardListProps extends Omit<ContentCardProps, "card" | "onOpen" | "children" | "className"> {
   /** Where the list is, reported with each open: "home", "search", "similar". */
@@ -367,59 +365,6 @@ function CursorContentGrid({ query, locked = "show", ...p }: CardListProps & { q
       filterKinds={query.kind ? [query.kind] : undefined}
       filterLanguage={query.display_language ?? query.language}
     />
-  );
-}
-
-export interface SearchResultsProps extends CardListProps {
-  query: SearchQuery;
-  /** An entity's page link; its canonical path by default. */
-  entityHref?: (entity: EntityLike) => string | undefined;
-}
-
-/** Search results as cards, after links to the entities matching the query; nothing until the query has text. */
-export function SearchResults(p: SearchResultsProps) {
-  return p.pagination === "pages" ? <PagedSearchResults {...p} /> : <CursorSearchResults {...p} />;
-}
-
-function CursorSearchResults({ query, entityHref, ...p }: SearchResultsProps) {
-  const { t } = useMessages();
-  const q = useMemo(
-    () => ({ ...query, mode: cardListMode(p.locked, query.mode), summary: query.summary ?? true, limit: query.limit ?? p.pageSize }),
-    [query, p.pageSize, p.locked],
-  );
-  const list = useSearch(q, { client: p.client });
-  if (!query.q.trim()) return null;
-  return (
-    <>
-      <SearchEntities entities={list.entities} href={entityHref} />
-      <CardGrid
-        surface="search"
-        empty={t("contents.noResults", { q: query.q.trim() })}
-        {...p}
-        list={list}
-        render={JSON.stringify(q)}
-        requestId={list.requestId}
-        filterKinds={query.kind ? [query.kind] : undefined}
-        filterLanguage={query.display_language ?? query.language}
-      />
-    </>
-  );
-}
-
-/** Links to the entities whose names match a search, e.g. "Search the tag". */
-export function SearchEntities({ entities, href }: { entities: readonly EntityCard[]; href?: (entity: EntityLike) => string | undefined }) {
-  const entityDisplayName = useEntityName();
-  const { t } = useMessages();
-  if (!entities.length) return null;
-  return (
-    <nav aria-label={t("contents.matchingEntities")} className="mb-4 flex flex-wrap gap-2" data-ckui="search-entities">
-      {entities.map((entity) => (
-        <EntityLink key={entity.id} entity={entity} href={href} className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm hover:bg-muted">
-          <span>{entityDisplayName(entity)}</span>
-          <span className="text-muted-foreground tabular-nums">{entity.count}</span>
-        </EntityLink>
-      ))}
-    </nav>
   );
 }
 

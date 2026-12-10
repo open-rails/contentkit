@@ -19,9 +19,9 @@ import (
 	"github.com/open-rails/contentkit/internal/search"
 )
 
-// Handler serves the discovery routes: lists, search, typeahead, similar
-// contents, external ranking snapshot writes, the release date index, the
-// reader's content filters, and synchronous Postgres viewer bookmarks/history.
+// Handler serves the discovery routes: lists, similar contents, external
+// ranking snapshot writes, the release date index, the reader's content
+// filters, management quick search, and synchronous Postgres viewer bookmarks/history.
 // a says who each request is; each request runs in access.WithMemo, so a page
 // costs one billing read.
 func (s *Service) Handler(a auth.Authenticator) (http.Handler, error) {
@@ -36,7 +36,6 @@ func (s *Service) Handler(a auth.Authenticator) (http.Handler, error) {
 	}}
 	httpapi.Mount(mux, g.Guard, handler{s}, routes)
 	httpapi.Mount(mux, g.Guard, handler{s}, mineRoutes)
-	httpapi.Mount(mux, g.Guard, handler{s}, searchRoutes)
 	httpapi.Mount(mux, g.Guard, handler{s}, sitemapRoutes)
 	httpapi.Mount(mux, g.Guard, handler{s}, statsRoutes)
 	httpapi.Mount(mux, g.Guard, handler{s}, rankingRoutes)
@@ -47,7 +46,6 @@ func (s *Service) Handler(a auth.Authenticator) (http.Handler, error) {
 func init() {
 	httpapi.Register(httpapi.Discovery, routes)
 	httpapi.Register(httpapi.Discovery, mineRoutes)
-	httpapi.Register(httpapi.Discovery, searchRoutes)
 	httpapi.Register(httpapi.Discovery, sitemapRoutes)
 	httpapi.Register(httpapi.Discovery, statsRoutes)
 	httpapi.Register(httpapi.Discovery, rankingRoutes)
@@ -149,18 +147,6 @@ var routes = []httpapi.Route[handler]{
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/contents", Resource: "discovery", Auth: httpapi.Public,
 		Doc:   "Lists contents as cards, one per content item with the version that fits the reader, under their visibility, site and content filters.",
 		Query: params(filterParams, readerParams, []httpapi.Param{sortParam, cardEntities, httpapi.Bool("summary", "selection-wide total, filtered and locked counts on the first page or every numbered page")}, rankingParams, pageParams, []httpapi.Param{numberedPage}), Responses: []httpapi.Reply{httpapi.OK(discovery.ContentPage{})}}, Serve: httpapi.H(handler.list)},
-	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/search", Resource: "discovery", Auth: httpapi.Public,
-		Doc: "Keyword search over contents, grouped per content item, personalized for a signed-in reader with reading state unless sorted otherwise.",
-		Query: params([]httpapi.Param{httpapi.Text("q", "the query")}, filterParams, readerParams,
-			[]httpapi.Param{httpapi.Text("sort", "relevance (the default) or a list sort of every match"), cardEntities, httpapi.Bool("summary", "selection-wide total, filtered and locked counts on the first page or every numbered page"),
-				httpapi.Bool("personalize", "false ranks the reader's results as anyone's")}, rankingParams, pageParams, []httpapi.Param{numberedPage}),
-		Responses: []httpapi.Reply{httpapi.OK(discovery.SearchPage{})}}, Serve: httpapi.H(handler.search)},
-	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/typeahead", Resource: "discovery", Auth: httpapi.Public,
-		Doc: "Completes literal own title and entity-name/alias substrings while the reader types (name prefixes only under three characters), with prefixes first and common fillers ignored; excludes contextual keywords and typos.",
-		Query: params([]httpapi.Param{httpapi.Text("q", "the partial query"), httpapi.Text("kind", "only contents of this kind"),
-			httpapi.List("entity_kinds", "the group kinds suggested; every kind with a page by default")}, readerParams,
-			[]httpapi.Param{httpapi.Int("limit", "per section: 8 by default, at most 20")}),
-		Responses: []httpapi.Reply{httpapi.OK(discovery.Typeahead{})}}, Serve: httpapi.H(handler.typeahead)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/contents/{id}/similar", Resource: "discovery", Auth: httpapi.Public,
 		Doc:       "Contents sharing this item's entities and artist (pure PostgreSQL tag/entity similarity), of its kind unless kind names another.",
 		Query:     params(filterParams, readerParams, []httpapi.Param{cardEntities, httpapi.Int("limit", "12 by default, at most 50"), httpapi.Bool("summary", "lower-bound counts within considered candidates")}),
@@ -297,52 +283,6 @@ func (h handler) list(w http.ResponseWriter, r *http.Request) {
 	page, err := h.s.List(r.Context(), ListOptions{Reader: readerOf(r), Filter: filterOf(r), Sort: q.Get("sort"), CardEntities: list(q.Get("card_entities")),
 		Window: q.Get("window"), SiteLanguage: h.siteLanguage(r), Cursor: q.Get("cursor"), Page: pageNumber, Limit: limit, Summary: summary})
 	h.reply(w, r, page, err)
-}
-
-func (h handler) search(w http.ResponseWriter, r *http.Request) {
-	summary, flagErr := optionalFlag(r, "summary")
-	if flagErr != nil {
-		h.fail(w, r, flagErr)
-		return
-	}
-	limit, err := intParam(r, "limit")
-	if err != nil {
-		h.fail(w, r, err)
-		return
-	}
-	pageNumber, err := intParam(r, "page")
-	if err != nil {
-		h.fail(w, r, err)
-		return
-	}
-	q := r.URL.Query()
-	o := SearchOptions{Reader: readerOf(r), Filter: filterOf(r), Query: q.Get("q"), Sort: q.Get("sort"), CardEntities: list(q.Get("card_entities")),
-		Window: q.Get("window"), SiteLanguage: h.siteLanguage(r), Cursor: q.Get("cursor"), Page: pageNumber, Limit: limit, Summary: summary}
-	if v := q.Get("personalize"); v != "" {
-		p, err := strconv.ParseBool(v)
-		if err != nil {
-			h.fail(w, r, fmt.Errorf("%w: personalize", ErrInvalid))
-			return
-		}
-		o.Unpersonalized = !p
-	}
-	page, err := h.s.Search(r.Context(), o)
-	if err == nil {
-		h.recordSearch(r, o, &page)
-	}
-	h.reply(w, r, page, err)
-}
-
-func (h handler) typeahead(w http.ResponseWriter, r *http.Request) {
-	limit, err := intParam(r, "limit")
-	if err != nil {
-		h.fail(w, r, err)
-		return
-	}
-	q := r.URL.Query()
-	out, err := h.s.Typeahead(r.Context(), discovery.TypeaheadOptions{Reader: readerOf(r), Query: q.Get("q"), Kind: q.Get("kind"),
-		EntityKinds: list(q.Get("entity_kinds")), Limit: limit})
-	h.reply(w, r, out, err)
 }
 
 func (h handler) similarOptions(r *http.Request) (SimilarOptions, error) {

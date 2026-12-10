@@ -3,16 +3,14 @@ import { useIsomorphicLayoutEffect as useLayoutEffect } from "./use-isomorphic-l
 import { ActivityReporter, type ActivityReporterOptions, type OpenSource } from "../client/activity.js";
 import type { ContentKitClient } from "../client/client.js";
 import type { MineQuery } from "../client/content/favorites.js";
-import type { ContentQuery, ContinueQuery, DailyReleasesQuery, HistoryQuery, RailQuery, ReleaseDatesQuery, SearchQuery, TypeaheadQuery } from "../client/discovery.js";
+import type { ContentQuery, ContinueQuery, DailyReleasesQuery, HistoryQuery, RailQuery, ReleaseDatesQuery } from "../client/discovery.js";
 import { ContentKitError, toContentKitError } from "../client/errors.js";
-import type { Card, ContentFilters, ContentFiltersUpdate, ContentPage, DailyReleases, DateCount, EntityCard, Interaction, InteractionPage, RecentSearch, SearchPage, Typeahead } from "../client/generated/wire.js";
+import type { Card, ContentFilters, ContentFiltersUpdate, ContentPage, DailyReleases, DateCount, EntityCard, Interaction, InteractionPage, Typeahead } from "../client/generated/wire.js";
 import { ContentKitContext, useGuarded } from "./context.js";
 import { keyOf, useContentScope, useList, useResource, type UseList } from "./use-resource.js";
-import { recentSearchLimit } from "../client/browser-search-history.js";
 
 const page = (p: ContentPage) => ({ items: p.contents, next: p.next_cursor ?? null, metadata: p.summary });
 export interface UseContents extends UseList<Card, ContentPage["summary"]> { summary?: ContentPage["summary"] }
-const NO_SEARCHES: RecentSearch[] = [];
 
 // A new identity even after A → B → A, so late requests cannot write into the new visit.
 function useCurrentDiscoveryScope(client: ContentKitClient, scope: string): () => boolean {
@@ -54,7 +52,6 @@ export interface UseContentsPage {
 }
 
 const NO_CARDS: Card[] = [];
-const NO_ENTITIES: EntityCard[] = [];
 
 function useNumbered(key: string | null, fetch: (signal: AbortSignal) => Promise<ContentPage>, o: { client?: ContentKitClient }, type = "cards"): UseContentsPage {
   const { store } = useContentScope(o.client);
@@ -68,21 +65,6 @@ export function useContentsPage(q: ContentQuery | null, page: number, o: { clien
   const query = useDisplay(q);
   const n = Math.max(1, Math.floor(page));
   return useNumbered(query ? keyOf("cards", scope, "list-page", query, n) : null, (signal) => client.discovery.list({ ...query!, cursor: undefined, page: n, summary: query!.summary ?? true }, signal), o);
-}
-
-/** Page `page` (from 1) of a search, with its summary and, on page 1, the matching entities; nothing until the query has text. */
-export function useSearchPage(q: SearchQuery | null, page: number, o: { client?: ContentKitClient } = {}): UseContentsPage & { entities: EntityCard[] } {
-  const { client, store, scope, viewer } = useContentScope(o.client);
-  const query = useDisplay(q?.q.trim() ? q : null);
-  const n = Math.max(1, Math.floor(page));
-  const isCurrent = useCurrentDiscoveryScope(client, scope);
-  const key = query ? keyOf("cards", scope, "search-page", query, n) : null;
-  const r = useResource<SearchPage>(store, key, { type: "cards" }, async (signal) => {
-    const out = await client.discovery.search({ ...query!, cursor: undefined, page: n, summary: query!.summary ?? true }, signal);
-    if (n === 1 && viewer === null && !signal.aborted && isCurrent()) client.discovery.browserSearches.record(query!.q, out.contents.length);
-    return out;
-  });
-  return { items: r.data?.contents ?? NO_CARDS, requestId: r.data?.request_id, summary: r.data?.summary, entities: r.data?.entities ?? NO_ENTITIES, loading: r.loading || (!!key && !r.loaded), error: r.error, reload: r.reload };
 }
 
 /** Locked contents in the same full selection, including its activity window. */
@@ -99,19 +81,6 @@ export function useLockedCount(q: ContentQuery | null, o: { client?: ContentKitC
     return out.summary?.locked_count ?? 0;
   });
   return { count: r.data, loading: r.loading };
-}
-
-/** Keyword search results as cards, and the entities matching the query; nothing while q.q is empty. */
-export function useSearch(q: SearchQuery | null, o: { client?: ContentKitClient } = {}): UseContents & { entities: EntityCard[]; requestId?: string } {
-  const { client, store, scope, viewer } = useContentScope(o.client);
-  const query = useDisplay(q?.q.trim() ? q : null);
-  const isCurrent = useCurrentDiscoveryScope(client, scope);
-  const list = useList<Card, Pick<SearchPage, "summary" | "entities" | "request_id">>(store, query ? keyOf("cards", scope, "search", query) : null, { type: "cards" }, async (cursor, signal) => {
-    const out = await client.discovery.search({ ...query!, cursor: cursor as string | undefined, summary: cursor ? undefined : query?.summary }, signal);
-    if (!cursor && viewer === null && !signal.aborted && isCurrent()) client.discovery.browserSearches.record(query!.q, out.contents.length);
-    return { items: out.contents, next: out.next_cursor ?? null, metadata: { summary: out.summary, entities: out.entities, request_id: out.request_id } };
-  });
-  return { ...list, metadata: list.metadata?.summary, summary: list.metadata?.summary, entities: list.metadata?.entities ?? NO_ENTITIES, requestId: list.metadata?.request_id };
 }
 
 export interface UseRail {
@@ -211,51 +180,6 @@ export function useContinue(q: ContinueQuery | null = {}, o: { client?: ContentK
   const list = useList(store, !query || typeof viewer !== "string" ? null : keyOf("history", scope, "continue", query), { type: "history" }, async (cursor, signal) =>
     page(await client.discovery.continue({ ...query, cursor: cursor as string | undefined }, signal)));
   return { ...list, summary: undefined };
-}
-
-export interface UseRecentSearches {
-  searches: RecentSearch[];
-  loading: boolean;
-  error?: ContentKitError;
-  /** Clears one query, or every recent search. */
-  clear: (query?: string) => Promise<void>;
-}
-
-/** Guest history stays in this browser; account history comes only from the server. enabled false reads nothing yet. */
-export function useRecentSearches(o: { limit?: number; enabled?: boolean; client?: ContentKitClient } = {}): UseRecentSearches {
-  const { client, store, scope, viewer } = useContentScope(o.client);
-  const guarded = useGuarded();
-  const isCurrent = useCurrentDiscoveryScope(client, scope);
-  const guest = viewer === null;
-  const enabled = o.enabled !== false;
-  const browser = client.discovery.browserSearches;
-  const subscribe = useCallback((listener: () => void) => guest && enabled ? browser.subscribe(listener) : () => {}, [browser, guest, enabled]);
-  const snapshot = useCallback(() => guest && enabled ? browser.snapshot() : NO_SEARCHES, [browser, guest, enabled]);
-  const local = useSyncExternalStore(subscribe, snapshot, () => NO_SEARCHES);
-  const searches = useMemo(() => local.slice(0, recentSearchLimit(o.limit)), [local, o.limit]);
-  const key = !enabled || guest ? null : keyOf("searches", scope, o.limit ?? 10);
-  const r = useResource<RecentSearch[]>(store, key, { type: "searches" }, async (s) => (await client.discovery.recentSearches({ limit: o.limit }, s)).searches);
-  useEffect(() => {
-    if (!key) return;
-    const reload = () => { if (!store.snapshot(key).loading) store.load(key, true); };
-    // Reopening a panel must not leave an already-cached account list stale.
-    if (store.snapshot(key).loaded) reload();
-    const visible = () => { if (document.visibilityState === "visible") reload(); };
-    if (typeof window !== "undefined") window.addEventListener("focus", reload);
-    if (typeof document !== "undefined") document.addEventListener("visibilitychange", visible);
-    return () => {
-      if (typeof window !== "undefined") window.removeEventListener("focus", reload);
-      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", visible);
-    };
-  }, [key, store]);
-  const clear = useCallback(async (query?: string) => {
-    if (!isCurrent()) return;
-    if (guest) { browser.clear(query); return; }
-    await guarded(() => isCurrent() ? client.discovery.clearSearches(query ? { query } : {}) : Promise.resolve());
-  }, [browser, client, guest, guarded, isCurrent]);
-  return guest
-    ? { searches: enabled ? searches : NO_SEARCHES, loading: false, clear }
-    : { searches: r.data ?? NO_SEARCHES, loading: !!key && (r.loading || !r.loaded), error: r.error, clear };
 }
 
 /** A favorite or reaction with its content's or channel's id. */
@@ -419,16 +343,23 @@ export interface UseTypeahead {
 
 const NONE: Pick<UseTypeahead, "contents" | "entities"> = { contents: [], entities: [] };
 
-/** Suggestions while the reader types: debounced, the stale ones abandoned. */
+export interface TypeaheadLookupQuery {
+  q: string;
+  display_language?: string;
+  entity_kinds?: readonly string[];
+  limit?: number;
+}
+
+/** Debounced entity or admin suggestion lookup, abandoning stale requests. */
 export function useTypeahead(
   text: string,
-  o: Omit<TypeaheadQuery, "q"> & { debounce?: number; minLength?: number; client?: ContentKitClient; management?: boolean; request?: (query: TypeaheadQuery, signal: AbortSignal) => Promise<Typeahead> } = {},
+  o: Omit<TypeaheadLookupQuery, "q"> & { debounce?: number; minLength?: number; client?: ContentKitClient; management?: boolean; request?: (query: TypeaheadLookupQuery, signal: AbortSignal) => Promise<Typeahead> } = {},
 ): UseTypeahead {
   const { client, language, scope: viewerScope } = useContentScope(o.client);
   const { debounce = 150, minLength = 1, client: _own, management = false, request, ...rest } = o;
   const scope = useMemo(() => ({ viewerScope, management, request }), [viewerScope, management, request]);
   const q = text.trim();
-  const query = useMemo(() => ({ display_language: language, ...rest, q }), [language, q, JSON.stringify(rest)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const query = useMemo<TypeaheadLookupQuery>(() => ({ display_language: language, ...rest, q }), [language, q, JSON.stringify(rest)]); // eslint-disable-line react-hooks/exhaustive-deps
   const [state, setState] = useState<UseTypeahead & { scope: typeof scope }>({ ...NONE, query: "", loading: false, scope });
   useEffect(() => {
     if (q.length < minLength) {
@@ -441,7 +372,8 @@ export function useTypeahead(
       const pending = request ? request(query, ctl.signal) : management
         ? client.entities.manage({ q, kind: query.entity_kinds?.[0], language: query.display_language, limit: query.limit ?? 10 }, ctl.signal)
           .then((page) => ({ contents: [], entities: page.entities }))
-        : client.discovery.typeahead(query, ctl.signal);
+        : client.entities.list({ q, kind: query.entity_kinds?.[0], language: query.display_language, limit: query.limit ?? 10 }, ctl.signal)
+          .then((page) => ({ contents: [], entities: page.entities }));
       pending.then(
         (r) => { if (!ctl.signal.aborted) setState({ contents: r.contents, entities: r.entities, query: q, loading: false, scope }); },
         (e) => {

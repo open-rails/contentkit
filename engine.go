@@ -54,7 +54,6 @@ import (
 	"github.com/open-rails/contentkit/internal/endpoint"
 	"github.com/open-rails/contentkit/internal/gate"
 	"github.com/open-rails/contentkit/internal/httpapi"
-	"github.com/open-rails/contentkit/internal/hub"
 	"github.com/open-rails/contentkit/internal/locationpolicy"
 	"github.com/open-rails/contentkit/internal/media/workqueue"
 	"github.com/open-rails/contentkit/internal/migrations"
@@ -83,7 +82,6 @@ type Engine struct {
 	gate            *entitlement.Gate
 	geo             *locationpolicy.Geo
 
-	hub      *hub.Hub
 	reading  *readingstore.Store
 	now      func() time.Time
 	content  *contentstore.Runtime
@@ -176,9 +174,6 @@ func newEngine(ctx context.Context, cfg Config, deps Deps, recovery bool) (_ *En
 		} else if geoRules {
 			e.log.Warn("contentkit: country and subdivision rules match nobody because no GeoIP City database is configured (geoip_city_path)")
 		}
-	}
-	if e.hub, err = hub.New(hub.Config{PG: e.pool, PGSchema: e.schema, Tenant: cfg.Scope.AppID.String(), DefaultLanguage: cfg.Content.Languages[0]}); err != nil {
-		return nil, err
 	}
 	if e.rankings, err = rankings.New(rankings.Options{Pool: e.pool, Schema: e.schema, Tenant: cfg.Scope.AppID.String(), Kinds: cfg.Content,
 		Redis: deps.Redis, Logger: e.log, Now: now}); err != nil {
@@ -369,10 +364,6 @@ func (e *Engine) newCatalog(ctx context.Context, deps Deps, now func() time.Time
 		ContentChanged: func(ctx context.Context, q entitystore.Querier, ids []string) error {
 			return e.catalog.ContentChanged(ctx, q, ids)
 		},
-		NamesChanged: func(ctx context.Context, q entitystore.Querier, ids []string) error {
-			return e.catalog.EntitiesRenamed(ctx, q, ids)
-		},
-		DocumentsChanged: func(ctx context.Context, q entitystore.Querier) error { return e.syncDocuments(ctx, q) },
 		EntitiesChanged: func(ctx context.Context, q entitystore.Querier, changes []entities.Change) error {
 			return e.catalog.EntitiesChanged(ctx, q, changes)
 		},
@@ -395,8 +386,7 @@ func (e *Engine) newCatalog(ctx context.Context, deps Deps, now func() time.Time
 	e.channels = channelstore.FromStore(e.entities)
 	co := catalogstore.Options{Pool: e.pool, Locks: e.locks, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Kinds: c, Auth: e.auth, Gate: e.gate, Entities: e.entities, Channels: e.channels,
 		Body: deps.BodySanitizer, Now: now, Logger: e.log,
-		EventRetention: e.cfg.EventRetention, OnPurge: e.forgetPurgedTx,
-		DocumentsChanged: func(ctx context.Context, q catalogstore.Querier) error { return e.syncDocuments(ctx, q) }}
+		EventRetention: e.cfg.EventRetention, OnPurge: e.forgetPurgedTx}
 	if e.catalog, err = catalogstore.New(ctx, co); err != nil {
 		return err
 	}
@@ -592,7 +582,7 @@ func (e *Engine) mount(deps Deps) error {
 	}
 	e.modules[httpapi.Kinds] = kindsHandler((&gate.Gate{Auth: e.auth, Log: e.log}).Guard, c, avatars)
 	if e.importer, err = importstore.New(importstore.Options{Pool: e.pool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Catalog: e.catalog, Entities: e.entities, Channels: e.channels,
-		Content: e.content, Signals: e.discover, Rebuild: e.rebuild, Logger: e.log}); err != nil {
+		Content: e.content, Signals: e.discover, Logger: e.log}); err != nil {
 		return err
 	}
 	if e.modules[httpapi.Import], err = e.importer.Handler(e.auth); err != nil {
@@ -615,7 +605,7 @@ func (e *Engine) mount(deps Deps) error {
 // mountDiscovery builds the public read routes over the catalog's rule.
 func (e *Engine) mountDiscovery(deps Deps) error {
 	o := discoverystore.Options{Pool: e.pool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Kinds: e.cfg.Content, Resolver: e.catalog.Resolver(), Gate: e.gate,
-		Entities: e.entities, Channels: e.channels, Hub: e.hub, Logger: e.log, Now: deps.Clock, Visibility: e.catalog, Reading: e.reading, Rankings: e.rankings}
+		Entities: e.entities, Channels: e.channels, Logger: e.log, Now: deps.Clock, Visibility: e.catalog, Reading: e.reading, Rankings: e.rankings}
 	o.Tenure, _ = deps.Billing.(access.TenureReader)
 	if e.media != nil {
 		o.Media = e.media.versions
