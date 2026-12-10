@@ -12,6 +12,7 @@ import (
 	"github.com/open-rails/contentkit/contentref"
 	"github.com/open-rails/contentkit/entities"
 	"github.com/open-rails/contentkit/internal/edition"
+	"github.com/open-rails/contentkit/internal/entitlement"
 	entitystore "github.com/open-rails/contentkit/internal/entitystore"
 	"github.com/open-rails/contentkit/internal/gate"
 	mediastore "github.com/open-rails/contentkit/internal/mediastore"
@@ -133,7 +134,10 @@ func (s *Service) canEditEntity(ctx context.Context, actor access.Actor, t media
 // default.
 func (s *Service) Covers(ctx context.Context, covers []versions.CoverOf) ([][]media.PublicRendition, error) {
 	out := make([][]media.PublicRendition, len(covers))
-	type ask struct{ content, version, language string }
+	type ask struct {
+		content, version, language string
+		entityCover                bool
+	}
 	var asks []ask
 	at := make([]int, len(covers))
 	for i, c := range covers {
@@ -147,21 +151,25 @@ func (s *Service) Covers(ctx context.Context, covers []versions.CoverOf) ([][]me
 		}
 		if id != "" {
 			at[i] = len(asks)
-			asks = append(asks, ask{id, c.Version, c.Language})
+			asks = append(asks, ask{id, c.Version, c.Language, c.ContentID != ""})
 		}
 	}
 	type chosen struct{ kind, version, image string }
 	found := map[int]chosen{}
 	if len(asks) > 0 {
 		contents, vers, languages := make([]string, len(asks)), make([]string, len(asks)), make([]string, len(asks))
+		entityCovers := make([]bool, len(asks))
 		for i, a := range asks {
 			contents[i], vers[i], languages[i] = a.content, a.version, a.language
+			entityCovers[i] = a.entityCover
 		}
 		rows, err := s.o.Pool.Query(ctx, `SELECT t.n, f.kind, f.version_id, coalesce(v.cover->>'image', '')
-FROM unnest($2::text[], $3::text[], $4::text[]) WITH ORDINALITY AS t(content, version, language, n)
+FROM unnest($2::text[], $3::text[], $4::text[], $5::bool[]) WITH ORDINALITY AS t(content, version, language, entity_cover, n)
 CROSS JOIN LATERAL (SELECT f.kind, f.version_id FROM `+s.t.facets+` f WHERE f.tenant_id = $1
- AND (f.version_id = t.version OR t.version = '' AND f.content_id = t.content) ORDER BY `+edition.Order("f", "t.language")+` LIMIT 1) f
-JOIN `+s.t.versions+` v ON v.tenant_id = $1 AND v.id = f.version_id`, s.o.Tenant, contents, vers, languages)
+ AND (f.version_id = t.version OR t.version = '' AND f.content_id = t.content)
+ AND (NOT t.entity_cover OR (`+entitystore.LiveListed+` AND (`+entitlement.PublicSQL("f")+` OR f.kind = ANY($6::text[]))))
+ ORDER BY `+edition.Order("f", "t.language")+` LIMIT 1) f
+JOIN `+s.t.versions+` v ON v.tenant_id = $1 AND v.id = f.version_id`, s.o.Tenant, contents, vers, languages, entityCovers, entitystore.CoveredKinds(s.o.Kinds))
 		if err != nil {
 			return nil, err
 		}

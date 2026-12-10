@@ -17,10 +17,10 @@ import (
 // Counts and automatic covers follow committed edits without projection jobs.
 var LiveListed = "NOT f.deleted AND " + edition.Open("f", "now()")
 
-// coveredKinds are the content kinds whose locked view shows covers.
-func (s *Store) coveredKinds() []string {
+// CoveredKinds are the content kinds whose locked view shows covers.
+func CoveredKinds(cfg kinds.Config) []string {
 	out := []string{}
-	for name, k := range s.cfg.Kinds {
+	for name, k := range cfg.Kinds {
 		if k.LockedView().Shows(kinds.ShowCover) {
 			out = append(out, name)
 		}

@@ -3582,6 +3582,18 @@
       ]
     },
     {
+      "id": "CK-J16-S18",
+      "journey": "CK-J16",
+      "behavior": "An anonymous entity read resolves a manual content cover from live public content and omits renditions for drafts and deleted content",
+      "status": "verified",
+      "evidence": [
+        "Anonymous HTTP reads against real PostgreSQL and S3 return the live public item's renditions and omit them for a draft with processed media and a deleted item with stale cached renditions. The original resolver returned two renditions for each of the draft and deleted items."
+      ],
+      "cases": [
+        "TestVideoCardsCarrySeriesCovers/CK-J16-S18_manual_content_cover_requires_a_live_public_item"
+      ]
+    },
+    {
       "id": "CK-J24-S08",
       "journey": "CK-J24",
       "behavior": "A real purge leaves the account id in no catalog column but its fence and lifecycle rows",
