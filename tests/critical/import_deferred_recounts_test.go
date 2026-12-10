@@ -3,6 +3,8 @@ package critical_test
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"os"
 	"reflect"
 	"testing"
 	"time"
@@ -481,6 +483,42 @@ func TestImportLegacyReadingRemoval(t *testing.T) {
 	write(row)
 	if got, ok := x.state(t, legacyOnly, item.ID); !ok || got.furthest != 8 {
 		t.Fatalf("new legacy fact did not restore progress: %+v", got)
+	}
+}
+
+// Legacy reading imports hold only their own connection: more of them at once
+// than the pool has connections all finish.
+func TestImportLegacyReadingSmallPool(t *testing.T) {
+	dsn := os.Getenv("CONTENTKIT_CRITICAL_PG")
+	if parsed, err := url.Parse(dsn); err == nil && (parsed.Scheme == "postgres" || parsed.Scheme == "postgresql") {
+		query := parsed.Query()
+		query.Set("pool_max_conns", "8")
+		parsed.RawQuery = query.Encode()
+		dsn = parsed.String()
+	} else if dsn != "" {
+		dsn += " pool_max_conns=8"
+	}
+	t.Setenv("CONTENTKIT_CRITICAL_PG", dsn)
+	x := newAnalyticsWorld(t)
+	item := x.article(t, "Legacy reading pool", 10)
+	at := x.clock.now().Add(-time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	const imports = 30
+	errs := make(chan error, imports)
+	for range imports {
+		go func() {
+			row := importer.LegacyReadingRecord{Target: importer.TargetRef{Version: &importer.Ref{ID: item.Versions[0].ID}}, UserID: uuid.NewString(),
+				LastReadAt: at, Progress: 4, ProgressMax: 10}
+			result, err := x.a.engine.Client().PostImport(ctx, importer.Batch{Source: "legacy-reading-pool", LegacyReading: []importer.LegacyReadingRecord{row}})
+			if err == nil && (len(result.Failed) != 0 || result.Written[importer.SectionLegacyReading] != 1) {
+				err = fmt.Errorf("legacy reading import: %+v", result)
+			}
+			errs <- err
+		}()
+	}
+	for range imports {
+		must(t, <-errs)
 	}
 }
 

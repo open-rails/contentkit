@@ -15,9 +15,9 @@ import (
 )
 
 // ImportLegacyReading merges a legacy source's reading into accounts'
-// reading state in the import's transaction, as the analytics job merges a
-// day: by maximum and latest, so a re-sent batch converges. It is called
-// only by the authorized bulk importer.
+// reading state in the import's transaction, which it reads through too, as
+// the analytics job merges a day: by maximum and latest, so a re-sent batch
+// converges. It is called only by the authorized bulk importer.
 func (s *Service) ImportLegacyReading(ctx context.Context, tx pgx.Tx, in []discovery.ImportLegacyReading) error {
 	if len(in) == 0 {
 		return nil
@@ -29,7 +29,7 @@ func (s *Service) ImportLegacyReading(ctx context.Context, tx pgx.Tx, in []disco
 		}
 		ids[i] = row.ContentID
 	}
-	kinds, err := s.kindsOf(ctx, ids)
+	kinds, err := s.kindsOf(ctx, tx, ids)
 	if err != nil {
 		return err
 	}
