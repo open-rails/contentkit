@@ -42,6 +42,7 @@ type Viewer struct {
 	ownRead        ownAccess
 	ownWrite       ownAccess
 	management     bool
+	export         bool
 	filter         *entitlement.Filter
 	policies       domainpolicy.Policies
 	locations      locationpolicy.Block
@@ -189,6 +190,46 @@ func (s *Store) HiddenEntities(ctx context.Context, actor access.Actor, host str
 	}
 	slices.Sort(out)
 	return out, nil
+}
+
+// DomainVisibility is the domain and reader-preference entity policy resolved
+// for one viewer on one host, without location rules.
+type DomainVisibility struct {
+	Domain            string
+	RequiredEntityIDs []string
+	ExcludedEntityIDs []string
+}
+
+// DomainVisibility resolves a domain's required entities, fixed/internal hides,
+// and optional reader toggle hides for actor on host. Missing required or fixed
+// exclusion entities fail closed with an error.
+func (s *Store) DomainVisibility(ctx context.Context, actor access.Actor, host string) (DomainVisibility, error) {
+	domain, _ := s.cfg.DomainFor(host)
+	domainName := locationpolicy.DomainName(domain.Name)
+	policies, err := domainpolicy.Resolve(ctx, s.pool, s.t.entities, s.tenant, domain, s.cfg.ContentFilters.AppliesTo)
+	if err != nil {
+		return DomainVisibility{}, err
+	}
+	var required, excluded []string
+	for kind, p := range policies {
+		if p.MissingRequired || p.MissingHard {
+			return DomainVisibility{}, fmt.Errorf("catalog: domain %q policy for kind %q has unresolved required or fixed exclusion entity", domainName, kind)
+		}
+		required = append(required, p.Required...)
+		excluded = append(excluded, p.Blocked...)
+	}
+	hidden, err := s.hiddenFilters(ctx, actor, policies, nil)
+	if err != nil {
+		return DomainVisibility{}, err
+	}
+	for _, ids := range hidden {
+		excluded = append(excluded, ids...)
+	}
+	return DomainVisibility{
+		Domain:            domainName,
+		RequiredEntityIDs: sortedUnique(required),
+		ExcludedEntityIDs: sortedUnique(excluded),
+	}, nil
 }
 
 // editable reports an owner entity the request already knows the viewer
