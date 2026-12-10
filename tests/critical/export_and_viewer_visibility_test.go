@@ -76,7 +76,7 @@ func TestExportCatalogAndViewerVisibility(t *testing.T) {
 		t.Helper()
 		_, err := w.pool.Exec(ctx, `UPDATE `+qs+`.content_items SET state='published', published=true, published_at=$3 WHERE tenant_id=$1 AND id=$2`, appID, id, at)
 		must(t, err)
-		_, err = w.pool.Exec(ctx, `UPDATE `+qs+`.content_versions SET state='published', published=true, released=$3, published_at=$4 WHERE tenant_id=$1 AND content_id=$2`, appID, id, released, at)
+		_, err = w.pool.Exec(ctx, `UPDATE `+qs+`.content_versions SET state='published', published=true, released=$3, released_access=CASE WHEN $3 THEN COALESCE(released_access, '{"level":"public"}'::jsonb) ELSE NULL END, published_at=$4 WHERE tenant_id=$1 AND content_id=$2`, appID, id, released, at)
 		must(t, err)
 		_, err = w.pool.Exec(ctx, `UPDATE `+qs+`.content_facets SET released=$3, live_from=$4, published_at=$4, deleted=false WHERE tenant_id=$1 AND content_id=$2`, appID, id, released, at)
 		must(t, err)
