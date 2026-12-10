@@ -164,7 +164,7 @@ func (s *Store) contents(ctx context.Context, v *Viewer, ids []string, vid strin
 		for i := range c.Versions {
 			edition := &c.Versions[i]
 			names := imageNames(edition.Body)
-			if len(names) == 0 || s.media == nil || s.media.Reader == nil {
+			if v.export || len(names) == 0 || s.media == nil || s.media.Reader == nil {
 				continue
 			}
 			ref, err := s.media.Registry.Ref(c.Kind, edition.ID)
