@@ -447,11 +447,20 @@ func (e *Encoder) subsOutputs(ctx context.Context, item mediastore.Item, dir, to
 	return out, nil
 }
 
-// shortTail reports a last chunk shorter than a segment. It belongs to the
-// chunk before: often no frame starts in it (a container's duration a few
-// milliseconds past the last frame's start), and its encode is then an
-// empty segment.
-func shortTail(startMS, endMS int64) bool { return endMS-startMS < segmentSeconds*1000 }
+// emptyTail reports a last chunk in which no frame starts: a container's
+// duration past its last frame's start. Its encode would be an empty
+// segment, so it belongs to the chunk before. A scan without the last
+// frame's start (an older run's) says so of a chunk past the video's end
+// or shorter than a segment.
+func (p plan) emptyTail(startMS, endMS int64) bool {
+	switch {
+	case p.lastStart >= 0 && p.videoEnd > 0:
+		return p.lastStart*1000 < float64(startMS)+1
+	case p.videoEnd > 0 && p.videoEnd*1000 <= float64(startMS):
+		return true
+	}
+	return endMS-startMS < segmentSeconds*1000
+}
 
 func chunkBounds(p plan, rungs []rung, codecs int, target time.Duration) ([][2]int64, error) {
 	var pixelFactor float64
@@ -473,7 +482,7 @@ func chunkBounds(p plan, rungs []rung, codecs int, target time.Duration) ([][2]i
 	for start := int64(0); start < end; start += step {
 		bounds = append(bounds, [2]int64{start, min(start+step, end)})
 	}
-	if n := len(bounds); n > 1 && shortTail(bounds[n-1][0], bounds[n-1][1]) {
+	for n := len(bounds); n > 1 && p.emptyTail(bounds[n-1][0], bounds[n-1][1]); n-- {
 		bounds[n-2][1] = end
 		bounds = bounds[:n-1]
 	}

@@ -42,7 +42,7 @@ func (c WorkerConfig) encodeChunk(ctx context.Context, run encodeRun, ch encodeC
 	if r < 0 {
 		return c.cancelRun(ctx, run.ID)
 	}
-	if ch.Ordinal > 0 && shortTail(ch.StartMS, ch.EndMS) {
+	if ch.Ordinal > 0 && w.pl.emptyTail(ch.StartMS, ch.EndMS) {
 		return c.foldTail(ctx, run.ID, ch)
 	}
 	url, err := e.store.PresignGet(ctx, w.key, 2*time.Hour)
@@ -279,8 +279,9 @@ func (c WorkerConfig) completeChunk(ctx context.Context, run encodeRun, ch encod
 	return snoozeOnShutdown(ctx, err)
 }
 
-// foldTail joins a short last chunk, planned before chunkBounds folded it,
-// to the chunk before, which is encoded again over both.
+// foldTail joins an empty last chunk (emptyTail), planned before
+// chunkBounds joined it, to the chunk before, which is encoded again over
+// both.
 func (c WorkerConfig) foldTail(ctx context.Context, runID string, ch encodeChunk) error {
 	tx, err := c.Pool.Begin(ctx)
 	if err != nil {

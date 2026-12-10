@@ -162,6 +162,7 @@
   "TestMediaHLSAuthorization": 7.0,
   "TestMediaIngestContentFailure": 20.7,
   "TestMediaJobThatKillsItsWorkerFails": 7.0,
+  "TestMediaLegacyVideoSources": 15.0,
   "TestMediaManifestWriter": 0.6,
   "TestMediaMasters": 76.7,
   "TestMediaModernFallbackAndSoundtrack": 3.0,

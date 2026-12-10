@@ -1555,7 +1555,7 @@
       ],
       "evidence": [
         "Prod hentai0 legacy videos failed every attempt: 252, 254 and 346791518 had a last chunk of 1 to 85 ms in which no frame starts, encoded as one empty segment (#EXTINF:0.000000) the chunk upload refuses; 89851's H.264 declares color_space=gbr in yuv420p, which SVT-AV1 refuses (exit 234). The worker's actual encode path reproduced both on clips of those sources.",
-        "chunkBounds now joins a last chunk shorter than a segment to the chunk before (a run planned before that joins it when it reaches it), and an SDR source's identity matrix is cleared before encoding. internal/media/video's TestShortTailJoinsTheChunkBefore and TestIdentityMatrixSourceEncodes pass with real ffmpeg and fail on the base. This scenario was not executed locally (no fixture services); exact integrated execution is required."
+        "chunkBounds now joins a last chunk in which no frame starts (from the packet scan's last frame start) to the chunk before; a run planned before that joins it when it reaches it. An SDR source's identity matrix is cleared before encoding, and such a source's top rung is not copied. internal/media/video's TestEmptyTailJoinsTheChunkBefore (millisecond tail, a declared duration seconds past the last frame, a sparse source) and TestIdentityMatrixSourceEncodes pass with real ffmpeg. This scenario was not executed locally (no fixture services); exact integrated execution is required."
       ]
     },
     {
