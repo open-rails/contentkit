@@ -1363,6 +1363,18 @@ Every item's current public images are cached in Postgres (`content_media_items`
 - Configure the S3 adapter's lifecycle policy and allow `x-amz-tagging` in upload CORS. Worker credentials also need `s3:PutObjectTagging` and `s3:DeleteObjectTagging`. `Store.Configure` preserves unrelated lifecycle rules, expires what is left in `tmp/` (staged uploads, a killed encode's video chunks) and aborts multipart uploads after seven days. Use equivalent server settings where multipart lifecycle is unsupported.
 - Soft deletion records the deletion in the manifest and writes the item's gateway fence; restoring removes it. Erasure (`Jobs.Erase`) writes the permanent fence and an empty manifest whose files are all retired and due, then deletes everything else in the item's folder; restoring is refused from the tombstone on.
 
+## Upgrading to 0.161
+
+No migration. Behavior hosts may notice:
+
+- A search whose result count runs past its two seconds answers 200 with its results and no `summary` (it used to answer 503). Search timeouts are logged at warn.
+- An entity or channel cover set to a content shows an image only while that content is live and public (or of a kind whose covers are always shown).
+- Concurrent appends to an ordered entity get distinct positions.
+- Entity names that are empty after normalization (only zero-width or combining characters) are refused with 400, including in `POST /v1/import` entity rows.
+- `GET` and `DELETE /v1/entities/{id}/members` answer 404 for a channel id; `DELETE` reports the memberships it actually removed.
+- A merge moves the source's descriptions, keeps its canonical name where the survivor has none in that language, counts every moved membership in `memberships_moved`, and answers 409 with a specific message when two children would share a slug. Children of a deleted series can be edited and deleted.
+- ZIP range requests read only the pages they need when the range ends before the last page.
+
 ## Upgrading to 0.160
 
 Continue reading (`/me/continue`) now filters before it pages, so every page except the last is full and an empty page never carries a cursor. Hosts that worked around empty pages can drop the workaround. No migration and no host action.
