@@ -1,7 +1,10 @@
 package critical_test
 
 import (
+	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -12,6 +15,7 @@ import (
 	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/channels"
 	"github.com/open-rails/contentkit/entities"
+	"github.com/open-rails/contentkit/kinds"
 )
 
 func ownedChannel(t *testing.T, w *world, a *application, title string) (authtest.User, string, channels.Channel) {
@@ -138,6 +142,127 @@ func TestEntityConcurrentOwnershipAndStaleScopes(t *testing.T) {
 		must(t, err)
 		if len(unchanged) != 1 || unchanged[0].ID != created.ID {
 			t.Fatalf("refused stale writes created extra content: %+v", unchanged)
+		}
+	})
+}
+
+func TestStaffEntityEditing(t *testing.T) {
+	w := newWorld(t, func(cfg *ck.Config) {
+		cfg.Content.EntityKinds["series"] = kinds.EntityKind{}
+		cfg.Content.EntityKinds["character"] = kinds.EntityKind{Parent: "series", ScopedBy: "series"}
+		cfg.Content.EntityKinds["tag"] = kinds.EntityKind{Creatable: true}
+		article := cfg.Content.Kinds["article"]
+		article.Entities = []string{"tag"}
+		cfg.Content.Kinds["article"] = article
+	})
+	admin := w.apps[0].engine.Client()
+	create := func(t *testing.T, in ...entities.EntityInput) []entities.Entity {
+		t.Helper()
+		got, err := admin.PostEntities(t.Context(), in)
+		must(t, err)
+		return got
+	}
+	t.Run("CK-J03-S77_merge_explains_scoped_slug_collision", func(t *testing.T) {
+		series := create(t, entities.EntityInput{Kind: "series", Slug: "source-series"}, entities.EntityInput{Kind: "series", Slug: "survivor-series"})
+		create(t, entities.EntityInput{Kind: "character", Slug: "shared-character", ScopeID: series[0].ID},
+			entities.EntityInput{Kind: "character", Slug: "shared-character", ScopeID: series[1].ID})
+		_, err := admin.PostEntityMerge(t.Context(), string(series[0].ID), entities.MergeInput{Into: series[1].ID})
+		requireError(t, err, 409, "conflict")
+		if !strings.Contains(err.Error(), "two entities share a slug") {
+			t.Fatalf("merge did not explain the slug collision: %v", err)
+		}
+	})
+	t.Run("CK-J03-S78_edit_and_delete_children_of_deleted_series", func(t *testing.T) {
+		series := create(t, entities.EntityInput{Kind: "series", Slug: "old-series"}, entities.EntityInput{Kind: "series", Slug: "new-series"})
+		children := create(t, entities.EntityInput{Kind: "character", Slug: "edit-child", ScopeID: series[0].ID, ParentID: series[0].ID},
+			entities.EntityInput{Kind: "character", Slug: "delete-child", ScopeID: series[0].ID, ParentID: series[0].ID})
+		_, err := admin.DeleteEntity(t.Context(), string(series[0].ID))
+		must(t, err)
+		slug := "edited-child"
+		edited, err := admin.PatchEntity(t.Context(), string(children[0].ID), entities.EntityUpdate{Slug: &slug})
+		if err != nil || edited.Slug != slug || edited.ParentID != series[0].ID || edited.ScopeID != series[0].ID {
+			t.Errorf("edit with stale links: %+v, %v", edited, err)
+		}
+		deleted, err := admin.DeleteEntity(t.Context(), string(children[1].ID))
+		if err != nil || deleted.State != entities.StateDeleted {
+			t.Errorf("delete with stale links: %+v, %v", deleted, err)
+		}
+		_, err = admin.PatchEntity(t.Context(), string(children[0].ID), entities.EntityUpdate{ParentID: &series[1].ID})
+		if err != nil {
+			t.Errorf("move parent with stale scope: %v", err)
+		}
+		_, err = admin.PatchEntity(t.Context(), string(children[0].ID), entities.EntityUpdate{ParentID: &series[0].ID})
+		requireError(t, err, 400, "invalid_request")
+		_, err = admin.PostEntities(t.Context(), []entities.EntityInput{{Kind: "character", Slug: "new-child", ScopeID: series[0].ID}})
+		requireError(t, err, 400, "invalid_request")
+	})
+	t.Run("CK-J03-S79_merge_moves_text_canonical_names_and_memberships", func(t *testing.T) {
+		sourceText := entities.Text{Language: "de", Description: "Alter Text", SortKey: "Alt"}
+		keptText := entities.Text{Language: "en", Description: "Surviving text"}
+		tags := create(t, entities.EntityInput{Kind: "tag", Slug: "merge-source", Names: []entities.Name{
+			{Language: "en", Kind: "name", Name: "Source"}, {Language: "de", Kind: "name", Name: "Quelle"}, {Language: "fr", Kind: "name", Name: "Origine"},
+		}, Text: []entities.Text{{Language: "en", Description: "Old text"}, sourceText}},
+			entities.EntityInput{Kind: "tag", Slug: "merge-survivor", Names: []entities.Name{
+				{Language: "en", Kind: "name", Name: "Survivor"}, {Language: "de", Kind: "alias", Name: "quelle"},
+			}, Text: []entities.Text{keptText}})
+		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "article"})
+		must(t, err)
+		for _, tag := range tags {
+			_, err := admin.PostEntityMembers(t.Context(), string(tag.ID), []entities.Membership{{ContentID: item.ID}})
+			must(t, err)
+		}
+		report, err := admin.PostEntityMerge(t.Context(), string(tags[0].ID), entities.MergeInput{Into: tags[1].ID})
+		must(t, err)
+		if report.MembershipsMoved != 1 {
+			t.Errorf("memberships moved = %d, want 1 including the duplicate", report.MembershipsMoved)
+		}
+		if report.NamesMoved != 2 {
+			t.Errorf("names moved = %d, want 2 newly inserted names", report.NamesMoved)
+		}
+		got, err := admin.GetManageEntity(t.Context(), string(tags[1].ID), ck.GetManageEntityQuery{})
+		must(t, err)
+		for _, name := range []entities.Name{
+			{Language: "en", Kind: "name", Name: "Survivor"}, {Language: "en", Kind: "alias", Name: "Source"},
+			{Language: "de", Kind: "name", Name: "Quelle"}, {Language: "fr", Kind: "name", Name: "Origine"},
+		} {
+			if !slices.Contains(got.Names, name) {
+				t.Errorf("missing name %+v after merge: %+v", name, got.Names)
+			}
+		}
+		if len(got.Text) != 2 || !slices.Contains(got.Text, sourceText) || !slices.Contains(got.Text, keptText) {
+			t.Errorf("survivor text after merge: %+v", got.Text)
+		}
+		var remaining int
+		must(t, w.pool.QueryRow(t.Context(), `SELECT count(*) FROM `+pgx.Identifier{w.schema, "content_entity_text"}.Sanitize()+
+			` WHERE tenant_id=$1 AND entity_id=$2`, w.apps[0].cfg.Scope.AppID.String(), tags[0].ID).Scan(&remaining))
+		if remaining != 0 {
+			t.Errorf("source still has %d text rows after merge", remaining)
+		}
+	})
+	t.Run("CK-J03-S80_names_need_text_after_normalization", func(t *testing.T) {
+		tag := create(t, entities.EntityInput{Kind: "tag", Slug: "names"})[0]
+		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "article"})
+		must(t, err)
+		for i, value := range []string{"\u200b", "\u0301"} {
+			refused := func(path string, err error) {
+				var got *ck.Error
+				if !errors.As(err, &got) || got.Status != 400 || got.Code != "invalid_request" {
+					t.Errorf("%s with name %q: got %v, want 400 invalid_request", path, value, err)
+				}
+			}
+			names := []entities.Name{{Language: "en", Kind: "name", Name: value}}
+			_, err := admin.PutContentEntitiesShared(t.Context(), item.ID, entities.ContentEntities{
+				Create: []entities.NewEntity{{Kind: "tag", Name: value}},
+			}, ck.PutContentEntitiesSharedQuery{})
+			refused("name-linked create", err)
+			_, err = admin.PostEntities(t.Context(), []entities.EntityInput{{Kind: "tag", Slug: fmt.Sprintf("invalid-%d", i), Names: names}})
+			refused("entity create", err)
+			_, err = admin.PatchEntity(t.Context(), string(tag.ID), entities.EntityUpdate{Names: names})
+			refused("entity patch", err)
+			_, err = admin.PutEntityNames(t.Context(), string(tag.ID), names)
+			refused("replace names", err)
+			_, err = admin.PostEntityNames(t.Context(), string(tag.ID), names)
+			refused("add names", err)
 		}
 	})
 }

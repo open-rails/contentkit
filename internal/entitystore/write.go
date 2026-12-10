@@ -163,10 +163,9 @@ func (s *Store) fields(gk kinds.EntityKind, kind string, g *entityRow) error {
 	return nil
 }
 
-// checkLinks verifies, in q, the parents and scopes of the given entities:
-// active entities of the kind their kind names, no parent cycle, and a cover
-// content that exists.
-func (s *Store) checkLinks(ctx context.Context, q Querier, ids []string) error {
+// checkLinks verifies changed parents and scopes, checks for parent cycles,
+// and checks that cover content exists for all ids.
+func (s *Store) checkLinks(ctx context.Context, q Querier, ids, parentIDs, scopeIDs []string) error {
 	rows, err := q.Query(ctx, fmt.Sprintf(`SELECT g.id, g.kind, coalesce(p.kind, ''), coalesce(p.state, ''), g.parent_id IS NOT NULL,
  coalesce(sc.kind, ''), coalesce(sc.state, ''), g.scope_id <> '',
  coalesce(g.cover ? 'content_id' AND NOT g.cover ? 'auto' AND NOT EXISTS (SELECT 1 FROM %[2]s c WHERE c.tenant_id = g.tenant_id AND c.id = g.cover->>'content_id'), false)
@@ -185,10 +184,10 @@ func (s *Store) checkLinks(ctx context.Context, q Querier, ids []string) error {
 			return err
 		}
 		gk := s.cfg.EntityKinds[kind]
-		if hasParent && (pKind != gk.Parent || pState != string(entities.StateActive)) {
+		if hasParent && slices.Contains(parentIDs, id) && (pKind != gk.Parent || pState != string(entities.StateActive)) {
 			return fmt.Errorf("%w: the parent of %s must be an active %s", entities.ErrInvalid, id, gk.Parent)
 		}
-		if hasScope && (sKind != gk.ScopedBy || sState != string(entities.StateActive)) {
+		if hasScope && slices.Contains(scopeIDs, id) && (sKind != gk.ScopedBy || sState != string(entities.StateActive)) {
 			return fmt.Errorf("%w: the scope of %s must be an active %s", entities.ErrInvalid, id, gk.ScopedBy)
 		}
 		if missingCover {
@@ -198,6 +197,9 @@ func (s *Store) checkLinks(ctx context.Context, q Querier, ids []string) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	if len(parentIDs) == 0 {
+		return nil
+	}
 	var cycle string
 	// Topology writers hold lockHierarchy, so the stored graph is acyclic and
 	// the walk ends; UNION also ends it on a cycle no writer here created.
@@ -206,7 +208,7 @@ func (s *Store) checkLinks(ctx context.Context, q Querier, ids []string) error {
  UNION
  SELECT up.start, g.parent_id FROM up JOIN %[1]s g ON g.tenant_id = $1 AND g.id = up.id
  WHERE g.parent_id IS NOT NULL AND up.id <> up.start)
-SELECT coalesce((SELECT start FROM up WHERE id = start LIMIT 1), '')`, s.table("content_entities")), s.tenant, ids).Scan(&cycle)
+SELECT coalesce((SELECT start FROM up WHERE id = start LIMIT 1), '')`, s.table("content_entities")), s.tenant, parentIDs).Scan(&cycle)
 	if err != nil {
 		return err
 	}
@@ -318,7 +320,7 @@ func (s *Store) CreateEntities(ctx context.Context, inputs []entities.EntityInpu
 		if err := s.fields(gk, kind, &row); err != nil {
 			return nil, err
 		}
-		n, err := validateNames(in.ID, in.Names)
+		n, err := validateNames(in.ID, in.Names, false)
 		if err != nil {
 			return nil, err
 		}
@@ -368,7 +370,7 @@ func (s *Store) CreateEntities(ctx context.Context, inputs []entities.EntityInpu
  ORDER BY r.ordinal`, s.table("content_entities")), s.tenant, data); err != nil {
 			return err
 		}
-		if err := s.checkLinks(ctx, q, ids); err != nil {
+		if err := s.checkLinks(ctx, q, ids, ids, ids); err != nil {
 			return err
 		}
 		if err := s.checkCaps(ctx, q, rows); err != nil {
@@ -565,6 +567,7 @@ func (s *Store) UpdateEntities(ctx context.Context, updates []entities.EntityUpd
 		var texts []textRow
 		var names []nameRow
 		var textIDs, nameIDs, reach []string
+		var parentIDs, scopeIDs []string
 		var restored []entityRow
 		var relabeled []string
 		given := map[string][]nameRow{}
@@ -585,6 +588,12 @@ func (s *Store) UpdateEntities(ctx context.Context, updates []entities.EntityUpd
 			}
 			row.Ordinal = i
 			rows = append(rows, row)
+			if u.ParentID != nil && *u.ParentID != g.ParentID {
+				parentIDs = append(parentIDs, string(g.ID))
+			}
+			if u.ScopeID != nil && *u.ScopeID != g.ScopeID {
+				scopeIDs = append(scopeIDs, string(g.ID))
+			}
 			if moved {
 				reach = append(reach, string(g.ID))
 			}
@@ -604,7 +613,7 @@ func (s *Store) UpdateEntities(ctx context.Context, updates []entities.EntityUpd
 				relabeled = append(relabeled, string(g.ID))
 			}
 			if u.Names != nil {
-				n, err := validateNames(g.ID, u.Names)
+				n, err := validateNames(g.ID, u.Names, false)
 				if err != nil {
 					return err
 				}
@@ -667,7 +676,7 @@ func (s *Store) UpdateEntities(ctx context.Context, updates []entities.EntityUpd
 				return err
 			}
 		}
-		if err := s.checkLinks(ctx, q, list); err != nil {
+		if err := s.checkLinks(ctx, q, list, parentIDs, scopeIDs); err != nil {
 			return err
 		}
 		if err := s.syncCodes(ctx, q, list); err != nil {

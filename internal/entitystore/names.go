@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	entities "github.com/open-rails/contentkit/entities"
+	"golang.org/x/text/unicode/norm"
 )
 
 type nameRow struct {
@@ -19,7 +21,7 @@ type nameRow struct {
 	Name     string `json:"name"`
 }
 
-func validateNames(id entities.EntityID, names []entities.Name) ([]nameRow, error) {
+func validateNames(id entities.EntityID, names []entities.Name, removing bool) ([]nameRow, error) {
 	rows := make([]nameRow, 0, len(names))
 	canonical := map[string]string{}
 	for _, n := range names {
@@ -33,6 +35,9 @@ func validateNames(id entities.EntityID, names []entities.Name) ([]nameRow, erro
 		name := strings.TrimSpace(n.Name)
 		if name == "" || utf8.RuneCountInString(name) > 512 {
 			return nil, fmt.Errorf("%w: name %q must be 1-512 characters", entities.ErrInvalid, name)
+		}
+		if !removing && !hasNameText(name) {
+			return nil, fmt.Errorf("%w: name is empty after normalization", entities.ErrInvalid)
 		}
 		kind := n.Kind
 		if kind == "" {
@@ -50,6 +55,15 @@ func validateNames(id entities.EntityID, names []entities.Name) ([]nameRow, erro
 		rows = append(rows, nameRow{Ordinal: len(rows), EntityID: string(id), Language: lang, Kind: string(kind), Name: name})
 	}
 	return rows, nil
+}
+
+func hasNameText(name string) bool {
+	for _, r := range norm.NFKD.String(name) {
+		if !unicode.IsSpace(r) && !unicode.IsMark(r) && !unicode.Is(unicode.Cf, r) {
+			return true
+		}
+	}
+	return false
 }
 
 // insertNames upserts names. A new canonical name demotes the previous one of
@@ -135,7 +149,7 @@ func (s *Store) editNames(ctx context.Context, op nameOp, edits []entities.Entit
 		if err := validateID(e.ID); err != nil {
 			return err
 		}
-		r, err := validateNames(e.ID, e.Names)
+		r, err := validateNames(e.ID, e.Names, op == namesRemove)
 		if err != nil {
 			return err
 		}

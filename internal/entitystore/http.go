@@ -122,7 +122,7 @@ var routes = []httpapi.Route[handler]{
 		httpapi.Text("cursor", "the previous page's next_cursor"), httpapi.Int("limit", "page size: 50 by default, at most 500")),
 	staff(httpapi.POST, "/entities/{id}/members", "Adds contents or versions to a entity, or updates their position and state. At most 1,000 memberships per request.", []entities.Membership{}, httpapi.OK(entities.Written{}),
 		httpapi.H(handler.addMembers), writes),
-	staff(httpapi.DELETE, "/entities/{id}/members", "Removes contents or versions from a entity. At most 1,000 memberships per request.", []entities.Membership{}, httpapi.OK(entities.Written{}), httpapi.H(handler.removeMembers), nil),
+	staff(httpapi.DELETE, "/entities/{id}/members", "Removes contents or versions from a entity. At most 1,000 memberships per request.", []entities.Membership{}, httpapi.OK(entities.Written{}), httpapi.H(handler.removeMembers), notFound),
 	staff(httpapi.PUT, "/entities/{id}/members/order", "Orders an ordered entity: the listed members first, in list order. At most 1,000 members per order.", entities.Order{}, httpapi.OK(entities.Written{}),
 		httpapi.H(handler.reorder), notFound),
 	staff(httpapi.GET, "/contents/{id}/entities", "A content's memberships, its versions' included, with the entities they name.", nil, httpapi.OK(entities.ContentMemberships{}),
@@ -238,6 +238,10 @@ func fail(w http.ResponseWriter, err error) {
 	var binding *policyBindingError
 	if errors.As(err, &binding) {
 		msg = binding.Error()
+	}
+	var slugConflict mergeSlugConflict
+	if errors.As(err, &slugConflict) {
+		msg = slugConflict.Error()
 	}
 	var ce constraintError
 	if code == httpapi.CodeInvalidRequest && !errors.As(err, &ce) {
@@ -447,10 +451,11 @@ func (h handler) addMembers(w http.ResponseWriter, r *http.Request) {
 
 func (h handler) removeMembers(w http.ResponseWriter, r *http.Request) {
 	ms, err := entityMembers(r)
+	var count int
 	if err == nil {
-		err = h.s.RemoveMemberships(r.Context(), ms)
+		count, err = h.s.RemoveMemberships(r.Context(), pathID(r), ms)
 	}
-	reply(w, http.StatusOK, entities.Written{Count: len(ms)}, err)
+	reply(w, http.StatusOK, entities.Written{Count: count}, err)
 }
 
 func (h handler) reorder(w http.ResponseWriter, r *http.Request) {

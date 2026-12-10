@@ -2840,6 +2840,78 @@
       ]
     },
     {
+      "id": "CK-J03-S77",
+      "journey": "CK-J03",
+      "behavior": "A merge that would put two entities with the same slug in one scope answers 409 conflict with a slug collision message",
+      "status": "verified",
+      "evidence": [
+        "Staff merges two series with a same-slug character in each scope and receives a conflict explaining that two entities would share a slug."
+      ],
+      "cases": [
+        "TestStaffEntityEditing/CK-J03-S77_merge_explains_scoped_slug_collision"
+      ]
+    },
+    {
+      "id": "CK-J03-S78",
+      "journey": "CK-J03",
+      "behavior": "Staff can edit and delete children of a deleted series, and changed links still require an active target",
+      "status": "verified",
+      "evidence": [
+        "After deleting a series, staff edits and deletes its children, and moves a child's parent while leaving its stale scope in place. Linking to the deleted series on create or reparent is refused."
+      ],
+      "cases": [
+        "TestStaffEntityEditing/CK-J03-S78_edit_and_delete_children_of_deleted_series"
+      ]
+    },
+    {
+      "id": "CK-J03-S79",
+      "journey": "CK-J03",
+      "behavior": "A merge moves localized text and preserves source canonical names in languages missing a survivor canonical name, and counts all source memberships",
+      "status": "verified",
+      "evidence": [
+        "The survivor keeps its text where languages overlap and gains the missing text. The source text is gone from PostgreSQL. Canonical names are kept in two languages missing one, including a matching survivor alias, and the report counts the duplicate membership."
+      ],
+      "cases": [
+        "TestStaffEntityEditing/CK-J03-S79_merge_moves_text_canonical_names_and_memberships"
+      ]
+    },
+    {
+      "id": "CK-J03-S80",
+      "journey": "CK-J03",
+      "behavior": "Names with only zero-width characters or combining marks are refused with 400 invalid_request",
+      "status": "verified",
+      "evidence": [
+        "Entity create and patch, names replacement and addition, and name-linked create each refuse both forms."
+      ],
+      "cases": [
+        "TestStaffEntityEditing/CK-J03-S80_names_need_text_after_normalization"
+      ]
+    },
+    {
+      "id": "CK-J03-S81",
+      "journey": "CK-J03",
+      "behavior": "Channel IDs answer 404 not_found on entity membership listing and removal",
+      "status": "verified",
+      "evidence": [
+        "Staff lists a channel through the entity members route and tries removal both with a membership and with an empty list. All three requests answer not found."
+      ],
+      "cases": [
+        "TestChannelMetadataMerge/CK-J03-S81_channel_members_are_not_entity_members"
+      ]
+    },
+    {
+      "id": "CK-J03-S82",
+      "journey": "CK-J03",
+      "behavior": "Entity membership removal reports how many memberships it deleted",
+      "status": "verified",
+      "evidence": [
+        "A removal request listing the same membership twice reports one removal. Repeating the request reports zero."
+      ],
+      "cases": [
+        "TestChannelMetadataMerge/CK-J03-S82_remove_memberships_reports_actual_removals"
+      ]
+    },
+    {
       "id": "CK-J02-S30",
       "journey": "CK-J02",
       "behavior": "Each edition owns independently authored text and media references",
