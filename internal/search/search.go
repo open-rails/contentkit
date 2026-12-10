@@ -43,7 +43,7 @@ func SetStatementTimeout(ctx context.Context, tx pgx.Tx) error {
 	}
 	remaining := time.Until(deadline)
 	if remaining <= 0 {
-		return fmt.Errorf("%w: %w", ErrTimeout, context.DeadlineExceeded)
+		return context.DeadlineExceeded
 	}
 	_, err := tx.Exec(ctx, fmt.Sprintf(`SET LOCAL statement_timeout=%d`, max(1, remaining.Milliseconds())))
 	return err
