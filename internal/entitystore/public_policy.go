@@ -51,7 +51,7 @@ func (s *Store) publicScope(ctx context.Context) (readScope, error) {
 	var b readScope
 	domain, _ := s.cfg.DomainFor(gate.Domain(ctx))
 	var err error
-	b.locations, err = locationpolicy.Resolve(ctx, s.pool, s.schema, s.tenant, locationpolicy.DomainName(domain.Name), gate.Actor(ctx).IP)
+	b.locations, err = locationpolicy.Resolve(ctx, s.reader(ctx), s.schema, s.tenant, locationpolicy.DomainName(domain.Name), gate.Actor(ctx).IP)
 	if err != nil || len(domain.Filters) == 0 && len(domain.RequireEntities) == 0 {
 		return b, err
 	}

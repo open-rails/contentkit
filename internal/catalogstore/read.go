@@ -349,7 +349,7 @@ type itemRow struct {
 }
 
 func (s *Store) readItems(ctx context.Context, ids []string) (map[string]*itemRow, error) {
-	rows, err := s.pool.Query(ctx, `SELECT c.id, c.kind, c.state, coalesce(c.owner_entity_id, ''),
+	rows, err := s.reader(ctx).Query(ctx, `SELECT c.id, c.kind, c.state, coalesce(c.owner_entity_id, ''),
  c.access, c.restrictions, c.attributes, c.publish_at, c.published_at, c.deleted_at, c.created_at, c.updated_at,
  c.revision, c.comments
  FROM `+s.t.items+` c WHERE c.tenant_id = $1 AND c.id = ANY($2)`, s.tenant, ids)
@@ -378,7 +378,7 @@ func (s *Store) readItems(ctx context.Context, ids []string) (map[string]*itemRo
 }
 
 func (s *Store) readCreators(ctx context.Context, ids []string) (map[string][]catalog.Creator, error) {
-	rows, err := s.pool.Query(ctx, `SELECT content_id, user_id, role, position FROM `+s.t.creators+`
+	rows, err := s.reader(ctx).Query(ctx, `SELECT content_id, user_id, role, position FROM `+s.t.creators+`
  WHERE tenant_id = $1 AND content_id = ANY($2) ORDER BY content_id, position, user_id`, s.tenant, ids)
 	if err != nil {
 		return nil, err
@@ -417,7 +417,7 @@ func (s *Store) readVersions(ctx context.Context, ids []string, vid string, read
 		q += ` AND (id = $3 OR code = $4)`
 		args = append(args, vid, string(code))
 	}
-	rows, err := s.pool.Query(ctx, q, args...)
+	rows, err := s.reader(ctx).Query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -462,7 +462,7 @@ func (s *Store) readVersions(ctx context.Context, ids []string, vid string, read
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows, err = s.pool.Query(ctx, `SELECT version_id, language, title, description,slug,body,sort_key,aliases FROM `+s.t.versionText+` WHERE tenant_id = $1 AND version_id = ANY($2)`, s.tenant, vids)
+	rows, err = s.reader(ctx).Query(ctx, `SELECT version_id, language, title, description,slug,body,sort_key,aliases FROM `+s.t.versionText+` WHERE tenant_id = $1 AND version_id = ANY($2)`, s.tenant, vids)
 	if err != nil {
 		return nil, err
 	}
@@ -483,7 +483,7 @@ func (s *Store) readVersions(ctx context.Context, ids []string, vid string, read
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows, err = s.pool.Query(ctx, `SELECT version_id, id, position, title, coalesce(start_index, 0), coalesce(end_index, 0), release_at, coalesce(start_page, ''), released_at FROM `+s.t.segments+`
+	rows, err = s.reader(ctx).Query(ctx, `SELECT version_id, id, position, title, coalesce(start_index, 0), coalesce(end_index, 0), release_at, coalesce(start_page, ''), released_at FROM `+s.t.segments+`
  WHERE tenant_id = $1 AND version_id = ANY($2) ORDER BY version_id, position`, s.tenant, vids)
 	if err != nil {
 		return nil, err
@@ -506,7 +506,7 @@ func (s *Store) links(ctx context.Context, items map[string]*itemRow) (map[strin
 	for id, it := range items {
 		kinds, ids = append(kinds, it.kind), append(ids, id)
 	}
-	rows, err := s.pool.Query(ctx, `SELECT c.content_id, c.code, c.slug, c.slugs FROM `+s.qs+`.content_codes c
+	rows, err := s.reader(ctx).Query(ctx, `SELECT c.content_id, c.code, c.slug, c.slugs FROM `+s.qs+`.content_codes c
  JOIN unnest($2::text[], $3::text[]) AS r(kind, id) ON c.content_kind = r.kind AND c.content_id = r.id WHERE c.tenant_id = $1`, s.tenant, kinds, ids)
 	if err != nil {
 		return nil, err

@@ -22,8 +22,9 @@ type querier interface {
 // store holds the shared pool, the tenant and the pre-qualified, schema-scoped
 // table names. Every query lands in the host schema given at construction.
 type store struct {
-	pool   *pgxpool.Pool
-	schema string
+	pool     *pgxpool.Pool
+	readPool *pgxpool.Pool
+	schema   string
 	qs     string // quoted schema
 	tenant string
 	t      tables
@@ -45,10 +46,14 @@ type tables struct {
 	ipBans      string
 }
 
-func newStore(pool *pgxpool.Pool, schema, tenant string) *store {
+func newStore(pool, readPool *pgxpool.Pool, schema, tenant string) *store {
+	if readPool == nil {
+		readPool = pool
+	}
 	q := func(name string) string { return pgx.Identifier{schema, name}.Sanitize() }
 	return &store{
-		pool:   pool,
+		pool:     pool,
+		readPool: readPool,
 		schema: schema,
 		qs:     pgx.Identifier{schema}.Sanitize(),
 		tenant: tenant,

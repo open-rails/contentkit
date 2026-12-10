@@ -75,6 +75,7 @@ type Engine struct {
 	schema          string
 	riverSchema     string
 	pool            *pgxpool.Pool
+	readPool        *pgxpool.Pool
 	session         *pgxpool.Config // Deps.PostgresSession; nil when pool is direct
 	locks           *pglock.Locks
 	log             *slog.Logger
@@ -140,7 +141,11 @@ func NewForErasureReplay(ctx context.Context, cfg Config, deps Deps) (*Engine, e
 }
 
 func newEngine(ctx context.Context, cfg Config, deps Deps, recovery bool) (_ *Engine, err error) {
-	e := &Engine{cfg: cfg, pool: deps.Postgres, auth: deps.Auth, log: deps.Logger, erasureRecovery: recovery}
+	readPool := deps.PostgresRead
+	if readPool == nil {
+		readPool = deps.Postgres
+	}
+	e := &Engine{cfg: cfg, pool: deps.Postgres, readPool: readPool, auth: deps.Auth, log: deps.Logger, erasureRecovery: recovery}
 	if e.log == nil {
 		e.log = slog.Default()
 	}
@@ -175,7 +180,7 @@ func newEngine(ctx context.Context, cfg Config, deps Deps, recovery bool) (_ *En
 			e.log.Warn("contentkit: country and subdivision rules match nobody because no GeoIP City database is configured (geoip_city_path)")
 		}
 	}
-	if e.rankings, err = rankings.New(rankings.Options{Pool: e.pool, Schema: e.schema, Tenant: cfg.Scope.AppID.String(), Kinds: cfg.Content,
+	if e.rankings, err = rankings.New(rankings.Options{Pool: e.pool, ReadPool: e.readPool, Schema: e.schema, Tenant: cfg.Scope.AppID.String(), Kinds: cfg.Content,
 		Redis: deps.Redis, Logger: e.log, Now: now}); err != nil {
 		return nil, err
 	}
@@ -360,7 +365,7 @@ func (e *Engine) migratePostgres(ctx context.Context, options MigrationOptions) 
 // newCatalog builds the stores media is built over: entities and the catalog, which refreshes facets when entities change.
 func (e *Engine) newCatalog(ctx context.Context, deps Deps, now func() time.Time) error {
 	c := e.cfg.Content
-	opts := entitystore.Options{Pool: e.pool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Kinds: c, Scopes: deps.Scopes, Logger: e.log,
+	opts := entitystore.Options{Pool: e.pool, ReadPool: e.readPool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Kinds: c, Scopes: deps.Scopes, Logger: e.log,
 		ContentChanged: func(ctx context.Context, q entitystore.Querier, ids []string) error {
 			return e.catalog.ContentChanged(ctx, q, ids)
 		},
@@ -384,7 +389,7 @@ func (e *Engine) newCatalog(ctx context.Context, deps Deps, now func() time.Time
 		return err
 	}
 	e.channels = channelstore.FromStore(e.entities)
-	co := catalogstore.Options{Pool: e.pool, Locks: e.locks, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Kinds: c, Auth: e.auth, Gate: e.gate, Entities: e.entities, Channels: e.channels,
+	co := catalogstore.Options{Pool: e.pool, ReadPool: e.readPool, Locks: e.locks, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Kinds: c, Auth: e.auth, Gate: e.gate, Entities: e.entities, Channels: e.channels,
 		Body: deps.BodySanitizer, Now: now, Logger: e.log,
 		EventRetention: e.cfg.EventRetention, OnPurge: e.forgetPurgedTx}
 	if e.catalog, err = catalogstore.New(ctx, co); err != nil {
@@ -438,7 +443,7 @@ func (e *Engine) newMedia(ctx context.Context, deps Deps, now func() time.Time) 
 		return nil, err
 	}
 	// Commits enqueue their own processing; the cache wakes releases and GC.
-	cacheOptions := mediastore.CacheOptions{Lock: recorded.Lock, Recorded: recorded.Recorded, GC: mediastore.RiverGC{Client: host}, Now: now}
+	cacheOptions := mediastore.CacheOptions{ReadPool: e.readPool, Lock: recorded.Lock, Recorded: recorded.Recorded, GC: mediastore.RiverGC{Client: host}, Now: now}
 	if m.cache, err = mediastore.NewPGCache(e.pool, e.schema, m.reg, cacheOptions); err != nil {
 		return nil, err
 	}
@@ -515,7 +520,7 @@ func (e *Engine) contentOptions(deps Deps) contentstore.Options {
 	}
 	l := in.Limits
 	o := contentstore.Options{
-		Locate: e.geo.Lookup, Pool: e.pool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Auth: e.auth, UserInfo: deps.Users, Resolver: interactionTargets{e}, Kinds: e.cfg.Content,
+		Locate: e.geo.Lookup, Pool: e.pool, ReadPool: e.readPool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Auth: e.auth, UserInfo: deps.Users, Resolver: interactionTargets{e}, Kinds: e.cfg.Content,
 		TextProcessor:         deps.TextProcessor,
 		NotificationPublisher: deps.Notifications,
 		Accounts:              e,
@@ -588,7 +593,7 @@ func (e *Engine) mount(deps Deps) error {
 	if e.modules[httpapi.Import], err = e.importer.Handler(e.auth); err != nil {
 		return err
 	}
-	urls, err := urlstore.New(urlstore.Options{Pool: e.pool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String()})
+	urls, err := urlstore.New(urlstore.Options{Pool: e.readPool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String()})
 	if err != nil {
 		return err
 	}
@@ -604,7 +609,7 @@ func (e *Engine) mount(deps Deps) error {
 
 // mountDiscovery builds the public read routes over the catalog's rule.
 func (e *Engine) mountDiscovery(deps Deps) error {
-	o := discoverystore.Options{Pool: e.pool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Kinds: e.cfg.Content, Resolver: e.catalog.Resolver(), Gate: e.gate,
+	o := discoverystore.Options{Pool: e.pool, ReadPool: e.readPool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Kinds: e.cfg.Content, Resolver: e.catalog.Resolver(), Gate: e.gate,
 		Entities: e.entities, Channels: e.channels, Logger: e.log, Now: deps.Clock, Visibility: e.catalog, Reading: e.reading, Rankings: e.rankings}
 	o.Tenure, _ = deps.Billing.(access.TenureReader)
 	if e.media != nil {

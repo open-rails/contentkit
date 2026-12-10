@@ -22,6 +22,7 @@ import (
 	entitystore "github.com/open-rails/contentkit/internal/entitystore"
 	"github.com/open-rails/contentkit/internal/gate"
 	"github.com/open-rails/contentkit/internal/pglock"
+	"github.com/open-rails/contentkit/internal/resolve"
 	"github.com/open-rails/contentkit/internal/urlstore"
 	"github.com/open-rails/contentkit/kinds"
 	"github.com/open-rails/helpers/cache"
@@ -45,6 +46,9 @@ type Entities interface {
 // Options configures a Store.
 type Options struct {
 	Pool *pgxpool.Pool
+	// ReadPool is an optional read-only replica pool for public catalog reads.
+	// Nil falls back to Pool. Editor/management and write-path reads use Pool.
+	ReadPool *pgxpool.Pool
 	// Locks takes the source locks; nil dials them with Pool's configuration.
 	Locks  *pglock.Locks
 	Schema string
@@ -79,6 +83,7 @@ type Options struct {
 // Store is one tenant's catalog.
 type Store struct {
 	pool           *pgxpool.Pool
+	readPool       *pgxpool.Pool
 	locks          *pglock.Locks
 	schema         string
 	qs             string
@@ -138,8 +143,12 @@ func New(ctx context.Context, opts Options) (*Store, error) {
 	if err := gate.Check(opts.Auth); err != nil {
 		return nil, fmt.Errorf("catalog: Auth: %w", err)
 	}
+	readPool := opts.ReadPool
+	if readPool == nil {
+		readPool = opts.Pool
+	}
 	s := &Store{
-		pool: opts.Pool, locks: opts.Locks, schema: opts.Schema, qs: pgx.Identifier{opts.Schema}.Sanitize(), tenant: opts.Tenant, cfg: opts.Kinds,
+		pool: opts.Pool, readPool: readPool, locks: opts.Locks, schema: opts.Schema, qs: pgx.Identifier{opts.Schema}.Sanitize(), tenant: opts.Tenant, cfg: opts.Kinds,
 		t:     catalogTables(opts.Schema),
 		guard: &gate.Gate{Auth: opts.Auth, Log: opts.Logger}, accessG: opts.Gate, entities: opts.Entities, channels: opts.Channels,
 		body: opts.Body, retention: opts.DeletedRetention, eventRetention: opts.EventRetention, onPurge: opts.OnPurge, afterPurge: opts.AfterPurge,
@@ -197,6 +206,15 @@ func (s *Store) Close() {
 // BindStanding fills detail reads' viewer state from st; call it once,
 // before serving.
 func (s *Store) BindStanding(st catalog.Standing) { s.standing = st }
+
+// reader returns the replica pool for public reads, or the primary pool for
+// editor/management and post-mutation reads.
+func (s *Store) reader(ctx context.Context) *pgxpool.Pool {
+	if s.readPool != nil && !resolve.EditorRead(ctx) {
+		return s.readPool
+	}
+	return s.pool
+}
 
 // fillStanding attaches a signed-in person's standing with each item and
 // its versions, in one read.

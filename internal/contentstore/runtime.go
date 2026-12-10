@@ -31,6 +31,9 @@ type Options struct {
 	Locate func(context.Context, netip.Addr) content.VisitorLocation
 	// Pool is the host's shared pgx pool; the runtime does not own its lifecycle.
 	Pool *pgxpool.Pool
+	// ReadPool is an optional read-only replica pool for read-only interaction
+	// queries. Nil falls back to Pool.
+	ReadPool *pgxpool.Pool
 	// Schema is ContentKit's schema.
 	Schema string
 	// Tenant scopes every row, index, cursor and result. Required.
@@ -172,7 +175,7 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 		return nil, fmt.Errorf("content: Tenant is the app id: %w", err)
 	}
 	rt := &Runtime{
-		store:           newStore(opts.Pool, opts.Schema, opts.Tenant),
+		store:           newStore(opts.Pool, opts.ReadPool, opts.Schema, opts.Tenant),
 		locate:          opts.Locate,
 		schema:          opts.Schema,
 		tenant:          opts.Tenant,

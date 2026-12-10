@@ -145,8 +145,13 @@ func (p Policies) SQL(alias, prefix string) (string, pgx.NamedArgs) {
 		return "true", args
 	}
 	names := make([]string, 0, len(p))
-	for kind := range p {
-		names = append(names, kind)
+	for kind, rule := range p {
+		if rule.MissingHard || rule.MissingRequired || len(rule.Required) > 0 || len(rule.Blocked) > 0 {
+			names = append(names, kind)
+		}
+	}
+	if len(names) == 0 {
+		return "true", args
 	}
 	sort.Strings(names)
 	args[prefix+"_kinds"] = names
@@ -157,8 +162,16 @@ func (p Policies) SQL(alias, prefix string) (string, pgx.NamedArgs) {
 		args[key+"_kind"] = kind
 		pred := "false"
 		if !rule.MissingHard && !rule.MissingRequired {
-			args[key+"_required"], args[key+"_blocked"] = rule.Required, rule.Blocked
-			pred = alias + ".entity_ids @> @" + key + "_required::text[] AND NOT (" + alias + ".entity_ids && @" + key + "_blocked::text[])"
+			var checks []string
+			if len(rule.Required) > 0 {
+				args[key+"_required"] = rule.Required
+				checks = append(checks, alias+".entity_ids @> @"+key+"_required::text[]")
+			}
+			if len(rule.Blocked) > 0 {
+				args[key+"_blocked"] = rule.Blocked
+				checks = append(checks, "NOT ("+alias+".entity_ids && @"+key+"_blocked::text[])")
+			}
+			pred = strings.Join(checks, " AND ")
 		}
 		parts = append(parts, "("+alias+".kind = @"+key+"_kind AND ("+pred+"))")
 	}

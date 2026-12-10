@@ -129,7 +129,7 @@ func (s *Service) releasePicks(ctx context.Context, q *sel, from, until, now tim
 		args["r_language"] = q.reader.Language
 	}
 	q = q.with(pred, args)
-	rows, err := s.o.Pool.Query(ctx, fmt.Sprintf(`SELECT p.content_id, p.version_id, p.published_at FROM (
+	rows, err := s.readPool().Query(ctx, fmt.Sprintf(`SELECT p.content_id, p.version_id, p.published_at FROM (
  SELECT DISTINCT ON (f.content_id) f.content_id, f.version_id, f.published_at
  FROM %s f WHERE %s ORDER BY f.content_id, %s) p
  ORDER BY p.published_at DESC, p.content_id DESC`, s.t.facets, q.predicate(), preference), q.args)
