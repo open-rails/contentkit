@@ -442,9 +442,6 @@ export class ResourceStore {
       case "history.changed":
         this.invalidate((t) => t.type === "history" || t.type === "cards" || t.type === "daily-releases");
         break;
-      case "searches.changed":
-        this.invalidate((t) => t.type === "searches");
-        break;
       case "rules.changed":
         this.invalidate((t) => t.type === "moderation-rules" && t.scope === c.rules);
         break;

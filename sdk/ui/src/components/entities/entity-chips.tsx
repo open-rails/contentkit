@@ -124,7 +124,7 @@ export function EntityChips(p: EntityChipsProps) {
   const lookup = (token: string) =>
     p.management
       ? client.entities.manage({ q: token, kind: p.kind, language: p.language, limit: 10 }).then((page) => page.entities)
-      : client.discovery.typeahead({ q: token, entity_kinds: [p.kind], display_language: p.language, limit: 10 }).then((r) => r.entities);
+      : client.entities.list({ q: token, kind: p.kind, language: p.language, limit: 10 }).then((page) => page.entities);
   const commit = (tokens: string[]) => {
     const known = new Set([...p.memberships.map((m) => fold(name(m))), ...pending.map(fold), ...missing.map(fold), ...created.map(fold)]);
     const fresh: string[] = [];

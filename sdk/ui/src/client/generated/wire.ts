@@ -1637,16 +1637,6 @@ export interface ReaderPlan {
   read?: ReadResult;
 }
 
-export interface RecentSearch {
-  query: string;
-  results: number;
-  searched_at: string;
-}
-
-export interface RecentSearches {
-  searches: RecentSearch[];
-}
-
 export interface RecordFailure {
   section: string;
   index: number;
@@ -1745,14 +1735,6 @@ export interface Rule {
   group_id?: string;
   preview?: Preview;
   releases?: Release[];
-}
-
-export interface SearchPage {
-  contents: Card[];
-  summary?: ListingSummary;
-  next_cursor?: string;
-  entities?: EntityCard[];
-  request_id?: string;
 }
 
 export interface Segment {

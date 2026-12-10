@@ -5,17 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"sync"
-	"time"
 
 	mediastore "github.com/open-rails/contentkit/internal/mediastore"
 
 	"github.com/jackc/pgx/v5"
 	riverhelpers "github.com/open-rails/helpers/river"
 	"github.com/riverqueue/river"
-	"github.com/riverqueue/river/rivertype"
 
 	"github.com/open-rails/contentkit/internal/jobhook"
-	"github.com/open-rails/contentkit/internal/worker"
 	"github.com/open-rails/contentkit/media"
 )
 
@@ -27,22 +24,7 @@ type jobs struct {
 	e      *Engine
 	mu     sync.Mutex
 	client *river.Client[pgx.Tx]
-	// expandBatch and expandPages size the search sync's rename expansion;
-	// zero is the worker's default.
-	expandBatch, expandPages int
 }
-
-func (j *jobs) bound() *river.Client[pgx.Tx] {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	return j.client
-}
-
-// The engine's schedules; each periodic run is unique per its period.
-const (
-	searchSyncEvery  = 5 * time.Minute // backstop: writes queue their own sync (syncDocuments)
-	searchPruneEvery = time.Hour
-)
 
 // contribution is the engine's River composition: its own workers, queues and
 // schedules, the catalog's and the publication service's.
@@ -69,23 +51,6 @@ func (j *jobs) contribution() riverhelpers.Contribution {
 				return err
 			}
 		}
-		for _, add := range []func() error{
-			func() error { return river.AddWorkerSafely(cfg.Workers, &searchSyncWorker{e: e}) },
-			func() error { return river.AddWorkerSafely(cfg.Workers, &searchPruneWorker{e: e}) },
-		} {
-			if err := add(); err != nil {
-				return err
-			}
-		}
-		// Startup checks the retained deadline; it does not rerun recent work.
-		periodic := func(id string, every time.Duration, args river.JobArgs) {
-			cfg.PeriodicJobs = append(cfg.PeriodicJobs, riverhelpers.NewPeriodicJob(cfg, every,
-				func() (river.JobArgs, *river.InsertOpts) {
-					return args, &river.InsertOpts{Queue: queueContentKit, MaxAttempts: 3, UniqueOpts: river.UniqueOpts{ByArgs: true, ByPeriod: every}}
-				}, &river.PeriodicJobOpts{ID: id, RunOnStart: true}))
-		}
-		periodic("contentkit_search_sync", searchSyncEvery, searchSyncArgs{})
-		periodic("contentkit_search_prune", searchPruneEvery, searchPruneArgs{})
 		return nil
 	}, func(_ context.Context, b riverhelpers.Binding) error {
 		if b.Pool != e.pool {
@@ -109,108 +74,7 @@ func (j *jobs) contribution() riverhelpers.Contribution {
 	return riverhelpers.Group(parts...)
 }
 
-// rebuild queues search documents after an import. Counts and entity covers
-// are read from committed content facets.
-func (e *Engine) rebuild(ctx context.Context) error {
-	c := e.jobs.bound()
-	if c == nil {
-		return nil
-	}
-	opts := func(queue string) *river.InsertOpts {
-		return &river.InsertOpts{Queue: queue, MaxAttempts: 3, UniqueOpts: mediastore.PendingOnce}
-	}
-	params := []river.InsertManyParams{{Args: searchSyncArgs{}, InsertOpts: opts(queueContentKit)}}
-	_, err := c.InsertMany(ctx, params)
-	return err
-}
-
-// syncDocuments queues a search sync in the transaction that queued
-// documents (q, or after it when q is none), so they follow writes at once;
-// the periodic sync is only the backstop for a lost enqueue or exhausted
-// retries. A sync already running may have read the queue before this write,
-// so it gets one follow-up.
-func (e *Engine) syncDocuments(ctx context.Context, q any) error {
-	c := e.jobs.bound()
-	if c == nil {
-		return nil
-	}
-	insert := c.Insert
-	if tx, ok := q.(pgx.Tx); ok {
-		insert = func(ctx context.Context, args river.JobArgs, o *river.InsertOpts) (*rivertype.JobInsertResult, error) {
-			return c.InsertTx(ctx, tx, args, o)
-		}
-	}
-	return mediastore.InsertOnce(ctx, insert, searchSyncArgs{}, river.InsertOpts{Queue: queueContentKit, MaxAttempts: 3})
-}
-
-type searchSyncArgs struct {
-	After int64 `json:"after,omitempty"`
-}
-
-func (searchSyncArgs) Kind() string                      { return "contentkit_search_sync" }
-func (a searchSyncArgs) FollowUp(id int64) river.JobArgs { a.After = id; return a }
-
-// searchSyncWorker maintains the keyword documents of content items and
-// entities.
-type searchSyncWorker struct {
-	river.WorkerDefaults[searchSyncArgs]
-	e *Engine
-}
-
-func (w *searchSyncWorker) Timeout(*river.Job[searchSyncArgs]) time.Duration { return 10 * time.Minute }
-
-// Work runs one bounded sync. When work remains (a rename's expansion, a
-// backlog past the drain budget, backfill), the next run follows this one at
-// once rather than at the backstop.
-func (w *searchSyncWorker) Work(ctx context.Context, job *river.Job[searchSyncArgs]) error {
-	c := river.ClientFromContext[pgx.Tx](ctx)
-	if err := mediastore.WaitFor(ctx, c, job.Args.After); err != nil {
-		return err
-	}
-	more, err := w.e.searchSync(ctx)
-	if err != nil || !more {
-		return err
-	}
-	return mediastore.InsertOnce(ctx, c.Insert, searchSyncArgs{After: job.ID}, river.InsertOpts{Queue: queueContentKit, MaxAttempts: 3})
-}
-
-// searchSync runs one tick of the keyword documents' maintenance and reports
-// whether work remains.
-func (e *Engine) searchSync(ctx context.Context) (bool, error) {
-	e.jobs.mu.Lock()
-	batch, pages := e.jobs.expandBatch, e.jobs.expandPages
-	e.jobs.mu.Unlock()
-	return worker.SyncOnce(ctx, worker.Options{Pool: e.pool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(),
-		SupportedLanguages: e.cfg.Content.Languages, Sources: []worker.Source{e.catalog, e.entities},
-		ExpandBatchSize: batch, ExpandMaxPages: pages})
-}
-
-type searchPruneArgs struct{}
-
-func (searchPruneArgs) Kind() string { return "contentkit_search_prune" }
-
-// searchPruneWorker deletes recent searches past their retention, and any of
-// an erased person recorded while the erasure ran.
-type searchPruneWorker struct {
-	river.WorkerDefaults[searchPruneArgs]
-	e *Engine
-}
-
-func (w *searchPruneWorker) Work(ctx context.Context, _ *river.Job[searchPruneArgs]) error {
-	_, err := w.e.discover.PruneSearches(ctx)
-	return err
-}
-
 func init() {
-	jobhook.SearchExpansion = func(engine any, batch, pages int) {
-		j := engine.(*Engine).jobs
-		j.mu.Lock()
-		defer j.mu.Unlock()
-		j.expandBatch, j.expandPages = batch, pages
-	}
-	jobhook.SearchSync = func(ctx context.Context, engine any) (bool, error) {
-		return engine.(*Engine).searchSync(ctx)
-	}
 	jobhook.Fleet = func(ctx context.Context, engine any, cfg *river.Config, extra ...riverhelpers.Contribution) (*river.Client[pgx.Tx], error) {
 		e := engine.(*Engine)
 		e.mu.Lock()

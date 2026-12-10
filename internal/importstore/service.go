@@ -45,9 +45,6 @@ type Options struct {
 	Content  *contentstore.Runtime
 	// Signals imports legacy reading into reading state; nil skips it.
 	Signals *discoverystore.Service
-	// Rebuild queues the jobs that rebuild what an import changed: search
-	// documents, entity counts and listing counts.
-	Rebuild func(ctx context.Context) error
 	Logger  *slog.Logger
 }
 
@@ -120,11 +117,6 @@ func (s *Service) Import(ctx context.Context, b importer.Batch) (importer.Result
 			return res, err
 		}
 		res.RecountsQueued = &n
-	}
-	if len(res.Written) > 0 && s.o.Rebuild != nil {
-		if err := s.o.Rebuild(ctx); err != nil {
-			s.o.Logger.WarnContext(ctx, "contentkit: import could not queue its rebuild; the periodic jobs will", "err", err)
-		}
 	}
 	return res, nil
 }

@@ -80,7 +80,6 @@ func TestLocationRequestReaderBoundary(t *testing.T) {
 		{http.MethodDelete, "/v1/contents/item/hidden"},
 		{http.MethodPatch, "/v1/me/content-filters"},
 		{http.MethodDelete, "/v1/me/history"},
-		{http.MethodDelete, "/v1/me/searches"},
 		{http.MethodPost, "/v1/codes/aliases"},
 	} {
 		t.Run("blocked_write_"+tc.method+"_"+tc.path, func(t *testing.T) {

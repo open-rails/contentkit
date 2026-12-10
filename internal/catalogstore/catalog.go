@@ -57,8 +57,7 @@ type Options struct {
 	// (only free rules and claimed tiers open).
 	Gate *entitlement.Gate
 	// Entities answers effective entity ids for content_facets; nil: none. Wire
-	// its Options.ContentChanged to Store.ContentChanged and its
-	// Options.NamesChanged to Store.EntitiesRenamed.
+	// its Options.ContentChanged to Store.ContentChanged.
 	Entities Entities
 	Channels *channelstore.Store
 	// Body sanitizes HTML bodies; nil strips every tag.
@@ -73,10 +72,8 @@ type Options struct {
 	// It runs even when some local deletions failed, and retries via this sweep.
 	AfterPurge func(context.Context) error
 
-	// DocumentsChanged queues search refresh with the catalog write.
-	DocumentsChanged func(ctx context.Context, q Querier) error
-	Now              func() time.Time
-	Logger           *slog.Logger
+	Now    func() time.Time
+	Logger *slog.Logger
 }
 
 // Store is one tenant's catalog.
@@ -101,7 +98,6 @@ type Store struct {
 	eventRetention time.Duration
 	onPurge        func(context.Context, pgx.Tx, []contentref.ContentRef) error
 	afterPurge     func(context.Context) error
-	documents      func(ctx context.Context, q Querier) error
 	now            func() time.Time
 	log            *slog.Logger
 	totals         *cache.Cache[totalsKey, catalog.Total]
@@ -109,9 +105,9 @@ type Store struct {
 }
 
 type tables struct {
-	items, creators, versions, versionText, segments, facets          string
-	entities, entityNames, memberships, prefs, counts, recounts, docs string
-	reactions, favorites, comments, accessHistory, renamed, feedback  string
+	items, creators, versions, versionText, segments, facets    string
+	entities, entityNames, memberships, prefs, counts, recounts string
+	reactions, favorites, comments, accessHistory, feedback     string
 }
 
 func catalogTables(schema string) tables {
@@ -119,9 +115,9 @@ func catalogTables(schema string) tables {
 	return tables{items: q("content_items"), creators: q("content_creators"), versions: q("content_versions"),
 		versionText: q("content_version_text"), segments: q("content_segments"), facets: q("content_facets"),
 		entities: q("content_entities"), entityNames: q("content_entity_names"), memberships: q("content_memberships"),
-		prefs: q("content_filter_prefs"), counts: q("content_interaction_counts"), recounts: q("content_import_recounts"), docs: q("content_search_documents"),
+		prefs: q("content_filter_prefs"), counts: q("content_interaction_counts"), recounts: q("content_import_recounts"),
 		reactions: q("content_reactions"), favorites: q("content_favorites"), comments: q("content_comments"), accessHistory: q("content_access_history"),
-		renamed: q("content_search_entity_dirty"), feedback: q("content_reaction_feedback")}
+		feedback: q("content_reaction_feedback")}
 }
 
 // New validates opts and checks the schema has the catalog tables.
@@ -146,7 +142,7 @@ func New(ctx context.Context, opts Options) (*Store, error) {
 		pool: opts.Pool, locks: opts.Locks, schema: opts.Schema, qs: pgx.Identifier{opts.Schema}.Sanitize(), tenant: opts.Tenant, cfg: opts.Kinds,
 		t:     catalogTables(opts.Schema),
 		guard: &gate.Gate{Auth: opts.Auth, Log: opts.Logger}, accessG: opts.Gate, entities: opts.Entities, channels: opts.Channels,
-		body: opts.Body, retention: opts.DeletedRetention, eventRetention: opts.EventRetention, onPurge: opts.OnPurge, afterPurge: opts.AfterPurge, documents: opts.DocumentsChanged,
+		body: opts.Body, retention: opts.DeletedRetention, eventRetention: opts.EventRetention, onPurge: opts.OnPurge, afterPurge: opts.AfterPurge,
 		now: opts.Now, log: opts.Logger,
 	}
 	if s.accessG == nil {
@@ -181,18 +177,22 @@ func New(ctx context.Context, opts Options) (*Store, error) {
 	if s.log == nil {
 		s.log = slog.Default()
 	}
+	if _, err := s.pool.Exec(ctx, `SELECT 1 FROM `+s.t.items+` LIMIT 0; SELECT 1 FROM `+s.t.facets+` LIMIT 0; SELECT epoch FROM `+s.qs+`.content_event_epoch LIMIT 0; SELECT boundary,recorded_at FROM `+s.qs+`.eventlog_events LIMIT 0; SELECT ordinal FROM `+s.qs+`.eventlog_pending LIMIT 0`); err != nil {
+		return nil, fmt.Errorf("catalog: schema %q lacks the catalog tables (apply contentkit.Migrate): %w", s.schema, err)
+	}
 	var err error
 	if s.totals, err = cache.New(totalsPolicy, s.loadTotals); err != nil {
 		return nil, err
-	}
-	if _, err := s.pool.Exec(ctx, `SELECT 1 FROM `+s.t.items+` LIMIT 0; SELECT 1 FROM `+s.t.facets+` LIMIT 0; SELECT epoch FROM `+s.qs+`.content_event_epoch LIMIT 0; SELECT boundary,recorded_at FROM `+s.qs+`.eventlog_events LIMIT 0; SELECT ordinal FROM `+s.qs+`.eventlog_pending LIMIT 0`); err != nil {
-		return nil, fmt.Errorf("catalog: schema %q lacks the catalog tables (apply contentkit.Migrate): %w", s.schema, err)
 	}
 	return s, nil
 }
 
 // Close releases the totals cache.
-func (s *Store) Close() { s.totals.Close() }
+func (s *Store) Close() {
+	if s != nil && s.totals != nil {
+		s.totals.Close()
+	}
+}
 
 // BindStanding fills detail reads' viewer state from st; call it once,
 // before serving.

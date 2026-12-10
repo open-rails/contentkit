@@ -144,7 +144,7 @@ func TestTypeScriptPublicContracts(t *testing.T) {
 		}
 		foreign := publishedArticle(t, w.apps[1], "TypeScriptNeedle foreign app")
 		runTypeScriptContract(t, "discovery_entities", map[string]any{"base": a.server.URL + "/content", "owner": token, "reader": readerToken, "ownerID": owner.ID, "channel": string(channel.ID), "foreign": foreign.ID, "paid": paid.ID, "paidVersion": paid.Versions[0].ID}, []string{
-			"EntitiesClient.create", "EntitiesClient.update", "EntitiesClient.remove", "ChannelsClient.mine", "ChannelsClient.create", "ChannelsClient.get", "ChannelsClient.list", "ChannelsClient.update", "ChannelsClient.entities", "ChannelsClient.setEntities", "ChannelsClient.repost", "ChannelsClient.removeRepost", "ChannelsClient.contents", "ChannelsClient.remove", "DiscoveryClient.library", "DiscoveryClient.list", "DiscoveryClient.knownCards", "DiscoveryClient.search", "DiscoveryClient.typeahead", "DiscoveryClient.adminSuggestions", "DiscoveryClient.similar", "DiscoveryClient.putRanking", "DiscoveryClient.releaseDates", "DiscoveryClient.releases",
+			"EntitiesClient.create", "EntitiesClient.update", "EntitiesClient.remove", "ChannelsClient.mine", "ChannelsClient.create", "ChannelsClient.get", "ChannelsClient.list", "ChannelsClient.update", "ChannelsClient.entities", "ChannelsClient.setEntities", "ChannelsClient.repost", "ChannelsClient.removeRepost", "ChannelsClient.contents", "ChannelsClient.remove", "DiscoveryClient.library", "DiscoveryClient.list", "DiscoveryClient.knownCards", "DiscoveryClient.adminSuggestions", "DiscoveryClient.similar", "DiscoveryClient.putRanking", "DiscoveryClient.releaseDates", "DiscoveryClient.releases",
 		})
 	})
 

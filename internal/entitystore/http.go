@@ -81,6 +81,7 @@ var routes = []httpapi.Route[handler]{
 		Doc: "Lists active entities with name, code, path, cover, avatar, count and the viewer's entitlement membership, filtered, ordered and cursor-paged.",
 		Query: []httpapi.Param{httpapi.Text("kind", "only entities of this kind"), httpapi.Text("parent", "only children of this entity"),
 			httpapi.Text("scope", "only entities scoped by this entity"), httpapi.Text("slug", "only the entity with this slug"),
+			httpapi.Text("q", "match a canonical name, alias or slug; sorted by name, the exact matches come first"),
 			httpapi.Text("letter", "only sort names starting with this letter (a-z), or with anything else (#)"), language,
 			httpapi.Text("content_kind", "count contents of this kind; every kind by default"),
 			httpapi.Text("sort", "popular (the default with kind: its popularity on this site over window, then the entities without activity by count), name (the default without kind), count or newest"),
@@ -288,8 +289,8 @@ func (h handler) listEntities(w http.ResponseWriter, r *http.Request, management
 	if opts.Language == "" {
 		opts.SiteLanguage = contenturl.AcceptLanguage(h.s.cfg.Languages, r.Header.Get("Accept-Language"))
 	}
+	opts.Query = q.Get("q")
 	if management {
-		opts.Query = q.Get("q")
 		for _, id := range strings.Split(strings.Join(q["ids"], ","), ",") {
 			if id = strings.TrimSpace(id); id != "" {
 				opts.IDs = append(opts.IDs, entities.EntityID(id))

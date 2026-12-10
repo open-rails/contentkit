@@ -687,18 +687,6 @@
       ]
     },
     {
-      "id": "CK-J07-S09",
-      "journey": "CK-J07",
-      "behavior": "Search finds works by their entities' aliases and offers matching entities only where the reader sees their works",
-      "status": "verified",
-      "evidence": [
-        "A tag alias finds the tag's visible works, and the first page offers that tag but later pages offer none. A tag whose only work is outside the reader's domain is not offered, while the wide domain offers it with its work as the positive control."
-      ],
-      "cases": [
-        "TestDiscoveryVisibility/CK-J07-S09_search_finds_works_by_entity_alias_and_offers_visible_matching_entities"
-      ]
-    },
-    {
       "id": "CK-J07-S10",
       "journey": "CK-J07",
       "behavior": "A search naming an entity the reader's filters hide shows that entity's contents",
@@ -708,30 +696,6 @@
       ],
       "cases": [
         "TestDiscoveryVisibility/CK-J07-S10_search_naming_a_hidden_entity_shows_its_contents"
-      ]
-    },
-    {
-      "id": "CK-J07-S12",
-      "journey": "CK-J07",
-      "behavior": "Search tolerates one edit per word",
-      "status": "verified",
-      "evidence": [
-        "A transposed title word finds both visible works, a misspelled second word next to a literal first word finds only its work, also when the misspelling is a word of another work, and a word two edits away finds nothing."
-      ],
-      "cases": [
-        "TestDiscoveryVisibility/CK-J07-S12_search_tolerates_one_edit_per_word"
-      ]
-    },
-    {
-      "id": "CK-J07-S13",
-      "journey": "CK-J07",
-      "behavior": "Typeahead under three characters completes name prefixes only",
-      "status": "verified",
-      "evidence": [
-        "Two characters starting both visible titles suggest both, two characters inside their names suggest nothing, and the same three characters suggest both again."
-      ],
-      "cases": [
-        "TestDiscoveryVisibility/CK-J07-S13_short_typeahead_completes_name_prefixes"
       ]
     },
     {
@@ -757,60 +721,6 @@
       "cases": [
         "TestVideoCompletion/CK-J07-S35_watching_the_rendition_to_its_end_records_a_completion",
         "TestVideoCompletion/CK-J07-S35_a_range_past_the_duration_and_its_tolerance_is_refused"
-      ]
-    },
-    {
-      "id": "CK-J07-S21",
-      "journey": "CK-J07",
-      "behavior": "Clearing one recent search or all of them deletes the stored rows; other readers' searches and later searches are unaffected",
-      "status": "verified",
-      "evidence": [
-        "Real HTTP record, list and clear for a signed-in reader and a signed-out session; the normalized one-query clear and the clear-all leave exactly the expected PostgreSQL rows, with no hide marker.",
-        "contentkit#271: focused real-service execution against PostgreSQL; the strict gate must execute every exact case again."
-      ],
-      "cases": [
-        "TestRecentSearchHistory/CK-J07-S21_clearing_one_or_all_recent_searches_deletes_them"
-      ]
-    },
-    {
-      "id": "CK-J07-S22",
-      "journey": "CK-J07",
-      "behavior": "The hourly prune deletes searches unused for 180 days and any recorded for an erased person, keeping newer ones",
-      "status": "verified",
-      "evidence": [
-        "Engine.AnonymizeAccount deletes the person's searches; a row committed after that delete (the erasure race) and a 181-day-old row are removed by the real contentkit_search_prune River job at StartJobs, while a 179-day-old and a fresh search stay.",
-        "contentkit#271: focused real-service execution against PostgreSQL; the strict gate must execute every exact case again."
-      ],
-      "cases": [
-        "TestRecentSearchHistory/CK-J07-S22_prune_deletes_expired_and_erased_peoples_searches"
-      ]
-    },
-    {
-      "id": "CK-J07-S23",
-      "journey": "CK-J07",
-      "behavior": "An entity rename queues one row per entity; the search sync reindexes every linked edition and language in bounded batches across runs, continues at once, and a rename during expansion converges to the latest name",
-      "status": "verified",
-      "evidence": [
-        "Five published two-language galleries share a renamed tag with two items per batch: the rename transaction marks no item document, each engine search run reindexes exactly one batch, and a second rename mid-expansion restarts it at a new revision and ends with every document keyed by the final name.",
-        "With the engine's River jobs running, one rename finishes in three or more chained contentkit_search_sync runs within seconds, without the five-minute backstop.",
-        "contentkit#271: focused real-service execution against PostgreSQL; the strict gate must execute every exact case again."
-      ],
-      "cases": [
-        "TestEntityRenameReindexesLinkedContent/CK-J07-S23_rename_reindexes_every_linked_edition_in_batches_across_runs_and_a_second_rename_restarts",
-        "TestEntityRenameReindexesLinkedContent/CK-J07-S23_the_search_job_continues_an_expansion_at_once"
-      ]
-    },
-    {
-      "id": "CK-J07-S24",
-      "journey": "CK-J07",
-      "behavior": "The first search syncs of an API and a worker starting together on fresh storage both succeed and create every backfill position once",
-      "status": "verified",
-      "evidence": [
-        "A started API's startup entity write and a worker's scheduled run make two concurrent contentkit_search_sync jobs; a rolled-back gate lines both up on the first backfill position. Neither job records an error and every kind and language ends done.",
-        "contentkit#275: before the fix one job failed with no rows in result set on every run; focused real-service execution against PostgreSQL; the strict gate must execute the exact case again."
-      ],
-      "cases": [
-        "TestConcurrentFirstSearchSync/CK-J07-S24_first_search_syncs_of_an_api_and_worker_starting_together_both_succeed"
       ]
     },
     {
@@ -2923,8 +2833,7 @@
         "TestVersionOwnedContent/initial_and_alternative_versions_own_their_text",
         "TestVersionOwnedContent/feeds_select_text_and_summary_from_the_same_edition",
         "TestVersionOwnedContent/hidden_initial_version_and_import_use_the_same_contract",
-        "TestVersionOwnedContent/title_sort_and_cursor_use_the_displayed_edition",
-        "TestVersionOwnedContent/search_and_typeahead_keep_the_matching_version"
+        "TestVersionOwnedContent/title_sort_and_cursor_use_the_displayed_edition"
       ]
     },
     {
@@ -4346,30 +4255,6 @@
       ],
       "cases": [
         "TestLocationRuleKeepsDeletedTargets/CK-J07-S68_edit_keeps_deleted_target_covered"
-      ]
-    },
-    {
-      "id": "CK-J07-S69",
-      "journey": "CK-J07",
-      "behavior": "A typo search's bounded candidate window keeps the newest matches the reader may see, and a filled window makes the summary a lower bound",
-      "status": "verified",
-      "evidence": [
-        "With 1,000 older locked works and two newer open ones all one edit from the query, a signed-out hide-mode reader sorting newest gets both open works and an exact total of two; staff, who see all 1,002, get the two newest first and a summary marked truncated."
-      ],
-      "cases": [
-        "TestTypoSearchWindowKeepsNewestVisible/CK-J07-S69_typo_window_keeps_the_newest_visible_matches"
-      ]
-    },
-    {
-      "id": "CK-J07-S70",
-      "journey": "CK-J07",
-      "behavior": "A result-count summary that exceeds its budget is omitted from a successful search response. Search retrieval and typeahead that exceed their budgets answer 503 unavailable",
-      "status": "verified",
-      "evidence": [
-        "Locking content_creators after card hydration makes a search with summary=true return 200 with the matching content and entity and no summary. Once the lock is released, the summary reports one result. With content_search_documents locked, /search and /typeahead each answer 503 unavailable within 2.5 s, then 200 once released."
-      ],
-      "cases": [
-        "TestDiscoveryVisibility/CK-J07-S70_search_results_survive_a_summary_timeout"
       ]
     },
     {
@@ -7730,64 +7615,6 @@
       ]
     },
     {
-      "id": "CK-API-145",
-      "method": "GET",
-      "path": "/v1/search",
-      "selection": "included-critical functionality and security",
-      "status": "verified",
-      "cases": [
-        "TestDiscoveryVisibility/CK-J07-S03_search_and_typeahead_conceal_internal_names_and_invisible_content",
-        "TestHTTPAuthenticationMatrix/CK-API-145_GET_/v1/search/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-145_GET_/v1/search/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-145_GET_/v1/search/inherited_HEAD_credential_gate",
-        "TestHTTPAuthenticationMatrix/CK-API-145_GET_/v1/search/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-145_GET_/v1/search/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-145_GET_/v1/search/wrong_issuer"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-145_GET_/v1/search/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-145_GET_/v1/search/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-145_GET_/v1/search/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-145_GET_/v1/search/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-145_GET_/v1/search/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-145_GET_/v1/search/inherited_HEAD_credential_gate"
-      ],
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
-      "evidence": [
-        "Exact included IDs, internal classification absent, admin lookup proves internal sentinel exists.",
-        "Independently reviewed executable contract mapping; prior matching real-service race receipts are retained with the test rebuild. The strict gate must execute every exact case again on the combined media source before release qualification."
-      ]
-    },
-    {
-      "id": "CK-API-146",
-      "method": "GET",
-      "path": "/v1/typeahead",
-      "selection": "included-critical functionality and security",
-      "status": "verified",
-      "cases": [
-        "TestDiscoveryVisibility/CK-J07-S03_search_and_typeahead_conceal_internal_names_and_invisible_content",
-        "TestHTTPAuthenticationMatrix/CK-API-146_GET_/v1/typeahead/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-146_GET_/v1/typeahead/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-146_GET_/v1/typeahead/inherited_HEAD_credential_gate",
-        "TestHTTPAuthenticationMatrix/CK-API-146_GET_/v1/typeahead/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-146_GET_/v1/typeahead/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-146_GET_/v1/typeahead/wrong_issuer"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-146_GET_/v1/typeahead/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-146_GET_/v1/typeahead/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-146_GET_/v1/typeahead/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-146_GET_/v1/typeahead/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-146_GET_/v1/typeahead/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-146_GET_/v1/typeahead/inherited_HEAD_credential_gate"
-      ],
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
-      "evidence": [
-        "Exact included IDs, internal classification absent, admin lookup proves internal sentinel exists.",
-        "Independently reviewed executable contract mapping; prior matching real-service race receipts are retained with the test rebuild. The strict gate must execute every exact case again on the combined media source before release qualification."
-      ]
-    },
-    {
       "id": "CK-API-147",
       "method": "GET",
       "path": "/v1/contents/{id}/similar",
@@ -7995,62 +7822,6 @@
       "evidence": [
         "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1.",
         "Paging: exact cursor and numbered pages over the visible favorites, their summary totals and the page refusals (CK-J07-S63)."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
-    },
-    {
-      "id": "CK-API-159",
-      "method": "GET",
-      "path": "/v1/me/searches",
-      "selection": "partial-security-only; positive/full functionality deferred P1",
-      "status": "verified",
-      "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-159_GET_/v1/me/searches/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-159_GET_/v1/me/searches/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-159_GET_/v1/me/searches/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-159_GET_/v1/me/searches/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-159_GET_/v1/me/searches/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-159_GET_/v1/me/searches/inherited_HEAD_credential_gate"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-159_GET_/v1/me/searches/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-159_GET_/v1/me/searches/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-159_GET_/v1/me/searches/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-159_GET_/v1/me/searches/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-159_GET_/v1/me/searches/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-159_GET_/v1/me/searches/inherited_HEAD_credential_gate"
-      ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
-      "evidence": [
-        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1."
-      ],
-      "qualified_scope": "phase1 security-only; not full route functionality"
-    },
-    {
-      "id": "CK-API-160",
-      "method": "DELETE",
-      "path": "/v1/me/searches",
-      "selection": "partial-security-only; positive/full functionality deferred P1",
-      "status": "verified",
-      "cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-160_DELETE_/v1/me/searches/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-160_DELETE_/v1/me/searches/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-160_DELETE_/v1/me/searches/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-160_DELETE_/v1/me/searches/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-160_DELETE_/v1/me/searches/foreign_app_key"
-      ],
-      "implemented_security_cases": [
-        "TestHTTPAuthenticationMatrix/CK-API-160_DELETE_/v1/me/searches/malformed_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-160_DELETE_/v1/me/searches/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-160_DELETE_/v1/me/searches/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-160_DELETE_/v1/me/searches/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-160_DELETE_/v1/me/searches/foreign_app_key"
-      ],
-      "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
-      "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
-      "evidence": [
-        "Selected phase1 credential failures, foreign app-key binding, declared staff permission gate when applicable, HEAD inheritance and no protected body disclosure. Positive functionality and deeper route-specific profiles remain P1."
       ],
       "qualified_scope": "phase1 security-only; not full route functionality"
     },
@@ -10366,30 +10137,6 @@
       ]
     },
     {
-      "id": "go:Client.GetSearch",
-      "name": "Client.GetSearch",
-      "status": "verified",
-      "cases": [
-        "TestDiscoveryVisibility/CK-J07-S03_search_and_typeahead_conceal_internal_names_and_invisible_content"
-      ],
-      "evidence": [
-        "Exact included IDs, internal classification absent, admin lookup proves internal sentinel exists.",
-        "Independent semantic review frozen at f0522d2; exact cases passed in the integrated 293.407-second race aggregate."
-      ]
-    },
-    {
-      "id": "go:Client.GetTypeahead",
-      "name": "Client.GetTypeahead",
-      "status": "verified",
-      "cases": [
-        "TestDiscoveryVisibility/CK-J07-S03_search_and_typeahead_conceal_internal_names_and_invisible_content"
-      ],
-      "evidence": [
-        "Exact included IDs, internal classification absent, admin lookup proves internal sentinel exists.",
-        "Independent semantic review frozen at f0522d2; exact cases passed in the integrated 293.407-second race aggregate."
-      ]
-    },
-    {
       "id": "go:Client.GetContentSimilar",
       "name": "Client.GetContentSimilar",
       "status": "verified",
@@ -11228,28 +10975,6 @@
     {
       "id": "ts:DiscoveryClient.knownCards",
       "name": "DiscoveryClient.knownCards",
-      "status": "verified",
-      "cases": [
-        "TestTypeScriptPublicContracts/discovery_entities"
-      ],
-      "evidence": [
-        "Actual selected public binding asserted by signed child typescript952c2395; see its frozen receipt and source assertions."
-      ]
-    },
-    {
-      "id": "ts:DiscoveryClient.search",
-      "name": "DiscoveryClient.search",
-      "status": "verified",
-      "cases": [
-        "TestTypeScriptPublicContracts/discovery_entities"
-      ],
-      "evidence": [
-        "Actual selected public binding asserted by signed child typescript952c2395; see its frozen receipt and source assertions."
-      ]
-    },
-    {
-      "id": "ts:DiscoveryClient.typeahead",
-      "name": "DiscoveryClient.typeahead",
       "status": "verified",
       "cases": [
         "TestTypeScriptPublicContracts/discovery_entities"
@@ -13165,6 +12890,65 @@
           "source": "client_gen.go",
           "selection": "included-critical"
         }
+      ]
+    },
+    {
+      "issue": "contentkit#339",
+      "reason": "Owner decision (2026-12-10): Removed redundant public search, typeahead, search sync workers, recent searches, and public search UI components from contentkit now that user-intelligence owns public multi-language PGroonga/pg_trgm search. Admin/management search (GET /v1/manage/search-suggestions, GET /v1/manage?q=..., GET /v1/entities?q=..., GET /v1/manage/entities/match, GET /v1/channels?q=..., <AdminQuickSearch>) remains intact.",
+      "scenarios": [
+        "CK-J07-S09",
+        "CK-J07-S12",
+        "CK-J07-S13",
+        "CK-J07-S21",
+        "CK-J07-S22",
+        "CK-J07-S23",
+        "CK-J07-S24",
+        "CK-J07-S69",
+        "CK-J07-S70"
+      ],
+      "cases": [
+        "TestVersionOwnedContent/search_and_typeahead_keep_the_matching_version",
+        "TestMediaFactsDoNotRefreshSearch"
+      ],
+      "operations": [
+        {
+          "id": "CK-API-145",
+          "method": "GET",
+          "path": "/v1/search",
+          "auth": "public",
+          "permission": "",
+          "day1_status": "included-critical functionality and security"
+        },
+        {
+          "id": "CK-API-146",
+          "method": "GET",
+          "path": "/v1/typeahead",
+          "auth": "public",
+          "permission": "",
+          "day1_status": "included-critical functionality and security"
+        },
+        {
+          "id": "CK-API-159",
+          "method": "GET",
+          "path": "/v1/me/searches",
+          "auth": "user",
+          "permission": "",
+          "day1_status": "partial-security-only; positive/full functionality deferred P1"
+        },
+        {
+          "id": "CK-API-160",
+          "method": "DELETE",
+          "path": "/v1/me/searches",
+          "auth": "user",
+          "permission": "",
+          "day1_status": "partial-security-only; positive/full functionality deferred P1"
+        }
+      ],
+      "bindings": [
+        "go:Client.GetSearch",
+        "go:Client.GetTypeahead",
+        "ts:DiscoveryClient.search",
+        "ts:DiscoveryClient.typeahead"
       ]
     }
   ]

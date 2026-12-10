@@ -259,10 +259,6 @@ func (s *Store) erase(ctx context.Context, cutoff time.Time, after string) (coun
 			return 0, next, err
 		}
 	}
-	// Their documents go with them.
-	if err := s.markDocuments(ctx, tx, ids); err != nil {
-		return 0, next, err
-	}
 	if err := s.eraseInteractions(ctx, tx, kinds, ids, nil); err != nil {
 		return 0, next, err
 	}
@@ -414,9 +410,6 @@ func (s *Store) eraseVersionBatch(ctx context.Context, cutoff time.Time, after s
 		if err := rows.Err(); err != nil || len(vids) == 0 {
 			return 0, next, err
 		}
-	}
-	if err := s.markDocuments(ctx, tx, contents); err != nil {
-		return 0, "", err
 	}
 	if err := s.eraseInteractions(ctx, tx, kinds, contents, vids); err != nil {
 		return 0, "", err

@@ -15,7 +15,6 @@ import (
 	channelstore "github.com/open-rails/contentkit/internal/channelstore"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	entitystore "github.com/open-rails/contentkit/internal/entitystore"
-	"github.com/open-rails/contentkit/internal/hub"
 	"github.com/open-rails/contentkit/internal/rankings"
 	"github.com/open-rails/contentkit/internal/readingstore"
 	"github.com/open-rails/contentkit/internal/resolve"
@@ -52,9 +51,7 @@ type Options struct {
 	Channels *channelstore.Store
 	// Media resolves cards' covers and ladders; nil leaves them out.
 	Media discovery.Media
-	// Hub is the keyword search client.
-	Hub *hub.Hub
-	// Rankings serve pushed ranking snapshots (popular sort, search popularity)
+	// Rankings serve pushed ranking snapshots (popular sort)
 	// and pure-Postgres entity/tag similar lists. Required.
 	Rankings *rankings.Engine
 	// Tenure supplies elapsed access to configured tiers; nil omits it from
@@ -73,7 +70,7 @@ type Service struct {
 }
 
 type tables struct {
-	facets, items, versions, versionText, codes, memberships, entities, prefs, favorites, reactions, counts, searches, erased, creators, comments, entityNames, normalize, reposts, reading string
+	facets, items, versions, versionText, codes, memberships, entities, prefs, favorites, reactions, counts, erased, creators, comments, reposts, reading string
 }
 
 // New validates o.
@@ -81,8 +78,8 @@ func New(o Options) (*Service, error) {
 	if o.Pool == nil || strings.TrimSpace(o.Schema) == "" || strings.TrimSpace(o.Tenant) == "" {
 		return nil, errors.New("discovery: Pool, Schema and Tenant are required")
 	}
-	if o.Visibility == nil || o.Resolver == nil || o.Gate == nil || o.Entities == nil || o.Hub == nil || o.Reading == nil || o.Rankings == nil {
-		return nil, errors.New("discovery: Visibility, Resolver, Gate, Groups, Hub, Reading and Rankings are required")
+	if o.Visibility == nil || o.Resolver == nil || o.Gate == nil || o.Entities == nil || o.Reading == nil || o.Rankings == nil {
+		return nil, errors.New("discovery: Visibility, Resolver, Gate, Groups, Reading and Rankings are required")
 	}
 	if err := o.Kinds.Validate(); err != nil {
 		return nil, fmt.Errorf("discovery: Kinds: %w", err)
@@ -101,14 +98,16 @@ func New(o Options) (*Service, error) {
 	s := &Service{o: o, appID: app, t: tables{facets: q("content_facets"), items: q("content_items"), versions: q("content_versions"),
 		versionText: q("content_version_text"), codes: q("content_codes"), memberships: q("content_memberships"),
 		entities: q("content_entities"), prefs: q("content_filter_prefs"), favorites: q("content_favorites"), reactions: q("content_reactions"), counts: q("content_interaction_counts"),
-		searches: q("content_searches"), erased: q("content_erased_subjects"), creators: q("content_creators"),
-		comments:    q("content_comments"),
-		entityNames: q("content_entity_names"), normalize: q("contentkit_keyword_normalize"), reposts: q("content_channel_reposts"), reading: q("reading_state")}}
+		erased: q("content_erased_subjects"), creators: q("content_creators"),
+		comments: q("content_comments"),
+		reposts:  q("content_channel_reposts"), reading: q("reading_state")}}
 	return s, nil
 }
 
 // app is the tenant as the UUID reading state is keyed by.
 func (s *Service) app() uuid.UUID { return s.appID }
+
+func (s *Service) now() time.Time { return s.o.Now() }
 
 // reader is the signed-in account UUID reading state belongs to; false when
 // anonymous or non-UUID.
