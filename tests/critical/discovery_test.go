@@ -68,7 +68,7 @@ func TestDiscoveryVisibility(t *testing.T) {
 	admin := a.engine.Client()
 	tags, err := admin.PostEntities(t.Context(), []entities.EntityInput{
 		{Kind: "tag", Slug: "required", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Required public tag"}, {Language: "en", Kind: "alias", Name: "MandatoryAliasNeedle"}}},
-		{Kind: "tag", Slug: "choice", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Optional public tag"}, {Language: "en", Kind: "alias", Name: "ChoiceNeedle"}}},
+		{Kind: "tag", Slug: "choice", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Optional public tag"}, {Language: "en", Kind: "alias", Name: "ChoiceNeedle"}, {Language: "en", Kind: "alias", Name: "AZ"}}},
 		{Kind: "tag", Slug: "internal", Internal: true, Names: []entities.Name{{Language: "en", Kind: "name", Name: "HiddenClassificationNeedle"}}},
 		{Kind: "tag", Slug: "elsewhere", Names: []entities.Name{{Language: "en", Kind: "name", Name: "ElsewhereOnlyNeedle"}, {Language: "en", Kind: "alias", Name: "Tow"}}},
 	})
@@ -363,22 +363,53 @@ func TestDiscoveryVisibility(t *testing.T) {
 			t.Fatalf("a served cursor no longer continues its list: %+v then %+v", first, next)
 		}
 	})
-	t.Run("CK-J07-S70_a_search_summary_past_two_seconds_answers_503", func(t *testing.T) {
-		summary := true
-		query := ck.GetSearchQuery{Q: "UnmatchedTimeoutNeedle", Kind: "article", Summary: &summary}
-		tx, err := w.pool.Begin(t.Context())
-		must(t, err)
-		defer tx.Rollback(context.Background())
-		// An empty page reads no cards, so the summary's count is the first read of creators.
-		_, err = tx.Exec(t.Context(), "LOCK TABLE "+pgx.Identifier{w.schema, "content_creators"}.Sanitize()+" IN ACCESS EXCLUSIVE MODE")
-		must(t, err)
+	t.Run("CK-J07-S70_search_results_survive_a_summary_timeout", func(t *testing.T) {
+		summary, personalize := true, false
+		query := ck.GetSearchQuery{Q: "AZ", Kind: "article", Mode: "hide", Sort: "newest", Summary: &summary, Personalize: &personalize}
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		_, err = public.GetSearch(ctx, query)
-		requireError(t, err, http.StatusServiceUnavailable, "unavailable")
-		must(t, tx.Rollback(t.Context()))
-		_, err = public.GetSearch(t.Context(), query)
+
+		// Pause the page's viewer-state read after card hydration has read creators.
+		viewerState, err := w.pool.Begin(ctx)
 		must(t, err)
+		defer viewerState.Rollback(context.Background())
+		_, err = viewerState.Exec(ctx, "LOCK TABLE "+pgx.Identifier{w.schema, "content_favorites"}.Sanitize()+" IN ACCESS EXCLUSIVE MODE")
+		must(t, err)
+		var page discovery.SearchPage
+		done := make(chan error, 1)
+		go func() {
+			var err error
+			page, err = viewer.GetSearch(ctx, query)
+			done <- err
+		}()
+		waitForWithin(t, 5*time.Second, func() bool {
+			select {
+			case err := <-done:
+				t.Fatalf("search returned before reading viewer state: %v, cards: %v", err, page.Contents)
+			default:
+			}
+			var waiting bool
+			must(t, w.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)))`, viewerState.Conn().PgConn().PID()).Scan(&waiting))
+			return waiting
+		})
+
+		tx, err := w.pool.Begin(ctx)
+		must(t, err)
+		defer tx.Rollback(context.Background())
+		_, err = tx.Exec(ctx, "LOCK TABLE "+pgx.Identifier{w.schema, "content_creators"}.Sanitize()+" IN ACCESS EXCLUSIVE MODE")
+		must(t, err)
+		must(t, viewerState.Rollback(ctx))
+		must(t, <-done)
+		assertCards(t, page.ContentPage, two.ID)
+		if page.Summary != nil || len(page.Entities) != 1 || page.Entities[0].ID != optional.ID {
+			t.Fatalf("search with a timed-out summary returned summary %+v and matching entities %+v", page.Summary, page.Entities)
+		}
+		must(t, tx.Rollback(t.Context()))
+		page, err = viewer.GetSearch(t.Context(), query)
+		must(t, err)
+		if page.Summary == nil || page.Summary.Total != 1 {
+			t.Fatalf("search after the lock returned summary %+v, want total 1", page.Summary)
+		}
 		// Retrieval and typeahead stop at their own two seconds too.
 		tx, err = w.pool.Begin(t.Context())
 		must(t, err)

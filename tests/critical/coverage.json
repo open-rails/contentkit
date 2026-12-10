@@ -4363,13 +4363,13 @@
     {
       "id": "CK-J07-S70",
       "journey": "CK-J07",
-      "behavior": "A search whose retrieval, typeahead or result-count summary runs past its two seconds answers 503 unavailable, and the same request succeeds once the database answers again",
+      "behavior": "A result-count summary that exceeds its budget is omitted from a successful search response. Search retrieval and typeahead that exceed their budgets answer 503 unavailable",
       "status": "verified",
       "evidence": [
-        "With content_creators locked, a signed-out search with summary=true for a query matching nothing answers 503 unavailable within the ten-second client deadline; after the lock is released it answers 200. With content_search_documents locked, /search and /typeahead each answer 503 unavailable within 2.5 s, then 200 once released."
+        "Locking content_creators after card hydration makes a search with summary=true return 200 with the matching content and entity and no summary. Once the lock is released, the summary reports one result. With content_search_documents locked, /search and /typeahead each answer 503 unavailable within 2.5 s, then 200 once released."
       ],
       "cases": [
-        "TestDiscoveryVisibility/CK-J07-S70_a_search_summary_past_two_seconds_answers_503"
+        "TestDiscoveryVisibility/CK-J07-S70_search_results_survive_a_summary_timeout"
       ]
     },
     {

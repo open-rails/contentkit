@@ -15,6 +15,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgconn/ctxwatch"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/open-rails/authkit/auth"
 	"github.com/open-rails/contentkit/access"
@@ -217,6 +219,56 @@ func newTestDiscoveryHarness(t *testing.T, pool *pgxpool.Pool, schema string, te
 			reposts:     q("content_channel_reposts"),
 			reading:     q("reading_state"),
 		},
+	}
+}
+
+func TestKeywordSearchStopsStatementAtCallerDeadline(t *testing.T) {
+	pool, schema := openDiscoveryTestPG(t)
+	var hasPGroonga bool
+	if err := pool.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pgroonga')`).Scan(&hasPGroonga); err != nil {
+		t.Fatal(err)
+	}
+	if !hasPGroonga {
+		t.Skip("PGroonga is required for keyword search")
+	}
+	documents := pgx.Identifier{schema}.Sanitize() + ".content_search_documents"
+	if _, err := pool.Exec(t.Context(), `INSERT INTO `+documents+` (tenant_id, content_kind, content_id, language, title)
+VALUES ('tenant', 'article', 'item', 'en', 'ok')`); err != nil {
+		t.Fatal(err)
+	}
+	// Let Postgres report the timeout before pgx can cancel the statement.
+	cfg := pool.Config()
+	cfg.ConnConfig.BuildContextWatcherHandler = func(conn *pgconn.PgConn) ctxwatch.Handler {
+		return &pgconn.DeadlineContextWatcherHandler{Conn: conn.Conn(), DeadlineDelay: 2 * time.Second}
+	}
+	searchPool, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer searchPool.Close()
+	if err := searchPool.Ping(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	_, err = search.KeywordSearch(ctx, searchPool, "ok", search.Options{Schema: schema, Tenant: "tenant", Language: "en", Limit: 1,
+		Eligibility: &search.Eligibility{SQL: `SELECT 0 AS priority FROM pg_sleep(4) WHERE sd.content_id <> ''`}})
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "57014" {
+		t.Fatalf("search returned %v, want a Postgres statement timeout", err)
+	}
+	deadline, _ := ctx.Deadline()
+	if late := time.Since(deadline); late > 250*time.Millisecond {
+		t.Fatalf("Postgres canceled the statement %s after the search deadline", late)
+	}
+	var sleeping bool
+	err = pool.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+WHERE wait_event = 'PgSleep' AND strpos(query, $1) > 0)`, documents).Scan(&sleeping)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sleeping {
+		t.Fatal("Postgres is still running pg_sleep")
 	}
 }
 

@@ -240,12 +240,6 @@ func keywordSearch(ctx context.Context, tx pgx.Tx, query string, opts Options) (
 		args["typos"] = k.typoOperand()
 		queries = append(queries, k.typoSQL(qs, `sd.content_kind,sd.content_id,sd.content_version_id,sd.language,`+cols, join, where, order))
 	}
-	// The whole request has a two-second ceiling (or an earlier caller deadline),
-	// including candidate scoring. SET LOCAL applies before retrieval and cannot leak into
-	// another pooled request. A SELECT CTE setting the GUC has ambiguous timing.
-	if _, err = tx.Exec(ctx, `SET LOCAL statement_timeout=2000`); err != nil {
-		return result, err
-	}
 	found := map[documentKey]Hit{}
 	for i, query := range queries {
 		if i == 1 {
@@ -325,9 +319,6 @@ func KeywordMatch(ctx context.Context, pool *pgxpool.Pool, query string, opts Op
 		return Match{}, err
 	}
 	if k.fuzzy() {
-		if _, err = tx.Exec(ctx, `SET LOCAL statement_timeout=2000`); err != nil {
-			return Match{}, err
-		}
 		if _, err = tx.Exec(ctx, typoPlan); err != nil {
 			return Match{}, err
 		}
@@ -372,6 +363,9 @@ func scoreRows(ctx context.Context, tx pgx.Tx, query string, args pgx.NamedArgs,
 		hit     Hit
 		fields  []string
 		aliases int
+	}
+	if err := SetStatementTimeout(ctx, tx); err != nil {
+		return nil, 0, err
 	}
 	rows, err := tx.Query(ctx, query, args)
 	if err != nil {
