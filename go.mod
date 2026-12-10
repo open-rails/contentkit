@@ -1,6 +1,6 @@
 module github.com/open-rails/contentkit
 
-go 1.27.4
+go 1.27.5
 
 // Premature v1 tags: ContentKit is pre-stable; use the latest v0.x release.
 // v1.1.2 is a withdrawal-only marker and retracts itself.
@@ -27,7 +27,7 @@ require (
 	github.com/riverqueue/river v0.49.0
 	github.com/riverqueue/river/riverdriver/riverpgxv5 v0.49.0
 	github.com/riverqueue/river/rivertype v0.49.0
-	golang.org/x/net v0.62.0
+	golang.org/x/net v0.64.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/text v0.44.0
 )
