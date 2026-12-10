@@ -10,6 +10,7 @@ import (
 	"time"
 
 	discovery "github.com/open-rails/contentkit/discovery"
+	"golang.org/x/sync/singleflight"
 )
 
 // summaryTTL bounds how long a list's counts may miss a catalog change: an
@@ -18,12 +19,15 @@ const summaryTTL = time.Minute
 
 const summaryEntries = 4096
 
+const summaryLoadTimeout = 30 * time.Second
+
 // summaryCache keeps a list's selection counts, so its numbered pages and
 // repeat views share one count. A key is the compiled selection: its SQL and
 // arguments, the viewer's included.
 type summaryCache struct {
 	mu      sync.Mutex
 	entries map[[sha256.Size]byte]summaryEntry
+	flight  singleflight.Group
 }
 
 type summaryEntry struct {
@@ -48,18 +52,46 @@ func (s *Service) cachedListingSummary(ctx context.Context, filter Filter, q *se
 		return nil, err
 	}
 	key := sha256.Sum256(raw)
-	now := s.o.Now()
-	if got, ok := s.summaries.get(key, now); ok {
+	return s.summaries.getOrLoad(ctx, key, s.o.Now, func(loadCtx context.Context) (*discovery.ListingSummary, bool, error) {
+		return s.settledListingSummary(loadCtx, filter, q, sort, nil)
+	})
+}
+
+func (c *summaryCache) getOrLoad(ctx context.Context, key [sha256.Size]byte, now func() time.Time, load func(context.Context) (*discovery.ListingSummary, bool, error)) (*discovery.ListingSummary, error) {
+	if got, ok := c.get(key, now()); ok {
 		return &got, nil
 	}
-	out, unknown, err := s.settledListingSummary(ctx, filter, q, sort, nil)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if !unknown {
-		s.summaries.put(key, *out, now)
+	ch := c.flight.DoChan(string(key[:]), func() (any, error) {
+		if got, ok := c.get(key, now()); ok {
+			return got, nil
+		}
+		// Detach caller cancellation so one disconnected client does not abort
+		// a shared summary scan for concurrent callers on the same key.
+		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), summaryLoadTimeout)
+		defer cancel()
+		out, unknown, err := load(loadCtx)
+		if err != nil {
+			return nil, err
+		}
+		if !unknown {
+			c.put(key, *out, now())
+		}
+		return *out, nil
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		got := res.Val.(discovery.ListingSummary)
+		got.FilteredEntities = slices.Clone(got.FilteredEntities)
+		return &got, nil
 	}
-	return out, nil
 }
 
 func (c *summaryCache) get(key [sha256.Size]byte, now time.Time) (discovery.ListingSummary, bool) {

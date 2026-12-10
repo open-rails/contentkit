@@ -10,6 +10,7 @@ import (
 	"expvar"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -39,11 +40,14 @@ type Options struct {
 }
 
 const (
-	shards       = 32
-	maxKeys      = 1 << 16 // per shard
-	redisTimeout = 100 * time.Millisecond
-	redisBackoff = time.Second // after an error, skip Redis this long
-	expireLeeway = time.Second
+	shards           = 32
+	maxKeys          = 4096 // per shard (~131k keys across 32 shards)
+	compactMinKeys   = 256
+	minSweepInterval = time.Second
+	maxSweepInterval = time.Minute
+	redisTimeout     = 100 * time.Millisecond
+	redisBackoff     = time.Second // after an error, skip Redis this long
+	expireLeeway     = time.Second
 )
 
 // Limiter admits events from per-key allowances.
@@ -113,6 +117,9 @@ func (l *Limiter) allow(ctx context.Context, key, member string) (bool, time.Dur
 			l.log.Warn("rate limit: Redis unavailable, counting per process", "prefix", l.prefix, "err", err.Error())
 		}
 		return l.local.allow(key, member, t)
+	}
+	if l.local.hasKeys.Load() && t >= l.down.Load() {
+		l.local.reset()
 	}
 	return ok, wait
 }
@@ -188,13 +195,17 @@ func (l *Limiter) redisAllow(ctx context.Context, key, member string, t int64) (
 // memory is the per-process store: per key and window, the admitted events
 // still inside the window, oldest first.
 type memory struct {
-	windows []window
-	shards  [shards]shard
+	windows       []window
+	sweepInterval int64 // ms
+	hasKeys       atomic.Bool
+	shards        [shards]shard
 }
 
 type shard struct {
-	mu   sync.Mutex
-	keys map[string][][]event
+	mu        sync.Mutex
+	keys      map[string][][]event
+	peakKeys  int
+	lastSweep int64
 }
 
 type event struct {
@@ -203,24 +214,37 @@ type event struct {
 }
 
 func newMemory(ws []window) *memory {
-	m := &memory{windows: ws}
-	for i := range m.shards {
-		m.shards[i].keys = map[string][][]event{}
+	var maxPer int64
+	for _, w := range ws {
+		maxPer = max(maxPer, w.per)
 	}
-	return m
+	sweep := min(max(maxPer, minSweepInterval.Milliseconds()), maxSweepInterval.Milliseconds())
+	return &memory{windows: ws, sweepInterval: sweep}
 }
 
 func (m *memory) allow(key, member string, t int64) (bool, time.Duration) {
 	s := &m.shards[fnv32(key)%shards]
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.lastSweep == 0 || t < s.lastSweep {
+		s.lastSweep = t
+	} else if len(s.keys) > 0 && t-s.lastSweep >= m.sweepInterval {
+		m.sweepExpired(s, t)
+	}
 	logs, ok := s.keys[key]
 	if !ok {
 		if len(s.keys) >= maxKeys {
 			m.prune(s, t)
 		}
+		if s.keys == nil {
+			s.keys = map[string][][]event{}
+		}
 		logs = make([][]event, len(m.windows))
 		s.keys[key] = logs
+		if len(s.keys) > s.peakKeys {
+			s.peakKeys = len(s.keys)
+		}
+		m.hasKeys.Store(true)
 	}
 	var wait int64
 	present := make([]bool, len(m.windows))
@@ -242,7 +266,7 @@ func (m *memory) allow(key, member string, t int64) (bool, time.Duration) {
 	return true, 0
 }
 
-// expire drops the events at or before cutoff.
+// expire drops the events at or before cutoff and clears vacated tail slots.
 func expire(log []event, cutoff int64) []event {
 	n := 0
 	for n < len(log) && log[n].at <= cutoff {
@@ -251,21 +275,34 @@ func expire(log []event, cutoff int64) []event {
 	if n == 0 {
 		return log
 	}
-	return append(log[:0], log[n:]...)
+	kept := copy(log, log[n:])
+	clear(log[kept:])
+	return log[:kept]
 }
 
-// prune drops keys with no time left in any window (forgetting them changes
-// nothing); when every key is live it sheds an arbitrary half.
-func (m *memory) prune(s *shard, t int64) {
+// sweepExpired drops keys with no events inside any window and compacts the
+// shard map when it has shrunk substantially from its peak size.
+func (m *memory) sweepExpired(s *shard, t int64) {
+	s.lastSweep = t
 	for k, logs := range s.keys {
 		live := false
 		for i, w := range m.windows {
-			live = live || len(logs[i]) > 0 && logs[i][len(logs[i])-1].at > t-w.per
+			if len(logs[i]) > 0 && logs[i][len(logs[i])-1].at > t-w.per {
+				live = true
+				break
+			}
 		}
 		if !live {
 			delete(s.keys, k)
 		}
 	}
+	m.compact(s)
+}
+
+// prune drops keys with no time left in any window (forgetting them changes
+// nothing); when every key is live it sheds an arbitrary half.
+func (m *memory) prune(s *shard, t int64) {
+	m.sweepExpired(s, t)
 	if len(s.keys) >= maxKeys {
 		n := 0
 		for k := range s.keys {
@@ -274,6 +311,36 @@ func (m *memory) prune(s *shard, t int64) {
 			}
 			delete(s.keys, k)
 		}
+		m.compact(s)
+	}
+}
+
+func (m *memory) compact(s *shard) {
+	if len(s.keys) == 0 {
+		s.keys = nil
+		s.peakKeys = 0
+		return
+	}
+	if s.peakKeys >= compactMinKeys && len(s.keys)*4 <= s.peakKeys {
+		next := make(map[string][][]event, len(s.keys))
+		maps.Copy(next, s.keys)
+		s.keys = next
+		s.peakKeys = len(s.keys)
+	}
+}
+
+// reset releases fallback state after Redis recovers.
+func (m *memory) reset() {
+	if !m.hasKeys.Swap(false) {
+		return
+	}
+	for i := range m.shards {
+		s := &m.shards[i]
+		s.mu.Lock()
+		s.keys = nil
+		s.peakKeys = 0
+		s.lastSweep = 0
+		s.mu.Unlock()
 	}
 }
 

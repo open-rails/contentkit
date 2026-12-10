@@ -177,18 +177,22 @@ func New(ctx context.Context, opts Options) (*Store, error) {
 	if s.log == nil {
 		s.log = slog.Default()
 	}
+	if _, err := s.pool.Exec(ctx, `SELECT 1 FROM `+s.t.items+` LIMIT 0; SELECT 1 FROM `+s.t.facets+` LIMIT 0; SELECT epoch FROM `+s.qs+`.content_event_epoch LIMIT 0; SELECT boundary,recorded_at FROM `+s.qs+`.eventlog_events LIMIT 0; SELECT ordinal FROM `+s.qs+`.eventlog_pending LIMIT 0`); err != nil {
+		return nil, fmt.Errorf("catalog: schema %q lacks the catalog tables (apply contentkit.Migrate): %w", s.schema, err)
+	}
 	var err error
 	if s.totals, err = cache.New(totalsPolicy, s.loadTotals); err != nil {
 		return nil, err
-	}
-	if _, err := s.pool.Exec(ctx, `SELECT 1 FROM `+s.t.items+` LIMIT 0; SELECT 1 FROM `+s.t.facets+` LIMIT 0; SELECT epoch FROM `+s.qs+`.content_event_epoch LIMIT 0; SELECT boundary,recorded_at FROM `+s.qs+`.eventlog_events LIMIT 0; SELECT ordinal FROM `+s.qs+`.eventlog_pending LIMIT 0`); err != nil {
-		return nil, fmt.Errorf("catalog: schema %q lacks the catalog tables (apply contentkit.Migrate): %w", s.schema, err)
 	}
 	return s, nil
 }
 
 // Close releases the totals cache.
-func (s *Store) Close() { s.totals.Close() }
+func (s *Store) Close() {
+	if s != nil && s.totals != nil {
+		s.totals.Close()
+	}
+}
 
 // BindStanding fills detail reads' viewer state from st; call it once,
 // before serving.

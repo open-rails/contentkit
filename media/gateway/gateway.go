@@ -40,6 +40,7 @@ const (
 	// the deletion fence guard new reads, not bytes a browser already holds.
 	publicCacheControl  = "public, max-age=31536000, immutable"
 	privateCacheControl = "private, max-age=31536000, immutable"
+	maxErrorDrainBytes  = 4096
 )
 
 // Route is one media host: its app's bucket and, with Accounts, the bucket
@@ -172,6 +173,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code := status.StatusCode
+	drainBody(status.Body)
 	_ = status.Body.Close()
 	if code != http.StatusNotFound {
 		if code == http.StatusOK {
@@ -285,10 +287,12 @@ func (h *Handler) relay(w http.ResponseWriter, r *http.Request, key string, resp
 	case http.StatusOK, http.StatusPartialContent, http.StatusNotModified,
 		http.StatusPreconditionFailed, http.StatusRequestedRangeNotSatisfiable:
 	case http.StatusNotFound, http.StatusForbidden:
+		drainBody(resp.Body)
 		h.cfg.Logger.Debug("media-gateway: not found", "key", key, "status", resp.StatusCode)
 		h.fail(w, http.StatusNotFound)
 		return
 	default:
+		drainBody(resp.Body)
 		h.cfg.Logger.Error("media-gateway: upstream status", "key", key, "status", resp.StatusCode)
 		h.fail(w, http.StatusBadGateway)
 		return
@@ -326,6 +330,7 @@ func (h *Handler) relay(w http.ResponseWriter, r *http.Request, key string, resp
 	}
 	w.WriteHeader(resp.StatusCode)
 	if r.Method == http.MethodHead || !body {
+		drainBody(resp.Body)
 		return
 	}
 	if _, err := io.Copy(w, resp.Body); err != nil && r.Context().Err() == nil {
@@ -361,6 +366,10 @@ func (h *Handler) fail(w http.ResponseWriter, status int) {
 	w.Header().Set("Cache-Control", "no-store")
 	securityHeaders(w.Header())
 	http.Error(w, http.StatusText(status), status)
+}
+
+func drainBody(body io.ReadCloser) {
+	_, _ = io.Copy(io.Discard, io.LimitReader(body, maxErrorDrainBytes))
 }
 
 func securityHeaders(hdr http.Header) {
