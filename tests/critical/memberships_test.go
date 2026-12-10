@@ -181,6 +181,36 @@ func TestEntityMembershipsWithoutTimers(t *testing.T) {
 		assertCards(t, ancestors, one.ID, two.ID)
 	}
 	check()
+
+	t.Run("CK-J16-S17_concurrent_appends_get_distinct_positions", func(t *testing.T) {
+		ctx := t.Context()
+		for round := range 8 {
+			collection := create(fmt.Sprintf("concurrent-collection-%d", round), parent.ID)
+			start := make(chan struct{})
+			errs := make(chan error, 2)
+			for _, id := range []string{one.ID, two.ID} {
+				go func() {
+					<-start
+					_, err := staff.PostEntityMembers(ctx, string(collection.ID), []entities.Membership{{ContentID: id}})
+					errs <- err
+				}()
+			}
+			close(start)
+			must(t, errors.Join(<-errs, <-errs))
+			page, err := staff.GetEntityMembers(ctx, string(collection.ID), ck.GetEntityMembersQuery{})
+			must(t, err)
+			if len(page.Members) != 2 {
+				t.Fatalf("round %d: got %d members; want two", round+1, len(page.Members))
+			}
+			first, second := page.Members[0].Position, page.Members[1].Position
+			if first == nil || second == nil {
+				t.Fatalf("round %d: missing a position", round+1)
+			}
+			if *first != 1 || *second != 2 {
+				t.Errorf("round %d: positions = %d, %d; want 1, 2", round+1, *first, *second)
+			}
+		}
+	})
 }
 
 // A kind with free_text_roles credits a member in any one-line role as

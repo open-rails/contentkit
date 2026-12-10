@@ -195,6 +195,10 @@ func (s *Store) positions(ctx context.Context, q Querier, rows []memberRow, f fa
 	if len(ordered) == 0 {
 		return nil
 	}
+	if _, err := q.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('contentkit:groups:positions:' || $1 || ':' || id, 0)) FROM unnest($2::text[]) AS id ORDER BY id`,
+		s.tenant, ordered); err != nil {
+		return err
+	}
 	res, err := q.Query(ctx, fmt.Sprintf(`SELECT entity_id, content_id, coalesce(version_id, ''), role, coalesce(position, -1) FROM %s
  WHERE tenant_id = $1 AND entity_id = ANY($2::text[])`, s.table("content_memberships")), s.tenant, ordered)
 	if err != nil {

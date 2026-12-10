@@ -3555,6 +3555,18 @@
       ]
     },
     {
+      "id": "CK-J16-S17",
+      "journey": "CK-J16",
+      "behavior": "Concurrent appends without positions give different content items distinct positions in the same ordered entity",
+      "status": "verified",
+      "evidence": [
+        "Two concurrent HTTP appends in each of eight rounds produced positions 1 and 2 with the lock on real PostgreSQL. Without the lock all eight rounds produced two positions of 1."
+      ],
+      "cases": [
+        "TestEntityMembershipsWithoutTimers/CK-J16-S17_concurrent_appends_get_distinct_positions"
+      ]
+    },
+    {
       "id": "CK-J02-S31",
       "journey": "CK-J02",
       "behavior": "A foreign identity issuer's user is admitted only with a verified tenant claim equal to the app's tenant",
