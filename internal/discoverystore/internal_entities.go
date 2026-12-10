@@ -35,7 +35,7 @@ func (s *Service) internalAccessEntities(ctx context.Context, items []access.Ite
 	if len(ids) == 0 {
 		return internal, nil
 	}
-	rows, err := s.o.Pool.Query(ctx, `SELECT id FROM `+s.t.entities+` WHERE tenant_id=$1 AND id=ANY($2::text[]) AND internal`, s.o.Tenant, ids)
+	rows, err := s.readPool().Query(ctx, `SELECT id FROM `+s.t.entities+` WHERE tenant_id=$1 AND id=ANY($2::text[]) AND internal`, s.o.Tenant, ids)
 	if err != nil {
 		return nil, err
 	}

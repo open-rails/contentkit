@@ -158,7 +158,7 @@ func (s *Service) sitemap(ctx context.Context, o discovery.SitemapOptions, route
 	}
 	pred, args := v.Indexable("f")
 	args["d_tenant"], args["d_kind"], args["d_after"], args["d_limit"], args["d_langs"] = s.o.Tenant, o.Kind, after, limit+1, s.languages()
-	rows, err := s.o.Pool.Query(ctx, query(pred), args)
+	rows, err := s.readPool().Query(ctx, query(pred), args)
 	if err != nil {
 		return page, err
 	}

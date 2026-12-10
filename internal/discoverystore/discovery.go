@@ -32,8 +32,11 @@ var (
 
 // Options configure a Service.
 type Options struct {
-	Pool   *pgxpool.Pool
-	Schema string
+	Pool *pgxpool.Pool
+	// ReadPool is an optional read-only replica pool for discovery queries.
+	// Nil falls back to Pool.
+	ReadPool *pgxpool.Pool
+	Schema   string
 	Tenant string
 	Kinds  kinds.Config
 	// Visibility is the catalog's visibility rule; every read applies it.
@@ -84,6 +87,9 @@ func New(o Options) (*Service, error) {
 	if err := o.Kinds.Validate(); err != nil {
 		return nil, fmt.Errorf("discovery: Kinds: %w", err)
 	}
+	if o.ReadPool == nil {
+		o.ReadPool = o.Pool
+	}
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
@@ -102,6 +108,13 @@ func New(o Options) (*Service, error) {
 		comments: q("content_comments"),
 		reposts:  q("content_channel_reposts"), reading: q("reading_state")}}
 	return s, nil
+}
+
+func (s *Service) readPool() *pgxpool.Pool {
+	if s.o.ReadPool != nil {
+		return s.o.ReadPool
+	}
+	return s.o.Pool
 }
 
 // app is the tenant as the UUID reading state is keyed by.

@@ -330,7 +330,7 @@ func (r *reactions) handleGet(w http.ResponseWriter, req *http.Request, target c
 	ref, res, err := r.rt.resolveTarget(req.Context(), target, actor, false)
 	var cnt content.ReactionCounts
 	if err == nil {
-		cnt, err = r.counts(req.Context(), r.s.pool, r.rt.reactor(req.Context(), actor), ref.Key(), r.rt.shows(ref, res, kinds.ShowReactions))
+		cnt, err = r.counts(req.Context(), r.s.readPool, r.rt.reactor(req.Context(), actor), ref.Key(), r.rt.shows(ref, res, kinds.ShowReactions))
 	}
 	if err != nil {
 		writeErr(w, err)

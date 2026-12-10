@@ -95,13 +95,13 @@ func (s *Store) Viewer(ctx context.Context, o catalog.ViewerOptions) (*Viewer, e
 		return nil, err
 	}
 	v.filter = f
-	v.policies, err = domainpolicy.Resolve(ctx, s.pool, s.t.entities, s.tenant, v.domain, s.cfg.ContentFilters.AppliesTo)
+	v.policies, err = domainpolicy.Resolve(ctx, s.reader(ctx), s.t.entities, s.tenant, v.domain, s.cfg.ContentFilters.AppliesTo)
 	if err != nil {
 		return nil, err
 	}
 	// Management lifts location rules only for the item's editors, so every
 	// viewer's rules are read.
-	v.locations, err = locationpolicy.Resolve(ctx, s.pool, s.schema, s.tenant, locationpolicy.DomainName(v.domain.Name), o.Actor.IP)
+	v.locations, err = locationpolicy.Resolve(ctx, s.reader(ctx), s.schema, s.tenant, locationpolicy.DomainName(v.domain.Name), o.Actor.IP)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +135,7 @@ func (s *Store) hiddenFilters(ctx context.Context, actor access.Actor, policies 
 	values := map[string]string{}
 	if actor.Member() {
 		var raw []byte
-		err := s.pool.QueryRow(ctx, `SELECT overrides FROM `+s.t.prefs+` WHERE tenant_id=$1 AND user_id=$2`, s.tenant, actor.AccountID()).Scan(&raw)
+		err := s.reader(ctx).QueryRow(ctx, `SELECT overrides FROM `+s.t.prefs+` WHERE tenant_id=$1 AND user_id=$2`, s.tenant, actor.AccountID()).Scan(&raw)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return nil, err
 		}
@@ -172,7 +172,7 @@ func (s *Store) hiddenFilters(ctx context.Context, actor access.Actor, policies 
 // host: what public entity listings leave out.
 func (s *Store) HiddenEntities(ctx context.Context, actor access.Actor, host string) ([]string, error) {
 	domain, _ := s.cfg.DomainFor(host)
-	policies, err := domainpolicy.Resolve(ctx, s.pool, s.t.entities, s.tenant, domain, s.cfg.ContentFilters.AppliesTo)
+	policies, err := domainpolicy.Resolve(ctx, s.reader(ctx), s.t.entities, s.tenant, domain, s.cfg.ContentFilters.AppliesTo)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +206,7 @@ type DomainVisibility struct {
 func (s *Store) DomainVisibility(ctx context.Context, actor access.Actor, host string) (DomainVisibility, error) {
 	domain, _ := s.cfg.DomainFor(host)
 	domainName := locationpolicy.DomainName(domain.Name)
-	policies, err := domainpolicy.Resolve(ctx, s.pool, s.t.entities, s.tenant, domain, s.cfg.ContentFilters.AppliesTo)
+	policies, err := domainpolicy.Resolve(ctx, s.reader(ctx), s.t.entities, s.tenant, domain, s.cfg.ContentFilters.AppliesTo)
 	if err != nil {
 		return DomainVisibility{}, err
 	}
@@ -368,28 +368,67 @@ func (v *Viewer) listed(alias string, language bool) (string, pgx.NamedArgs) {
 	// editors.
 	kept := ""
 	if language {
-		kept = " AND NOT " + f("deleted")
+		kept = "NOT " + f("deleted")
 	}
 	if v.staff {
 		if v.management {
 			return scope, args
 		}
-		return "(" + scope + " AND " + location + " AND " + soft + " AND " + v.channelReady(alias) + kept + ")", args
+		return joinAnd(scope, location, soft, v.channelReady(alias), kept), args
 	}
-	public := "(NOT " + f("deleted") + " AND " + live + " AND " + scope + " AND " + location + " AND " + soft
+	langPred := ""
+	if language && v.language != "" {
+		langPred = "@cv_language = ANY(" + f("languages") + ")"
+	}
+	opensPred := ""
 	if v.mode == access.Hide {
-		public += " AND " + opens
+		opensPred = opens
 	}
-	public += ")"
-	if language {
-		public = "(" + public + " AND (@cv_language = '' OR @cv_language = ANY(" + f("languages") + ")))"
+	// When the viewer has no channel-editor or own-content read authority,
+	// privileged is statically false. Omitting it exposes top-level
+	// NOT f.deleted AND f.released so Postgres matches live partial indexes
+	// even under generic plans.
+	if !v.hasPrivileged() {
+		return joinAnd("NOT "+f("deleted"), live, scope, location, soft, opensPred, langPred, v.channelReady(alias)), args
 	}
-	// In management an editor's own rows skip location rules; public rows never do.
+	publicDeleted := ""
+	if !language {
+		publicDeleted = "NOT " + f("deleted")
+	}
+	publicLoc := ""
+	outerLoc := location
+	if v.management {
+		publicLoc = location
+		outerLoc = ""
+	}
+	public := joinAnd(publicDeleted, live, publicLoc, soft, opensPred, langPred)
 	privileged := v.privileged(alias)
-	if !v.management {
-		privileged = "(" + location + " AND " + privileged + ")"
+	return joinAnd(scope, outerLoc, v.channelReady(alias), kept, "("+public+" OR "+privileged+")"), args
+}
+
+func joinAnd(parts ...string) string {
+	var out []string
+	for _, p := range parts {
+		if p == "" || p == "true" {
+			continue
+		}
+		out = append(out, p)
 	}
-	return "(" + scope + " AND " + v.channelReady(alias) + kept + " AND (" + public + " OR " + privileged + "))", args
+	if len(out) == 0 {
+		return "true"
+	}
+	if len(out) == 1 {
+		return out[0]
+	}
+	return "(" + strings.Join(out, " AND ") + ")"
+}
+
+// hasPrivileged reports whether privileged(alias) can match any row for this viewer.
+func (v *Viewer) hasPrivileged() bool {
+	if len(v.editorEntities) > 0 {
+		return true
+	}
+	return viewerID(v.actor) != "" && (v.ownRead.app || len(v.ownRead.entities) > 0)
 }
 
 // channelReady keeps incomplete or withdrawn authoring homes out of public
@@ -469,7 +508,7 @@ func (v *Viewer) decide(ctx context.Context, ids []string, every bool) (map[stri
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := s.pool.Query(ctx, `SELECT f.content_id, f.version_id, f.kind, f.released, f.live_from, c.state = 'deleted', ver.state = 'deleted',
+	rows, err := s.reader(ctx).Query(ctx, `SELECT f.content_id, f.version_id, f.kind, f.released, f.live_from, c.state = 'deleted', ver.state = 'deleted',
  f.languages, c.access, CASE WHEN ver.released THEN ver.released_access ELSE ver.access END, f.restrictions, f.entity_ids, coalesce(f.owner_entity_id, ''), f.position,
  (coalesce(c.created_by, '') = $3 AND $3 <> '')
  FROM `+s.t.facets+` f JOIN `+s.t.items+` c ON c.tenant_id = f.tenant_id AND c.id = f.content_id
@@ -686,7 +725,7 @@ type ownership struct {
 }
 
 func (s *Store) owners(ctx context.Context, ids []string) (map[string]ownership, error) {
-	rows, err := s.pool.Query(ctx, `SELECT c.id, c.comments, CASE WHEN c.owner_entity_id IS NULL THEN coalesce(c.created_by, '') ELSE '' END, coalesce(g.id, ''), coalesce(g.kind, ''), coalesce(g.owner_user_id, ''), coalesce(g.auth_scope, '')
+	rows, err := s.reader(ctx).Query(ctx, `SELECT c.id, c.comments, CASE WHEN c.owner_entity_id IS NULL THEN coalesce(c.created_by, '') ELSE '' END, coalesce(g.id, ''), coalesce(g.kind, ''), coalesce(g.owner_user_id, ''), coalesce(g.auth_scope, '')
  FROM `+s.t.items+` c LEFT JOIN `+s.t.entities+` g ON g.tenant_id = c.tenant_id AND g.id = c.owner_entity_id AND g.state = 'active'
  WHERE c.tenant_id = $1 AND c.id = ANY($2)`, s.tenant, ids)
 	if err != nil {

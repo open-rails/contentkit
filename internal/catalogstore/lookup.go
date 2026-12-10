@@ -18,7 +18,7 @@ func (s *Store) LookupVersion(ctx context.Context, viewer *Viewer, versionID str
 		return nil, ErrNotFound
 	}
 	var parent string
-	err := s.pool.QueryRow(ctx, "SELECT content_id FROM "+s.t.versions+" WHERE tenant_id=$1 AND id=$2", s.tenant, versionID).Scan(&parent)
+	err := s.reader(ctx).QueryRow(ctx, "SELECT content_id FROM "+s.t.versions+" WHERE tenant_id=$1 AND id=$2", s.tenant, versionID).Scan(&parent)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -45,7 +45,7 @@ func (s *Store) VersionStatuses(ctx context.Context, ids []string) ([]catalog.Ve
 			return nil, invalid("ids: %q is not a version id", id)
 		}
 	}
-	rows, err := s.pool.Query(ctx, `SELECT v.id, v.content_id, c.kind, v.languages, d.deleted, coalesce(f.released, false), f.live_from,
+	rows, err := s.reader(ctx).Query(ctx, `SELECT v.id, v.content_id, c.kind, v.languages, d.deleted, coalesce(f.released, false), f.live_from,
  coalesce(NOT d.deleted AND `+edition.Open("f", "$3::timestamptz")+`, false)
  FROM `+s.t.versions+` v JOIN `+s.t.items+` c ON c.tenant_id = v.tenant_id AND c.id = v.content_id
  CROSS JOIN LATERAL (SELECT c.state = 'deleted' OR v.state = 'deleted' AS deleted) d

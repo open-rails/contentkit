@@ -99,7 +99,7 @@ func (s *Service) popularSelection(ctx context.Context, q *sel, r *rankings.Rank
 	for k, v := range q.args {
 		args[k] = v
 	}
-	rows, err := s.o.Pool.Query(ctx, fmt.Sprintf(`SELECT f.content_id, max(coalesce(f.published_at, 'epoch'::timestamptz)) FROM %s f WHERE %s
+	rows, err := s.readPool().Query(ctx, fmt.Sprintf(`SELECT f.content_id, max(coalesce(f.published_at, 'epoch'::timestamptz)) FROM %s f WHERE %s
  GROUP BY f.content_id LIMIT @p_limit`, s.t.facets, q.predicate()), args)
 	if err != nil {
 		return nil, nil, false, err
@@ -151,7 +151,7 @@ func (l contentLister) Admit(ctx context.Context, ids []string) ([]string, error
 	for k, v := range l.q.args {
 		args[k] = v
 	}
-	rows, err := l.s.o.Pool.Query(ctx, fmt.Sprintf(`SELECT DISTINCT f.content_id FROM %s f WHERE %s AND f.content_id = ANY(@p_ids::text[])`,
+	rows, err := l.s.readPool().Query(ctx, fmt.Sprintf(`SELECT DISTINCT f.content_id FROM %s f WHERE %s AND f.content_id = ANY(@p_ids::text[])`,
 		l.s.t.facets, l.q.predicate()), args)
 	if err != nil {
 		return nil, err
@@ -183,7 +183,7 @@ func (l contentLister) Rest(ctx context.Context, after string, n int) ([]ranking
 		}
 		keyset, args["p_at"], args["p_id"] = " AND ("+newest+", f.content_id) < (@p_at::timestamptz, @p_id::text)", t, id
 	}
-	rows, err := l.s.o.Pool.Query(ctx, fmt.Sprintf(`SELECT f.content_id, %[1]s FROM %[2]s f WHERE %[3]s%[4]s
+	rows, err := l.s.readPool().Query(ctx, fmt.Sprintf(`SELECT f.content_id, %[1]s FROM %[2]s f WHERE %[3]s%[4]s
  GROUP BY %[1]s, f.content_id ORDER BY %[1]s DESC, f.content_id DESC LIMIT @p_limit`, newest, l.s.t.facets, l.q.predicate(), keyset), args)
 	if err != nil {
 		return nil, err

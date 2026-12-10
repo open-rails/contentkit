@@ -52,7 +52,7 @@ func (s *Service) repostContext(ctx context.Context, q *sel, channel string, car
 	if len(ids) == 0 {
 		return nil
 	}
-	rows, err := s.o.Pool.Query(ctx, "SELECT content_id,coalesce(actor_id,''),created_at FROM "+s.t.reposts+" WHERE tenant_id=$1 AND channel_id=$2 AND content_id=ANY($3)", s.o.Tenant, channel, ids)
+	rows, err := s.readPool().Query(ctx, "SELECT content_id,coalesce(actor_id,''),created_at FROM "+s.t.reposts+" WHERE tenant_id=$1 AND channel_id=$2 AND content_id=ANY($3)", s.o.Tenant, channel, ids)
 	if err != nil {
 		return err
 	}

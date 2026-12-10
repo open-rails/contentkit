@@ -132,7 +132,7 @@ func (s *Service) cardRows(ctx context.Context, q *sel, picks []pick) ([]cardRow
 	for k, v := range largs {
 		args[k] = v
 	}
-	rows, err := s.o.Pool.Query(ctx, fmt.Sprintf(`SELECT c.id, c.kind, c.access, CASE WHEN v.released THEN v.released_access ELSE v.access END, f.languages, f.traits, f.entity_ids, coalesce(counts.likes, 0), coalesce(counts.dislikes, 0), coalesce(counts.favorites, 0),
+	rows, err := s.readPool().Query(ctx, fmt.Sprintf(`SELECT c.id, c.kind, c.access, CASE WHEN v.released THEN v.released_access ELSE v.access END, f.languages, f.traits, f.entity_ids, coalesce(counts.likes, 0), coalesce(counts.dislikes, 0), coalesce(counts.favorites, 0),
  f.published_at, f.attributes, v.id, v.code, v.label, v.pages, v.duration_ms, v.has_audio,
  coalesce(cd.code, ''), coalesce(cd.slugs->>@d_display, cd.slug, ''), coalesce(nullif(vt.title, ''), CASE WHEN c.kind=ANY(@d_title_kinds::text[]) THEN nullif(v.original_title,'') END, ''),
  coalesce(vt.language,v.languages[1],''),
@@ -479,7 +479,7 @@ func (s *Service) positions(ctx context.Context, rows []cardRow, shown map[strin
 	for i, c := range rows {
 		contents[i], versions[i] = c.ID, c.Version.ID
 	}
-	r, err := s.o.Pool.Query(ctx, `SELECT m.content_id, m.entity_id, min(m.position)
+	r, err := s.readPool().Query(ctx, `SELECT m.content_id, m.entity_id, min(m.position)
  FROM unnest($3::text[], $4::text[]) AS v(content_id, version_id)
  JOIN `+s.t.memberships+` m ON m.tenant_id = $1 AND m.content_id = v.content_id AND (m.version_id IS NULL OR m.version_id = v.version_id)
  WHERE m.entity_id = ANY($2) AND m.state = 'active' AND m.position IS NOT NULL
@@ -549,7 +549,7 @@ func (s *Service) favorited(ctx context.Context, account string, refs []contentr
 	if len(at) == 0 {
 		return nil
 	}
-	rows, err := s.o.Pool.Query(ctx, `SELECT r.n FROM unnest($3::text[], $4::text[], $5::text[]) WITH ORDINALITY AS r(kind, id, version, n)
+	rows, err := s.readPool().Query(ctx, `SELECT r.n FROM unnest($3::text[], $4::text[], $5::text[]) WITH ORDINALITY AS r(kind, id, version, n)
  WHERE EXISTS (SELECT 1 FROM `+s.t.favorites+` f WHERE f.app_id = $1::uuid AND f.user_id = $2::uuid AND f.content_kind = r.kind AND f.content_id = r.id::uuid
   AND f.content_version_id IS NOT DISTINCT FROM nullif(r.version, '')::uuid AND f.value = 1)`, s.o.Tenant, account, kinds, ids, versions)
 	if err != nil {
@@ -630,7 +630,7 @@ func (s *Service) interactions(ctx context.Context, actor access.Actor, refs []c
 		return err
 	}
 	// A version's own reaction wins over one on the whole item.
-	reacted, err := s.o.Pool.Query(ctx, `SELECT r.n, x.value FROM unnest($3::text[], $4::text[], $5::text[]) WITH ORDINALITY AS r(kind, id, version, n)
+	reacted, err := s.readPool().Query(ctx, `SELECT r.n, x.value FROM unnest($3::text[], $4::text[], $5::text[]) WITH ORDINALITY AS r(kind, id, version, n)
  JOIN LATERAL (SELECT a.value FROM `+s.t.reactions+` a WHERE a.tenant_id = $1 AND a.user_id = $2 AND a.content_kind = r.kind AND a.content_id = r.id
   AND a.value <> 0 AND (a.content_version_id IS NULL OR a.content_version_id = nullif(r.version, ''))
   ORDER BY a.content_version_id IS NULL, a.updated_at DESC NULLS LAST LIMIT 1) x ON true`, s.o.Tenant, actor.AccountID(), kinds, ids, versions)
@@ -658,7 +658,7 @@ func (s *Service) readingStanding(ctx context.Context, who uuid.UUID, refs []con
 	for i, r := range refs {
 		kinds[i], ids[i], versions[i] = r.ContentKind, r.ContentID, r.Version()
 	}
-	read, err := s.o.Pool.Query(ctx, `SELECT r.n, st.last_seen_at, st.best_outcome, st.furthest, st."position", st.hidden,
+	read, err := s.readPool().Query(ctx, `SELECT r.n, st.last_seen_at, st.best_outcome, st.furthest, st."position", st.hidden,
  coalesce(CASE WHEN r.kind = ANY($7) THEN v.duration_ms / 1000 ELSE v.pages END, 0)
 FROM unnest($2::text[], $3::text[], $4::text[]) WITH ORDINALITY AS r(kind, id, version, n)
 JOIN `+s.t.reading+` st ON st.app_id = $5 AND st.subject = $6 AND st.content_id = r.id::uuid

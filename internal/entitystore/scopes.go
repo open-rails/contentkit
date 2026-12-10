@@ -54,9 +54,9 @@ func (s *Store) syncAfter(ctx context.Context, gs []entities.Entity, changed []s
 	if err := s.FinishChannels(ctx, ids); err != nil {
 		return gs, err
 	}
-	var now map[entities.EntityID]entities.Entity
-	if err := s.read(ctx, func(q Querier) (err error) { now, err = s.byIDs(ctx, q, changed); return err }); err != nil {
-		return nil, err
+	now, err := s.byIDs(ctx, s.pool, changed)
+	if err != nil {
+		return nil, mapPGError(err)
 	}
 	out := slices.Clone(gs)
 	for i, g := range out {

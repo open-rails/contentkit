@@ -248,6 +248,10 @@ type Deps struct {
 	// PostgresSession it may be a transaction-pooling PgBouncer; its
 	// DefaultQueryExecMode is then cache_describe, exec or simple_protocol.
 	Postgres *pgxpool.Pool
+	// PostgresRead is an optional read-only replica pool used for read-only
+	// discovery, catalog, entity, comment, code and ranking queries. Nil falls
+	// back to Postgres. Mutations and post-mutation reads always use Postgres.
+	PostgresRead *pgxpool.Pool
 	// PostgresSession is a direct configuration of the same database and
 	// role, without the pooler, for what needs a session: advisory locks held
 	// across transactions, River's LISTEN and migrations. ContentKit dials and

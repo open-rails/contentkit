@@ -96,7 +96,7 @@ func (s *Service) History(ctx context.Context, o discovery.HistoryOptions) (disc
 		args["h_after_at"], args["h_after_id"] = *afterAt, afterID
 	}
 	// The reader's reads lead: their recent index ends the scan at the page.
-	rows, err := s.o.Pool.Query(ctx, fmt.Sprintf(`SELECT r.content_id::text, r.last_seen_at FROM %s r
+	rows, err := s.readPool().Query(ctx, fmt.Sprintf(`SELECT r.content_id::text, r.last_seen_at FROM %s r
  WHERE %s%s AND EXISTS (SELECT 1 FROM %s f WHERE f.content_id = r.content_id::text AND %s)
  ORDER BY r.last_seen_at DESC, r.content_id DESC LIMIT @h_limit OFFSET @h_offset`, s.t.reading, read, after, s.t.facets, q.predicate()), args)
 	if err != nil {
@@ -178,7 +178,7 @@ func (s *Service) ForgetHistory(ctx context.Context, actor access.Actor, kind, c
 	}
 	subjects := []uuid.UUID{who}
 	if contentID == "" && kind != "" {
-		rows, err := s.o.Pool.Query(ctx, `SELECT r.content_id FROM `+s.t.reading+` r JOIN `+s.t.items+` c ON c.tenant_id = $1 AND c.id = r.content_id::text
+		rows, err := s.readPool().Query(ctx, `SELECT r.content_id FROM `+s.t.reading+` r JOIN `+s.t.items+` c ON c.tenant_id = $1 AND c.id = r.content_id::text
  WHERE r.app_id = $2 AND r.subject = ANY($3) AND c.kind = $4`, s.o.Tenant, s.app(), subjects, kind)
 		if err != nil {
 			return err
@@ -235,7 +235,7 @@ type length struct {
 // lengths are content ids' kinds and their longest live version's duration;
 // zero when unknown.
 func (s *Service) lengths(ctx context.Context, ids []string) (map[string]length, error) {
-	rows, err := s.o.Pool.Query(ctx, `SELECT c.id, c.kind, coalesce(max(v.duration_ms), 0) FROM `+s.t.items+` c
+	rows, err := s.readPool().Query(ctx, `SELECT c.id, c.kind, coalesce(max(v.duration_ms), 0) FROM `+s.t.items+` c
  LEFT JOIN `+s.t.versions+` v ON v.tenant_id = c.tenant_id AND v.content_id = c.id AND v.state <> 'deleted' WHERE c.tenant_id = $1 AND c.id = ANY($2) GROUP BY c.id, c.kind`, s.o.Tenant, ids)
 	if err != nil {
 		return nil, err
@@ -448,7 +448,7 @@ func (s *Service) Continue(ctx context.Context, o discovery.ContinueOptions) (di
 	args["c_app"], args["c_subject"], args["c_user"] = s.app(), who, who.String()
 	args["c_neutral"], args["c_good"] = readingstore.OutcomeNeutral, readingstore.OutcomeGood
 	args["c_limit"], args["c_offset"] = limit+1, offset
-	rows, err := s.o.Pool.Query(ctx, fmt.Sprintf(`SELECT r.content_id::text FROM %s r
+	rows, err := s.readPool().Query(ctx, fmt.Sprintf(`SELECT r.content_id::text FROM %s r
  WHERE r.app_id = @c_app AND r.subject = @c_subject AND r.best_outcome IN (@c_neutral, @c_good) AND NOT r.hidden
   AND NOT EXISTS (SELECT 1 FROM %s x WHERE x.tenant_id = @d_tenant AND x.content_id = r.content_id::text AND x.value < 0 AND x.user_id = @c_user)
   AND EXISTS (SELECT 1 FROM %s f WHERE f.content_id = r.content_id::text AND %s)
