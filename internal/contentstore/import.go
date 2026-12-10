@@ -647,10 +647,10 @@ func (rt *Runtime) RecountQueued(ctx context.Context, limit int) (done, failed i
 		if err != nil {
 			n = 0
 			for _, q := range taken {
-				if ctx.Err() != nil {
-					return done + n, failed, ctx.Err()
-				}
 				m, err := rt.recountQueued(ctx, []queued{q})
+				if ctx.Err() != nil {
+					return done + n + m, failed, ctx.Err()
+				}
 				if err != nil {
 					failed++
 					rt.log.WarnContext(ctx, "contentkit: queued recount failed; the target stays queued",
