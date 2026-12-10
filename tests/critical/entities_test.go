@@ -187,6 +187,9 @@ func TestStaffEntityEditing(t *testing.T) {
 		if err != nil || deleted.State != entities.StateDeleted {
 			t.Errorf("delete with stale links: %+v, %v", deleted, err)
 		}
+		active := entities.StateActive
+		_, err = admin.PatchEntity(t.Context(), string(children[1].ID), entities.EntityUpdate{State: &active})
+		requireError(t, err, 400, "invalid_request")
 		_, err = admin.PatchEntity(t.Context(), string(children[0].ID), entities.EntityUpdate{ParentID: &series[1].ID})
 		if err != nil {
 			t.Errorf("move parent with stale scope: %v", err)

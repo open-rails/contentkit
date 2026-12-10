@@ -607,6 +607,8 @@ func (s *Store) UpdateEntities(ctx context.Context, updates []entities.EntityUpd
 						return err
 					}
 					restored = append(restored, row.entityRow)
+					// A restored entity's links must be active again.
+					parentIDs, scopeIDs = append(parentIDs, string(g.ID)), append(scopeIDs, string(g.ID))
 				}
 			}
 			if row.Slug != g.Slug {
