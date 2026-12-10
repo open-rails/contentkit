@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	ck "github.com/open-rails/contentkit"
+	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/importer"
 	"github.com/open-rails/contentkit/internal/readingstore"
 )
@@ -232,6 +233,64 @@ CREATE TRIGGER critical_recount_gate BEFORE UPDATE ON %[1]s.content_interaction_
 	must(t, err)
 	if again := mark(); len(result.Failed) != 0 || again <= firstMark {
 		t.Fatalf("queued again with mark %d after %d; marks must not repeat", again, firstMark)
+	}
+}
+
+// A queued target whose recount fails holds back neither the targets queued
+// after it nor later drains: it stays queued and each drain reports it.
+func TestDeferredRecountSkipsFailingTarget(t *testing.T) {
+	w := newWorld(t, func(cfg *ck.Config) { cfg.Interactions.Limits.Disabled = true })
+	a := w.apps[0]
+	poisoned := publishedArticle(t, a, "Poisoned recount")
+	healthy := []catalog.Content{publishedArticle(t, a, "Healthy recount one"), publishedArticle(t, a, "Healthy recount two")}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	qs := pgx.Identifier{w.schema}.Sanitize()
+	favorite := func(items ...catalog.Content) {
+		t.Helper()
+		batch := importer.Batch{Source: "failing-recount", DeferRecounts: true}
+		for _, item := range items {
+			batch.Favorites = append(batch.Favorites, importer.FavoriteRecord{Target: importer.TargetRef{Content: &importer.Ref{ID: item.ID}}, UserID: legacyAccount(1)})
+		}
+		result, err := a.engine.Client().PostImport(ctx, batch)
+		must(t, err)
+		if len(result.Failed) != 0 {
+			t.Fatalf("bulk favorites failed: %+v", result.Failed)
+		}
+	}
+	// The poisoned target is queued first, so every drain reaches it first.
+	favorite(poisoned)
+	favorite(healthy...)
+	_, err := w.pool.Exec(ctx, fmt.Sprintf(`CREATE FUNCTION %[1]s.critical_recount_fails() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'poisoned recount'; END$$;
+CREATE TRIGGER critical_recount_fails BEFORE INSERT OR UPDATE ON %[1]s.content_interaction_counts FOR EACH ROW
+ WHEN (NEW.content_id = '%[2]s') EXECUTE FUNCTION %[1]s.critical_recount_fails()`, qs, poisoned.ID))
+	must(t, err)
+	favorites := func(item catalog.Content) int {
+		t.Helper()
+		var n int
+		must(t, w.pool.QueryRow(ctx, `SELECT coalesce(max(favorites), 0) FROM `+qs+`.content_interaction_counts WHERE content_id=$1 AND content_version_id IS NULL`, item.ID).Scan(&n))
+		return n
+	}
+	drain := func(recounted, failed, queued int) {
+		t.Helper()
+		result, err := a.engine.Client().PostImport(ctx, importer.Batch{Source: "failing-recount", Recount: 10})
+		must(t, err)
+		if result.RecountsQueued == nil || result.Recounted != recounted || result.RecountsFailed != failed || *result.RecountsQueued != queued {
+			t.Fatalf("drain recounted %d, failed %d, left %v; want %d, %d and %d", result.Recounted, result.RecountsFailed, result.RecountsQueued, recounted, failed, queued)
+		}
+	}
+	drain(2, 1, 1)
+	for _, item := range healthy {
+		if got := favorites(item); got != 1 {
+			t.Fatalf("a target queued after the failing one has %d favorites; want 1", got)
+		}
+	}
+	drain(0, 1, 1)
+	_, err = w.pool.Exec(ctx, `DROP TRIGGER critical_recount_fails ON `+qs+`.content_interaction_counts`)
+	must(t, err)
+	drain(1, 0, 0)
+	if got := favorites(poisoned); got != 1 {
+		t.Fatalf("the repaired target has %d favorites; want 1", got)
 	}
 }
 

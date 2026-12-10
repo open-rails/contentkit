@@ -17328,6 +17328,9 @@
           "recounted": {
             "type": "integer"
           },
+          "recounts_failed": {
+            "type": "integer"
+          },
           "recounts_queued": {
             "type": "integer"
           }

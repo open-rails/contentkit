@@ -631,52 +631,71 @@ func (rt *Runtime) QueueRecounts(ctx context.Context, tx pgx.Tx, r *Recounts) er
 const recountBatch = 50
 
 // RecountQueued recounts up to limit queued targets, oldest first, a batch
-// per transaction, and returns how many it dequeued. A target an import
-// holds or queues again meanwhile stays queued, and the call moves on.
-func (rt *Runtime) RecountQueued(ctx context.Context, limit int) (int, error) {
-	done, read := 0, 0
+// per transaction, and returns how many it dequeued and how many failed. A
+// batch that fails is recounted one target at a time, so a target that fails
+// alone stays queued, is logged, and the call moves on past it. A target an
+// import holds or queues again meanwhile stays queued too.
+func (rt *Runtime) RecountQueued(ctx context.Context, limit int) (done, failed int, err error) {
+	read := 0
 	var after *queued
 	for read < limit {
-		taken, n, err := rt.recountQueued(ctx, min(recountBatch, limit-read), after)
+		taken, err := rt.queuedTargets(ctx, min(recountBatch, limit-read), after)
 		if err != nil || len(taken) == 0 {
-			return done, err
+			return done, failed, err
+		}
+		n, err := rt.recountQueued(ctx, taken)
+		if err != nil {
+			n = 0
+			for _, q := range taken {
+				if ctx.Err() != nil {
+					return done + n, failed, ctx.Err()
+				}
+				m, err := rt.recountQueued(ctx, []queued{q})
+				if err != nil {
+					failed++
+					rt.log.WarnContext(ctx, "contentkit: queued recount failed; the target stays queued",
+						"target", q.Target, "kind", q.Kind, "id", q.ID, "version", q.Version, "err", err)
+				}
+				n += m
+			}
 		}
 		read, done, after = read+len(taken), done+n, &taken[len(taken)-1]
 	}
-	return done, nil
+	return done, failed, nil
 }
 
-// recountQueued recounts in one transaction the n oldest queued targets
-// past after, and returns them and how many it dequeued. It locks as an
-// import's recount does (comments, then rollups, then polls), then
-// dequeues without waiting the targets whose mark it read.
-func (rt *Runtime) recountQueued(ctx context.Context, n int, after *queued) ([]queued, int, error) {
+// queuedTargets reads the n oldest queued targets past after.
+func (rt *Runtime) queuedTargets(ctx context.Context, n int, after *queued) ([]queued, error) {
 	s := rt.store
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
-	if err != nil {
-		return nil, 0, err
-	}
-	defer tx.Rollback(ctx)
 	var cursor queued
 	if after != nil {
 		cursor = *after
 	}
-	rows, err := tx.Query(ctx, `SELECT target, content_kind, content_id, coalesce(content_version_id, ''), mark, marked_at FROM `+s.t.recounts+`
+	rows, err := s.pool.Query(ctx, `SELECT target, content_kind, content_id, coalesce(content_version_id, ''), mark, marked_at FROM `+s.t.recounts+`
  WHERE tenant_id = $1 AND ($3::timestamptz IS NULL
   OR (marked_at, target, content_kind, content_id, coalesce(content_version_id, '')) > ($3::timestamptz, $4::text, $5::text, $6::text, $7::text))
  ORDER BY marked_at, target, content_kind, content_id, coalesce(content_version_id, '') LIMIT $2`,
 		rt.tenant, n, cursorTime(after), cursor.Target, cursor.Kind, cursor.ID, cursor.Version)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
-	taken, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (queued, error) {
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (queued, error) {
 		var q queued
 		err := row.Scan(&q.Target, &q.Kind, &q.ID, &q.Version, &q.Mark, &q.MarkedAt)
 		return q, err
 	})
-	if err != nil || len(taken) == 0 {
-		return nil, 0, err
+}
+
+// recountQueued recounts taken in one transaction and returns how many it
+// dequeued. It locks as an import's recount does (comments, then rollups),
+// then dequeues without waiting the targets whose mark it read.
+func (rt *Runtime) recountQueued(ctx context.Context, taken []queued) (int, error) {
+	s := rt.store
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return 0, err
 	}
+	defer tx.Rollback(ctx)
 	r := Recounts{keys: map[keyRow]bool{}, threads: map[string]bool{}}
 	var comments []keyRow
 	for _, q := range taken {
@@ -691,14 +710,14 @@ func (rt *Runtime) recountQueued(ctx context.Context, n int, after *queued) ([]q
 	}
 	// The threads lock with the recounted comments, before rollups.
 	if _, err := rt.lockComments(ctx, tx, comments); err != nil {
-		return nil, 0, err
+		return 0, err
 	}
 	if err := rt.Recount(ctx, tx, &r); err != nil {
-		return nil, 0, err
+		return 0, err
 	}
 	data, err := json.Marshal(taken)
 	if err != nil {
-		return nil, 0, err
+		return 0, err
 	}
 	tag, err := tx.Exec(ctx, `WITH done AS (SELECT q.ctid FROM `+s.t.recounts+` q
  JOIN jsonb_to_recordset($2::jsonb) AS d(target text, kind text, id text, version text, mark bigint)
@@ -706,9 +725,9 @@ func (rt *Runtime) recountQueued(ctx context.Context, n int, after *queued) ([]q
  WHERE q.tenant_id = $1 FOR UPDATE OF q SKIP LOCKED)
 DELETE FROM `+s.t.recounts+` q USING done WHERE q.ctid = done.ctid`, rt.tenant, string(data))
 	if err != nil {
-		return nil, 0, err
+		return 0, err
 	}
-	return taken, int(tag.RowsAffected()), tx.Commit(ctx)
+	return int(tag.RowsAffected()), tx.Commit(ctx)
 }
 
 func cursorTime(q *queued) *time.Time {
