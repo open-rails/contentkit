@@ -2,16 +2,24 @@ package entitystore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	entities "github.com/open-rails/contentkit/entities"
 	"github.com/open-rails/contentkit/internal/codes"
 )
 
+type mergeSlugConflict struct{}
+
+func (mergeSlugConflict) Error() string { return "merging would make two entities share a slug" }
+
+func (mergeSlugConflict) Unwrap() error { return ErrConflict }
+
 // Merge folds each From into its Into in one transaction: memberships move
 // (duplicates collapse, an accepted membership wins over a proposed one),
-// names become aliases of Into, children, scoped entities and location rules
-// re-point, From becomes merged and its code redirects to Into's. Entities of a
+// names move, and children, scoped entities and location rules re-point.
+// From becomes merged and its code redirects to Into's. Entities of a
 // user-owned or entitlement-backed kind are never merged (ErrConflict).
 func (s *Store) Merge(ctx context.Context, merges []entities.Merge) ([]entities.MergeReport, error) {
 	reports := make([]entities.MergeReport, len(merges))
@@ -57,7 +65,7 @@ func (s *Store) Merge(ctx context.Context, merges []entities.Merge) ([]entities.
 			byID[src.ID] = src
 			touched = append(touched, string(src.ID), string(dst.ID))
 		}
-		if err := s.checkLinks(ctx, q, list); err != nil {
+		if err := s.checkLinks(ctx, q, list, list, list); err != nil {
 			return err
 		}
 		if err := s.refreshEntityFacets(ctx, q, touched); err != nil {
@@ -121,16 +129,16 @@ func (s *Store) merge(ctx context.Context, q Querier, src, dst entities.Entity) 
    AND d.content_id = o.content_id AND d.version_id IS NOT DISTINCT FROM o.version_id AND d.role = o.role`, m), s.tenant, from, into); err != nil {
 		return r, nil, err
 	}
-	tag, err := q.Exec(ctx, fmt.Sprintf(`INSERT INTO %[1]s (tenant_id, entity_id, content_id, version_id, role, position, state)
+	if _, err := q.Exec(ctx, fmt.Sprintf(`INSERT INTO %[1]s (tenant_id, entity_id, content_id, version_id, role, position, state)
  SELECT tenant_id, $3, content_id, version_id, role, position, state FROM %[1]s WHERE tenant_id = $1 AND entity_id = $2
- ON CONFLICT (tenant_id, entity_id, content_id, version_id, role) DO NOTHING`, m), s.tenant, from, into)
+ ON CONFLICT (tenant_id, entity_id, content_id, version_id, role) DO NOTHING`, m), s.tenant, from, into); err != nil {
+		return r, nil, err
+	}
+	tag, err := q.Exec(ctx, fmt.Sprintf(`DELETE FROM %s WHERE tenant_id = $1 AND entity_id = $2`, m), s.tenant, from)
 	if err != nil {
 		return r, nil, err
 	}
 	r.MembershipsMoved = tag.RowsAffected()
-	if _, err := q.Exec(ctx, fmt.Sprintf(`DELETE FROM %s WHERE tenant_id = $1 AND entity_id = $2`, m), s.tenant, from); err != nil {
-		return r, nil, err
-	}
 	// Channel metadata follows the same canonical survivor as content tags.
 	// The hierarchy lock serializes this move with SetChannelMetadata.
 	channelMetadata := s.table("content_channel_entities")
@@ -147,8 +155,17 @@ func (s *Store) merge(ctx context.Context, q Querier, src, dst entities.Entity) 
 		}
 	}
 	names := s.table("content_entity_names")
+	if _, err := q.Exec(ctx, fmt.Sprintf(`UPDATE %[1]s dst SET kind = 'name', name = src.name
+ FROM %[1]s src WHERE src.tenant_id = $1 AND src.entity_id = $2 AND src.kind = 'name'
+  AND dst.tenant_id = $1 AND dst.entity_id = $3 AND dst.language = src.language AND dst.normalized = src.normalized AND dst.kind = 'alias'
+  AND NOT EXISTS (SELECT 1 FROM %[1]s n WHERE n.tenant_id = $1 AND n.entity_id = $3 AND n.language = src.language AND n.kind = 'name')`, names), s.tenant, from, into); err != nil {
+		return r, nil, err
+	}
 	if tag, err = q.Exec(ctx, fmt.Sprintf(`INSERT INTO %[1]s (tenant_id, entity_id, language, kind, name)
- SELECT tenant_id, $3, language, 'alias', name FROM %[1]s WHERE tenant_id = $1 AND entity_id = $2
+ SELECT src.tenant_id, $3, src.language,
+  CASE WHEN src.kind = 'name' AND NOT EXISTS (SELECT 1 FROM %[1]s dst WHERE dst.tenant_id = $1 AND dst.entity_id = $3 AND dst.language = src.language AND dst.kind = 'name')
+   THEN 'name' ELSE 'alias' END, src.name
+ FROM %[1]s src WHERE src.tenant_id = $1 AND src.entity_id = $2
  ON CONFLICT (tenant_id, entity_id, language, normalized) DO NOTHING`, names), s.tenant, from, into); err != nil {
 		return r, nil, err
 	}
@@ -162,6 +179,9 @@ func (s *Store) merge(ctx context.Context, q Querier, src, dst entities.Entity) 
  ON CONFLICT (tenant_id, entity_id, language) DO NOTHING`, text), s.tenant, from, into); err != nil {
 		return r, nil, err
 	}
+	if _, err := q.Exec(ctx, fmt.Sprintf(`DELETE FROM %s WHERE tenant_id = $1 AND entity_id = $2`, text), s.tenant, from); err != nil {
+		return r, nil, err
+	}
 	g := s.table("content_entities")
 	// Into may sit under From; it takes From's place.
 	if _, err := q.Exec(ctx, fmt.Sprintf(`UPDATE %s SET parent_id = (SELECT parent_id FROM %[1]s WHERE tenant_id = $1 AND id = $2)
@@ -172,6 +192,10 @@ func (s *Store) merge(ctx context.Context, q Querier, src, dst entities.Entity) 
  scope_id = CASE WHEN scope_id = $2 THEN $3 ELSE scope_id END, updated_at = now(), revision = revision + 1
  WHERE tenant_id = $1 AND (parent_id = $2 OR scope_id = $2) AND id <> $3 RETURNING id, kind`, g), from, into)
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "content_entities_slug_idx" {
+			return r, nil, mergeSlugConflict{}
+		}
 		return r, nil, err
 	}
 	r.EntitiesMoved = int64(len(repointed))

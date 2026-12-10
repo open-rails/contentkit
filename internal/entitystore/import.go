@@ -55,7 +55,7 @@ func (s *Store) ImportEntities(ctx context.Context, q pgx.Tx, in []entities.Impo
 		ids = append(ids, row.ID)
 		rows = append(rows, row)
 		if g.Names != nil {
-			if names[row.ID], err = validateNames(g.ID, g.Names); err != nil {
+			if names[row.ID], err = validateNames(g.ID, g.Names, false); err != nil {
 				return err
 			}
 		}
@@ -175,7 +175,7 @@ func (s *Store) importEntities(ctx context.Context, q pgx.Tx, in []entities.Impo
 	if err := s.replaceText(ctx, q, texts, changed); err != nil {
 		return err
 	}
-	if err := s.checkLinks(ctx, q, ids); err != nil {
+	if err := s.checkLinks(ctx, q, ids, ids, ids); err != nil {
 		return err
 	}
 	if err := codes.Reserve(ctx, codes.Pgx(q), s.qs, s.tenant, keep); err != nil {

@@ -109,11 +109,11 @@ func nameSearch(ctx context.Context, tx pgx.Tx, query string, opts Options, rela
 	if relation != "content_search_documents" || utf8.RuneCountInString(q) >= 3 {
 		queries = append(queries, base+corpus+` LIKE @contains ESCAPE E'\\'`+order)
 	}
-	if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout=2000`); err != nil {
-		return result, err
-	}
 	found := map[documentKey]Hit{}
 	for _, sql := range queries {
+		if err := SetStatementTimeout(ctx, tx); err != nil {
+			return result, err
+		}
 		rows, err := tx.Query(ctx, sql, args)
 		if err != nil {
 			return result, err

@@ -1635,7 +1635,7 @@
         "Actual H264 master/child playlists and byte-range segments remain bound to their content, version and capabilities, including after unpublish. Combine with the real ZIP prefix, signed-page-count and entitlement tests.",
         "Signed media child282aa358; combined race85.683s, restored browser positive19.270s and real migration9.836s. Final integrated run remains required.",
         "Exact single-file transfers reuse the policy-checked signed endpoint for internal originals and HostOnly renditions; gateway item tokens still deny internal areas. Same-rung MP4 presets keep independent allocations, and served downloads preserve attachment headers.",
-        "A real retained source ZIP with released and future chapter pages cannot be granted as an exact-file transfer, even through a low-level literal-download configuration; the generated reader ZIP contains only its released page.",
+        "A real retained source ZIP with released and future chapter pages cannot be granted as an exact-file transfer, even through a low-level literal-download configuration; the generated reader ZIP contains all three released pages and excludes the future page.",
         "The explicit read-only inspection path authorizes only prepared reader assets and canonical track indexes with short-lived exact previews. It grants no editor write authority, no folder capability for internal areas, and no publication state; ordinary requests remain completed-only and role revocation is rechecked."
       ],
       "cases": [
@@ -1704,6 +1704,18 @@
       "evidence": [
         "The engine is mounted in an http.Server with a 2 s WriteTimeout and 4 KiB socket send buffers; a client with a 4 KiB receive buffer reads a released video's original download a KiB at a time over about 5 s and must receive it byte for byte. With only the read deadline cleared, the same server and client cut a 96 KiB body at 2.2 s (local net/http harness); clearing the write deadline completes it.",
         "Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J13-S12",
+      "journey": "CK-J13",
+      "behavior": "Unmarked ZIP ranges match the full download and skip storage reads for whole pages before an eligible range",
+      "status": "verified",
+      "evidence": [
+        "Ranges at the start, inside the middle and last pages, across pages, at a single-byte page boundary, over a page descriptor CRC, at the last descriptor and through the central directory match slices of the full ZIP. The wrapped bucket counts one page GET for the middle and last page ranges and all three for the last descriptor and central directory."
+      ],
+      "cases": [
+        "TestOriginalZIPCannotBypassChapterRelease/CK-J13-S12_zip_ranges_skip_whole_pages_before_the_start"
       ]
     },
     {
@@ -2828,6 +2840,78 @@
       ]
     },
     {
+      "id": "CK-J03-S77",
+      "journey": "CK-J03",
+      "behavior": "A merge that would put two entities with the same slug in one scope answers 409 conflict with a slug collision message",
+      "status": "verified",
+      "evidence": [
+        "Staff merges two series with a same-slug character in each scope and receives a conflict explaining that two entities would share a slug."
+      ],
+      "cases": [
+        "TestStaffEntityEditing/CK-J03-S77_merge_explains_scoped_slug_collision"
+      ]
+    },
+    {
+      "id": "CK-J03-S78",
+      "journey": "CK-J03",
+      "behavior": "Staff can edit and delete children of a deleted series, and changed links still require an active target",
+      "status": "verified",
+      "evidence": [
+        "After deleting a series, staff edits and deletes its children, and moves a child's parent while leaving its stale scope in place. Linking to the deleted series on create or reparent is refused."
+      ],
+      "cases": [
+        "TestStaffEntityEditing/CK-J03-S78_edit_and_delete_children_of_deleted_series"
+      ]
+    },
+    {
+      "id": "CK-J03-S79",
+      "journey": "CK-J03",
+      "behavior": "A merge moves localized text and preserves source canonical names in languages missing a survivor canonical name, and counts all source memberships",
+      "status": "verified",
+      "evidence": [
+        "The survivor keeps its text where languages overlap and gains the missing text. The source text is gone from PostgreSQL. Canonical names are kept in two languages missing one, including a matching survivor alias, and the report counts the duplicate membership."
+      ],
+      "cases": [
+        "TestStaffEntityEditing/CK-J03-S79_merge_moves_text_canonical_names_and_memberships"
+      ]
+    },
+    {
+      "id": "CK-J03-S80",
+      "journey": "CK-J03",
+      "behavior": "Names with only zero-width characters or combining marks are refused with 400 invalid_request",
+      "status": "verified",
+      "evidence": [
+        "Entity create and patch, names replacement and addition, and name-linked create each refuse both forms."
+      ],
+      "cases": [
+        "TestStaffEntityEditing/CK-J03-S80_names_need_text_after_normalization"
+      ]
+    },
+    {
+      "id": "CK-J03-S81",
+      "journey": "CK-J03",
+      "behavior": "Channel IDs answer 404 not_found on entity membership listing and removal",
+      "status": "verified",
+      "evidence": [
+        "Staff lists a channel through the entity members route and tries removal both with a membership and with an empty list. All three requests answer not found."
+      ],
+      "cases": [
+        "TestChannelMetadataMerge/CK-J03-S81_channel_members_are_not_entity_members"
+      ]
+    },
+    {
+      "id": "CK-J03-S82",
+      "journey": "CK-J03",
+      "behavior": "Entity membership removal reports how many memberships it deleted",
+      "status": "verified",
+      "evidence": [
+        "A removal request listing the same membership twice reports one removal. Repeating the request reports zero."
+      ],
+      "cases": [
+        "TestChannelMetadataMerge/CK-J03-S82_remove_memberships_reports_actual_removals"
+      ]
+    },
+    {
       "id": "CK-J02-S30",
       "journey": "CK-J02",
       "behavior": "Each edition owns independently authored text and media references",
@@ -3471,6 +3555,18 @@
       ]
     },
     {
+      "id": "CK-J16-S17",
+      "journey": "CK-J16",
+      "behavior": "Concurrent appends without positions give different content items distinct positions in the same ordered entity",
+      "status": "verified",
+      "evidence": [
+        "Two concurrent HTTP appends in each of eight rounds produced positions 1 and 2 with the lock on real PostgreSQL. Without the lock all eight rounds produced two positions of 1."
+      ],
+      "cases": [
+        "TestEntityMembershipsWithoutTimers/CK-J16-S17_concurrent_appends_get_distinct_positions"
+      ]
+    },
+    {
       "id": "CK-J02-S31",
       "journey": "CK-J02",
       "behavior": "A foreign identity issuer's user is admitted only with a verified tenant claim equal to the app's tenant",
@@ -3483,6 +3579,18 @@
       "evidence": [
         "A real AuthKit-verified user, reported by a foreign directory with the app's tenant, resolves as its subject and a member; another tenant's claim or none is forbidden; native users still resolve through live ownership.",
         "contentkit#287: reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J16-S18",
+      "journey": "CK-J16",
+      "behavior": "An anonymous entity read resolves a manual content cover from live public content and omits renditions for drafts and deleted content",
+      "status": "verified",
+      "evidence": [
+        "Anonymous HTTP reads against real PostgreSQL and S3 return the live public item's renditions and omit them for a draft with processed media and a deleted item with stale cached renditions. The original resolver returned two renditions for each of the draft and deleted items."
+      ],
+      "cases": [
+        "TestVideoCardsCarrySeriesCovers/CK-J16-S18_manual_content_cover_requires_a_live_public_item"
       ]
     },
     {
@@ -4255,13 +4363,13 @@
     {
       "id": "CK-J07-S70",
       "journey": "CK-J07",
-      "behavior": "A search whose retrieval, typeahead or result-count summary runs past its two seconds answers 503 unavailable, and the same request succeeds once the database answers again",
+      "behavior": "A result-count summary that exceeds its budget is omitted from a successful search response. Search retrieval and typeahead that exceed their budgets answer 503 unavailable",
       "status": "verified",
       "evidence": [
-        "With content_creators locked, a signed-out search with summary=true for a query matching nothing answers 503 unavailable within the ten-second client deadline; after the lock is released it answers 200. With content_search_documents locked, /search and /typeahead each answer 503 unavailable within 2.5 s, then 200 once released."
+        "Locking content_creators after card hydration makes a search with summary=true return 200 with the matching content and entity and no summary. Once the lock is released, the summary reports one result. With content_search_documents locked, /search and /typeahead each answer 503 unavailable within 2.5 s, then 200 once released."
       ],
       "cases": [
-        "TestDiscoveryVisibility/CK-J07-S70_a_search_summary_past_two_seconds_answers_503"
+        "TestDiscoveryVisibility/CK-J07-S70_search_results_survive_a_summary_timeout"
       ]
     },
     {

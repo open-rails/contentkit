@@ -57,7 +57,7 @@ func (s *Store) linkNames(ctx context.Context, q pgx.Tx, contentKind string, set
 		name := strings.TrimSpace(ne.Name)
 		gk, ok := s.cfg.EntityKinds[ne.Kind]
 		switch {
-		case name == "":
+		case !hasNameText(name):
 			return fmt.Errorf("%w: a new %s needs a name", entities.ErrInvalid, ne.Kind)
 		case !ok || !slices.Contains(declared, ne.Kind) || len(set.Kinds) > 0 && !slices.Contains(set.Kinds, ne.Kind):
 			return fmt.Errorf("%w: %s content does not join %s entities", entities.ErrInvalid, contentKind, ne.Kind)

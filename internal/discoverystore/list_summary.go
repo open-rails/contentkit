@@ -383,19 +383,23 @@ func (s *Service) summaryRows(ctx context.Context, q *sel, sort order, counted [
 	args["summary_entities"] = counted
 	entityIDs := "ARRAY(SELECT e FROM unnest(f.entity_ids) e WHERE e = ANY(@summary_entities::text[]))"
 	query := s.o.Pool.Query
+	queryCtx := ctx
 	var tx pgx.Tx
 	if timeout {
-		tx, err = s.o.Pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+		var cancel context.CancelFunc
+		queryCtx, cancel = context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		tx, err = s.o.Pool.BeginTx(queryCtx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 		if err != nil {
-			return false, false, search.Timeout(ctx, ctx, err)
+			return false, false, search.Timeout(ctx, queryCtx, err)
 		}
 		defer tx.Rollback(ctx)
-		if _, err = tx.Exec(ctx, `SET LOCAL statement_timeout=2000`); err != nil {
-			return false, false, search.Timeout(ctx, ctx, err)
+		if err = search.SetStatementTimeout(queryCtx, tx); err != nil {
+			return false, false, search.Timeout(ctx, queryCtx, err)
 		}
 		query = tx.Query
 	}
-	rows, err := query(ctx, fmt.Sprintf(`SELECT c.id, c.kind, c.access, CASE WHEN v.released THEN v.released_access ELSE v.access END, v.id, %[6]s, coalesce(f.owner_entity_id, ''), f.published_at,
+	rows, err := query(queryCtx, fmt.Sprintf(`SELECT c.id, c.kind, c.access, CASE WHEN v.released THEN v.released_access ELSE v.access END, v.id, %[6]s, coalesce(f.owner_entity_id, ''), f.published_at,
  @summary_user <> '' AND EXISTS (SELECT 1 FROM %[4]s cc WHERE cc.tenant_id = c.tenant_id AND cc.content_id = c.id AND cc.user_id = @summary_user)
  FROM (%[5]s) p
  JOIN %[3]s v ON v.tenant_id = @summary_tenant AND v.id = p.version_id
@@ -404,7 +408,7 @@ func (s *Service) summaryRows(ctx context.Context, q *sel, sort order, counted [
  ORDER BY p.content_id`, s.t.facets, s.t.items, s.t.versions, s.t.creators, pickSQL, entityIDs), args)
 	if err != nil {
 		if timeout {
-			err = search.Timeout(ctx, ctx, err)
+			err = search.Timeout(ctx, queryCtx, err)
 		}
 		return false, false, err
 	}
@@ -415,7 +419,7 @@ func (s *Service) summaryRows(ctx context.Context, q *sel, sort order, counted [
 	})
 	if err != nil {
 		if timeout {
-			err = search.Timeout(ctx, ctx, err)
+			err = search.Timeout(ctx, queryCtx, err)
 		}
 		return false, false, err
 	}

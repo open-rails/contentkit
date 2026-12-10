@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -31,6 +32,20 @@ func Timeout(parent, budget context.Context, err error) error {
 	if errors.Is(budget.Err(), context.DeadlineExceeded) || (errors.As(err, &pgErr) && pgErr.Code == "57014") {
 		return fmt.Errorf("%w: %w", ErrTimeout, err)
 	}
+	return err
+}
+
+// SetStatementTimeout applies the remaining search budget to the next statement.
+func SetStatementTimeout(ctx context.Context, tx pgx.Tx) error {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return nil
+	}
+	remaining := time.Until(deadline)
+	if remaining <= 0 {
+		return context.DeadlineExceeded
+	}
+	_, err := tx.Exec(ctx, fmt.Sprintf(`SET LOCAL statement_timeout=%d`, max(1, remaining.Milliseconds())))
 	return err
 }
 
