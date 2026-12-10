@@ -164,6 +164,9 @@ func ladderArgs(src, dir string, p plan, ps pass) []string {
 	fc.WriteString(",setsar=1")
 	if p.color.hdr() {
 		fc.WriteString("," + p.color.setParams())
+	} else if p.color.matrix == "gbr" {
+		// An identity matrix is wrong for the 4:2:0 outputs, and SVT-AV1 refuses it.
+		fc.WriteString(",setparams=colorspace=unknown")
 	}
 	if len(outs) > 1 {
 		fmt.Fprintf(&fc, ",split=%d", len(outs))

@@ -42,6 +42,9 @@ func (c WorkerConfig) encodeChunk(ctx context.Context, run encodeRun, ch encodeC
 	if r < 0 {
 		return c.cancelRun(ctx, run.ID)
 	}
+	if ch.Ordinal > 0 && shortTail(ch.StartMS, ch.EndMS) {
+		return c.foldTail(ctx, run.ID, ch)
+	}
 	url, err := e.store.PresignGet(ctx, w.key, 2*time.Hour)
 	if err != nil {
 		return err
@@ -274,6 +277,46 @@ func (c WorkerConfig) completeChunk(ctx context.Context, run encodeRun, ch encod
  WHERE run_id = $1 AND ordinal = $2 AND EXISTS (
  SELECT 1 FROM `+c.runTable()+` WHERE id = $1 AND state IN ('planned', 'encoding'))`, run.ID, ch.Ordinal, output)
 	return snoozeOnShutdown(ctx, err)
+}
+
+// foldTail joins a short last chunk, planned before chunkBounds folded it,
+// to the chunk before, which is encoded again over both.
+func (c WorkerConfig) foldTail(ctx context.Context, runID string, ch encodeChunk) error {
+	tx, err := c.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var state string
+	if err := tx.QueryRow(ctx, `SELECT state FROM `+c.runTable()+` WHERE id = $1 FOR UPDATE`, runID).Scan(&state); err != nil {
+		return err
+	}
+	if state != "planned" && state != "encoding" {
+		return nil
+	}
+	var raw []byte
+	err = tx.QueryRow(ctx, `UPDATE `+c.chunkTable()+` p SET end_ms = $3, state = 'planned', output = NULL, finished_at = NULL
+FROM `+c.chunkTable()+` old WHERE p.run_id = $1 AND p.ordinal = $2 - 1 AND old.run_id = p.run_id AND old.ordinal = p.ordinal
+  AND NOT EXISTS (SELECT 1 FROM `+c.chunkTable()+` WHERE run_id = $1 AND ordinal > $2)
+RETURNING old.output`, runID, ch.Ordinal, ch.EndMS).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM `+c.chunkTable()+` WHERE run_id = $1 AND ordinal = $2`, runID, ch.Ordinal); err != nil {
+		return err
+	}
+	var spent map[string]string
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &spent); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	return c.Encoder.deleteScratch(ctx, slices.Sorted(maps.Values(spent)))
 }
 
 // cancelRun ends a superseded run, deleting its chunks first so a failed
