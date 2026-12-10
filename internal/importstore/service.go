@@ -502,8 +502,8 @@ type resolver struct {
 // (or a new one, timed createdAt), recorded with the record.
 func (r *resolver) own(entity, external, given string, createdAt *time.Time) (string, error) {
 	external = strings.TrimSpace(external)
-	if external == "" || len(external) > 256 {
-		return "", fmt.Errorf("%w: a %s needs an external_id of 1-256 bytes", errInvalid, entity)
+	if external == "" || len(external) > 256 || strings.IndexByte(external, 0) >= 0 {
+		return "", fmt.Errorf("%w: a %s needs an external_id of 1-256 bytes without NUL", errInvalid, entity)
 	}
 	k := extKey{entity, external}
 	if r.collect {
@@ -562,14 +562,18 @@ func (r *resolver) mapped(entity string, ref importer.Ref) (string, error) {
 	case ref.ID != "" && ref.ExternalID != "":
 		return "", fmt.Errorf("%w: a %s reference names an id or an external_id, not both", errInvalid, entity)
 	case ref.ID != "":
+		// Checked before load reads it: a NUL fails the record, not the chunk.
+		if err := contentref.ValidateID(ref.ID); err != nil {
+			return "", fmt.Errorf("%w: %s id: %v", errInvalid, entity, err)
+		}
 		if r.collect {
 			r.direct = append(r.direct, ref.ID)
 			return ref.ID, nil
 		}
-		if err := contentref.ValidateID(ref.ID); err != nil {
-			return "", fmt.Errorf("%w: %s id: %v", errInvalid, entity, err)
-		}
 	case ref.ExternalID != "":
+		if strings.IndexByte(ref.ExternalID, 0) >= 0 {
+			return "", fmt.Errorf("%w: a %s external_id has a NUL byte", errInvalid, entity)
+		}
 		k := extKey{entity, ref.ExternalID}
 		if r.collect {
 			r.keys = append(r.keys, k)

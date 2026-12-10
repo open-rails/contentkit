@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/open-rails/contentkit/access"
 	"github.com/open-rails/contentkit/contentref"
@@ -48,9 +50,13 @@ func (u *Uploads) StageCopies(ctx context.Context, actor access.Actor, ref conte
 	return out, nil
 }
 
-// copySource refuses a source in ContentKit's media layout: an item's upload
-// copies with OpCopy.
+// copySource refuses a source that is no object key (a NUL byte, a . or ..
+// segment) and one in ContentKit's media layout: an item's upload copies
+// with OpCopy.
 func (u *Uploads) copySource(from string) error {
+	if strings.IndexByte(from, 0) >= 0 || slices.ContainsFunc(strings.Split(from, "/"), func(s string) bool { return s == "." || s == ".." }) {
+		return uploadErr(media.CodeInvalid, "copy source %q is not an object key", from)
+	}
 	if _, ok := layout.Parse(from); ok {
 		return uploadErr(media.CodeInvalid, "copy source %q is a ContentKit media key: use OpCopy", from)
 	}
