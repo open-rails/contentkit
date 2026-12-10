@@ -26,7 +26,7 @@ type Store struct {
 }
 
 type tables struct {
-	state, history, erased, searches string
+	state, history, erased string
 }
 
 // New is app's store in schema; now is the engine's clock.
@@ -34,7 +34,7 @@ func New(pool *pgxpool.Pool, schema string, app uuid.UUID, now func() time.Time)
 	q := func(t string) string { return pgx.Identifier{schema, t}.Sanitize() }
 	return &Store{pool: pool, schema: schema, app: app, tenant: app.String(), now: now, t: tables{
 		state: q("reading_state"), history: q("interaction_history"),
-		erased: q("content_erased_subjects"), searches: q("content_searches"),
+		erased: q("content_erased_subjects"),
 	}}
 }
 
@@ -266,7 +266,7 @@ func (s *Store) ForgetContentsTx(ctx context.Context, q execer, contents []uuid.
 	return err
 }
 
-// Erase deletes an account's reading state, interaction history, and recent searches.
+// Erase deletes an account's reading state and interaction history.
 func (s *Store) Erase(ctx context.Context, account uuid.UUID) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		for _, q := range []struct {
@@ -275,7 +275,6 @@ func (s *Store) Erase(ctx context.Context, account uuid.UUID) error {
 		}{
 			{`DELETE FROM ` + s.t.state + ` WHERE app_id = $1 AND subject = $2`, []any{s.app, account}},
 			{`DELETE FROM ` + s.t.history + ` WHERE app_id = $1 AND subject = $2`, []any{s.app, account}},
-			{`DELETE FROM ` + s.t.searches + ` WHERE tenant_id = $1 AND subject = $2`, []any{s.tenant, account.String()}},
 		} {
 			if _, err := tx.Exec(ctx, q.sql, q.args...); err != nil {
 				return fmt.Errorf("readingstore: erase: %w", err)

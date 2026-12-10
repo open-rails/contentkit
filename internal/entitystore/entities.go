@@ -60,14 +60,9 @@ type Options struct {
 	// transactions. Optional.
 	ContentChanged func(ctx context.Context, q Querier, contentIDs []string) error
 	// NamesChanged runs in the writing transaction after the names or slugs
-	// of entities changed, so the engine can queue the reindexing of content
-	// that shows them (search documents carry entity names). Their facets are
-	// unchanged; it must not lock content, and should write per entity, not
-	// per item. Optional.
+	// of entities changed. Their facets are unchanged; it must not lock
+	// content, and should write per entity, not per item. Optional.
 	NamesChanged func(ctx context.Context, q Querier, entityIDs []string) error
-	// DocumentsChanged runs in the writing transaction after a write queued
-	// search documents, so the engine can sync them at once. Optional.
-	DocumentsChanged func(ctx context.Context, q Querier) error
 	// EntitiesChanged records entity events in the writing transaction: the
 	// catalog event log. Optional.
 	EntitiesChanged func(ctx context.Context, q Querier, changes []entities.Change) error
@@ -105,28 +100,27 @@ type Options struct {
 
 // Store is one tenant's entities.
 type Store struct {
-	channels  bool // private reserved-channel storage handle
-	pool      *pgxpool.Pool
-	tx        pgx.Tx
-	qs        string
-	schema    string
-	tenant    string
-	cfg       kinds.Config
-	changed   func(ctx context.Context, q Querier, contentIDs []string) error
-	renamed   func(ctx context.Context, q Querier, entityIDs []string) error
-	documents func(ctx context.Context, q Querier) error
-	recorded  func(ctx context.Context, q Querier, changes []entities.Change) error
-	merged    func(ctx context.Context, q Querier, from, into string) error
-	covers    entities.CoverResolver
-	gate      *entitlement.Gate
-	scopes    entities.Scopes
-	folders   Folders
-	keep      time.Duration
-	owned     entities.OwnedContent
-	rankings  *rankings.Engine
-	hidden    func(ctx context.Context) ([]string, error)
-	log       *slog.Logger
-	as        *writer
+	channels bool // private reserved-channel storage handle
+	pool     *pgxpool.Pool
+	tx       pgx.Tx
+	qs       string
+	schema   string
+	tenant   string
+	cfg      kinds.Config
+	changed  func(ctx context.Context, q Querier, contentIDs []string) error
+	renamed  func(ctx context.Context, q Querier, entityIDs []string) error
+	recorded func(ctx context.Context, q Querier, changes []entities.Change) error
+	merged   func(ctx context.Context, q Querier, from, into string) error
+	covers   entities.CoverResolver
+	gate     *entitlement.Gate
+	scopes   entities.Scopes
+	folders  Folders
+	keep     time.Duration
+	owned    entities.OwnedContent
+	rankings *rankings.Engine
+	hidden   func(ctx context.Context) ([]string, error)
+	log      *slog.Logger
+	as       *writer
 }
 
 // New validates the options and returns the store.
@@ -157,7 +151,7 @@ func New(opts Options) (*Store, error) {
 	if keep <= 0 {
 		keep = entities.DefaultDeletedRetention
 	}
-	return &Store{pool: opts.Pool, qs: qs, schema: strings.TrimSpace(opts.Schema), tenant: tenant, cfg: opts.Kinds, changed: opts.ContentChanged, renamed: opts.NamesChanged, documents: opts.DocumentsChanged, recorded: opts.EntitiesChanged, merged: opts.Merged,
+	return &Store{pool: opts.Pool, qs: qs, schema: strings.TrimSpace(opts.Schema), tenant: tenant, cfg: opts.Kinds, changed: opts.ContentChanged, renamed: opts.NamesChanged, recorded: opts.EntitiesChanged, merged: opts.Merged,
 		covers: opts.Covers, gate: opts.Gate, scopes: opts.Scopes, folders: opts.Folders, keep: keep, owned: opts.Owned,
 		rankings: opts.Rankings, hidden: opts.Hidden, log: log}, nil
 }

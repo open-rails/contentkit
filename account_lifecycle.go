@@ -25,7 +25,7 @@ func (e *Engine) SetAccountHidden(ctx context.Context, accountID string, hidden 
 
 // AnonymizeAccount is the host consumer's idempotent response to user.purged.
 // It keeps comments and anonymous contributions, unlinks the account and
-// removes its avatars, searches, reading and provider data; AuthKit's purge
+// removes its avatars, reading and provider data; AuthKit's purge
 // has already erased its inbox. Errors keep the consumer's checkpoint pending for retry; no
 // periodic job is needed.
 func (e *Engine) AnonymizeAccount(ctx context.Context, accountID string) error {
@@ -65,9 +65,6 @@ RETURNING state,coalesce(anonymous_key::text,'')`, e.cfg.Scope.AppID.String(), a
 	if err := e.eraseReading(ctx, accountID); err != nil {
 		return err
 	}
-	if err := e.discover.EraseSearches(ctx, accountID); err != nil {
-		return err
-	}
 	if err := e.eraseAvatars(ctx, []string{accountID}); err != nil {
 		return err
 	}
@@ -77,8 +74,7 @@ RETURNING state,coalesce(anonymous_key::text,'')`, e.cfg.Scope.AppID.String(), a
 	return e.completeErasure(ctx, []string{accountID})
 }
 
-// eraseReading deletes the account's PostgreSQL reading state, history, and
-// recent searches.
+// eraseReading deletes the account's PostgreSQL reading state and history.
 func (e *Engine) eraseReading(ctx context.Context, accountID string) error {
 	account, ok := subject.Account(accountID)
 	if !ok {

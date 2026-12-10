@@ -217,9 +217,6 @@ func (s *Store) touch(ctx context.Context, q Querier, ents []entities.Entity) er
 	if err := s.namesChanged(ctx, q, ids); err != nil {
 		return err
 	}
-	if err := s.markDirty(ctx, q, ents); err != nil {
-		return err
-	}
 	return s.record(ctx, q, changesOf(entities.EventUpdated, ents))
 }
 

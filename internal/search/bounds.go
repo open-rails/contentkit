@@ -15,10 +15,6 @@ const (
 	MaxQueryRunes = 256
 	MaxTokens     = 16
 	MaxTokenRunes = 128
-	// MaxTypoRunes is the longest token that gets one-edit candidates.
-	MaxTypoRunes = 16
-	// maxTypoBytes bounds one request's typo operand.
-	maxTypoBytes = 64 << 10
 )
 
 // CheckQuery refuses a query beyond the bounds: ErrInvalidQuery. Callers run

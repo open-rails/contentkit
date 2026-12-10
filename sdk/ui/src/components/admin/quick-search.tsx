@@ -1,11 +1,24 @@
-import { useCallback, useState } from "react";
+import { Cancel01Icon, File01Icon, Folder01Icon, Image01Icon, Search01Icon, TagsIcon, UserIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
+import { cn } from "cn";
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { createPortal } from "react-dom";
+import type { ContentKitUiAppearance } from "../../appearance.js";
 import type { ContentKitClient } from "../../client/client.js";
-import type { TypeaheadQuery } from "../../client/discovery.js";
+import type { EntityNameSource } from "../../client/entity-fields.js";
 import type { Card, EntityCard } from "../../client/generated/wire.js";
+import { isSameOriginUrl, safeUrl } from "../../client/safe-url.js";
+import { useMessages } from "../../i18n/context.js";
+import { ContentKitContext, useEntityName } from "../../react/context.js";
+import { useTypeahead, type TypeaheadLookupQuery } from "../../react/discovery.js";
+import { useIsomorphicLayoutEffect as useLayoutEffect } from "../../react/use-isomorphic-layout-effect.js";
 import { useContentScope } from "../../react/use-resource.js";
-import { SearchBox, type SearchBoxProps } from "../content/search.js";
+import { ContentKitUiRoot } from "../../scope.js";
+import { Input } from "#ckui/ui/input";
+import { labelOf, type Labels } from "../entities/parts.js";
+import { RenditionImg } from "../rendition-img.js";
 
-export interface AdminQuickSearchProps extends Omit<SearchBoxProps, "onSearch" | "href" | "kind" | "entityKinds" | "recent" | "requestSuggestions" | "selectionOnly" | "disabled"> {
+export interface AdminQuickSearchProps {
   /** Content kinds for which the host offers an authorized editor. */
   contentKinds: readonly string[];
   /** Entity kinds for which the host offers an authorized editor. */
@@ -13,10 +26,72 @@ export interface AdminQuickSearchProps extends Omit<SearchBoxProps, "onSearch" |
   /** An editor URL; returning undefined omits that suggestion. Public paths are never used. */
   contentHref: (item: Card) => string | undefined;
   entityHref: (entity: EntityCard) => string | undefined;
+  defaultValue?: string;
+  placeholder?: string;
+  labels?: Labels;
   disabled?: boolean;
+  /** Called after a navigable suggestion is chosen. */
+  onSelect?: () => void;
+  /** Header portals below the field; dialog keeps suggestions in the layout. */
+  presentation?: "inline" | "header" | "dialog";
+  client?: ContentKitClient;
+  className?: string;
+  appearance?: ContentKitUiAppearance;
 }
 
-/** Quick navigation to authorized editors, with the same combobox and header geometry as public search. */
+type Suggestion = { type: "content"; card: Card } | { type: "entity"; entity: EntityCard };
+const suggestionKey = (s: Suggestion) => (s.type === "content" ? `c:${s.card.id}` : `g:${s.entity.id}`);
+const suggestionKind = (s: Suggestion) => (s.type === "content" ? s.card.kind : s.entity.kind);
+const suggestionNamer = (entityName: (entity: EntityNameSource) => string) => (s: Suggestion) =>
+  s.type === "content" ? s.card.title || s.card.code : entityName(s.entity);
+
+const TYPE_ICONS: Record<string, { icon: IconSvgElement; color: string }> = {
+  channel: { icon: UserIcon, color: "text-blue-500 dark:text-blue-400" },
+  artist: { icon: UserIcon, color: "text-blue-500 dark:text-blue-400" },
+  series: { icon: Folder01Icon, color: "text-yellow-600 dark:text-yellow-400" },
+  gallery: { icon: Image01Icon, color: "text-green-600 dark:text-green-400" },
+  post: { icon: File01Icon, color: "text-purple-500 dark:text-purple-400" },
+  blog: { icon: File01Icon, color: "text-purple-500 dark:text-purple-400" },
+  poll: { icon: File01Icon, color: "text-purple-500 dark:text-purple-400" },
+  character: { icon: UserIcon, color: "text-purple-500 dark:text-purple-400" },
+  tag: { icon: TagsIcon, color: "text-orange-500 dark:text-orange-400" },
+};
+
+function useHeaderAnchor(open: boolean, enabled: boolean, root: RefObject<HTMLDivElement | null>, input: RefObject<HTMLInputElement | null>) {
+  const [position, setPosition] = useState({ top: 0, left: 0, width: 0 });
+  useLayoutEffect(() => {
+    if (!open || !enabled || !root.current) return;
+    const anchor = input.current ?? root.current;
+    const view = root.current.ownerDocument.defaultView;
+    if (!view) return;
+    const measure = () => {
+      const rect = anchor.getBoundingClientRect();
+      setPosition({ top: Math.max(0, Math.min(view.innerHeight, rect.bottom + 4)), left: rect.left, width: rect.width });
+    };
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
+    observer?.observe(anchor);
+    view.addEventListener("resize", measure);
+    view.addEventListener("scroll", measure, true);
+    view.visualViewport?.addEventListener("resize", measure);
+    view.visualViewport?.addEventListener("scroll", measure);
+    return () => {
+      observer?.disconnect();
+      view.removeEventListener("resize", measure);
+      view.removeEventListener("scroll", measure, true);
+      view.visualViewport?.removeEventListener("resize", measure);
+      view.visualViewport?.removeEventListener("scroll", measure);
+    };
+  }, [open, enabled, root, input]);
+  return position;
+}
+
+function SearchTypeIcon({ kind }: { kind: string }) {
+  const type = TYPE_ICONS[kind];
+  return <HugeiconsIcon icon={type?.icon ?? Search01Icon} strokeWidth={2} className={cn("size-4 shrink-0", type?.color ?? "text-muted-foreground")} data-search-kind={kind} aria-hidden />;
+}
+
+/** Quick navigation to authorized editors over GET /v1/manage/search-suggestions. */
 export function AdminQuickSearch(p: AdminQuickSearchProps) {
   const { client, scope } = useContentScope(p.client);
   const disabled = p.disabled || (p.contentKinds.length === 0 && p.entityKinds.length === 0);
@@ -31,7 +106,23 @@ export function AdminQuickSearch(p: AdminQuickSearchProps) {
 }
 
 function QuickSearch({ contentKinds, entityKinds, contentHref, entityHref, ...p }: AdminQuickSearchProps & { client: ContentKitClient }) {
-  const request = useCallback(async (query: TypeaheadQuery, signal: AbortSignal) => {
+  const suggestionName = suggestionNamer(useEntityName());
+  const { t, error } = useMessages();
+  const id = useId();
+  const navigate = useContext(ContentKitContext)?.navigate;
+  const [text, setText] = useState(p.defaultValue ?? "");
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState<string | null>();
+  const root = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const header = p.presentation === "header";
+  const dialog = p.presentation === "dialog";
+  const anchor = useHeaderAnchor(open, header, root, input);
+  const { top } = anchor;
+  const empty = !text.trim();
+
+  const request = useCallback(async (query: TypeaheadLookupQuery, signal: AbortSignal) => {
     const found = await p.client.discovery.adminSuggestions({
       q: query.q,
       display_language: query.display_language,
@@ -46,6 +137,289 @@ function QuickSearch({ contentKinds, entityKinds, contentHref, entityHref, ...p 
       entities: found.entities.filter((entity) => entityKinds.includes(entity.kind) && !!entityHref(entity)),
     };
   }, [p.client, contentKinds, entityKinds, contentHref, entityHref]);
-  return <SearchBox {...p} recent={false} selectionOnly requestSuggestions={request} onSearch={() => {}}
-    href={(item) => "title" in item ? contentHref(item) : entityHref(item)} />;
+
+  const found = useTypeahead(text, { client: p.client, request, minLength: p.disabled ? Infinity : 1 });
+  const current = found.query === text.trim();
+  const visible = useMemo<Suggestion[]>(() => {
+    if (empty || !current) return [];
+    const contents: Suggestion[] = found.contents.map((card) => ({ type: "content", card }));
+    const entities: Suggestion[] = found.entities.map((entity) => ({ type: "entity", entity }));
+    return header ? [...contents, ...entities] : [...entities, ...contents];
+  }, [empty, current, header, found.contents, found.entities]);
+
+  const activeIndex = active === null ? Math.min(0, visible.length - 1) : visible.findIndex((s) => suggestionKey(s) === active);
+  const selected = visible[activeIndex];
+  const suggestionHref = (s: Suggestion) => safeUrl(s.type === "content" ? contentHref(s.card) : entityHref(s.entity));
+  const activate = (index: number) => {
+    const suggestion = visible[index];
+    setActive(suggestion ? suggestionKey(suggestion) : index >= 0 ? null : undefined);
+  };
+  const loading = !empty && (!current || found.loading);
+
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node) && !panel.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open]);
+
+  const reveal = () => {
+    if (!p.disabled) setOpen(true);
+  };
+  const go = (s: Suggestion) => {
+    const url = suggestionHref(s);
+    setOpen(false);
+    if (!url) return;
+    p.onSelect?.();
+    if (navigate && isSameOriginUrl(url)) navigate(url);
+    else location.assign(url);
+  };
+  const panelKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    input.current?.focus();
+    setOpen(false);
+    setActive(undefined);
+  };
+
+  const results = (
+    <>
+      <ul id={`${id}-list`} role="listbox" aria-label={t("contents.suggestions")} className={cn("grid", header && "gap-0.5")}>
+        {visible.map((s, i) => (
+          <li
+            key={suggestionKey(s)}
+            id={`${id}-${i}`}
+            role="option"
+            aria-label={header ? `${labelOf(p.labels, suggestionKind(s))} ${suggestionName(s)}` : undefined}
+            aria-selected={i === activeIndex}
+            data-ckui="suggestion"
+            data-type={s.type}
+            className={cn(
+              "relative flex cursor-pointer items-center",
+              header
+                ? "gap-3 rounded-lg px-2 py-1.5 text-sm font-medium hover:bg-foreground/10"
+                : dialog
+                  ? "min-h-11 gap-3 rounded-md p-2 text-sm hover:bg-accent hover:text-accent-foreground"
+                  : "gap-2 px-2 py-1.5",
+              i === activeIndex && (header ? "bg-foreground/15" : "bg-accent text-accent-foreground"),
+            )}
+            onMouseEnter={() => setActive(suggestionKey(s))}
+            onMouseDown={(e) => e.preventDefault()}
+          >
+            <a
+              href={suggestionHref(s)}
+              className="absolute inset-0 z-10"
+              aria-label={suggestionName(s)}
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                const url = safeUrl(e.currentTarget.getAttribute("href"));
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                e.preventDefault();
+                setOpen(false);
+                p.onSelect?.();
+                if (!url) return;
+                if (navigate && isSameOriginUrl(url)) navigate(url);
+                else location.assign(url);
+              }}
+            />
+            {header ? (
+              <>
+                {s.type === "content" ? (
+                  <span className="h-10 w-8 shrink-0 overflow-hidden rounded bg-muted">
+                    <RenditionImg outputs={s.card.cover} alt="" fit="cover" className="size-full" />
+                  </span>
+                ) : (
+                  <span className="grid h-10 w-8 shrink-0 place-items-center">
+                    <SearchTypeIcon kind={suggestionKind(s)} />
+                  </span>
+                )}
+                <span className="min-w-0 flex-1 truncate">{suggestionName(s)}</span>
+                <span className={cn("shrink-0 text-xs font-normal text-muted-foreground", s.type === "content" && "sr-only")}>
+                  {labelOf(p.labels, suggestionKind(s))}
+                </span>
+              </>
+            ) : s.type === "content" ? (
+              <>
+                <span className="h-10 w-8 shrink-0 overflow-hidden rounded bg-muted">
+                  <RenditionImg outputs={s.card.cover} alt="" fit="cover" className="size-full" />
+                </span>
+                <span className="min-w-0 truncate">{s.card.title || s.card.code}</span>
+              </>
+            ) : (
+              <>
+                <span className="min-w-0 flex-1 truncate">{suggestionName(s)}</span>
+                <span className="text-xs text-muted-foreground">{labelOf(p.labels, suggestionKind(s))}</span>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      {loading ? (
+        <div role="status" className={cn("text-muted-foreground", header ? "flex justify-center py-4" : dialog ? "px-2 py-8 text-center" : "px-3 py-2")}>
+          {header ? (
+            <>
+              <span className="size-6 animate-spin rounded-full border-2 border-muted border-t-foreground motion-reduce:animate-none" aria-hidden />
+              <span className="sr-only">{t("contents.loading")}</span>
+            </>
+          ) : (
+            t("contents.loading")
+          )}
+        </div>
+      ) : !empty && found.error ? (
+        <p role="alert" className={cn("px-3 py-2 text-destructive", (header || dialog) && "px-2 py-8 text-center")}>
+          {error(found.error)}
+        </p>
+      ) : (
+        visible.length === 0 && (
+          <div role="status" className={cn("text-muted-foreground", header ? "px-2 py-3" : dialog ? "px-2 py-8 text-center" : "px-3 py-2")}>
+            <p>{t(empty ? "contents.searchHint" : "contents.noResults", { q: text.trim() })}</p>
+          </div>
+        )
+      )}
+    </>
+  );
+
+  return (
+    <ContentKitUiRoot
+      ref={root}
+      appearance={p.appearance}
+      className={cn("relative text-sm", dialog && "flex min-h-0 flex-col gap-4", p.className)}
+      data-ckui="search-box"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget) && !panel.current?.contains(event.relatedTarget)) setOpen(false);
+      }}
+    >
+      <form
+        role="search"
+        className="relative shrink-0"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (p.disabled) return;
+          if (open && selected) return go(selected);
+          if (!text.trim()) {
+            input.current?.focus();
+            reveal();
+          }
+        }}
+      >
+        {header ? (
+          <button
+            type="submit"
+            disabled={p.disabled}
+            onMouseDown={(e) => e.preventDefault()}
+            className="absolute top-1/2 left-2.5 -translate-y-1/2 rounded text-muted-foreground after:absolute after:-inset-y-3 after:-start-2.5 after:-end-1.5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            aria-label={t("contents.search")}
+          >
+            <HugeiconsIcon icon={Search01Icon} strokeWidth={2} className="size-4" aria-hidden />
+          </button>
+        ) : (
+          <HugeiconsIcon
+            icon={Search01Icon}
+            strokeWidth={2}
+            className={cn("pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground", dialog && "left-3.5 size-4.5")}
+            aria-hidden
+          />
+        )}
+        <Input
+          ref={input}
+          type={header ? "text" : "search"}
+          role="combobox"
+          aria-label={t("contents.search")}
+          aria-expanded={open}
+          aria-controls={`${id}-list`}
+          aria-activedescendant={open && selected ? `${id}-${activeIndex}` : undefined}
+          aria-autocomplete="list"
+          autoComplete="off"
+          disabled={p.disabled}
+          className={cn(
+            "h-9 ps-8",
+            dialog && "h-12 border-border bg-background ps-10 text-base shadow-none focus-visible:ring-2 focus-visible:ring-ring/25 md:text-base dark:bg-background",
+            header && "rounded-full border-border/50 bg-foreground/10 pe-9 text-base shadow-none focus-visible:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring/25 md:text-base",
+          )}
+          value={text}
+          placeholder={p.placeholder ?? t("contents.searchPlaceholder")}
+          onChange={(e) => {
+            setText(e.target.value);
+            setOpen(true);
+            setActive(undefined);
+          }}
+          onFocus={reveal}
+          onClick={reveal}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              setOpen(false);
+              setActive(undefined);
+              return;
+            }
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              reveal();
+              activate(open ? Math.min(visible.length - 1, activeIndex + 1) : 0);
+            } else if (e.key === "ArrowUp" && open) {
+              e.preventDefault();
+              activate(Math.max(-1, activeIndex - 1));
+            }
+          }}
+        />
+        {header && (text || open) && (
+          <button
+            type="button"
+            disabled={p.disabled}
+            className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-0.5 text-muted-foreground after:absolute after:-inset-2.5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            aria-label={text ? t("contents.clearSearch") : t("contents.closeSearch")}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              input.current?.focus();
+              setActive(undefined);
+              if (text) {
+                setText("");
+                setOpen(true);
+              } else {
+                setOpen(false);
+              }
+            }}
+          >
+            <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} className="size-4" aria-hidden />
+          </button>
+        )}
+      </form>
+      {open &&
+        (header ? (
+          createPortal(
+            <ContentKitUiRoot appearance={p.appearance} className="fixed inset-x-0 bottom-0 z-[70] text-sm" style={{ top }} data-ckui="search-layer">
+              <div className="absolute inset-0 bg-black/30" data-ckui="search-backdrop" aria-hidden />
+              <div
+                ref={panel}
+                style={{ width: anchor.width, marginLeft: anchor.left }}
+                className="relative origin-top animate-[search-expand_300ms_ease-out] rounded-xl border border-border bg-popover text-popover-foreground shadow-2xl transition-none motion-reduce:animate-none"
+                data-ckui="search-panel"
+                onKeyDown={panelKeyDown}
+              >
+                <div className="w-full p-2">
+                  <div className="[--search-max-height:70vh] overflow-y-auto md:[--search-max-height:60vh]" style={{ maxHeight: `min(var(--search-max-height), calc(100dvh - ${top}px - 1.875rem))` }}>
+                    <div>{results}</div>
+                  </div>
+                </div>
+              </div>
+            </ContentKitUiRoot>,
+            document.body,
+          )
+        ) : (
+          <div
+            ref={panel}
+            className={cn(
+              "absolute top-full z-20 mt-1 grid max-h-96 w-full overflow-auto rounded-md border border-border bg-popover py-1 text-popover-foreground shadow-md",
+              dialog && "relative top-auto z-auto m-0 block min-h-[min(9rem,20dvh)] max-h-[min(24rem,50dvh)] border-0 bg-transparent p-2 shadow-none overscroll-contain",
+            )}
+            data-ckui="search-panel"
+            onKeyDown={panelKeyDown}
+          >
+            {results}
+          </div>
+        ))}
+    </ContentKitUiRoot>
+  );
 }

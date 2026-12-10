@@ -395,9 +395,6 @@ func (s *Store) CreateEntities(ctx context.Context, inputs []entities.EntityInpu
 		for i, id := range ids {
 			out[i] = created[entities.EntityID(id)]
 		}
-		if err := s.markDirty(ctx, q, out); err != nil {
-			return err
-		}
 		return s.record(ctx, q, changesOf(entities.EventCreated, out))
 	})
 	if err != nil {
@@ -698,9 +695,6 @@ func (s *Store) UpdateEntities(ctx context.Context, updates []entities.EntityUpd
 		for i, u := range updates {
 			out[i] = updated[u.ID]
 			changes[i] = entities.Change{Type: transition(current[u.ID].State, out[i].State), Kind: out[i].Kind, ID: u.ID}
-		}
-		if err := s.markDirty(ctx, q, out); err != nil {
-			return err
 		}
 		return s.record(ctx, q, changes)
 	})

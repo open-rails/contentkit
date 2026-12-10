@@ -29,13 +29,9 @@ import (
 	"github.com/open-rails/contentkit/kinds"
 )
 
-// Filter selects contents: what lists, search and release dates share.
+// Filter selects contents: what lists and release dates share.
 type Filter struct {
 	Kind string
-
-	// named are entities a search names; the reader's content filters do not
-	// hide them.
-	named []string
 	// IDs bounds a public hydration read; normal visibility/domain rules apply.
 	IDs []string
 	// Entities are all required (effective on the card's version); a position
@@ -168,9 +164,7 @@ func (s *Service) compileWithViewer(ctx context.Context, r discovery.Reader, f F
 		var editorEntities, requested []string
 		if !internalFilter {
 			editorEntities = owners
-			requested = append(required, f.named...)
-		} else {
-			requested = f.named
+			requested = required
 		}
 		v, err = s.o.Visibility.Viewer(ctx, catalog.ViewerOptions{Actor: r.Actor, Host: r.Host, Language: r.Language, Mode: r.Mode, EditorEntities: editorEntities,
 			Requested: requested})
