@@ -105,7 +105,7 @@ func TestStreamZipCapsMarkedPageBytes(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	err = svc.streamZip(t.Context(), &out, a)
+	err = svc.streamZip(t.Context(), &out, a, 0)
 	if err == nil || !strings.Contains(err.Error(), "exceeds") {
 		t.Fatalf("streamZip oversized marked page error = %v, want size limit error", err)
 	}
@@ -149,7 +149,7 @@ func TestMarkedStreamLimiterCapsConcurrency(t *testing.T) {
 	// Verify streamZip returns *versions.QuotaError when limiter is saturated.
 	svc := &Service{dl: &quotas{marked: lim}}
 	a := &Archive{ctx: t.Context(), s: svc, mark: []int{0}, who: access.Actor{ID: "u-c"}}
-	err := svc.streamZip(t.Context(), io.Discard, a)
+	err := svc.streamZip(t.Context(), io.Discard, a, 0)
 	var qe *versions.QuotaError
 	if !errors.As(err, &qe) {
 		t.Fatalf("streamZip under saturated limiter = %v, want *versions.QuotaError", err)

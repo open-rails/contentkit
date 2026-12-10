@@ -1635,7 +1635,7 @@
         "Actual H264 master/child playlists and byte-range segments remain bound to their content, version and capabilities, including after unpublish. Combine with the real ZIP prefix, signed-page-count and entitlement tests.",
         "Signed media child282aa358; combined race85.683s, restored browser positive19.270s and real migration9.836s. Final integrated run remains required.",
         "Exact single-file transfers reuse the policy-checked signed endpoint for internal originals and HostOnly renditions; gateway item tokens still deny internal areas. Same-rung MP4 presets keep independent allocations, and served downloads preserve attachment headers.",
-        "A real retained source ZIP with released and future chapter pages cannot be granted as an exact-file transfer, even through a low-level literal-download configuration; the generated reader ZIP contains only its released page.",
+        "A real retained source ZIP with released and future chapter pages cannot be granted as an exact-file transfer, even through a low-level literal-download configuration; the generated reader ZIP contains all three released pages and excludes the future page.",
         "The explicit read-only inspection path authorizes only prepared reader assets and canonical track indexes with short-lived exact previews. It grants no editor write authority, no folder capability for internal areas, and no publication state; ordinary requests remain completed-only and role revocation is rechecked."
       ],
       "cases": [
@@ -1704,6 +1704,18 @@
       "evidence": [
         "The engine is mounted in an http.Server with a 2 s WriteTimeout and 4 KiB socket send buffers; a client with a 4 KiB receive buffer reads a released video's original download a KiB at a time over about 5 s and must receive it byte for byte. With only the read deadline cleared, the same server and client cut a 96 KiB body at 2.2 s (local net/http harness); clearing the write deadline completes it.",
         "Reviewed executable scenario written against the real services, not executed locally; exact integrated execution is required."
+      ]
+    },
+    {
+      "id": "CK-J13-S12",
+      "journey": "CK-J13",
+      "behavior": "Unmarked ZIP ranges match the full download and skip storage reads for whole pages before an eligible range",
+      "status": "verified",
+      "evidence": [
+        "Ranges at the start, inside the middle and last pages, across pages, at a single-byte page boundary, over a page descriptor CRC, at the last descriptor and through the central directory match slices of the full ZIP. The wrapped bucket counts one page GET for the middle and last page ranges and all three for the last descriptor and central directory."
+      ],
+      "cases": [
+        "TestOriginalZIPCannotBypassChapterRelease/CK-J13-S12_zip_ranges_skip_whole_pages_before_the_start"
       ]
     },
     {
