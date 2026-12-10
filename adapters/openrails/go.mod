@@ -1,6 +1,6 @@
 module github.com/open-rails/contentkit/adapters/openrails
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/open-rails/contentkit v0.159.0

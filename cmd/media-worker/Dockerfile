@@ -5,7 +5,7 @@
 # native jobs install from it too (debian-snapshot.sh).
 ARG DEBIAN_SNAPSHOT=20261208T220000Z
 
-FROM golang:1.27.4-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS build
+FROM golang:1.27.5-trixie@sha256:523e75d7317f946a01ec5c2be132f9b54a7440a23c82cc1c05410652921e8001 AS build
 ARG DEBIAN_SNAPSHOT
 RUN --mount=type=bind,source=cmd/media-worker/debian-snapshot.sh,target=/debian-snapshot.sh \
     sh /debian-snapshot.sh libvips-dev
