@@ -713,9 +713,6 @@ func (e *Engine) Close(ctx context.Context) error {
 	}
 	e.closed = true
 	var errs []error
-	if e.geo != nil {
-		errs = append(errs, e.geo.Close())
-	}
 	if e.working {
 		if err := e.river.Stop(ctx); err != nil {
 			hard, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -725,6 +722,15 @@ func (e *Engine) Close(ctx context.Context) error {
 	}
 	if e.stopRun != nil {
 		e.stopRun()
+	}
+	if e.catalog != nil {
+		e.catalog.Close()
+	}
+	if e.locks != nil {
+		e.locks.Close()
+	}
+	if e.geo != nil {
+		errs = append(errs, e.geo.Close())
 	}
 	return errors.Join(errs...)
 }
