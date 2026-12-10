@@ -212,6 +212,8 @@ type zipEntry struct {
 	Blob string
 	Size int64
 	Type string
+
+	dataEnd int64 // offset before the data descriptor
 }
 
 // Download grants t's download to actor, what its kind's download serves
@@ -527,12 +529,12 @@ func zipHeader(name string) *zip.FileHeader {
 	return &zip.FileHeader{Name: name, Method: zip.Store}
 }
 
-// zipSize is the ZIP's exact length, computed by writing its structure over
-// zeros of each entry's size: lengths never depend on the bytes.
+// zipSize computes the ZIP's exact length and each entry's data end by
+// writing its structure over zeros: lengths never depend on the bytes.
 func zipSize(entries []zipEntry) (int64, error) {
 	var n countingWriter
 	zw := zip.NewWriter(&n)
-	for _, e := range entries {
+	for i, e := range entries {
 		w, err := zw.CreateHeader(zipHeader(e.Name))
 		if err != nil {
 			return 0, err
@@ -540,6 +542,10 @@ func zipSize(entries []zipEntry) (int64, error) {
 		if _, err := io.CopyN(w, zeros{}, e.Size); err != nil {
 			return 0, err
 		}
+		if err := zw.Flush(); err != nil {
+			return 0, err
+		}
+		entries[i].dataEnd = int64(n)
 	}
 	if err := zw.Close(); err != nil {
 		return 0, err
@@ -567,7 +573,7 @@ func (a *Archive) WriteTo(w io.Writer) (int64, error) {
 	if a.file {
 		return out.n, a.s.streamFile(a.ctx, out, a.entries[0], "")
 	}
-	err := a.s.streamZip(a.ctx, out, a)
+	err := a.s.streamZip(a.ctx, out, a, 0)
 	return out.n, err
 }
 
@@ -580,7 +586,12 @@ func (a *Archive) WriteRange(w io.Writer, start, end int64) (int64, error) {
 		return out.n, a.s.streamFile(a.ctx, out, a.entries[0], fmt.Sprintf("bytes=%d-%d", start, end))
 	}
 	out := newArchiveWriter(a.ctx, &rangeWriter{w: w, skip: start, left: end - start + 1}, w)
-	err := a.s.streamZip(a.ctx, out, a)
+	var skipBefore int64
+	// The central directory needs the real CRC of every entry.
+	if len(a.entries) > 0 && end < a.entries[len(a.entries)-1].dataEnd {
+		skipBefore = start
+	}
+	err := a.s.streamZip(a.ctx, out, a, skipBefore)
 	if errors.Is(err, errRangeDone) {
 		err = nil
 	}
@@ -630,7 +641,7 @@ func (s *Service) streamFile(ctx context.Context, w io.Writer, e zipEntry, rng s
 
 // streamZip zips the pages one at a time, the policy marking those its
 // ticket names; the archive closes only once every mark succeeded.
-func (s *Service) streamZip(ctx context.Context, w io.Writer, a *Archive) error {
+func (s *Service) streamZip(ctx context.Context, w io.Writer, a *Archive, skipBefore int64) error {
 	if a.Marked() && s.dl != nil && s.dl.marked != nil {
 		release, ok := s.dl.marked.acquire(archiveActorKey(a.who))
 		if !ok {
@@ -639,9 +650,20 @@ func (s *Service) streamZip(ctx context.Context, w io.Writer, a *Archive) error 
 		defer release()
 	}
 	zw := zip.NewWriter(w)
+	const maxDescriptorSize = 24 // ZIP64 data descriptor
 	for i, e := range a.entries {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if e.dataEnd <= skipBefore-maxDescriptorSize {
+			entry, err := zw.CreateHeader(zipHeader(e.Name))
+			if err != nil {
+				return err
+			}
+			if _, err := io.CopyN(entry, zeros{}, e.Size); err != nil {
+				return err
+			}
+			continue
 		}
 		rc, obj, err := s.m.Manifests.Store().Get(ctx, e.Key, media.GetOptions{})
 		if err != nil {

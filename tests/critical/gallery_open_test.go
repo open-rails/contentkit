@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/discovery"
@@ -173,10 +174,11 @@ func TestVideoCardsCarrySeriesCovers(t *testing.T) {
 		c.Content.EntityKinds["season"] = kinds.EntityKind{Route: "seasons", Parent: "series", Ordered: true}
 		k := c.Content.Kinds["gallery"]
 		k.Presentation, k.PathEntity, k.Entities = "player", "series", []string{"series", "season"}
+		k.Locked = &kinds.Locked{}
 		c.Content.Kinds["gallery"] = k
 	})
 	a := w.apps[0]
-	attachMedia(t, w, a)
+	m := attachMedia(t, w, a)
 	admin, anonymous := a.engine.Client(), a.client("")
 	made, err := admin.PostEntities(t.Context(), []entities.EntityInput{{Kind: "series", Slug: "saga", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Saga"}}}})
 	must(t, err)
@@ -243,5 +245,40 @@ func TestVideoCardsCarrySeriesCovers(t *testing.T) {
 				t.Fatalf("fallback cover %s: HTTP %d", r.URL, response.StatusCode)
 			}
 		}
+	})
+
+	t.Run("CK-J16-S18_manual_content_cover_requires_a_live_public_item", func(t *testing.T) {
+		ctx := t.Context()
+		check := func(state, id string, wantRenditions bool) {
+			t.Helper()
+			_, err := admin.PatchEntity(ctx, string(series.ID), entities.EntityUpdate{Cover: &entities.Cover{ContentID: id}})
+			must(t, err)
+			detail, err := anonymous.GetEntity(ctx, string(series.ID), ck.GetEntityQuery{})
+			must(t, err)
+			if detail.Cover == nil || detail.Cover.ContentID != id || (len(detail.Cover.Renditions) > 0) != wantRenditions {
+				t.Errorf("manual cover of %s item = %+v; want renditions: %t", state, detail.Cover, wantRenditions)
+			}
+		}
+		check("live public", pilot.ID, true)
+
+		draft := galleryRef(t, admin, "Draft with a cover")
+		_, err := admin.IngestMedia(ctx, http.DefaultClient, draft.Media(), uuid.NewString(), []ck.MediaFile{{Path: "cover", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
+		must(t, err)
+		awaitMediaReady(t, admin, draft.Media())
+		check("draft", draft.ID, false)
+
+		// Leave stale media in the cache so the catalog deletion must suppress the cover.
+		table := pgx.Identifier{w.schema, "content_media_items"}.Sanitize()
+		const item = ` WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3`
+		partition := m.workerConfig.Kinds.Scope.Partition()
+		var images []byte
+		must(t, w.pool.QueryRow(ctx, `SELECT images FROM `+table+item, partition, pilot.Kind, pilot.Version).Scan(&images))
+		must(t, admin.DeleteVersion(ctx, pilot.Version))
+		result, err := w.pool.Exec(ctx, `UPDATE `+table+` SET deleted=false, images=$4`+item, partition, pilot.Kind, pilot.Version, images)
+		must(t, err)
+		if result.RowsAffected() != 1 {
+			t.Fatal("deleted item's media cache row is missing")
+		}
+		check("deleted", pilot.ID, false)
 	})
 }

@@ -316,7 +316,7 @@ func (s *Store) compile(opts ListOptions, ids []string, bound readScope, futureL
  GROUP BY members.entity_id) cc ON cc.entity_id=g.id AND g.state='active'`, s.table("content_facets"), listed, countKind)
 		}
 	}
-	coveredKinds := s.coveredKinds()
+	coveredKinds := CoveredKinds(s.cfg)
 	c.args["covered_kinds"] = coveredKinds
 	var covers string
 	if useCoverRollup {

@@ -2,6 +2,7 @@ package discoverystore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -97,7 +98,12 @@ func (s *Service) Search(ctx context.Context, o SearchOptions) (result discovery
 	entityMatch := s.entityMatch(q)
 	defer func() {
 		if resultErr == nil && o.Summary && o.Cursor == "" {
-			result.Summary, resultErr = s.searchSummary(ctx, o, q, summaryOrder)
+			summary, err := s.searchSummary(ctx, o, q, summaryOrder)
+			if errors.Is(err, search.ErrTimeout) {
+				s.o.Logger.WarnContext(ctx, "discovery: search summary timed out", "query_length", len(text))
+			} else {
+				result.Summary, resultErr = summary, err
+			}
 		}
 		if resultErr == nil && firstPage {
 			result.Entities, resultErr = s.matchingEntities(ctx, text, q.display, entityMatch)

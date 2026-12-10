@@ -2,13 +2,16 @@ package critical_test
 
 import (
 	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
 	"github.com/goccy/go-yaml"
 	ck "github.com/open-rails/contentkit"
+	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/entities"
 	"github.com/open-rails/contentkit/importer"
 	"github.com/open-rails/contentkit/kinds"
-	"strings"
-	"testing"
 )
 
 func TestFirstClassChannelConfiguration(t *testing.T) {
@@ -146,6 +149,9 @@ func TestChannelMetadataMerge(t *testing.T) {
 	w := newWorld(t, func(cfg *ck.Config) {
 		cfg.Content.EntityKinds["tag"] = kinds.EntityKind{}
 		cfg.Content.Channels.Entities = []string{"tag"}
+		article := cfg.Content.Kinds["article"]
+		article.Entities = []string{"tag"}
+		cfg.Content.Kinds["article"] = article
 	})
 	a := w.apps[0]
 	_, token, channel := ownedChannel(t, w, a, "Described channel")
@@ -162,5 +168,40 @@ func TestChannelMetadataMerge(t *testing.T) {
 		}
 		_, err = a.client("").GetEntity(t.Context(), channel.ID, ck.GetEntityQuery{})
 		requireError(t, err, 404, "not_found")
+	})
+	t.Run("CK-J03-S81_channel_members_are_not_entity_members", func(t *testing.T) {
+		admin := a.engine.Client()
+		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "article", ChannelID: channel.ID})
+		must(t, err)
+		members := []entities.Membership{{ContentID: item.ID}}
+		_, err = admin.GetEntityMembers(t.Context(), channel.ID, ck.GetEntityMembersQuery{})
+		var refusal *ck.Error
+		if !errors.As(err, &refusal) || refusal.Status != 404 || refusal.Code != "not_found" {
+			t.Errorf("list channel as entity members: got %v, want 404 not_found", err)
+		}
+		for _, remove := range [][]entities.Membership{members, {}} {
+			_, err = admin.DeleteEntityMembers(t.Context(), channel.ID, remove)
+			if !errors.As(err, &refusal) || refusal.Status != 404 || refusal.Code != "not_found" {
+				t.Errorf("remove %d channel members: got %v, want 404 not_found", len(remove), err)
+			}
+		}
+	})
+	t.Run("CK-J03-S82_remove_memberships_reports_actual_removals", func(t *testing.T) {
+		admin := a.engine.Client()
+		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "article"})
+		must(t, err)
+		tag, err := admin.PostEntities(t.Context(), []entities.EntityInput{{Kind: "tag", Slug: "remove-member"}})
+		must(t, err)
+		id := string(tag[0].ID)
+		members := []entities.Membership{{ContentID: item.ID}}
+		_, err = admin.PostEntityMembers(t.Context(), id, members)
+		must(t, err)
+		for _, want := range []int{1, 0} {
+			removed, err := admin.DeleteEntityMembers(t.Context(), id, append(members, members[0]))
+			must(t, err)
+			if removed.Count != want {
+				t.Errorf("removed %d memberships, want %d", removed.Count, want)
+			}
+		}
 	})
 }

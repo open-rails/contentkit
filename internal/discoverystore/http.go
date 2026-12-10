@@ -516,6 +516,8 @@ func (h handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	if failed {
 		h.s.o.Logger.ErrorContext(r.Context(), "discovery: request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	} else if errors.Is(err, search.ErrTimeout) {
+		h.s.o.Logger.WarnContext(r.Context(), "discovery: search timed out", "method", r.Method, "path", r.URL.Path, "err", err)
 	} else {
 		h.s.o.Logger.DebugContext(r.Context(), "discovery: request refused", "method", r.Method, "path", r.URL.Path, "code", code, "err", err)
 	}

@@ -128,6 +128,15 @@ jobs:
       run:
         shell: bash
     timeout-minutes: 30
+    # The location-rule and search-budget unit tests need PostgreSQL with PGroonga.
+    services:
+      postgres:
+        image: groonga/pgroonga@sha256:55f246f1137e194d830ffac88a22f4d3e8023bcebb3bc0b36eb8732e322c9dc2 # 4.1.0-debian-18
+        env:
+          POSTGRES_USER: contentkit
+          POSTGRES_PASSWORD: contentkit
+          POSTGRES_DB: unit
+        options: --health-cmd "pg_isready -U contentkit" --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       GOWORK: 'off'
       GOMAXPROCS: '2'
@@ -140,6 +149,10 @@ jobs:
       with:
         packages: libvips-dev ${{ needs.source.outputs.critical == 'true' && 'ffmpeg' || '' }}
     - run: bash .github/scripts/build-and-vet.sh
+    - name: Location rules and search budgets against PostgreSQL
+      env:
+        CONTENTKIT_TEST_URL: postgres://contentkit:contentkit@postgres:5432/unit?sslmode=disable
+      run: go test -count=1 -p 1 ./internal/contentstore ./internal/locationpolicy ./internal/discoverystore
     - name: Video command lines and HDR filter graphs against FFmpeg
       if: needs.source.outputs.critical == 'true'
       run: go test -count=1 -p 1 ./internal/media/video

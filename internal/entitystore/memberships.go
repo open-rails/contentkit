@@ -195,6 +195,10 @@ func (s *Store) positions(ctx context.Context, q Querier, rows []memberRow, f fa
 	if len(ordered) == 0 {
 		return nil
 	}
+	if _, err := q.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('contentkit:groups:positions:' || $1 || ':' || id, 0)) FROM unnest($2::text[]) AS id ORDER BY id`,
+		s.tenant, ordered); err != nil {
+		return err
+	}
 	res, err := q.Query(ctx, fmt.Sprintf(`SELECT entity_id, content_id, coalesce(version_id, ''), role, coalesce(position, -1) FROM %s
  WHERE tenant_id = $1 AND entity_id = ANY($2::text[])`, s.table("content_memberships")), s.tenant, ordered)
 	if err != nil {
@@ -289,18 +293,27 @@ func (s *Store) AddMemberships(ctx context.Context, ms []entities.Membership) er
 	})
 }
 
-// RemoveMemberships deletes memberships matched by entity, content, version
-// and role; unknown ones are ignored.
-func (s *Store) RemoveMemberships(ctx context.Context, ms []entities.Membership) error {
+// RemoveMemberships deletes matching memberships and returns the number removed.
+// Unknown memberships are ignored.
+func (s *Store) RemoveMemberships(ctx context.Context, id entities.EntityID, ms []entities.Membership) (int, error) {
 	if len(ms) > maxMemberships {
-		return fmt.Errorf("%w: memberships: at most %d per request", entities.ErrInvalid, maxMemberships)
+		return 0, fmt.Errorf("%w: memberships: at most %d per request", entities.ErrInvalid, maxMemberships)
 	}
-	if len(ms) == 0 {
-		return nil
+	if err := validateID(id); err != nil {
+		return 0, err
 	}
-	return s.run(ctx, func(q Querier) error {
+	var removed int
+	err := s.run(ctx, func(q Querier) error {
 		if err := s.LockHierarchyShared(ctx, q); err != nil {
 			return err
+		}
+		var otherDomain bool
+		if err := q.QueryRow(ctx, fmt.Sprintf(`SELECT EXISTS (SELECT 1 FROM %s g WHERE g.tenant_id = $1 AND g.id = $2 AND NOT (%s))`,
+			s.table("content_entities"), s.domainPredicate("g")), s.tenant, string(id)).Scan(&otherDomain); err != nil {
+			return err
+		}
+		if otherDomain {
+			return ErrNotFound
 		}
 		ms, err := s.versionMembers(ctx, q, ms, true)
 		if err != nil {
@@ -308,16 +321,13 @@ func (s *Store) RemoveMemberships(ctx context.Context, ms []entities.Membership)
 		}
 		rows := make([]memberRow, 0, len(ms))
 		for _, m := range ms {
-			if err := validateID(m.EntityID); err != nil {
-				return err
-			}
 			if !textValue(m.Role) {
 				return fmt.Errorf("%w: role must be valid UTF-8 without NUL", entities.ErrInvalid)
 			}
 			if err := contentref.ValidateID(m.ContentID); err != nil {
 				return fmt.Errorf("%w: content id: %w", entities.ErrInvalid, err)
 			}
-			r := memberRow{EntityID: string(m.EntityID), ContentID: m.ContentID, Role: strings.TrimSpace(m.Role)}
+			r := memberRow{EntityID: string(id), ContentID: m.ContentID, Role: strings.TrimSpace(m.Role)}
 			if m.VersionID != "" {
 				v := m.VersionID
 				r.VersionID = &v
@@ -336,13 +346,19 @@ func (s *Store) RemoveMemberships(ctx context.Context, ms []entities.Membership)
 		if err != nil {
 			return err
 		}
-		if _, err := q.Exec(ctx, fmt.Sprintf(`DELETE FROM %s m USING jsonb_to_recordset($2::jsonb) AS r(entity_id text, content_id text, version_id text, role text)
+		tag, err := q.Exec(ctx, fmt.Sprintf(`DELETE FROM %s m USING jsonb_to_recordset($2::jsonb) AS r(entity_id text, content_id text, version_id text, role text)
  WHERE m.tenant_id = $1 AND m.entity_id = r.entity_id AND m.content_id = r.content_id AND m.version_id IS NOT DISTINCT FROM r.version_id AND m.role = r.role`,
-			s.table("content_memberships")), s.tenant, data); err != nil {
+			s.table("content_memberships")), s.tenant, data)
+		if err != nil {
 			return err
 		}
+		removed = int(tag.RowsAffected())
 		return s.refreshFacets(ctx, q, contentIDs)
 	})
+	if err != nil {
+		return 0, err
+	}
+	return removed, nil
 }
 
 // SetContentEntities replaces, per content, its content- and version-level
@@ -617,7 +633,8 @@ func (s *Store) Members(ctx context.Context, id entities.EntityID, opts entities
 	const orderBy = `m.position ASC NULLS LAST, m.content_id ASC, coalesce(m.version_id, '') ASC, m.role ASC`
 	err := s.read(ctx, func(q Querier) error {
 		var exists bool
-		if err := q.QueryRow(ctx, fmt.Sprintf(`SELECT EXISTS (SELECT 1 FROM %s WHERE tenant_id = $1 AND id = $2)`, s.table("content_entities")), s.tenant, string(id)).Scan(&exists); err != nil {
+		if err := q.QueryRow(ctx, fmt.Sprintf(`SELECT EXISTS (SELECT 1 FROM %s g WHERE g.tenant_id = $1 AND g.id = $2 AND %s)`,
+			s.table("content_entities"), s.domainPredicate("g")), s.tenant, string(id)).Scan(&exists); err != nil {
 			return err
 		}
 		if !exists {
