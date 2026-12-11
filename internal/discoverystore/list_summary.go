@@ -41,7 +41,12 @@ func (s *Service) listingSummary(ctx context.Context, filter Filter, selected *s
 func (s *Service) settledListingSummary(ctx context.Context, filter Filter, selected *sel, sort order, candidates *summaryCandidates) (*discovery.ListingSummary, bool, error) {
 	out := &discovery.ListingSummary{FilteredEntities: []discovery.ReleaseFilteredEntity{}}
 	reader := selected.reader
-	visible, err := s.compileWithViewer(ctx, reader, filter, selected.viewer)
+	var knownHidden *bool
+	if selected.hiddenKnown {
+		h := selected.hasHidden
+		knownHidden = &h
+	}
+	visible, err := s.compileWithViewerHidden(ctx, reader, filter, selected.viewer, knownHidden)
 	if err != nil {
 		return nil, false, err
 	}
@@ -66,7 +71,7 @@ func (s *Service) settledListingSummary(ctx context.Context, filter Filter, sele
 	}
 	var relaxed *sel
 	if len(ids) > 0 {
-		cards, err := s.o.Entities.Cards(ctx, ids, entitystore.CardOptions{Language: visible.display})
+		cards, err := s.o.Entities.Cards(ctx, ids, entitystore.CardOptions{Language: visible.display, NamesOnly: true})
 		if err != nil {
 			return nil, false, err
 		}
@@ -80,7 +85,7 @@ func (s *Service) settledListingSummary(ctx context.Context, filter Filter, sele
 			}
 			return strings.Compare(string(a.Entity.ID), string(b.Entity.ID))
 		})
-		relaxed, err = s.compileWithViewer(ctx, reader, filter, selected.viewer.WithoutContentFilters())
+		relaxed, err = s.compileWithViewerHidden(ctx, reader, filter, selected.viewer.WithoutContentFilters(), knownHidden)
 		if err != nil {
 			return nil, false, err
 		}
@@ -165,9 +170,6 @@ func (s *Service) sqlListingSummary(ctx context.Context, visible, relaxed *sel, 
 				args[k] = v
 			}
 		}
-	}
-	for k, v := range sort.args {
-		args[k] = v
 	}
 	tiers := []string{}
 	for _, t := range s.o.Gate.Tiers() {

@@ -17,7 +17,7 @@ type scopedMember struct{ entity, role string }
 // IDs deliberately combine parent and version associations for access/search;
 // that union must not erase credit ownership in public content details.
 func (s *Store) entityScopes(ctx context.Context, ids []string) (map[entityScope][]scopedMember, error) {
-	rows, err := s.pool.Query(ctx, `SELECT content_id, COALESCE(version_id, ''), entity_id, role
+	rows, err := s.reader(ctx).Query(ctx, `SELECT content_id, COALESCE(version_id, ''), entity_id, role
 FROM `+s.t.memberships+` WHERE tenant_id=$1 AND content_id=ANY($2) AND state='active'`, s.tenant, ids)
 	if err != nil {
 		return nil, err

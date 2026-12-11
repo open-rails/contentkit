@@ -43,7 +43,7 @@ func (s *Service) filterEntities(ctx context.Context) (filterInventory, error) {
 func (s *Service) filterEntitiesForDomains(ctx context.Context, domains []kinds.Domain) (filterInventory, error) {
 	out := filterInventory{}
 	for _, d := range domains {
-		policies, err := domainpolicy.Resolve(ctx, s.readPool(), s.t.entities, s.o.Tenant, d, s.o.Kinds.ContentFilters.AppliesTo)
+		policies, err := domainpolicy.Resolve(domainpolicy.WithCache(ctx, s.o.DomainPolicyCache), s.readPool(), s.t.entities, s.o.Tenant, d, s.o.Kinds.ContentFilters.AppliesTo)
 		if err != nil {
 			return nil, err
 		}
@@ -112,7 +112,7 @@ func (s *Service) ContentFilters(ctx context.Context, actor access.Actor, langua
 			seen[id] = true
 		}
 	}
-	cards, err := s.o.Entities.Cards(ctx, ids, entitystore.CardOptions{Language: language})
+	cards, err := s.o.Entities.Cards(ctx, ids, entitystore.CardOptions{Language: language, NamesOnly: true})
 	if err != nil {
 		return out, err
 	}

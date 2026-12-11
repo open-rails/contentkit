@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 	"github.com/open-rails/authkit"
@@ -49,9 +50,44 @@ type AuthorizationConfig struct {
 }
 
 type authorization struct {
-	cfg    AuthorizationConfig
-	root   auth.Scope
-	groups AuthorizationGroups
+	cfg      AuthorizationConfig
+	root     auth.Scope
+	groups   AuthorizationGroups
+	getGroup func(context.Context, iam.GroupRef) (iam.Group, error)
+}
+
+var _ contentkit.RequestAuthorization = authorization{}
+
+type requestMemoKey struct{}
+
+type groupMemoKey struct {
+	scope   auth.Scope
+	persona string
+}
+
+type actorMemoKey struct {
+	issuer   string
+	subject  string
+	kind     auth.SubjectKind
+	tenantID string
+}
+
+type requestMemo struct {
+	mu     sync.Mutex
+	groups map[groupMemoKey]bool
+	actors map[actorMemoKey]iam.TenantActor
+}
+
+func (a authorization) WithRequest(ctx context.Context) context.Context {
+	return context.WithValue(ctx, requestMemoKey{}, &requestMemo{})
+}
+
+func memoFrom(ctx context.Context) *requestMemo {
+	if ctx == nil {
+		return nil
+	}
+	m, _ := ctx.Value(requestMemoKey{}).(*requestMemo)
+	return m
 }
 
 // AuthorizationGroups reads the AuthKit groups used by the binding. A
@@ -115,9 +151,24 @@ func NewAuthorization(ctx context.Context, groups AuthorizationGroups, cfg Autho
 
 // currentGroup prevents a deleted/purged UUID reused by another tenant from
 // retargeting a running ContentKit engine. Reads are live, never cross-request
-// cached. An outage is unavailable, not a reason to discard a valid login.
+// cached; within one request they are memoized on the request context. An
+// outage is unavailable, not a reason to discard a valid login.
 func (a authorization) currentGroup(ctx context.Context, scope auth.Scope, persona string) error {
-	g, err := a.groups.Groups().Get(ctx, iam.GroupByID(scope.ID))
+	m := memoFrom(ctx)
+	key := groupMemoKey{scope: scope, persona: persona}
+	if m != nil {
+		m.mu.Lock()
+		ok := m.groups[key]
+		m.mu.Unlock()
+		if ok {
+			return nil
+		}
+	}
+	getGroup := a.getGroup
+	if getGroup == nil {
+		getGroup = a.groups.Groups().Get
+	}
+	g, err := getGroup(ctx, iam.GroupByID(scope.ID))
 	if errors.Is(err, iam.ErrGroupNotFound) {
 		return auth.ErrForbidden
 	}
@@ -126,6 +177,14 @@ func (a authorization) currentGroup(ctx context.Context, scope auth.Scope, perso
 	}
 	if g.ID != scope.ID || g.DeletedAt != nil || g.TenantID.String() != a.cfg.Scope.TenantID.String() || persona != "" && g.Persona.String() != persona {
 		return auth.ErrForbidden
+	}
+	if m != nil {
+		m.mu.Lock()
+		if m.groups == nil {
+			m.groups = map[groupMemoKey]bool{}
+		}
+		m.groups[key] = true
+		m.mu.Unlock()
 	}
 	return nil
 }
@@ -215,6 +274,17 @@ func (a authorization) ResolveTenantAccount(ctx context.Context, scope contentki
 }
 
 func (a authorization) tenantActor(ctx context.Context, v auth.Verified) (iam.TenantActor, error) {
+	id := v.Identity()
+	m := memoFrom(ctx)
+	key := actorMemoKey{issuer: id.Issuer, subject: id.Subject, kind: id.SubjectKind, tenantID: id.TenantID}
+	if m != nil {
+		m.mu.Lock()
+		actor, hit := m.actors[key]
+		m.mu.Unlock()
+		if hit {
+			return actor, nil
+		}
+	}
 	actor, err := a.cfg.TenantActors.ResolveTenantActor(ctx, v)
 	if err != nil {
 		if errors.Is(err, auth.ErrForbidden) || errors.Is(err, auth.ErrUnauthenticated) || errors.Is(err, auth.ErrUnavailable) {
@@ -222,9 +292,16 @@ func (a authorization) tenantActor(ctx context.Context, v auth.Verified) (iam.Te
 		}
 		return actor, errors.Join(auth.ErrUnavailable, err)
 	}
-	id := v.Identity()
 	if actor.AccountID == "" || actor.AccountID != id.Subject || actor.TenantID.IsZero() || id.TenantID != "" && id.TenantID != actor.TenantID.String() {
 		return iam.TenantActor{}, auth.ErrForbidden
+	}
+	if m != nil {
+		m.mu.Lock()
+		if m.actors == nil {
+			m.actors = map[actorMemoKey]iam.TenantActor{}
+		}
+		m.actors[key] = actor
+		m.mu.Unlock()
 	}
 	return actor, nil
 }

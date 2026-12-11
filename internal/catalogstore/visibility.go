@@ -41,6 +41,7 @@ type Viewer struct {
 	staffWrite     bool
 	ownRead        ownAccess
 	ownWrite       ownAccess
+	ownWriteLoaded bool
 	management     bool
 	export         bool
 	filter         *entitlement.Filter
@@ -58,6 +59,16 @@ type Viewer struct {
 // (one billing read, fail-closed when unavailable), the site's required entities
 // and the viewer's content filters (config defaults merged with their own).
 func (s *Store) Viewer(ctx context.Context, o catalog.ViewerOptions) (*Viewer, error) {
+	return s.newViewer(ctx, o, true)
+}
+
+// directViewer resolves a Viewer for direct content reads where optional
+// content filters do not apply.
+func (s *Store) directViewer(ctx context.Context, o catalog.ViewerOptions) (*Viewer, error) {
+	return s.newViewer(ctx, o, false)
+}
+
+func (s *Store) newViewer(ctx context.Context, o catalog.ViewerOptions, loadFilters bool) (*Viewer, error) {
 	v := &Viewer{s: s, actor: o.Actor, language: o.Language, mode: o.Mode, now: s.now(), management: resolve.EditorRead(ctx)}
 	if v.mode == "" {
 		v.mode = access.Lock
@@ -84,29 +95,28 @@ func (s *Store) Viewer(ctx context.Context, o catalog.ViewerOptions) (*Viewer, e
 			s.log.WarnContext(ctx, "catalog: own-read authority unavailable", "err", err)
 			v.ownRead = ownAccess{}
 		}
-		v.ownWrite, err = s.ownAccess(ctx, o.Actor, true)
-		if err != nil {
-			s.log.WarnContext(ctx, "catalog: own-edit authority unavailable", "err", err)
-			v.ownWrite = ownAccess{}
-		}
 	}
 	f, err := s.accessG.Filter(ctx, o.Actor)
 	if err != nil && !errors.Is(err, entitlement.ErrUnavailable) {
 		return nil, err
 	}
 	v.filter = f
-	v.policies, err = domainpolicy.Resolve(ctx, s.reader(ctx), s.t.entities, s.tenant, v.domain, s.cfg.ContentFilters.AppliesTo)
+	v.policies, err = domainpolicy.Resolve(domainpolicy.WithCache(ctx, s.domainCache), s.reader(ctx), s.t.entities, s.tenant, v.domain, s.cfg.ContentFilters.AppliesTo)
 	if err != nil {
 		return nil, err
 	}
 	// Management lifts location rules only for the item's editors, so every
 	// viewer's rules are read.
-	v.locations, err = locationpolicy.Resolve(ctx, s.reader(ctx), s.schema, s.tenant, locationpolicy.DomainName(v.domain.Name), o.Actor.IP)
+	v.locations, err = locationpolicy.Resolve(locationpolicy.WithCache(ctx, s.locationCache), s.reader(ctx), s.schema, s.tenant, locationpolicy.DomainName(v.domain.Name), o.Actor.IP)
 	if err != nil {
 		return nil, err
 	}
-	if v.hidden, err = s.hiddenFilters(ctx, o.Actor, v.policies, o.Requested); err != nil {
-		return nil, err
+	if loadFilters {
+		if v.hidden, err = s.hiddenFilters(ctx, o.Actor, v.policies, o.Requested); err != nil {
+			return nil, err
+		}
+	} else {
+		v.hidden = map[string][]string{}
 	}
 	v.editorEntities = []string{}
 	if len(o.EditorEntities) > 0 && !v.staff {
@@ -122,6 +132,20 @@ func (s *Store) Viewer(ctx context.Context, o catalog.ViewerOptions) (*Viewer, e
 	return v, nil
 }
 
+func (v *Viewer) loadOwnWrite(ctx context.Context) ownAccess {
+	if v.staffWrite || v.ownWriteLoaded {
+		return v.ownWrite
+	}
+	v.ownWriteLoaded = true
+	own, err := v.s.ownAccess(ctx, v.actor, true)
+	if err != nil {
+		v.s.log.WarnContext(ctx, "catalog: own-edit authority unavailable", "err", err)
+		return ownAccess{}
+	}
+	v.ownWrite = own
+	return own
+}
+
 // hiddenFilters are the optional entity filters a viewer hides, by content
 // kind: each toggle's default merged with the account's overrides, or a
 // signed-out visitor's browser choices. Requested entities are never hidden.
@@ -134,14 +158,16 @@ func (s *Store) hiddenFilters(ctx context.Context, actor access.Actor, policies 
 	}
 	values := map[string]string{}
 	if actor.Member() {
-		var raw []byte
-		err := s.reader(ctx).QueryRow(ctx, `SELECT overrides FROM `+s.t.prefs+` WHERE tenant_id=$1 AND user_id=$2`, s.tenant, actor.AccountID()).Scan(&raw)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return nil, err
-		}
-		if len(raw) > 0 {
-			if err := json.Unmarshal(raw, &values); err != nil {
+		if len(allowed) > 0 {
+			var raw []byte
+			err := s.reader(ctx).QueryRow(ctx, `SELECT overrides FROM `+s.t.prefs+` WHERE tenant_id=$1 AND user_id=$2`, s.tenant, actor.AccountID()).Scan(&raw)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return nil, err
+			}
+			if len(raw) > 0 {
+				if err := json.Unmarshal(raw, &values); err != nil {
+					return nil, err
+				}
 			}
 		}
 	} else if actor.Anonymous {
@@ -172,7 +198,7 @@ func (s *Store) hiddenFilters(ctx context.Context, actor access.Actor, policies 
 // host: what public entity listings leave out.
 func (s *Store) HiddenEntities(ctx context.Context, actor access.Actor, host string) ([]string, error) {
 	domain, _ := s.cfg.DomainFor(host)
-	policies, err := domainpolicy.Resolve(ctx, s.reader(ctx), s.t.entities, s.tenant, domain, s.cfg.ContentFilters.AppliesTo)
+	policies, err := domainpolicy.Resolve(domainpolicy.WithCache(ctx, s.domainCache), s.reader(ctx), s.t.entities, s.tenant, domain, s.cfg.ContentFilters.AppliesTo)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +232,7 @@ type DomainVisibility struct {
 func (s *Store) DomainVisibility(ctx context.Context, actor access.Actor, host string) (DomainVisibility, error) {
 	domain, _ := s.cfg.DomainFor(host)
 	domainName := locationpolicy.DomainName(domain.Name)
-	policies, err := domainpolicy.Resolve(ctx, s.reader(ctx), s.t.entities, s.tenant, domain, s.cfg.ContentFilters.AppliesTo)
+	policies, err := domainpolicy.Resolve(domainpolicy.WithCache(ctx, s.domainCache), s.reader(ctx), s.t.entities, s.tenant, domain, s.cfg.ContentFilters.AppliesTo)
 	if err != nil {
 		return DomainVisibility{}, err
 	}
@@ -550,7 +576,7 @@ func (v *Viewer) decide(ctx context.Context, ids []string, every bool) (map[stri
 			return false
 		}
 		if write {
-			return v.ownWrite.allows(byID[id][0].ownerEntity)
+			return v.loadOwnWrite(ctx).allows(byID[id][0].ownerEntity)
 		}
 		return v.ownRead.allows(byID[id][0].ownerEntity)
 	}
@@ -661,7 +687,7 @@ func (s *Store) directViews(ctx context.Context, actor access.Actor, ids []strin
 	if len(ids) == 0 {
 		return map[string]*itemView{}, nil
 	}
-	v, err := s.Viewer(ctx, catalog.ViewerOptions{Actor: actor, Host: gate.Domain(ctx)})
+	v, err := s.directViewer(ctx, catalog.ViewerOptions{Actor: actor, Host: gate.Domain(ctx)})
 	if err != nil {
 		return nil, err
 	}

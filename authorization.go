@@ -73,6 +73,14 @@ type TenantAccountAuthorization interface {
 	ResolveTenantAccount(context.Context, Scope, auth.Verified) (accountID string, member bool, err error)
 }
 
+// RequestAuthorization is optionally implemented by an Authorization policy to
+// attach per-request memoization state to ctx. The route gate calls it once
+// per HTTP request so repeated checks within one request reuse live reads
+// without caching across requests.
+type RequestAuthorization interface {
+	WithRequest(context.Context) context.Context
+}
+
 // scopeAuthenticator installs app policy without changing the original
 // verified identity or losing its permission, sender or session capabilities.
 // The gate keeps the mapped account ID separately from Verified.Identity.
@@ -83,7 +91,10 @@ type scopeAuthenticator struct {
 	engine *Engine
 }
 
-var _ gate.ScopedAuthorization = scopeAuthenticator{}
+var (
+	_ gate.ScopedAuthorization = scopeAuthenticator{}
+	_ gate.RequestScoper       = scopeAuthenticator{}
+)
 
 func (e *Engine) authorization(a auth.Authenticator, policy Authorization) (auth.Authenticator, error) {
 	if err := gate.Check(a); err != nil {
@@ -105,6 +116,13 @@ func nilAuthorization(v Authorization) bool {
 		return r.IsNil()
 	}
 	return false
+}
+
+func (a scopeAuthenticator) WithRequest(ctx context.Context) context.Context {
+	if ra, ok := a.policy.(RequestAuthorization); ok {
+		return ra.WithRequest(ctx)
+	}
+	return ctx
 }
 
 func (a scopeAuthenticator) ResolveActor(ctx context.Context, v auth.Verified) (string, error) {

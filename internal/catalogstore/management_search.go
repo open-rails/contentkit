@@ -183,7 +183,7 @@ func (s *Store) ManagementSearch(ctx context.Context, actor access.Actor, q cata
 			if s.entities == nil {
 				return out, fmt.Errorf("catalog: entity management is not configured")
 			}
-			out.Entities, err = s.entities.Cards(ctx, ids, entitystore.CardOptions{Language: q.Language, IncludeInternal: true})
+			out.Entities, err = s.entities.Cards(ctx, ids, entitystore.CardOptions{Language: q.Language, IncludeInternal: true, NamesOnly: true})
 			if err != nil {
 				return out, err
 			}

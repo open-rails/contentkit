@@ -94,6 +94,9 @@ func (s *Store) PurgeDeleted(ctx context.Context) (total int, resultErr error) {
 	items, err := s.scanPurge(ctx, func(ctx context.Context, after string) (int, string, error) {
 		return s.erase(ctx, cutoff, after)
 	})
+	if items > 0 && s.locationCache != nil {
+		s.locationCache.Invalidate(s.schema, s.tenant)
+	}
 	parentErr := err
 	var storage *purgeStorageError
 	if err != nil && (!errors.As(err, &storage) || ctx.Err() != nil) {
@@ -463,19 +466,15 @@ func (s *Store) eraseInteractions(ctx context.Context, tx pgx.Tx, kinds, ids, vi
 		`DELETE FROM ` + s.t.reactions + ` WHERE tenant_id = $1 AND ` + target,
 		`DELETE FROM ` + s.t.favorites + ` WHERE ` + favorites,
 		`DELETE FROM ` + s.t.counts + ` WHERE tenant_id = $1 AND ` + target,
-		`DELETE FROM ` + s.t.recounts + ` WHERE tenant_id = $1 AND ` + target,
+		`DELETE FROM ` + s.t.recounts + ` WHERE tenant_id = $1 AND target = ANY(ARRAY['counts', 'replies']) AND ` + target,
 	} {
 		if _, err := tx.Exec(ctx, q, args...); err != nil {
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM `+s.t.recounts+` WHERE tenant_id = $1 AND content_kind = '`+content.KindComment+`' AND content_version_id IS NULL
+	if len(comments) > 0 {
+		if _, err := tx.Exec(ctx, `DELETE FROM `+s.t.recounts+` WHERE tenant_id = $1 AND target = ANY(ARRAY['counts', 'replies']) AND content_kind = '`+content.KindComment+`' AND content_version_id IS NULL
  AND content_id = ANY($2)`, s.tenant, comments); err != nil {
-		return err
-	}
-	if vids == nil {
-		// Feedback is about a whole item.
-		if _, err := tx.Exec(ctx, `DELETE FROM `+s.t.feedback+` WHERE app_id = $1::text::uuid AND content_id IN (SELECT i::uuid FROM unnest($2::text[]) i)`, s.tenant, ids); err != nil {
 			return err
 		}
 	}

@@ -78,6 +78,10 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, schema string, log *slog.L
 	if err := riverhelpers.ApplyMigrations(ctx, pool, riverhelpers.MigrationOptions{Schema: schema}); err != nil {
 		return err
 	}
+	if _, err := pool.Exec(ctx, `CREATE INDEX IF NOT EXISTS river_job_schedule_due_idx ON `+jobs(schema)+
+		` (scheduled_at, priority, id) WHERE state IN ('retryable', 'scheduled')`); err != nil {
+		return err
+	}
 	scripts, err := fs.Sub(migrationFiles, "migrations")
 	if err != nil {
 		return err
