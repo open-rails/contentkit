@@ -7,6 +7,7 @@ import { resolveInlineImageReferences } from "../../client/inline-images.js";
 import { useMessages } from "../../i18n/context.js";
 import { usePostReading } from "../../react/post-reads.js";
 import { ContentKitUiRoot } from "../../scope.js";
+import { Skeleton } from "#ckui/ui/skeleton";
 import { Comments } from "../social/comments.js";
 import { ReactionButtons } from "../social/engagement.js";
 import { ContentRail } from "./grid.js";
@@ -119,6 +120,15 @@ export function PostArticle({ content, backHref, backLabel, publication, body, r
             grid={{ minCardWidth: 240, maxColumns: 1, mobileColumns: 1 }}
             href={url}
             client={client}
+            renderSkeleton={() => (
+              <ol aria-hidden className="grid gap-3">
+                {Array.from({ length: Math.min(relatedSize, 3) }, (_, i) => (
+                  <li key={i}>
+                    <Skeleton className="h-14 w-full" />
+                  </li>
+                ))}
+              </ol>
+            )}
             renderCard={(card) => (
               <InAppLink
                 href={url(card)}
