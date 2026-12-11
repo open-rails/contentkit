@@ -5,8 +5,8 @@ go 1.27.5
 require (
 	github.com/goccy/go-yaml v1.19.2
 	github.com/jackc/pgx/v5 v5.11.0
-	github.com/open-rails/authkit v1.67.0
-	github.com/open-rails/contentkit v0.159.0
+	github.com/open-rails/authkit v1.71.0
+	github.com/open-rails/contentkit v0.165.0
 	github.com/open-rails/contentkit/adapters/authkit v0.14.0
 	github.com/open-rails/contentkit/adapters/openrails v0.11.0
 	github.com/open-rails/helpers v1.28.0
