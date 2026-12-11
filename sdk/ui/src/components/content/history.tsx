@@ -76,9 +76,10 @@ function HistoryFrame({
   const { t } = useMessages();
   const action = useAction("history.forget");
   const { kinds } = useKinds({ client: p.client });
+  const eager = Math.max(0, Math.floor(p.eagerCount ?? 4));
   const renderCard =
     p.renderCard ??
-    ((card: Card) => (
+    ((card: Card, position: number) => (
       <ContentCard
         card={card}
         client={p.client}
@@ -87,6 +88,8 @@ function HistoryFrame({
         aspectRatio={p.aspectRatio}
         titlePosition={p.titlePosition}
         loadMedia={p.loadMedia}
+        priority={p.priority ?? ((position - 1) % (p.pageSize ?? NUMBERED_PAGE_SIZE)) < eager}
+        coverSizes={p.coverSizes}
         entityKinds={p.entityKinds}
         chips={p.chips}
         chipOverflow={p.chipOverflow}

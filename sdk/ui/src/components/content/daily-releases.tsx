@@ -94,10 +94,28 @@ export function DailyReleases({ query, initialVisible = 30, revealStep = 30, col
     >
       {!deferredDate && data && error}
       {!deferredDate && releases.loading && !data ? (
-        <div className={layout.className} style={layout.style}>
-          {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className={p.aspectRatio === undefined ? p.shape === "landscape" ? "aspect-video" : "aspect-[3/4]" : undefined} style={p.aspectRatio === undefined ? undefined : { aspectRatio: p.aspectRatio }} />)}
-        </div>
-      ) : !deferredDate && releases.error && !data ? error : !days.length ? empty : days.map((day) => {
+        <ol aria-hidden className={layout.className} style={layout.style}>
+          {Array.from({ length: 6 }, (_, i) => (
+            <li key={i} className="grid content-start gap-2">
+              <Skeleton
+                className={cn("rounded-lg", p.aspectRatio === undefined ? (p.shape === "landscape" ? "aspect-video w-full" : "aspect-[3/4] w-full") : "w-full")}
+                style={p.aspectRatio === undefined ? undefined : { aspectRatio: p.aspectRatio }}
+              />
+              {p.titlePosition !== "cover" && (
+                <div className="grid gap-1">
+                  <div className="grid h-[2lh] content-center gap-2 text-lg leading-snug sm:text-xl">
+                    <Skeleton className="h-4 w-full" />
+                    <Skeleton className="h-4 w-3/4" />
+                  </div>
+                  <div className="flex h-4 items-center">
+                    <Skeleton className="h-3 w-1/2" />
+                  </div>
+                </div>
+              )}
+            </li>
+          ))}
+        </ol>
+      ) : !deferredDate && releases.error && !data ? error : !days.length ? empty : days.map((day, dayIndex) => {
         const initial = Math.min(remaining, day.contents.length);
         remaining -= initial;
         return <ReleaseDaySection
@@ -109,6 +127,7 @@ export function DailyReleases({ query, initialVisible = 30, revealStep = 30, col
           language={request.display_language ?? request.language}
           kinds={request.kind ? [request.kind] : undefined}
           initial={initial}
+          eagerCount={dayIndex === 0 ? (p.eagerCount ?? 4) : 0}
           step={Math.max(1, count(revealStep, 30))}
           cardProps={p}
           requestDay={deferredDate ? () => setOpened(identity) : undefined}
@@ -122,8 +141,8 @@ export function DailyReleases({ query, initialVisible = 30, revealStep = 30, col
 type ReleaseCardProps = Omit<DailyReleasesProps, "query" | "initialVisible" | "revealStep" | "collapsePremium" | "summaryLabels">;
 const lockedPremium = (card: Card) => !card.access.allowed && card.access.level === "tier";
 
-function ReleaseDaySection({ day, initial, step, pending, cardProps: p, collapsePremium, summaryLabels, language, kinds, requestDay, status }: {
-  day: ReleaseDay; initial: number; step: number; pending: boolean; cardProps: ReleaseCardProps;
+function ReleaseDaySection({ day, initial, eagerCount, step, pending, cardProps: p, collapsePremium, summaryLabels, language, kinds, requestDay, status }: {
+  day: ReleaseDay; initial: number; eagerCount: number; step: number; pending: boolean; cardProps: ReleaseCardProps;
   collapsePremium: boolean; summaryLabels?: DailyReleasesProps["summaryLabels"]; language?: string; kinds?: string[];
   requestDay?: () => void; status?: ReactNode;
 }) {
@@ -178,10 +197,10 @@ function ReleaseDaySection({ day, initial, step, pending, cardProps: p, collapse
         <div className="min-h-0 overflow-hidden">
           {!pending && status && <div className="py-3">{status}</div>}
           <ol ref={reveal.grid} className={cn(layout.className, "pt-2")} style={layout.style}>
-            {entries.map((entry) => entry.summary ?
-              <ContentSummaryTile key={entry.key} tileKey={entry.key} contentKind={kinds?.[0] ?? entry.card.kind} open={open && !pending} preview={entry.card} cardProps={p} kind="premium" label={summaryLabels?.premium?.(premiumCount) ?? m.plural("releases.premiumMore", premiumCount)} onClick={expandPremium} /> :
-              <ReleaseCard key={entry.key} card={entry.card} open={open && !pending} onOpen={() => report(entry.card.id, { surface, position: entry.position })} cardProps={p} />)}
-            {day.filtered_count > 0 && <ContentSummaryTile tileKey="filtered-summary" contentKind={summaryContentKind} open={open && !pending} cardProps={p} kind="filtered" filteredEntities={day.filtered_entities} label={summaryLabels?.filtered?.(day.filtered_count) ?? m.plural("releases.filteredMore", day.filtered_count)} onClick={(event) => { filterTrigger.current = event.currentTarget; setFiltersOpen(true); }} />}
+            {entries.map((entry, index) => entry.summary ?
+              <ContentSummaryTile key={entry.key} tileKey={entry.key} contentKind={kinds?.[0] ?? entry.card.kind} count={premiumCount} open={open && !pending} preview={entry.card} cardProps={p} kind="premium" label={summaryLabels?.premium?.(premiumCount) ?? m.plural("releases.premiumMore", premiumCount)} onClick={expandPremium} /> :
+              <ReleaseCard key={entry.key} card={entry.card} open={open && !pending} priority={index < eagerCount} onOpen={() => report(entry.card.id, { surface, position: entry.position })} cardProps={p} />)}
+            {day.filtered_count > 0 && <ContentSummaryTile tileKey="filtered-summary" contentKind={summaryContentKind} count={day.filtered_count} open={open && !pending} cardProps={p} kind="filtered" filteredEntities={day.filtered_entities} label={summaryLabels?.filtered?.(day.filtered_count) ?? m.plural("releases.filteredMore", day.filtered_count)} onClick={(event) => { filterTrigger.current = event.currentTarget; setFiltersOpen(true); }} />}
           </ol>
           {visible < day.contents.length && <div className="flex justify-center pt-5 pb-1"><Button type="button" variant="secondary" onClick={(event) => { reveal.prepare(event.detail === 0); setVisible((n) => Math.min(n + step, day.contents.length)); }}>{m.t("contents.showMore")}</Button></div>}
         </div>
@@ -192,9 +211,9 @@ function ReleaseDaySection({ day, initial, step, pending, cardProps: p, collapse
 }
 
 
-function ReleaseCard({ card, open, onOpen, cardProps: p }: { card: Card; open: boolean; onOpen: () => void; cardProps: ReleaseCardProps }) {
-  const [viewport, visible] = useNearViewport({ margin: "0px", leaveMargin: "1200px 0px" });
+function ReleaseCard({ card, open, priority, onOpen, cardProps: p }: { card: Card; open: boolean; priority: boolean; onOpen: () => void; cardProps: ReleaseCardProps }) {
+  const [viewport, visible] = useNearViewport({ margin: "0px", leaveMargin: "1200px 0px", eager: priority });
   return <li ref={viewport} data-release-key={card.id}>
-    <ContentCard card={card} client={p.client} href={() => (p.href ? p.href(card) : card.path)} shape={p.shape} aspectRatio={p.aspectRatio} titlePosition={p.titlePosition} loadMedia={open && visible} entityKinds={p.entityKinds} chips={p.chips} chipOverflow={p.chipOverflow} chipFit={p.chipFit} filterEntity={p.filterEntity} entityStyle={p.entityStyle} entityLayout={p.entityLayout} metadata={p.metadata} showCounts={p.showCounts} tiers={p.tiers} labels={p.labels} showChannel={p.showChannel} channelHref={p.channelHref} decorate={p.decorate} cardTitle={p.cardTitle} showLockBadge={p.showLockBadge} status={p.status} dimDisliked={p.dimDisliked} onOpen={onOpen} />
+    <ContentCard card={card} client={p.client} href={() => (p.href ? p.href(card) : card.path)} shape={p.shape} aspectRatio={p.aspectRatio} titlePosition={p.titlePosition} loadMedia={open && visible} priority={p.priority ?? priority} coverSizes={p.coverSizes} entityKinds={p.entityKinds} chips={p.chips} chipOverflow={p.chipOverflow} chipFit={p.chipFit} filterEntity={p.filterEntity} entityStyle={p.entityStyle} entityLayout={p.entityLayout} metadata={p.metadata} showCounts={p.showCounts} tiers={p.tiers} labels={p.labels} showChannel={p.showChannel} channelHref={p.channelHref} decorate={p.decorate} cardTitle={p.cardTitle} showLockBadge={p.showLockBadge} status={p.status} dimDisliked={p.dimDisliked} onOpen={onOpen} />
   </li>;
 }

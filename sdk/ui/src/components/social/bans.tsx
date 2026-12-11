@@ -184,19 +184,30 @@ export function CommentBans({ scope = "global", pageSize = 25, page: shown, onPa
   return (
     <ContentKitUiRoot appearance={appearance} className={cn("grid gap-4 text-sm", className)} data-ckui="comment-bans">
       <form
-        className="flex flex-wrap items-end gap-2"
+        className="grid gap-1.5"
         onSubmit={(e) => {
           e.preventDefault();
           if (userId.trim()) setEditing({ user: { id: userId.trim() } });
         }}
       >
-        <div className="grid min-w-48 flex-1 gap-1.5">
-          <Label htmlFor={`${ids}-user`}>{t("bans.user")}</Label>
-          <Input id={`${ids}-user`} value={userId} placeholder={t("bans.userPlaceholder")} onChange={(e) => setUserId(e.target.value)} />
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="grid min-w-48 flex-1 gap-1.5">
+            <Label htmlFor={`${ids}-user`}>{t("bans.user")}</Label>
+            <Input
+              id={`${ids}-user`}
+              aria-describedby={`${ids}-user-hint`}
+              value={userId}
+              placeholder={t("bans.userPlaceholder")}
+              onChange={(e) => setUserId(e.target.value)}
+            />
+          </div>
+          <Button type="submit" variant="outline" disabled={!userId.trim()}>
+            {t("bans.add")}
+          </Button>
         </div>
-        <Button type="submit" variant="outline" disabled={!userId.trim()}>
-          {t("bans.add")}
-        </Button>
+        <p id={`${ids}-user-hint`} className="text-xs text-muted-foreground">
+          {t("bans.userHint")}
+        </p>
       </form>
       <ErrorLine error={lift.error} />
       {bans.error && !bans.items.length ? (
@@ -213,6 +224,11 @@ export function CommentBans({ scope = "global", pageSize = 25, page: shown, onPa
                 <div className="grid min-w-0 flex-1 gap-0.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <UserName user={b.user} name={name} href={userHref} />
+                    {b.user?.username && (
+                      <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground" data-ckui="ban-user-id">
+                        {b.user_id}
+                      </span>
+                    )}
                     <Badge variant={b.expired ? "outline" : "destructive"}>{t(b.expired ? "bans.expired" : "bans.active")}</Badge>
                   </div>
                   {b.reason && <p className="break-words">{t("bans.reason", { reason: b.reason })}</p>}

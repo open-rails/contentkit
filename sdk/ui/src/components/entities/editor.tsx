@@ -21,6 +21,7 @@ import { Input } from "#ckui/ui/input";
 import { Label } from "#ckui/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#ckui/ui/select";
 import { Skeleton } from "#ckui/ui/skeleton";
+import { Tabs, TabsList, TabsTrigger } from "#ckui/ui/tabs";
 import { Textarea } from "#ckui/ui/textarea";
 import { contentError, ErrorLine, useAction } from "../social/parts.js";
 import { useConfirm } from "../admin/shell.js";
@@ -839,52 +840,57 @@ function Texts({ ordered, form, languages, onChange: set }: { ordered: boolean; 
   const id = useId();
   const languageName = useLanguageName();
   const sortHelpId = `${id}-sort-help`;
+  const hasContent = (l: string) => Boolean(form[l]?.description?.trim() || form[l]?.sort_key?.trim());
+  const [selected, setSelected] = useState(() => languages.find(hasContent) ?? languages[0] ?? "en");
+  const active = languages.includes(selected) ? selected : (languages[0] ?? "en");
+  const current = form[active];
   return (
     <Section
       title={t("entityEditor.text")}
       ckui="entity-text"
       note={ordered ? <span id={sortHelpId}>{t("entityEditor.orderedSortKeyHint", { members: t("memberships.members") })}</span> : undefined}
     >
-      {/* One row per language: its description beside the key it sorts by. */}
-      <div className="grid gap-3">
-        <div aria-hidden className="hidden gap-3 text-xs font-medium text-muted-foreground md:grid md:grid-cols-[6rem_minmax(0,1fr)_11rem]">
-          <span />
-          <span>{t("entityEditor.description")}</span>
-          <span>{t(ordered ? "entityEditor.orderedSortKey" : "entityEditor.sortKey")}</span>
+      {languages.length > 1 && (
+        <Tabs value={active} onValueChange={(v) => setSelected(String(v))}>
+          <TabsList className="flex-wrap group-data-horizontal/tabs:h-auto" aria-label={t("entityEditor.language")}>
+            {languages.map((l) => {
+              const filled = hasContent(l);
+              return (
+                <TabsTrigger key={l} value={l} className="h-7.5 gap-1.5" data-filled={filled ? "" : undefined}>
+                  <span>{languageName(l)}</span>
+                  {filled && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />}
+                </TabsTrigger>
+              );
+            })}
+          </TabsList>
+        </Tabs>
+      )}
+      <div role="group" aria-label={languageName(active)} className="grid gap-3 md:grid-cols-[minmax(0,1fr)_13rem] md:items-start" data-language={active}>
+        <div className="grid min-w-0 gap-1.5">
+          <Label htmlFor={`${id}-${active}-d`}>{t("entityEditor.description")}</Label>
+          <Textarea
+            id={`${id}-${active}-d`}
+            lang={active}
+            rows={3}
+            placeholder={t("entityEditor.descriptionIn", { language: languageName(active) })}
+            value={current?.description ?? ""}
+            onChange={(e) => set(active, { description: e.target.value })}
+          />
         </div>
-        {languages.map((l) => (
-          <div key={l} role="group" aria-labelledby={`${id}-${l}-l`} className="grid gap-2 md:grid-cols-[6rem_minmax(0,1fr)_11rem] md:items-start md:gap-3" data-language={l}>
-            <span id={`${id}-${l}-l`} className="pt-1.5 text-sm font-medium">{languageName(l)}</span>
-            <Label htmlFor={`${id}-${l}-d`} className="sr-only">
-              {t("entityEditor.descriptionIn", { language: languageName(l) })}
-            </Label>
-            <Textarea
-              id={`${id}-${l}-d`}
-              lang={l}
-              rows={2}
-              placeholder={t("entityEditor.description")}
-              value={form[l]?.description ?? ""}
-              onChange={(e) => set(l, { description: e.target.value })}
-            />
-            <div className="grid min-w-0 gap-1.5">
-              {ordered && (
-                <Label htmlFor={`${id}-${l}-s`} className="md:sr-only">
-                  {t("entityEditor.orderedSortKeyIn", { language: languageName(l) })}
-                </Label>
-              )}
-              <Input
-                id={`${id}-${l}-s`}
-                className="h-8"
-                lang={l}
-                placeholder={t("entityEditor.sortKey")}
-                aria-label={ordered ? undefined : t("entityEditor.sortKeyIn", { language: languageName(l) })}
-                aria-describedby={ordered ? sortHelpId : undefined}
-                value={form[l]?.sort_key ?? ""}
-                onChange={(e) => set(l, { sort_key: e.target.value })}
-              />
-            </div>
-          </div>
-        ))}
+        <div className="grid min-w-0 gap-1.5">
+          <Label htmlFor={`${id}-${active}-s`}>
+            {t(ordered ? "entityEditor.orderedSortKey" : "entityEditor.sortKey")}
+          </Label>
+          <Input
+            id={`${id}-${active}-s`}
+            className="h-8"
+            lang={active}
+            placeholder={t("entityEditor.sortKey")}
+            aria-describedby={ordered ? sortHelpId : undefined}
+            value={current?.sort_key ?? ""}
+            onChange={(e) => set(active, { sort_key: e.target.value })}
+          />
+        </div>
       </div>
     </Section>
   );

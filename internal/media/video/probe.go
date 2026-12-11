@@ -104,6 +104,9 @@ type packetScan struct {
 	Count int     `json:"count"`
 	Start float64 `json:"start"`
 	End   float64 `json:"end"` // the last packet's end
+	// Last is the last packet's start: no frame starts after it. Probes of
+	// probeVersion 2 lack it.
+	Last *float64 `json:"last,omitempty"`
 }
 
 // scanTimeout bounds reading a whole source's packets; probeTimeout bounds
@@ -161,6 +164,9 @@ func parsePacketScan(r io.Reader) (packetScan, error) {
 		end := t + d
 		if math.IsInf(end, 0) || math.IsNaN(end) {
 			continue
+		}
+		if s.Last == nil || t > *s.Last {
+			s.Last = &t
 		}
 		if !havePTS {
 			s.Start, s.End = t, end
@@ -246,6 +252,9 @@ type plan struct {
 	color         color       // the video stream's
 	formatName    string
 	start         float64 // the container's start time
+	// videoEnd and lastStart are the scanned video's end and its last
+	// frame's start (-1 when the scan predates it); both zero unscanned.
+	videoEnd, lastStart float64
 }
 
 var errNoVideo = errors.New("source has no video stream")
@@ -310,6 +319,10 @@ func newPlan(p probeResult) (plan, error) {
 				}
 				if end := pk.End - pl.start; pl.duration > end+max(1, end/100) {
 					pl.duration = end
+				}
+				pl.videoEnd, pl.lastStart = pk.End-pl.start, -1
+				if pk.Last != nil {
+					pl.lastStart = *pk.Last - pl.start
 				}
 			}
 			pl.fps, pl.limitFPS = out, r > out

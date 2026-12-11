@@ -25,6 +25,8 @@ export const entities: typeof en = {
   entityEditor: {
     internal: "仅供内部使用",
     internalHint: "不显示在公开页面、搜索和阅读设置中。工作人员可在域名规则中使用此实体。",
+    attrHint_categorical: "用于分组和筛选列表的宽泛分类。",
+    attrHint_listed: "显示在公开目录和浏览列表中。",
     uploadAvatar: "上传头像",
     removeAvatar: "移除头像",
     images: "图片",

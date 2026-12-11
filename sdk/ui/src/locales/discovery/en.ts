@@ -68,6 +68,7 @@ export const discovery = {
     clearRecent: "Clear",
     clearAllRecent: "Clear all",
     removeRecent: "Remove “{q}”",
+    episode: "Episode {n}",
   },
   listing: {
     popularPeriod: "Popularity period",

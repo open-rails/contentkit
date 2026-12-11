@@ -46,7 +46,7 @@ const MEDIA = ["play", "playing", "pause", "ended", "waiting", "stalled", "seeke
 export function useReadingProgress(contentId: string | null | undefined, options: ReadingProgressOptions = {}): ReadingProgress {
   const client = useContentKitClient(options.client);
   const viewer = useContext(ContentKitContext)?.viewer;
-  const enabled = !!contentId && options.enabled !== false && viewer !== undefined;
+  const enabled = !!contentId && options.enabled !== false && typeof viewer === "string" && viewer.length > 0;
   const length = useRef(options.length);
   length.current = options.length;
   const source = useRef(options.source);

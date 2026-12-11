@@ -103,6 +103,8 @@ func passthroughCandidate(p plan, top rung) (c media.Codec, ok bool, why string)
 		return c, false, "format " + s.PixFmt + " " + s.FieldOrder
 	case p.color.hdr():
 		return c, false, "HDR: its H.264 rendition is tone-mapped"
+	case p.color.matrix == "gbr":
+		return c, false, "identity matrix: the encoded rungs clear it"
 	case s.Level <= 0 || s.Level > 52:
 		return c, false, "level " + strconv.Itoa(s.Level)
 	case hasDisplayTransform(s) || p.limitFPS:

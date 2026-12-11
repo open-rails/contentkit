@@ -91,6 +91,7 @@ export const social: typeof en = {
     add: "ユーザーを禁止",
     user: "ユーザー ID",
     userPlaceholder: "ユーザーの ID",
+    userHint: "ユーザー ID を貼り付けるか、各コメントの「コメントを禁止」を使ってください。",
     loadFailed: "禁止の一覧を読み込めませんでした。",
   },
   reactions: {
@@ -224,6 +225,13 @@ export const social: typeof en = {
     byAuthor: "{name} さんのコメント",
     clearAuthor: "すべて表示",
     theirComments: "このユーザーのコメント",
+    authorHint: "ユーザー ID を貼り付けるか、表示中のユーザー名を入力するか、各行の「このユーザーのコメント」を押してください。",
+    copyId: "ID をコピー",
+    copiedId: "コピーしました",
+    deleteVisible: "表示中を削除（{count}）",
+    deleteVisibleTitle_one: "表示中の {count} 件のコメントを削除しますか？",
+    deleteVisibleTitle_other: "表示中の {count} 件のコメントを削除しますか？",
+    deleteVisibleBody: "このページに表示されている {name} のコメントを削除します。削除したコメントは復元できます。",
   },
   time: {
     justNow: "たった今",

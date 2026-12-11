@@ -16,7 +16,7 @@ import { Label } from "#ckui/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#ckui/ui/select";
 import { Skeleton } from "#ckui/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#ckui/ui/tabs";
-import { AdminRoot, NoAccess, Pager, Rows, pageOf, useGuarded, type AdminFlowProps, type AdminRouteProps } from "../admin/shell.js";
+import { AdminRoot, NoAccess, Pager, Rows, pageOf, useConfirm, useGuarded, type AdminFlowProps, type AdminRouteProps } from "../admin/shell.js";
 import { CommentBanDialog, CommentBans } from "./bans.js";
 import { BannedWords, IPBans } from "./rules.js";
 import { ContentTarget, contentError, ErrorLine, RelativeTime, useContentTitles, UserAvatar, UserName } from "./parts.js";
@@ -111,8 +111,14 @@ function Moderation({ sections, basePath, navigation, ...p }: Rest & { sections:
           </TabsList>
         )}
         <TabsContent value={section} className="pt-3">
-          {section === "comments" && <AllComments {...p} loc={loc} view={view} />}
-          {section === "queue" && <Queue {...p} />}
+          {section === "comments" && <AllComments {...p} loc={loc} view={view} canBan={allowed.includes("bans")} />}
+          {section === "queue" && (
+            <Queue
+              {...p}
+              onFilterAuthor={allowed.includes("comments") ? (id) => loc.go(viewOf("comments"), { author: id }) : undefined}
+              canBan={allowed.includes("bans")}
+            />
+          )}
           {section === "bans" && (
             <CommentBans
               scope="global"
@@ -139,7 +145,40 @@ function status(c: AdminComment): "deleted" | "held" | "rejected" | "published" 
   return c.moderation === "held" ? "held" : c.moderation === "rejected" ? "rejected" : "published";
 }
 
-function AllComments({ loc, view, client, ...p }: SectionProps) {
+/** Resolves a typed username against visible comments when a moderator doesn't have the raw user id. */
+export function resolveAuthorFilter(input: string, items: readonly Pick<AdminComment, "user_id" | "author">[]): string {
+  const trimmed = input.trim();
+  if (!trimmed) return "";
+  const lower = trimmed.toLowerCase();
+  const matched = items.find((c) => c.user_id && c.author?.username?.toLowerCase() === lower);
+  return matched?.user_id ?? trimmed;
+}
+
+function CopyableUserId({ id }: { id: string }) {
+  const { t } = useMessages(WORDS);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  return (
+    <button
+      type="button"
+      data-ckui="author-id"
+      title={t("moderation.copyId")}
+      aria-label={`${t("moderation.copyId")}: ${id}`}
+      className="inline-flex max-w-44 items-center truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+      onClick={() => {
+        void navigator.clipboard?.writeText(id).then(() => setCopied(true), () => {});
+      }}
+    >
+      {copied ? t("moderation.copiedId") : id}
+    </button>
+  );
+}
+
+function AllComments({ loc, view, client, canBan = true, ...p }: SectionProps & { canBan?: boolean }) {
   const m = useMessages(WORDS);
   const { t } = m;
   const ids = useId();
@@ -158,7 +197,9 @@ function AllComments({ loc, view, client, ...p }: SectionProps) {
   const titles = useContentTitles(client, list.items.map((c) => c.content_id));
   const report = useErrorReporter(p.onError);
   const guarded = useGuarded();
+  const { confirm, dialog } = useConfirm();
   const [error, setError] = useState<ContentKitError | null>(null);
+  const [bulkPending, setBulkPending] = useState(false);
   const [banning, setBanning] = useState<{ id: string; name: string } | null>(null);
   const act = (op: "comment.delete" | "comment.restore", fn: () => Promise<unknown>) => {
     setError(null);
@@ -169,48 +210,98 @@ function AllComments({ loc, view, client, ...p }: SectionProps) {
     });
   };
   const byName = author ? (list.items.find((c) => c.user_id === author)?.author?.username ?? author) : "";
+  const visibleUndeleted = useMemo(() => list.items.filter((c) => !c.deleted), [list.items]);
+  const deleteVisible = async () => {
+    if (!visibleUndeleted.length) return;
+    const ok = await confirm({
+      title: m.plural("moderation.deleteVisibleTitle", visibleUndeleted.length),
+      description: t("moderation.deleteVisibleBody", { name: byName || author }),
+      confirm: t("moderation.delete"),
+    });
+    if (!ok) return;
+    setError(null);
+    setBulkPending(true);
+    try {
+      await guarded(async () => {
+        for (let i = 0; i < visibleUndeleted.length; i += 4) {
+          await Promise.all(visibleUndeleted.slice(i, i + 4).map((c) => client.comments.delete(c.id)));
+        }
+      });
+    } catch (e) {
+      const err = toContentKitError(e);
+      setError(err);
+      report(err, "comment.delete");
+    } finally {
+      setBulkPending(false);
+    }
+  };
   return (
     <div className="grid gap-3">
-      <div className="flex flex-wrap items-end gap-2">
-        {kinds.length > 0 && (
-          <Select value={kind} onValueChange={(v) => filter({ kind: String(v ?? "") })}>
-            <SelectTrigger size="sm" aria-label={t("moderation.kind")}>
-              <SelectValue>{(v: string) => (v ? (kinds.find((k) => k.value === v)?.label ?? v) : t("moderation.allKinds"))}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="">{t("moderation.allKinds")}</SelectItem>
-              {kinds.map((k) => (
-                <SelectItem key={k.value} value={k.value}>
-                  {k.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-        <form
-          className="flex min-w-56 flex-1 items-end gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            filter({ author: authorInput.trim() });
-          }}
-        >
-          <div className="grid flex-1 gap-1">
-            <Label htmlFor={`${ids}-author`} className="sr-only">
-              {t("moderation.author")}
-            </Label>
-            <Input id={`${ids}-author`} className="h-8" value={authorInput} placeholder={t("moderation.authorPlaceholder")} onChange={(e) => setAuthorInput(e.target.value)} />
-          </div>
-          <Button type="submit" size="sm" variant="outline">
-            {t("moderation.filter")}
-          </Button>
-        </form>
+      <div className="grid gap-1.5">
+        <div className="flex flex-wrap items-end gap-2">
+          {kinds.length > 0 && (
+            <Select value={kind} onValueChange={(v) => filter({ kind: String(v ?? "") })}>
+              <SelectTrigger size="sm" aria-label={t("moderation.kind")}>
+                <SelectValue>{(v: string) => (v ? (kinds.find((k) => k.value === v)?.label ?? v) : t("moderation.allKinds"))}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="">{t("moderation.allKinds")}</SelectItem>
+                {kinds.map((k) => (
+                  <SelectItem key={k.value} value={k.value}>
+                    {k.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <form
+            className="flex min-w-56 flex-1 items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              filter({ author: resolveAuthorFilter(authorInput, list.items) });
+            }}
+          >
+            <div className="grid flex-1 gap-1">
+              <Label htmlFor={`${ids}-author`} className="sr-only">
+                {t("moderation.author")}
+              </Label>
+              <Input
+                id={`${ids}-author`}
+                className="h-8"
+                aria-describedby={`${ids}-author-hint`}
+                value={authorInput}
+                placeholder={t("moderation.authorPlaceholder")}
+                onChange={(e) => setAuthorInput(e.target.value)}
+              />
+            </div>
+            <Button type="submit" size="sm" variant="outline">
+              {t("moderation.filter")}
+            </Button>
+          </form>
+        </div>
+        <p id={`${ids}-author-hint`} className="text-xs text-muted-foreground">
+          {t("moderation.authorHint")}
+        </p>
       </div>
       {author && (
-        <div className="flex flex-wrap items-center gap-2" data-ckui="author-filter">
-          <span>{t("moderation.byAuthor", { name: byName })}</span>
-          <Button size="sm" variant="ghost" onClick={() => filter({ author: "" })}>
-            {t("moderation.clearAuthor")}
-          </Button>
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2" data-ckui="author-filter">
+          <span className="font-medium">{t("moderation.byAuthor", { name: byName })}</span>
+          {byName !== author && <CopyableUserId id={author} />}
+          <div className="ms-auto flex flex-wrap items-center gap-1.5">
+            {visibleUndeleted.length > 0 && (
+              <Button size="sm" variant="destructive" disabled={bulkPending} onClick={() => void deleteVisible()} data-ckui="delete-visible">
+                {t("moderation.deleteVisible", { count: visibleUndeleted.length })}
+              </Button>
+            )}
+            {canBan && (
+              <Button size="sm" variant="outline" onClick={() => setBanning({ id: author, name: byName })}>
+                {t("comments.ban")}
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" onClick={() => filter({ author: "" })}>
+              {t("moderation.clearAuthor")}
+            </Button>
+          </div>
         </div>
       )}
       <ErrorLine error={error} />
@@ -224,6 +315,7 @@ function AllComments({ loc, view, client, ...p }: SectionProps) {
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <UserAvatar user={c.author} name={name} size="sm" />
                 <UserName user={c.author} name={name} href={p.userHref} />
+                {c.user_id && c.user_id !== name && <CopyableUserId id={c.user_id} />}
                 <RelativeTime at={c.created_at} className="text-xs text-muted-foreground" />
                 <Badge variant={s === "published" ? "outline" : s === "held" ? "secondary" : "destructive"}>{t(`moderation.${s}`)}</Badge>
                 {c.reply_to_id && <Badge variant="outline">{t("moderation.reply")}</Badge>}
@@ -248,7 +340,7 @@ function AllComments({ loc, view, client, ...p }: SectionProps) {
                     {t("moderation.theirComments")}
                   </Button>
                 )}
-                {c.user_id && (
+                {canBan && c.user_id && (
                   <Button size="sm" variant="ghost" onClick={() => setBanning({ id: c.user_id!, name })}>
                     {t("comments.ban")}
                   </Button>
@@ -260,20 +352,33 @@ function AllComments({ loc, view, client, ...p }: SectionProps) {
       </Listing>
       <Pager page={page} hasNext={list.hasNext} disabled={list.loading} onPage={(n) => loc.go(view, { kind, author, page: n > 1 ? n : undefined })} />
       {banning && <CommentBanDialog open onOpenChange={(o) => !o && setBanning(null)} user={banning} scopes={["global"]} client={client} onError={p.onError} />}
+      {dialog}
     </div>
   );
 }
 
-function Queue(p: Rest) {
+function Queue({ onFilterAuthor, canBan = true, ...p }: Rest & { onFilterAuthor?: (id: string) => void; canBan?: boolean }) {
   const m = useMessages(WORDS);
   const { t } = m;
   const queue = useModerationQueue({ kind: "comment", pageSize: p.pageSize, client: p.client });
   const titles = useContentTitles(p.client, queue.items.map((it) => it.ref.content_id));
+  const [banning, setBanning] = useState<{ id: string; name: string } | null>(null);
   return (
     <div className="grid gap-3">
       <Listing loading={queue.loading || queue.loadingMore} error={queue.error} empty={t("moderation.queueEmpty")} count={queue.items.length} reload={queue.items.length && queue.hasMore ? () => void queue.loadMore() : queue.reload}>
         {queue.items.map((it) => (
-          <HeldRow key={it.id} item={it} title={titles[it.ref.content_id]} itemHref={p.itemHref} userHref={p.userHref} onResolve={queue.resolve} reload={queue.reload} onError={p.onError} />
+          <HeldRow
+            key={it.id}
+            item={it}
+            title={titles[it.ref.content_id]}
+            itemHref={p.itemHref}
+            userHref={p.userHref}
+            onResolve={queue.resolve}
+            reload={queue.reload}
+            onError={p.onError}
+            onFilterAuthor={onFilterAuthor}
+            onBan={canBan ? setBanning : undefined}
+          />
         ))}
       </Listing>
       {queue.hasMore && !queue.error && (
@@ -281,6 +386,7 @@ function Queue(p: Rest) {
           {t("moderation.loadMore")}
         </Button>
       )}
+      {banning && <CommentBanDialog open onOpenChange={(o) => !o && setBanning(null)} user={banning} scopes={["global"]} client={p.client} onError={p.onError} />}
     </div>
   );
 }
@@ -293,6 +399,8 @@ function HeldRow(p: {
   onResolve: (item: HeldItem, d: Decision, reason?: string) => Promise<void>;
   reload: () => void;
   onError?: ContentKitErrorHandler;
+  onFilterAuthor?: (id: string) => void;
+  onBan?: (user: { id: string; name: string }) => void;
 }) {
   const m = useMessages(WORDS);
   const { t } = m;
@@ -327,6 +435,7 @@ function HeldRow(p: {
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <UserAvatar user={it.author} name={name} size="sm" />
         <UserName user={it.author} name={name} href={p.userHref} />
+        {it.author_id && it.author_id !== name && <CopyableUserId id={it.author_id} />}
         <RelativeTime at={it.held_at} className="text-xs text-muted-foreground" />
         {href && (
           <a className="text-xs text-muted-foreground hover:underline" href={href}>
@@ -350,6 +459,16 @@ function HeldRow(p: {
         {rejecting && (
           <Button size="sm" variant="ghost" onClick={() => setRejecting(false)}>
             {t("common.cancel")}
+          </Button>
+        )}
+        {it.author_id && p.onFilterAuthor && (
+          <Button size="sm" variant="ghost" onClick={() => p.onFilterAuthor!(it.author_id!)}>
+            {t("moderation.theirComments")}
+          </Button>
+        )}
+        {it.author_id && p.onBan && (
+          <Button size="sm" variant="ghost" onClick={() => p.onBan!({ id: it.author_id!, name })}>
+            {t("comments.ban")}
           </Button>
         )}
       </div>

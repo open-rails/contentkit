@@ -188,3 +188,107 @@ test("a guest's post read-marks are one bounded record, whatever the language or
   assert.equal(saved.read.length, 500);
   assert.equal(saved.read[0], "post-599", "the latest read is kept");
 });
+
+test("ActivityReporter skips POST /v1/activity when preferences report a signed-out guest and resumes after sign-in", async () => {
+  const { ReaderPreferencesClient } = await import("../src/client/reader-preferences.ts");
+  const http = new Http({ baseUrl: "https://api.test" });
+  const preferences = new ReaderPreferencesClient(http);
+  const sent: ActivityEvent[][] = [];
+  const client = {
+    preferences,
+    discovery: { activity: async (events: ActivityEvent[]) => void sent.push(events) } as never,
+  };
+  const now = 0;
+  const r = new ActivityReporter(client, { delay: 60_000 }, () => now);
+
+  preferences.configure(null);
+  r.open("c1", { surface: "home", position: 1 });
+  r.progress("c1", { active_ms: 5_000, furthest: 1, current: 1, length: 1 }, true);
+  await r.flush();
+  assert.equal(sent.length, 0, "guest activity must never be sent");
+
+  preferences.configure("account-1");
+  r.open("c1", { surface: "home", position: 1 });
+  await r.flush();
+  assert.equal(sent.length, 1, "signed-in activity sends once authenticated");
+  assert.equal(sent[0]![0]!.content_id, "c1");
+});
+
+test("usePostReading, useReadingProgress and useOpen never fire POST /v1/activity for anonymous or unresolved viewers", async () => {
+  const { JSDOM } = await import("jsdom");
+  const { act, createElement } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { ContentKitContext } = await import("../src/react/context.ts");
+  const { usePostReading } = await import("../src/react/post-reads.ts");
+  const { useOpen, reporterFor } = await import("../src/react/discovery.ts");
+  const { ReadStore } = await import("../src/react/store.ts");
+
+  const dom = new JSDOM("<!doctype html><html><body><div id=\"root\"></div></body></html>", { url: "https://example.test/" });
+  const globals: Record<string, unknown> = {
+    window: dom.window,
+    document: dom.window.document,
+    HTMLElement: dom.window.HTMLElement,
+    Node: dom.window.Node,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  };
+  const previous = new Map<string, PropertyDescriptor | undefined>();
+  for (const [key, value] of Object.entries(globals)) {
+    previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  }
+  try {
+    const sent: ActivityEvent[][] = [];
+    const client = {
+      discovery: { activity: async (events: ActivityEvent[]) => void sent.push(events) },
+      subscribe: () => () => {},
+      setReadScope: () => {},
+    } as never;
+    const store = new ReadStore(client);
+    let triggerOpen: ((id: string) => void) | undefined;
+
+    function Probe() {
+      const ref = usePostReading("post-anon");
+      triggerOpen = useOpen();
+      return createElement("div", { ref });
+    }
+
+    const container = dom.window.document.getElementById("root")!;
+    const root = createRoot(container);
+
+    // Signed-out guest (viewer: null)
+    await act(async () => {
+      root.render(createElement(ContentKitContext.Provider, { value: { client, viewer: null, readScope: "{}", store } }, createElement(Probe)));
+    });
+    triggerOpen?.("card-1");
+    await reporterFor(client).flush();
+    assert.equal(sent.length, 0, "viewer=null must never post activity");
+
+    // Unresolved viewer (viewer: undefined)
+    await act(async () => {
+      root.render(createElement(ContentKitContext.Provider, { value: { client, viewer: undefined, readScope: "{}", store } }, createElement(Probe)));
+    });
+    triggerOpen?.("card-2");
+    await reporterFor(client).flush();
+    assert.equal(sent.length, 0, "viewer=undefined must never post activity");
+
+    // Signed-in viewer (viewer: "user-1")
+    await act(async () => {
+      root.render(createElement(ContentKitContext.Provider, { value: { client, viewer: "user-1", readScope: "{}", store } }, createElement(Probe)));
+    });
+    triggerOpen?.("card-3");
+    await reporterFor(client).flush();
+    assert.ok(sent.length >= 1, "signed-in viewer should send activity");
+    const ids = sent.flat().map((e) => e.content_id);
+    assert.ok(ids.includes("post-anon") && ids.includes("card-3"));
+
+    await act(async () => {
+      root.unmount();
+    });
+  } finally {
+    for (const [key, descriptor] of previous) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete (globalThis as Record<string, unknown>)[key];
+    }
+    dom.window.close();
+  }
+});

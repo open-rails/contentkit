@@ -69,7 +69,7 @@ export function useRendition<T extends Rendition, E extends HTMLElement = HTMLIm
   return { ref, rendition: current ?? want, onLoad };
 }
 
-export interface RenditionImgProps extends Omit<ComponentProps<"img">, "src" | "srcSet" | "sizes" | "width" | "height"> {
+export interface RenditionImgProps extends Omit<ComponentProps<"img">, "src" | "srcSet" | "width" | "height"> {
   outputs: readonly Rendition[] | null | undefined;
   density?: DensityRange;
   /** Rendered instead when there are no renditions or the image fails to load (a 404). */
@@ -84,65 +84,74 @@ const SKELETON: CSSProperties = { backgroundColor: "var(--ckui-muted, rgb(127 12
 const PULSE = "ckui-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite";
 
 /**
- * An `<img>` showing the rendition its rendered size × density needs (see
- * useRendition), with a fallback for none or a failed load and an optional
- * loading skeleton.
+ * An `<img>` emitting deterministic `src` + native `srcSet`/`sizes` on first
+ * render (no layout-measurement delay or remount), with a single smaller
+ * fallback on load error, a final fallback node, and an optional skeleton.
  */
-export function RenditionImg({ outputs, density, onLoad, onError, alt = "", fallback, skeleton, fit, style, ...img }: RenditionImgProps) {
-  const { ref, rendition, onLoad: loaded } = useRendition(outputs, { density });
+export function RenditionImg({ outputs, density: _density, sizes, decoding = "async", onLoad, onError, alt = "", fallback, skeleton, fit, style, ...img }: RenditionImgProps) {
   const sorted = useMemo(() => sortRenditions(outputs), [outputs]);
   const first = sorted[0];
-  const selected = rendition ?? first;
+  const primary = useMemo(() => sorted.find((o) => o.w >= 480) ?? sorted.at(-1), [sorted]);
   const reduced = useReducedMotion();
   const [failed, setFailed] = useState<readonly string[]>([]);
-  // One smaller fallback only: do not walk every variant or retry a broken
-  // source on resize/rerender. A new output URL or deliberate remount retries.
-  const r = selected && failed.includes(selected.url)
-    ? first && first.w < selected.w && !failed.includes(first.url) ? first : undefined
-    : selected;
+  const currentFailed = useMemo(() => failed.filter((url) => sorted.some((o) => o.url === url)), [failed, sorted]);
+  const hasFailure = currentFailed.length > 0;
+  // One smaller fallback only: drop srcSet and try the narrowest rendition once.
+  const r = !primary
+    ? undefined
+    : !hasFailure
+      ? primary
+      : first && first.url !== primary.url && !currentFailed.includes(first.url)
+        ? first
+        : undefined;
+  const useSrcSet = !!r && !hasFailure && sorted.length > 1;
+  const src = r?.url;
+  const srcSet = useMemo(() => (useSrcSet ? sorted.map((o) => `${o.url} ${o.w}w`).join(", ") : undefined), [useSrcSet, sorted]);
+  const imgSizes = useSrcSet ? (sizes ?? (img.loading === "lazy" ? "auto, 100vw" : "100vw")) : undefined;
+  const loadKey = srcSet ? `${src}|${srcSet}` : (src ?? "");
   const [done, setDone] = useState<string | null>(null);
   const [el, setEl] = useState<HTMLImageElement | null>(null);
   const activeImage = useRef<HTMLImageElement | null>(null);
-  const src = rendition ? r?.url : undefined;
   // A cached image is complete before its load event; settle it before paint.
   useIsoLayoutEffect(() => {
-    if (el && src && el.getAttribute("src") === src && el.complete && el.naturalWidth > 0) {
-      loaded();
-      setDone(src);
+    if (el && loadKey && el.complete && el.naturalWidth > 0) {
+      setDone(loadKey);
     }
-  }, [el, src, loaded]);
-  const attach = useCallback(
-    (node: HTMLImageElement | null) => {
-      activeImage.current = node;
-      ref(node);
-      setEl(node);
-    },
-    [ref],
-  );
-  if (!r) return <>{fallback ?? null}</>;
-  const loading = skeleton && done !== src;
+  }, [el, loadKey]);
+  const attach = useCallback((node: HTMLImageElement | null) => {
+    activeImage.current = node;
+    setEl(node);
+  }, []);
+  if (!r || !src) return <>{fallback ?? null}</>;
+  const loading = !!skeleton && done !== loadKey;
   return (
     <img
       {...img}
-      key={src}
       ref={attach}
       alt={alt}
       src={src}
+      srcSet={srcSet}
+      sizes={imgSizes}
       width={r.w}
       height={r.h || undefined}
-      decoding="async"
-      data-rendition={rendition ? r.w : undefined}
+      decoding={decoding}
+      data-rendition={r.w}
       data-loading={loading ? "" : undefined}
       style={{ ...(fit ? { objectFit: fit } : {}), ...(loading ? { ...SKELETON, animation: reduced ? undefined : PULSE } : {}), ...style }}
       onLoad={(e) => {
         if (activeImage.current !== e.currentTarget) return;
-        loaded();
-        if (src) setDone(src);
+        if (loadKey) setDone(loadKey);
         onLoad?.(e);
       }}
       onError={(e) => {
         if (activeImage.current !== e.currentTarget) return;
-        if (src) setFailed((previous) => [...previous.filter((url) => sorted.some((r) => r.url === url)), src]);
+        const currentSrc = e.currentTarget.currentSrc;
+        const matched = currentSrc ? sorted.find((o) => o.url === currentSrc)?.url : undefined;
+        const broken = matched ?? src;
+        setFailed((previous) => {
+          const kept = previous.filter((url) => sorted.some((o) => o.url === url));
+          return kept.includes(broken) ? kept : [...kept, broken];
+        });
         onError?.(e);
       }}
     />

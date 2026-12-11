@@ -90,6 +90,7 @@ export const social = {
     add: "Ban a user",
     user: "User id",
     userPlaceholder: "The user's id",
+    userHint: "Paste a user id, or use “Ban from commenting” on any comment.",
     loadFailed: "Bans couldn't be loaded.",
   },
   reactions: {
@@ -223,6 +224,13 @@ export const social = {
     byAuthor: "Comments by {name}",
     clearAuthor: "Show everyone's",
     theirComments: "Their comments",
+    authorHint: "Paste a user id, type a visible username, or click “Their comments” on any row.",
+    copyId: "Copy id",
+    copiedId: "Copied",
+    deleteVisible: "Delete visible ({count})",
+    deleteVisibleTitle_one: "Delete {count} visible comment?",
+    deleteVisibleTitle_other: "Delete {count} visible comments?",
+    deleteVisibleBody: "Deletes the comments shown on this page by {name}. Deleted comments can be restored.",
   },
   time: {
     justNow: "just now",

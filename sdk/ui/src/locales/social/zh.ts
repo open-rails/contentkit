@@ -91,6 +91,7 @@ export const social: typeof en = {
     add: "禁止用户",
     user: "用户 ID",
     userPlaceholder: "该用户的 ID",
+    userHint: "粘贴用户 ID，或在任意评论上点击“禁止评论”。",
     loadFailed: "无法加载禁令。",
   },
   reactions: {
@@ -224,6 +225,13 @@ export const social: typeof en = {
     byAuthor: "{name} 的评论",
     clearAuthor: "显示所有人的",
     theirComments: "该用户的评论",
+    authorHint: "粘贴用户 ID、输入当前可见的用户名，或在任意行点击“该用户的评论”。",
+    copyId: "复制 ID",
+    copiedId: "已复制",
+    deleteVisible: "删除当前可见 ({count})",
+    deleteVisibleTitle_one: "删除当前可见的 {count} 条评论？",
+    deleteVisibleTitle_other: "删除当前可见的 {count} 条评论？",
+    deleteVisibleBody: "将删除本页显示的 {name} 的评论。已删除的评论可以恢复。",
   },
   time: {
     justNow: "刚刚",
