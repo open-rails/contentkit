@@ -77,6 +77,7 @@ export const content: typeof en = {
     segmentRelease: "Veröffentlichung von Kapitel {n}",
     addSegment: "Kapitel hinzufügen",
     saveSegments: "Kapitel speichern",
+    coverHint: "Wird auf Karten, Listen und in Suchergebnissen angezeigt.",
   },
   myStats: {
     accessFor: "Zeit mit {tier}",

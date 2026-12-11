@@ -231,26 +231,26 @@ function ContentDetailsForm({ content, ...p }: Common & { content: Content }) {
         <AttributeFields declared={declared} form={attrs.value} onChange={(n, v) => { attrs.edit((a) => ({ ...a, [n]: v })); setSaved(false); }} labels={p.labels} />
         {invalid && <ErrorLine>{invalid}</ErrorLine>}
         <ErrorLine error={save.error} />
-        <div className="flex justify-end gap-2 border-t border-border pt-4">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={save.pending}
-            onClick={() => {
-              const settleFields = fields.checkpoint(), settleAttrs = attrs.checkpoint();
-              void save.run(reload).then((d) => {
-                if (!d) return;
-                settleFields({ comments: d.comments });
-                settleAttrs(formOf(declared, d.attributes));
-                setInvalid(null);
-                setSaved(false);
-              });
-            }}
-          >
-            {t("common.cancel")}
-          </Button>
-          {!coordinated && (
+        {!coordinated && (
+          <div className="flex justify-end gap-2 border-t border-border pt-4">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={save.pending}
+              onClick={() => {
+                const settleFields = fields.checkpoint(), settleAttrs = attrs.checkpoint();
+                void save.run(reload).then((d) => {
+                  if (!d) return;
+                  settleFields({ comments: d.comments });
+                  settleAttrs(formOf(declared, d.attributes));
+                  setInvalid(null);
+                  setSaved(false);
+                });
+              }}
+            >
+              {t("common.cancel")}
+            </Button>
             <Button
               type="submit"
               size="sm"
@@ -259,8 +259,8 @@ function ContentDetailsForm({ content, ...p }: Common & { content: Content }) {
             >
               {save.pending ? t("common.saving") : t("common.save")}
             </Button>
-          )}
-        </div>
+          </div>
+        )}
       </form>
     </Section>
   );
@@ -400,46 +400,58 @@ function AccessForm({ content, ...p }: Common & { content: Content }) {
   const [saved, setSaved] = useState(false);
   const save = useAction("content.save", p.onError);
   const dirty = rule.dirty.length > 0;
+  const coordinated = useContext(EditorSaveContext) !== null;
+  const valid = (!!content.channel_id || !!version) && complete(rule.value);
+  const submit = async () => {
+    if (!valid) return false;
+    setSaved(false);
+    const settle = rule.checkpoint();
+    const d = await save.run(() => saveContentAccess(client.contents, content, cleanRule(rule.value), version?.id));
+    if (!d) return false;
+    const clean = settle(contentAccess(d, version?.id) ?? rule.value);
+    setSaved(clean);
+    return clean;
+  };
+  useEditorSaveTask(`access:${content.id}:${version?.id ?? ""}`, { label: t("contentEditor.accessOnlyTitle"), dirty, pending: save.pending, valid, save: submit, order: 5 });
   return (
     <Section title={t("contentEditor.accessOnlyTitle")} aside={<SaveState dirty={dirty} saved={saved} />} ckui="access-editor">
       <form
         className="grid gap-3"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!content.channel_id && !version) return;
-          setSaved(false);
-          const settle = rule.checkpoint();
-          void save.run(() => saveContentAccess(client.contents, content, cleanRule(rule.value), version?.id)).then((d) => d && setSaved(settle(contentAccess(d, version?.id) ?? rule.value)));
+          if (!coordinated) void submit();
         }}
       >
         <RuleFields value={rule.value} onChange={(r) => { rule.edit(r); setSaved(false); }} model={model} kind={content.kind} owner={content.channel_id} labels={p.labels} client={client} />
         <ErrorLine error={save.error} />
-        <div className="flex justify-end gap-2 border-t border-border pt-4">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={save.pending}
-            onClick={() => {
-              const settle = rule.checkpoint();
-              void save.run(reload).then((d) => {
-                if (!d) return;
-                settle(contentAccess(d, version?.id) ?? rule.value);
-                setSaved(false);
-              });
-            }}
-          >
-            {t("common.cancel")}
-          </Button>
-          <Button
-            type="submit"
-            size="sm"
-            variant={dirty && complete(rule.value) ? "default" : "outline"}
-            disabled={save.pending || !version || !complete(rule.value)}
-          >
-            {save.pending ? t("common.saving") : t("common.save")}
-          </Button>
-        </div>
+        {!coordinated && (
+          <div className="flex justify-end gap-2 border-t border-border pt-4">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={save.pending}
+              onClick={() => {
+                const settle = rule.checkpoint();
+                void save.run(reload).then((d) => {
+                  if (!d) return;
+                  settle(contentAccess(d, version?.id) ?? rule.value);
+                  setSaved(false);
+                });
+              }}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              variant={dirty && valid ? "default" : "outline"}
+              disabled={save.pending || !valid}
+            >
+              {save.pending ? t("common.saving") : t("common.save")}
+            </Button>
+          </div>
+        )}
       </form>
     </Section>
   );
@@ -475,7 +487,7 @@ export function VersionStatus({ version }: { version: Version }) {
  * the version's media folder; add and delete. A kind whose one version is
  * hidden shows only that version's segments and media.
  */
-export function VersionsEditor({ content, media = true, activeVersion, ...p }: Common & { content: Content; media?: boolean; activeVersion?: string }) {
+export function VersionsEditor({ content, media = true, activeVersion, showAccess = true, ...p }: Common & { content: Content; media?: boolean; activeVersion?: string; showAccess?: boolean }) {
   const { t } = useMessages(WORDS);
   const client = useContentKitClient(p.client);
   const languageName = useLanguageName();
@@ -489,12 +501,13 @@ export function VersionsEditor({ content, media = true, activeVersion, ...p }: C
   useEditorSaveTask(`versions:${content.id}`, {label:t("contentEditor.versions"),dirty:false,pending:order.pending||add.pending,valid:true,save:async()=>true});
   const versions = useMemo(() => [...content.versions].sort((a, b) => a.position - b.position), [content.versions]);
   if (!spec) return null;
+  const hasChapters = !!spec.segments && spec.presentation === "reader";
   if (spec.versions.hidden) {
     const only = versions[0];
-    if (!only || (!media && !spec.segments)) return null;
+    if (!only || (!media && !hasChapters)) return null;
     return (
       <Section title={t("contentEditor.media")} ckui="version-media">
-        {spec.segments && <SegmentsEditor content={content} version={only} {...p} />}
+        {hasChapters && <SegmentsEditor content={content} version={only} {...p} />}
         {media && <VersionMedia content={content} version={only} model={model} bare {...p} />}
       </Section>
     );
@@ -517,7 +530,7 @@ export function VersionsEditor({ content, media = true, activeVersion, ...p }: C
           {t(open === v.id ? "contentEditor.close" : "contentEditor.edit")}
         </Button>
       </div>
-      {opened.includes(v.id) && <div hidden={open !== v.id} className="-mx-3 mt-1 border-t border-border px-3 pt-2"><VersionForm content={content} version={v} model={model} media={media} {...p} /></div>}
+      {opened.includes(v.id) && <div hidden={open !== v.id} className="-mx-3 mt-1 border-t border-border px-3 pt-2"><VersionForm content={content} version={v} model={model} media={media} showAccess={showAccess} {...p} /></div>}
     </div>
   );
   return (
@@ -664,6 +677,8 @@ export interface VersionEditorProps extends Common {
   onLanguagesChange?: (languages: readonly string[]) => void;
   scheduleDisabled?: boolean;
   showTraits?: boolean;
+  /** Render per-version access controls (default true). Set false when a sibling AccessEditor governs the single version. */
+  showAccess?: boolean;
   /** Optional footer slot for the destructive version action. */
   actionsTarget?: HTMLElement | null;
   /** Reader tools slot for the staged continuous-page layout, when declared. */
@@ -680,7 +695,7 @@ export function VersionEditor({ content, version, media = true, chapters = true,
   return <VersionForm key={key} content={content} version={version} model={model} media={media} chapters={chapters} {...p} client={client} />;
 }
 
-function VersionForm({ content, version: v, model, media, chapters = true, beforeDelete, onDeleted, onRestored, restoreTarget, scheduleTarget, onScheduleChange, onLanguagesChange, scheduleDisabled, showTraits = true, actionsTarget, readerToolsTarget, layoutTrait, ...p }: Common & { content: Content; version: Version; model: ContentModel | null; media: boolean; chapters?: boolean; beforeDelete?: () => boolean | Promise<boolean>; onDeleted?: (version: Version) => void; onRestored?: (version: Version) => void; restoreTarget?: HTMLElement | null; scheduleTarget?: HTMLElement | null; onScheduleChange?: (at: string) => void; onLanguagesChange?: (languages: readonly string[]) => void; scheduleDisabled?: boolean; showTraits?: boolean; actionsTarget?: HTMLElement | null; readerToolsTarget?: HTMLElement | null; layoutTrait?: string }) {
+function VersionForm({ content, version: v, model, media, chapters = true, beforeDelete, onDeleted, onRestored, restoreTarget, scheduleTarget, onScheduleChange, onLanguagesChange, scheduleDisabled, showTraits = true, showAccess = true, actionsTarget, readerToolsTarget, layoutTrait, ...p }: Common & { content: Content; version: Version; model: ContentModel | null; media: boolean; chapters?: boolean; beforeDelete?: () => boolean | Promise<boolean>; onDeleted?: (version: Version) => void; onRestored?: (version: Version) => void; restoreTarget?: HTMLElement | null; scheduleTarget?: HTMLElement | null; onScheduleChange?: (at: string) => void; onLanguagesChange?: (languages: readonly string[]) => void; scheduleDisabled?: boolean; showTraits?: boolean; showAccess?: boolean; actionsTarget?: HTMLElement | null; readerToolsTarget?: HTMLElement | null; layoutTrait?: string }) {
   const { t } = useMessages(WORDS);
   const id = useId();
   const client = useContentKitClient(p.client);
@@ -741,7 +756,7 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
   }
   // A player version reads as one task, top to bottom: its video, then chapters, then its
   // settings and the Save/Publish that applies to them. Reader works keep settings alone.
-  const segments = chapters && !!spec?.segments;
+  const segments = chapters && !!spec?.segments && spec.presentation === "reader";
   return (
     <div className="grid gap-4 pt-2">
 
@@ -784,7 +799,7 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
             </fieldset>
           )}
           {scheduleTarget === undefined ? schedule : scheduleTarget && createPortal(schedule, scheduleTarget)}
-          {!content.channel_id && <RuleFields value={rule} onChange={(rule)=>edit({rule})} model={model} kind={content.kind} labels={p.labels} client={client} />}
+          {showAccess && !content.channel_id && offersAccessChoice(spec) && <RuleFields value={rule} onChange={(rule)=>edit({rule})} model={model} kind={content.kind} labels={p.labels} client={client} />}
           {publicationOf(v)?.error && <ErrorLine>{publicationOf(v)!.error}</ErrorLine>}
           <ErrorLine error={save.error} />
           <div className="flex flex-wrap items-center gap-3">
@@ -815,6 +830,7 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
 export function VersionCover({ content, version: v, ...p }: Common & { content: Content; version: Version }) {
   const { t } = useMessages(WORDS);
   const client = useContentKitClient(p.client);
+  const { spec } = useKind(content.kind, client);
   const { presets } = usePresets({ client });
   const save = useAction("content.save", p.onError);
   const input = useRef<HTMLInputElement>(null);
@@ -840,7 +856,10 @@ export function VersionCover({ content, version: v, ...p }: Common & { content: 
     });
   return (
     <div className="grid gap-1.5" data-ckui="version-cover">
-      <span className="text-sm font-medium">{t("contentManager.cover")}</span>
+      <div className="grid gap-0.5">
+        <span className="text-sm font-medium">{t("contentManager.cover")}</span>
+        {spec?.presentation === "player" && <p className="text-xs text-muted-foreground">{t("contentEditor.coverHint")}</p>}
+      </div>
       <div className="flex flex-wrap items-center gap-3">
         {src ? (
           <img src={src} alt="" className={cn(box, "object-cover")} style={{ aspectRatio: String(shape) }} />
@@ -901,6 +920,7 @@ type SegmentsEditorProps = Common & { content: Content; version: Version; headin
 export function SegmentsEditor(p: SegmentsEditorProps) {
   const { spec } = useKind(p.content.kind, p.client);
   if (!spec) return <Skeleton className="h-24 w-full" />;
+  if (spec.presentation !== "reader") return null;
   return <ReaderChaptersEditor {...p} />;
 }
 
@@ -985,11 +1005,13 @@ export function ContentSections({ content, ...p }: Common & { content: Content; 
   const languageName = useLanguageName();
   const versions = useMemo(() => content.versions.map((v) => ({ id: v.id, label: versionLabel(v, languageName, p.labels) })), [content.versions, languageName, p.labels]);
   const { spec } = useKind(content.kind, p.client);
+  const activeVersions = content.versions.filter((v) => v.state !== "deleted");
+  const showTopAccess = offersAccessChoice(spec) && (!!spec?.versions.hidden || !!content.channel_id || activeVersions.length <= 1);
   return (
     <div className={cn("grid gap-6", p.className)} data-ckui="content-sections">
       <ContentDetailsEditor content={content} {...p} />
-      {offersAccessChoice(spec) && <AccessEditor content={content} {...p} />}
-      <VersionsEditor content={content} {...p} />
+      {showTopAccess && <AccessEditor content={content} {...p} />}
+      <VersionsEditor content={content} showAccess={!showTopAccess} {...p} />
       {!!spec?.entities?.length && (
         <section className="grid gap-3 border-t border-border pt-4" data-ckui="content-groups">
           <MembershipEditor management={p.management} content={content.id} contentKind={content.kind} versions={spec.versions.hidden ? undefined : versions} labels={p.labels} client={p.client} onError={p.onError} />

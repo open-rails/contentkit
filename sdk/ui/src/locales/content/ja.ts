@@ -77,6 +77,7 @@ export const content: typeof en = {
     segmentRelease: "第 {n} 章の公開日時",
     addSegment: "章を追加",
     saveSegments: "章を保存",
+    coverHint: "カード、一覧、検索結果に表示されます。",
   },
   myStats: {
     accessFor: "{tier}の利用期間",

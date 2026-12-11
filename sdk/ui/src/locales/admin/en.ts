@@ -272,6 +272,7 @@ export const mediaPanel = {
     phase_processing: "Processing…",
     poster: "Poster",
     choosePoster: "Choose poster",
+    posterHint: "Shown in the player before playback starts.",
     subtitles: "Subtitles",
     noSubtitles: "No subtitles.",
     forced: "Forced",

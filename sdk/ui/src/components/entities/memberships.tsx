@@ -181,32 +181,34 @@ export function MembershipEditor(p: MembershipEditorProps) {
       })}
       {!entityKinds.length && <p className="text-muted-foreground">{t("memberships.noKinds")}</p>}
       <ErrorLine error={save.error} />
-      <div className="flex justify-end gap-2 border-t border-border pt-4">
-        {dirty && (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={save.pending}
-            onClick={() => {
-              setCreated({});
-              setDraft(initial.map((x) => ({ ...x, key: ++seq.current })));
-            }}
-          >
-            {t("memberships.discard")}
-          </Button>
-        )}
-        {!coordinated && (
-          <Button
-            type="submit"
-            size="sm"
-            variant={dirty ? "default" : "outline"}
-            disabled={save.pending || !dirty}
-          >
-            {save.pending ? t("common.saving") : t("common.save")}
-          </Button>
-        )}
-      </div>
+      {(!coordinated || dirty) && (
+        <div className="flex justify-end gap-2 border-t border-border pt-4">
+          {dirty && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={save.pending}
+              onClick={() => {
+                setCreated({});
+                setDraft(initial.map((x) => ({ ...x, key: ++seq.current })));
+              }}
+            >
+              {t("memberships.discard")}
+            </Button>
+          )}
+          {!coordinated && (
+            <Button
+              type="submit"
+              size="sm"
+              variant={dirty ? "default" : "outline"}
+              disabled={save.pending || !dirty}
+            >
+              {save.pending ? t("common.saving") : t("common.save")}
+            </Button>
+          )}
+        </div>
+      )}
     </form>,
   );
 }

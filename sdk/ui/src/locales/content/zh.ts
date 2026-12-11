@@ -77,6 +77,7 @@ export const content: typeof en = {
     segmentRelease: "第 {n} 章发布时间",
     addSegment: "添加章节",
     saveSegments: "保存章节",
+    coverHint: "显示在卡片、列表和搜索结果中。",
   },
   myStats: {
     accessFor: "{tier}使用时长",

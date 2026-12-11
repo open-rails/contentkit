@@ -32,6 +32,7 @@ import { EditorSaveContext, useEditorSaveCoordinator } from "../content/editor-s
 import { MembershipEditor } from "../entities/memberships.js";
 import { labelOf, type Labels } from "../entities/parts.js";
 import { AdminRoot, LoadFailed, NoAccess, Pager, Rows, Segmented, pageOf, useConfirm, type AdminFlowProps, type AdminRouteProps } from "./shell.js";
+import { contentSubtitle } from "./content-label.js";
 import { PageHeading } from "../page-heading.js";
 import { readerEditor, pollManager, contentManager } from "../../locales/admin/en.js";
 
@@ -541,8 +542,10 @@ function List({ loc, open, client, kind, languages: offered, contentHref, labels
           {items.map((c) => {
             const s = contentStatus(c);
             const href = s === "published" ? contentHref?.(c) : undefined;
-            const editionRule = selectedEdition(c)?.access;
+            const edition = selectedEdition(c);
+            const editionRule = edition?.access;
             const isPremium = editionRule?.level === "tier";
+            const subtitle = contentSubtitle(c, edition, (n) => t("contents.episode", { n }));
             // The versions' own languages; the deleted ones only when nothing else is left.
             const kept = c.versions.filter((v) => v.state !== "deleted");
             const rowLanguages = [...new Set((kept.length ? kept : c.versions).flatMap((v) => v.languages))];
@@ -573,6 +576,12 @@ function List({ loc, open, client, kind, languages: offered, contentHref, labels
                       </button>
                     )}
                     <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      {subtitle && (
+                        <>
+                          <span className="truncate font-medium text-foreground/80" data-ckui="content-subtitle">{subtitle}</span>
+                          <span aria-hidden>·</span>
+                        </>
+                      )}
                       <span className="font-mono">{c.code}</span>
                       <span aria-hidden>·</span>
                       <span className="uppercase">{rowLanguages.length ? rowLanguages.join(" ") : c.language}</span>
@@ -783,6 +792,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
   const model = useKinds({ client }).kinds;
   const hidden = !!model?.kinds[kind]?.versions.hidden;
   const post = model?.kinds[kind]?.presentation === "post";
+  const showBody = model?.kinds[kind]?.presentation !== "player";
   const report = useErrorReporter(onError);
   // The body is kept as stored (image references); the editor shows it with URLs.
   const [form, setForm] = useState<Form | null>(id ? null : empty);
@@ -1152,28 +1162,30 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
               <Cover item={item} src={ed.coverSrc} saving={ed.saving} onFile={(file) => void ed.setCover(file).catch(fail)} />
             )}
 
-            {/* Body */}
-            <div className="rounded-lg border border-border bg-muted/30 p-4 grid gap-4">
-              <div className="grid gap-1">
-                <h3 className="text-sm font-medium">
-                  {t("contentManager.body")}
-                </h3>
+            {/* Body (only for article/post kinds, not video players) */}
+            {showBody && (
+              <div className="rounded-lg border border-border bg-muted/30 p-4 grid gap-4" data-ckui="content-body">
+                <div className="grid gap-1">
+                  <h3 className="text-sm font-medium">
+                    {t("contentManager.body")}
+                  </h3>
+                </div>
+                <div>
+                  {renderEditor ? (
+                    renderEditor(editor)
+                  ) : (
+                    <Textarea
+                      aria-label={editor["aria-label"]}
+                      rows={12}
+                      value={f.body}
+                      placeholder={editor.placeholder}
+                      onChange={(e) => set({ body: e.target.value })}
+                      className="w-full resize-y border-0 bg-transparent p-0 font-sans text-sm leading-relaxed placeholder:text-muted-foreground/50 focus-visible:ring-0"
+                    />
+                  )}
+                </div>
               </div>
-              <div>
-                {renderEditor ? (
-                  renderEditor(editor)
-                ) : (
-                  <Textarea
-                    aria-label={editor["aria-label"]}
-                    rows={12}
-                    value={f.body}
-                    placeholder={editor.placeholder}
-                    onChange={(e) => set({ body: e.target.value })}
-                    className="w-full resize-y border-0 bg-transparent p-0 font-sans text-sm leading-relaxed placeholder:text-muted-foreground/50 focus-visible:ring-0"
-                  />
-                )}
-              </div>
-            </div>
+            )}
 
             {error && <ErrorLine>{typeof error === "string" ? error : contentError(m, error)}</ErrorLine>}
             {notice && !error && (
@@ -1200,11 +1212,15 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
           </form>
 
           {/* Versions Container (outside form for HTML5 valid nesting) */}
-          {item && (
-            <div data-ckui="content-versions">
-              <VersionsEditor content={whole ?? item} client={client} onError={onError} labels={labels} />
-            </div>
-          )}
+          {item && (() => {
+            const activeCount = (whole ?? item).versions.filter((v) => v.state !== "deleted").length;
+            const showRightRailAccess = offersAccessChoice(model?.kinds[kind]) && (hidden || !!item.channel_id || activeCount <= 1);
+            return (
+              <div data-ckui="content-versions">
+                <VersionsEditor content={whole ?? item} showAccess={!showRightRailAccess} client={client} onError={onError} labels={labels} />
+              </div>
+            );
+          })()}
         </div>
 
         {/* Aside Column: only these panels save with the header; versions keep their own actions. */}
@@ -1212,7 +1228,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
         <aside className="grid gap-6">
           {!item && <CreatePreview title={f.title} description={f.description} publishAt={f.publishAt} placeholder={newHeading} />}
           {item && <ContentDetailsEditor content={item} client={client} onError={onError} labels={labels} />}
-          {item && offersAccessChoice(model?.kinds[kind]) && (
+          {item && offersAccessChoice(model?.kinds[kind]) && (hidden || !!item.channel_id || (whole ?? item).versions.filter((v) => v.state !== "deleted").length <= 1) && (
             <AccessEditor content={item} client={client} onError={onError} labels={labels} />
           )}
           {item && !!model?.kinds[kind]?.entities?.length && (

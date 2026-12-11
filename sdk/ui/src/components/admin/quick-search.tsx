@@ -1,4 +1,4 @@
-import { Cancel01Icon, File01Icon, Folder01Icon, Image01Icon, Search01Icon, TagsIcon, UserIcon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, File01Icon, Folder01Icon, Image01Icon, Search01Icon, TagsIcon, UserIcon, Video01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { cn } from "cn";
 import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
@@ -17,6 +17,7 @@ import { ContentKitUiRoot } from "../../scope.js";
 import { Input } from "#ckui/ui/input";
 import { labelOf, type Labels } from "../entities/parts.js";
 import { RenditionImg } from "../rendition-img.js";
+import { contentSubtitle } from "./content-label.js";
 
 export interface AdminQuickSearchProps {
   /** Content kinds for which the host offers an authorized editor. */
@@ -50,6 +51,7 @@ const TYPE_ICONS: Record<string, { icon: IconSvgElement; color: string }> = {
   artist: { icon: UserIcon, color: "text-blue-500 dark:text-blue-400" },
   series: { icon: Folder01Icon, color: "text-yellow-600 dark:text-yellow-400" },
   gallery: { icon: Image01Icon, color: "text-green-600 dark:text-green-400" },
+  video: { icon: Video01Icon, color: "text-sky-500 dark:text-sky-400" },
   post: { icon: File01Icon, color: "text-purple-500 dark:text-purple-400" },
   blog: { icon: File01Icon, color: "text-purple-500 dark:text-purple-400" },
   poll: { icon: File01Icon, color: "text-purple-500 dark:text-purple-400" },
@@ -187,12 +189,22 @@ function QuickSearch({ contentKinds, entityKinds, contentHref, entityHref, ...p 
   const results = (
     <>
       <ul id={`${id}-list`} role="listbox" aria-label={t("contents.suggestions")} className={cn("grid", header && "gap-0.5")}>
-        {visible.map((s, i) => (
+        {visible.map((s, i) => {
+          const subtitle = s.type === "content" ? contentSubtitle(s.card, s.card.version, (n) => t("contents.episode", { n })) : undefined;
+          const cover = s.type === "content" ? (s.card.cover?.length ? s.card.cover : s.card.fallback_cover) : undefined;
+          const name = suggestionName(s);
+          const fullName = subtitle ? `${name} · ${subtitle}` : name;
+          const thumbFallback = (
+            <span className="grid size-full place-items-center" data-ckui="suggestion-fallback">
+              <SearchTypeIcon kind={suggestionKind(s)} />
+            </span>
+          );
+          return (
           <li
             key={suggestionKey(s)}
             id={`${id}-${i}`}
             role="option"
-            aria-label={header ? `${labelOf(p.labels, suggestionKind(s))} ${suggestionName(s)}` : undefined}
+            aria-label={header ? `${labelOf(p.labels, suggestionKind(s))} ${fullName}` : undefined}
             aria-selected={i === activeIndex}
             data-ckui="suggestion"
             data-type={s.type}
@@ -211,7 +223,7 @@ function QuickSearch({ contentKinds, entityKinds, contentHref, entityHref, ...p 
             <a
               href={suggestionHref(s)}
               className="absolute inset-0 z-10"
-              aria-label={suggestionName(s)}
+              aria-label={fullName}
               onMouseDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 const url = safeUrl(e.currentTarget.getAttribute("href"));
@@ -228,14 +240,17 @@ function QuickSearch({ contentKinds, entityKinds, contentHref, entityHref, ...p 
               <>
                 {s.type === "content" ? (
                   <span className="h-10 w-8 shrink-0 overflow-hidden rounded bg-muted">
-                    <RenditionImg outputs={s.card.cover} alt="" fit="cover" className="size-full" />
+                    <RenditionImg outputs={cover} alt="" fit="cover" sizes="40px" className="size-full" fallback={thumbFallback} />
                   </span>
                 ) : (
                   <span className="grid h-10 w-8 shrink-0 place-items-center">
                     <SearchTypeIcon kind={suggestionKind(s)} />
                   </span>
                 )}
-                <span className="min-w-0 flex-1 truncate">{suggestionName(s)}</span>
+                <span className="min-w-0 flex-1 truncate">
+                  <span>{name}</span>
+                  {subtitle && <span className="font-normal text-muted-foreground" data-ckui="suggestion-subtitle"> · {subtitle}</span>}
+                </span>
                 <span className={cn("shrink-0 text-xs font-normal text-muted-foreground", s.type === "content" && "sr-only")}>
                   {labelOf(p.labels, suggestionKind(s))}
                 </span>
@@ -243,18 +258,22 @@ function QuickSearch({ contentKinds, entityKinds, contentHref, entityHref, ...p 
             ) : s.type === "content" ? (
               <>
                 <span className="h-10 w-8 shrink-0 overflow-hidden rounded bg-muted">
-                  <RenditionImg outputs={s.card.cover} alt="" fit="cover" className="size-full" />
+                  <RenditionImg outputs={cover} alt="" fit="cover" sizes="40px" className="size-full" fallback={thumbFallback} />
                 </span>
-                <span className="min-w-0 truncate">{s.card.title || s.card.code}</span>
+                <span className="min-w-0 flex-1 truncate">
+                  <span>{name}</span>
+                  {subtitle && <span className="text-muted-foreground" data-ckui="suggestion-subtitle"> · {subtitle}</span>}
+                </span>
               </>
             ) : (
               <>
-                <span className="min-w-0 flex-1 truncate">{suggestionName(s)}</span>
+                <span className="min-w-0 flex-1 truncate">{name}</span>
                 <span className="text-xs text-muted-foreground">{labelOf(p.labels, suggestionKind(s))}</span>
               </>
             )}
           </li>
-        ))}
+          );
+        })}
       </ul>
       {loading ? (
         <div role="status" className={cn("text-muted-foreground", header ? "flex justify-center py-4" : dialog ? "px-2 py-8 text-center" : "px-3 py-2")}>

@@ -406,8 +406,12 @@ export function useActivityReporter(o: { client?: ContentKitClient } = {}): Acti
 
 /** Reports an open of a content item, from a list (its request_id, surface and 1-based position) or from outside. */
 export function useOpen(o: { client?: ContentKitClient } = {}): (contentId: string, source?: OpenSource) => void {
-  const reporter = useActivityReporter(o);
-  return useCallback((contentId: string, source?: OpenSource) => reporter.open(contentId, source), [reporter]);
+  const { client, viewer } = useContentScope(o.client);
+  const reporter = reporterFor(client);
+  return useCallback((contentId: string, source?: OpenSource) => {
+    if (typeof viewer !== "string" || !viewer) return;
+    reporter.open(contentId, source);
+  }, [reporter, viewer]);
 }
 
 export interface UseHide {

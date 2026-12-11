@@ -246,6 +246,7 @@ export const admin: AdminMessages = {
     phase_processing: "Wird verarbeitet…",
     poster: "Vorschaubild",
     choosePoster: "Vorschaubild wählen",
+    posterHint: "Wird im Player vor dem Abspielen angezeigt.",
     subtitles: "Untertitel",
     noSubtitles: "Keine Untertitel.",
     forced: "Erzwungen",

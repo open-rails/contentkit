@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { useId } from "react";
 import { attributeInput } from "../../client/entity-fields.js";
 import type { Attribute } from "../../client/generated/wire.js";
@@ -6,9 +7,10 @@ import { Input } from "#ckui/ui/input";
 import { Label } from "#ckui/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#ckui/ui/select";
 import { Switch } from "#ckui/ui/switch";
-import { labelOf, type Labels } from "./parts.js";
+import { descriptionOf, labelOf, type Labels } from "./parts.js";
 
 const NONE = "__none__";
+const KNOWN_BOOL_HINTS = new Set(["categorical", "listed"]);
 
 /** A kind's declared attributes as form fields. */
 export function AttributeFields({ declared, form, onChange, labels }: { declared: Readonly<Record<string, Attribute>>; form: Record<string, string | boolean>; onChange: (name: string, v: string | boolean) => void; labels?: Labels }) {
@@ -24,13 +26,28 @@ export function AttributeFields({ declared, form, onChange, labels }: { declared
           const spec = declared[name]!;
           const label = labelOf(labels, name);
           const value = form[name] ?? attributeInput(spec, undefined);
-          if (spec.type === "bool")
+          if (spec.type === "bool") {
+            const hint = descriptionOf(labels, name) ?? (KNOWN_BOOL_HINTS.has(name) ? t(`entityEditor.attrHint_${name as "categorical" | "listed"}`) : undefined);
             return (
-              <div key={name} className="flex items-center gap-2">
-                <Switch id={`${id}-${name}`} checked={value === true} onCheckedChange={(v) => onChange(name, v)} aria-label={label} />
-                <Label htmlFor={`${id}-${name}`}>{label}</Label>
+              <div key={name} className={cn("flex gap-3", hint ? "items-start" : "items-center")}>
+                <Switch
+                  id={`${id}-${name}`}
+                  checked={value === true}
+                  onCheckedChange={(v) => onChange(name, v)}
+                  aria-label={label}
+                  aria-describedby={hint ? `${id}-${name}-hint` : undefined}
+                />
+                <div className="grid gap-1">
+                  <Label htmlFor={`${id}-${name}`}>{label}</Label>
+                  {hint && (
+                    <p id={`${id}-${name}-hint`} className="text-xs text-muted-foreground">
+                      {hint}
+                    </p>
+                  )}
+                </div>
               </div>
             );
+          }
           if (spec.type === "enum")
             return (
               <div key={name} className="grid gap-1.5">

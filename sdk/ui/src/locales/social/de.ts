@@ -91,6 +91,7 @@ export const social: typeof en = {
     add: "Person sperren",
     user: "Benutzer-ID",
     userPlaceholder: "Die ID der Person",
+    userHint: "Füge eine Benutzer-ID ein oder nutze „Kommentare sperren“ bei einem Kommentar.",
     loadFailed: "Die Sperren konnten nicht geladen werden.",
   },
   reactions: {
@@ -224,6 +225,13 @@ export const social: typeof en = {
     byAuthor: "Kommentare von {name}",
     clearAuthor: "Alle anzeigen",
     theirComments: "Kommentare dieser Person",
+    authorHint: "Benutzer-ID einfügen, sichtbaren Benutzernamen eingeben oder bei einem Eintrag auf „Kommentare dieser Person“ klicken.",
+    copyId: "ID kopieren",
+    copiedId: "Kopiert",
+    deleteVisible: "Sichtbare löschen ({count})",
+    deleteVisibleTitle_one: "{count} sichtbaren Kommentar löschen?",
+    deleteVisibleTitle_other: "{count} sichtbare Kommentare löschen?",
+    deleteVisibleBody: "Löscht die auf dieser Seite angezeigten Kommentare von {name}. Gelöschte Kommentare können wiederhergestellt werden.",
   },
   time: {
     justNow: "gerade eben",

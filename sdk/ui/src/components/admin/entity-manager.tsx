@@ -37,6 +37,8 @@ export interface EntityManagerProps extends AdminFlowProps, AdminRouteProps {
   pageSize?: number;
   /** Tabs to switch kind (default true); off when the host's own navigation already lists the kinds. */
   kindTabs?: boolean;
+  /** Hide the horizontal kind tabs (default false), e.g. when the host sidebar already lists entity kinds. */
+  hideKindTabs?: boolean;
 }
 
 /** Whether the caller may manage entities (app:entities:write). */
@@ -93,7 +95,7 @@ function Manager({ basePath, navigation, ...p }: Inner) {
   const ctx: Ctx = { ...p, loc: { ...loc, go }, href, kind, kinds, onLeaveGuard: registerLeaveGuard, merged: (into) => loc.go(`${kind}/${into}`, undefined, { replace: true }) };
   return (
     <>
-      {p.kindTabs !== false && list.length > 1 && (
+      {p.kindTabs !== false && !p.hideKindTabs && list.length > 1 && (
         <Tabs value={kind} onValueChange={(v) => go(String(v))}>
           <TabsList variant="line" className="flex-wrap group-data-horizontal/tabs:h-auto">
             {list.map((x) => (

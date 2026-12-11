@@ -91,6 +91,7 @@ export const social: typeof en = {
     add: "Bloquear a un usuario",
     user: "ID de usuario",
     userPlaceholder: "El ID del usuario",
+    userHint: "Pega un ID de usuario o usa «Bloquear comentarios» en cualquier comentario.",
     loadFailed: "No se pudieron cargar los bloqueos.",
   },
   reactions: {
@@ -224,6 +225,13 @@ export const social: typeof en = {
     byAuthor: "Comentarios de {name}",
     clearAuthor: "Mostrar los de todos",
     theirComments: "Comentarios de este usuario",
+    authorHint: "Pega un ID de usuario, escribe un nombre de usuario visible o pulsa «Comentarios de este usuario» en cualquier fila.",
+    copyId: "Copiar ID",
+    copiedId: "Copiado",
+    deleteVisible: "Eliminar visibles ({count})",
+    deleteVisibleTitle_one: "¿Eliminar {count} comentario visible?",
+    deleteVisibleTitle_other: "¿Eliminar {count} comentarios visibles?",
+    deleteVisibleBody: "Elimina los comentarios mostrados en esta página de {name}. Los comentarios eliminados se pueden restaurar.",
   },
   time: {
     justNow: "justo ahora",

@@ -216,7 +216,10 @@ function PosterSection({ item, path, video, preset, client, onError }: { item: R
   const aspect = image?.aspect || presets.find((r) => r.name === preset && r.aspect)?.aspect || "16:9";
   return (
     <section className="grid gap-2" data-ckui="media-poster">
-      <h3 className="font-medium">{t("mediaPanel.poster")}</h3>
+      <div className="grid gap-0.5">
+        <h3 className="font-medium">{t("mediaPanel.poster")}</h3>
+        <p className="text-xs text-muted-foreground">{t("mediaPanel.posterHint")}</p>
+      </div>
       <div className="flex flex-wrap items-center gap-3">
         <div className="w-40 overflow-hidden rounded-md border border-border">
           <SlotImage image={image} aspect={aspect} fallback={<div className="aspect-video bg-muted" />} />

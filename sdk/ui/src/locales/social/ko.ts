@@ -91,6 +91,7 @@ export const social: typeof en = {
     add: "사용자 금지",
     user: "사용자 ID",
     userPlaceholder: "사용자의 ID",
+    userHint: "사용자 ID를 붙여넣거나 댓글에서 “댓글 작성 금지”를 사용하세요.",
     loadFailed: "금지 목록을 불러오지 못했습니다.",
   },
   reactions: {
@@ -224,6 +225,13 @@ export const social: typeof en = {
     byAuthor: "{name} 님의 댓글",
     clearAuthor: "전체 보기",
     theirComments: "이 사용자의 댓글",
+    authorHint: "사용자 ID를 붙여넣거나 표시된 사용자 이름을 입력하거나 각 행의 “이 사용자의 댓글”을 클릭하세요.",
+    copyId: "ID 복사",
+    copiedId: "복사됨",
+    deleteVisible: "표시된 댓글 삭제 ({count})",
+    deleteVisibleTitle_one: "표시된 댓글 {count}개를 삭제할까요?",
+    deleteVisibleTitle_other: "표시된 댓글 {count}개를 삭제할까요?",
+    deleteVisibleBody: "이 페이지에 표시된 {name}의 댓글을 삭제합니다. 삭제된 댓글은 복원할 수 있습니다.",
   },
   time: {
     justNow: "방금",

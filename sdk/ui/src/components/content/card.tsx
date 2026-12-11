@@ -5,7 +5,6 @@ import { ReleaseNotice } from "./release-notice.js";
 import { cn } from "cn";
 import { ChannelAvatar, ChannelLink, type ChannelLike } from "../channels/parts.js";
 import { Fragment, useCallback, useContext, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
-import { useIsomorphicLayoutEffect as useLayoutEffect } from "../../react/use-isomorphic-layout-effect.js";
 import type { Card, CardAccess, Chip as EntityChip } from "../../client/generated/wire.js";
 import type { ContentKitClient } from "../../client/client.js";
 import { ratio } from "../../client/aspect.js";
@@ -35,6 +34,10 @@ export interface ContentCardProps {
   titlePosition?: "below" | "cover";
   /** Mount images and previews. False keeps the card's text and reserved cover space. */
   loadMedia?: boolean;
+  /** Prioritize cover loading (loading="eager", fetchPriority="high") for above-the-fold LCP cards. Default false. */
+  priority?: boolean;
+  /** Responsive image sizes attribute for the cover image. */
+  coverSizes?: string;
   /** The group kinds whose chips show, in order; default every kind the card names. */
   entityKinds?: readonly string[];
   /** Chips per group kind, or `{ base, lg }` to show a different number from the lg breakpoint. Default 3. */
@@ -177,46 +180,10 @@ function useLink(url: string | undefined, before?: () => void) {
   );
 }
 
-/** Which chips of a one-line list fit whole beside its "+N": `through` counts chips in list order (breakpoint-hidden ones included), `fitted` the ones that show, `squeezed` when even the first one does not fit and must shrink; null until measured. `chipsKey` names the chips rendered, so new ones are measured. */
-function useChipFit(list: HTMLUListElement | null, total: number, chipsKey: string) {
-  const [fit, setFit] = useState<{ through: number; fitted: number; squeezed: boolean } | null>(null);
-  useLayoutEffect(() => {
-    if (!list) return;
-    const view = list.ownerDocument.defaultView;
-    const measure = () => {
-      const gap = Number.parseFloat(view?.getComputedStyle(list).columnGap ?? "") || 0;
-      const items = [...list.children] as HTMLElement[];
-      const more = items.find((li) => li.dataset.ckui === "card-chip-more")?.offsetWidth ?? 0;
-      let used = 0;
-      let through = 0;
-      let fitted = 0;
-      let first = -1;
-      const chips = items.filter((li) => li.dataset.ckui !== "card-chip-more");
-      for (const [i, chip] of chips.entries()) {
-        if (view?.getComputedStyle(chip).display === "none") continue;
-        if (first < 0) first = i;
-        const next = used + (fitted > 0 ? gap : 0) + chip.offsetWidth;
-        if (next + (total > fitted + 1 && more > 0 ? gap + more : 0) > list.clientWidth) break;
-        used = next;
-        through = i + 1;
-        fitted += 1;
-      }
-      const squeezed = fitted === 0 && first >= 0;
-      if (squeezed) [through, fitted] = [first + 1, 1];
-      setFit((f) => f?.through === through && f.fitted === fitted && f.squeezed === squeezed ? f : { through, fitted, squeezed });
-    };
-    measure();
-    // Each chip too: a breakpoint hiding one, or a web font loading, changes a chip but not the list.
-    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
-    observer?.observe(list);
-    for (const li of list.children) observer?.observe(li);
-    return () => observer?.disconnect();
-  }, [list, total, chipsKey]);
-  return fit;
-}
+const DEFAULT_CARD_SIZES = "(max-width: 639px) 50vw, (max-width: 1023px) 33vw, 240px";
 
 /** One content in a listing: cover (a video the reader opens previews over it on hover), title, version, groups, counts, the reader's progress and why it is locked; what its kind's locked view hides is absent. */
-export function ContentCard({ card, client, href, onOpen, shape = "portrait", aspectRatio, titlePosition = "below", loadMedia = true, entityKinds, chips = 3, chipOverflow = false, chipFit = false, filterEntity, entityStyle = "chips", entityLayout = "inline", metadata, compactVideo = false, showCounts = true, tiers, labels, showChannel = true, channelHref, decorate, cardTitle, showLockBadge = true, status = true, dimDisliked = true, children, className }: ContentCardProps) {
+export function ContentCard({ card, client, href, onOpen, shape = "portrait", aspectRatio, titlePosition = "below", loadMedia = true, priority = false, coverSizes, entityKinds, chips = 3, chipOverflow = false, chipFit = false, filterEntity, entityStyle = "chips", entityLayout = "inline", metadata, compactVideo = false, showCounts = true, tiers, labels, showChannel = true, channelHref, decorate, cardTitle, showLockBadge = true, status = true, dimDisliked = true, children, className }: ContentCardProps) {
   const m = useMessages();
   const entityDisplayName = useEntityName();
   const { presets } = usePresets({ client });
@@ -271,34 +238,36 @@ export function ContentCard({ card, client, href, onOpen, shape = "portrait", as
     ...entities.map((entity, i) => <li key={`${kind}:${entity.id}`} data-kind={kind} className={atWidth(i)}><Chip url={entity.path} name={entityDisplayName({ ...entity, kind })} variant={entityStyle} /></li>),
     ...overflowItems(kind, total),
   ];
-  const [chipList, setChipList] = useState<HTMLUListElement | null>(null);
   const fitting = chipFit && entityLayout === "inline";
   const chipTotal = entityGroups.reduce((n, g) => n + g.total, 0);
-  const chipsKey = `${entityStyle}:${limit.base}:${limit.lg}:${entityGroups.map(({ kind, entities }) => `${kind}=${entities.map((e) => e.id).join(",")}`).join(";")}`;
-  const fit = useChipFit(fitting ? chipList : null, chipTotal, chipsKey);
   const fittedItems = () => {
     let index = 0;
     const items = entityGroups.flatMap(({ kind, entities }) => entities.map((entity, i) => {
-      const at = index++;
-      const out = fit !== null && at >= fit.through;
-      const squeezed = fit?.squeezed && at === fit.through - 1;
-      return <li key={`${kind}:${entity.id}`} data-kind={kind} className={cn(squeezed ? "min-w-0 shrink [&>*]:block [&>*]:truncate" : "shrink-0", atWidth(i), out && "pointer-events-none invisible absolute")} aria-hidden={out || undefined}><Chip url={entity.path} name={entityDisplayName({ ...entity, kind })} variant={entityStyle} /></li>;
+      const first = index++ === 0;
+      return <li key={`${kind}:${entity.id}`} data-kind={kind} className={cn(first ? "min-w-0 shrink [&>*]:block [&>*]:truncate" : "shrink-0", atWidth(i))}><Chip url={entity.path} name={entityDisplayName({ ...entity, kind })} variant={entityStyle} /></li>;
     }));
     if (!chipOverflow) return items;
-    // Always present, so its width is kept free; shown once measured with chips left out.
-    const more = fit === null ? chipTotal : chipTotal - fit.fitted;
-    const hidden = fit === null || more <= 0;
-    return [...items, <li key="more" data-ckui="card-chip-more" className={cn("shrink-0", hidden && "pointer-events-none invisible absolute")} aria-hidden={hidden || undefined}>
-      <span aria-hidden><Chip name={`+${more}`} variant={entityStyle} /></span>
-      <span className="sr-only">{m.plural("contents.moreChips", more)}</span>
-    </li>];
+    const shownBase = entityGroups.reduce((n, g) => n + Math.min(g.entities.length, limit.base), 0);
+    const shownLg = entityGroups.reduce((n, g) => n + Math.min(g.entities.length, limit.lg), 0);
+    const base = chipTotal - shownBase;
+    const lg = chipTotal - shownLg;
+    const more = (n: number, cls?: string) => (
+      <li key={`more:${cls ?? ""}`} data-ckui="card-chip-more" className={cn("shrink-0", cls)}>
+        <span aria-hidden><Chip name={`+${n}`} variant={entityStyle} /></span>
+        <span className="sr-only">{m.plural("contents.moreChips", n)}</span>
+      </li>
+    );
+    const overflow = base === lg
+      ? (base > 0 ? [more(base)] : [])
+      : [base > 0 && more(base, "lg:hidden"), lg > 0 && more(lg, "hidden lg:list-item")].filter(Boolean);
+    return [...items, ...overflow];
   };
   const entityList = entityGroups.length > 0 ? entityLayout === "rows" ? (
     <div className="grid gap-1" data-ckui="card-entities" data-layout="rows">
       {entityGroups.map(({ kind, entities, total }) => <ul key={kind} className={entityClassName} aria-label={labelOf(labels, kind)} data-ckui="card-entity-row" data-kind={kind}>{entityItems(kind, entities, total)}</ul>)}
     </div>
   ) : (
-    <ul ref={setChipList} className={fitting ? cn("relative flex flex-nowrap overflow-hidden", entityStyle === "text" ? "gap-x-2" : "gap-1") : entityClassName} data-ckui="card-entities" data-layout="inline" data-fit={fitting ? "" : undefined}>
+    <ul className={fitting ? cn("flex flex-nowrap items-center overflow-hidden whitespace-nowrap", entityStyle === "text" ? "gap-x-2" : "gap-1") : entityClassName} data-ckui="card-entities" data-layout="inline" data-fit={fitting ? "" : undefined}>
       {fitting ? fittedItems() : entityGroups.flatMap(({ kind, entities, total }) => entityItems(kind, entities, total))}
     </ul>
   ) : null;
@@ -324,10 +293,12 @@ export function ContentCard({ card, client, href, onOpen, shape = "portrait", as
               alt=""
               fit="cover"
               skeleton
-              loading="lazy"
+              loading={priority ? "eager" : "lazy"}
+              fetchPriority={priority ? "high" : undefined}
+              sizes={coverSizes ?? DEFAULT_CARD_SIZES}
               className="size-full transition-transform group-hover/card:scale-[1.02]"
               fallback={compactVideo
-                ? <VideoCoverFallback card={card} />
+                ? <VideoCoverFallback card={card} priority={priority} sizes={coverSizes ?? DEFAULT_CARD_SIZES} />
                 : <span className="grid size-full place-items-center text-2xl font-semibold text-muted-foreground">{title.charAt(0).toUpperCase()}</span>}
             /> : <span className="block size-full bg-muted" aria-hidden />}
           </div>
@@ -384,14 +355,16 @@ export function ContentCard({ card, client, href, onOpen, shape = "portrait", as
 }
 
 /** A video whose cover is unavailable shows the cover the server carries for it (`fallback_cover`), else a placeholder. */
-function VideoCoverFallback({ card }: { card: Card }) {
+function VideoCoverFallback({ card, priority, sizes }: { card: Card; priority?: boolean; sizes?: string }) {
   return (
     <span className="absolute inset-0 block">
       <RenditionImg
         outputs={card.fallback_cover?.length ? card.fallback_cover : undefined}
         alt=""
         fit="cover"
-        loading="lazy"
+        loading={priority ? "eager" : "lazy"}
+        fetchPriority={priority ? "high" : undefined}
+        sizes={sizes}
         skeleton
         className="size-full"
         data-ckui="card-fallback-cover"
@@ -437,7 +410,7 @@ export interface PostCardProps extends Omit<ContentCardProps, "shape" | "aspectR
 }
 
 /** A post in a feed: a wide cover, its title, when it was published and what unlocking it costs. */
-export function PostCard({ card, href, onOpen, tiers, labels, byline, showChannel = true, channelHref, loadMedia = true, showCounts = true, decorate, children, className }: PostCardProps) {
+export function PostCard({ card, href, onOpen, tiers, labels, byline, showChannel = true, channelHref, loadMedia = true, priority = false, coverSizes, showCounts = true, decorate, children, className }: PostCardProps) {
   const m = useMessages();
   const url = href ? href(card) : card.path;
   const open = useCallback(() => onOpen?.(card), [onOpen, card]);
@@ -453,7 +426,7 @@ export function PostCard({ card, href, onOpen, tiers, labels, byline, showChanne
         </span>
         {card.cover.length > 0 && (
           <span className="relative block aspect-video overflow-hidden rounded-md bg-muted">
-            {loadMedia && <RenditionImg outputs={card.cover} alt="" fit="cover" skeleton loading="lazy" className={cn("size-full", lock && "blur-md")} />}
+            {loadMedia && <RenditionImg outputs={card.cover} alt="" fit="cover" skeleton loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : undefined} sizes={coverSizes ?? "(max-width: 639px) 100vw, 640px"} className={cn("size-full", lock && "blur-md")} />}
             {loadMedia && <Decorations card={card} decorate={decorate} />}
             {lock && (
               <span className="absolute inset-0 grid place-items-center">

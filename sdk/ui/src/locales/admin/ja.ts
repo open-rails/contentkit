@@ -246,6 +246,7 @@ export const admin: AdminMessages = {
     phase_processing: "処理中…",
     poster: "ポスター",
     choosePoster: "ポスターを選ぶ",
+    posterHint: "再生開始前にプレーヤー内に表示されます。",
     subtitles: "字幕",
     noSubtitles: "字幕はありません。",
     forced: "強制",

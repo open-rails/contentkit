@@ -25,6 +25,8 @@ export const entities: typeof en = {
   entityEditor: {
     internal: "Solo para uso interno",
     internalHint: "Oculta en las páginas públicas, la búsqueda y las preferencias de lectura. El personal puede usar esta entidad en las reglas del dominio.",
+    attrHint_categorical: "Categoría amplia usada para agrupar y filtrar listados.",
+    attrHint_listed: "Se muestra en directorios públicos y listas de exploración.",
     uploadAvatar: "Subir avatar",
     removeAvatar: "Quitar avatar",
     images: "Imágenes",

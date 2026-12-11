@@ -111,8 +111,9 @@ export interface PostReadingOptions {
  * read after guestReadAfter of attention.
  */
 export function usePostReading(contentId: string | null | undefined, options: PostReadingOptions = {}): (element: HTMLElement | null) => void {
-  const guest = useContext(ContentKitContext)?.viewer === null;
-  const reading = useReadingProgress(contentId, { client: options.client, length: 1 });
+  const viewer = useContext(ContentKitContext)?.viewer;
+  const guest = viewer === null;
+  const reading = useReadingProgress(contentId, { client: options.client, length: 1, enabled: typeof viewer === "string" && viewer.length > 0 });
   const [body, setBody] = useState<HTMLElement | null>(null);
   const after = options.guestReadAfter ?? 3000;
   // Attention is shown, visible and focused time, counted from events with one timer for the rest.
