@@ -29,6 +29,8 @@ export interface CardListProps extends Omit<ContentCardProps, "card" | "onOpen" 
   infinite?: boolean;
   /** A card's entry instead of ContentCard. */
   renderCard?: (card: Card, position: number) => ReactNode;
+  /** Custom loading skeleton when renderCard replaces ContentCard's shape. */
+  renderSkeleton?: () => ReactNode;
   /** Shown when nothing matches. */
   empty?: ReactNode;
   pageSize?: number;
@@ -191,38 +193,42 @@ function CardGridBody({ list, render: _render, filterKinds, filterLanguage, hori
   return (
     <ContentKitUiRoot appearance={p.appearance} className={cn("grid gap-4 text-sm", p.className)} data-ckui="content-grid" aria-busy={list.loading}>
       {list.loading && !list.items.length ? (
-        <ol aria-hidden className={layout.className} style={layout.style}>
-          {Array.from({ length: 8 }, (_, i) => (
-            // The card's own shape: cover, title, meta, entity rows and counts, so loading does not jump.
-            <li key={i} className="grid content-start gap-2">
-              <Skeleton
-                className={cn("rounded-lg", p.aspectRatio === undefined ? (p.shape === "landscape" ? "aspect-video w-full" : "aspect-[3/4] w-full") : "w-full")}
-                style={p.aspectRatio === undefined ? undefined : { aspectRatio: p.aspectRatio }}
-              />
-              {p.titlePosition !== "cover" && (
-                <div className="grid gap-1">
-                  <div className="grid h-[2lh] content-center gap-2 text-lg leading-snug sm:text-xl">
-                    <Skeleton className="h-4 w-full" />
-                    <Skeleton className="h-4 w-3/4" />
-                  </div>
-                  <div className="flex h-4 items-center">
-                    <Skeleton className="h-3 w-1/2" />
-                  </div>
-                  {(p.entityLayout === "rows" ? (p.entityKinds ?? []) : (p.entityKinds ?? ["_"]).slice(0, 1)).map((kind) => (
-                    <div key={kind} className={cn("flex items-center", p.compactVideo ? "h-5" : "h-6")}>
-                      <Skeleton className="h-3 w-2/3" />
+        p.renderSkeleton ? (
+          p.renderSkeleton()
+        ) : (
+          <ol aria-hidden className={layout.className} style={layout.style}>
+            {Array.from({ length: 8 }, (_, i) => (
+              // The card's own shape: cover, title, meta, entity rows and counts, so loading does not jump.
+              <li key={i} className="grid content-start gap-2">
+                <Skeleton
+                  className={cn("rounded-lg", p.aspectRatio === undefined ? (p.shape === "landscape" ? "aspect-video w-full" : "aspect-[3/4] w-full") : "w-full")}
+                  style={p.aspectRatio === undefined ? undefined : { aspectRatio: p.aspectRatio }}
+                />
+                {p.titlePosition !== "cover" && (
+                  <div className="grid gap-1">
+                    <div className="grid h-[2lh] content-center gap-2 text-lg leading-snug sm:text-xl">
+                      <Skeleton className="h-4 w-full" />
+                      <Skeleton className="h-4 w-3/4" />
                     </div>
-                  ))}
-                  {p.showCounts !== false && (
                     <div className="flex h-4 items-center">
-                      <Skeleton className="h-3 w-1/3" />
+                      <Skeleton className="h-3 w-1/2" />
                     </div>
-                  )}
-                </div>
-              )}
-            </li>
-          ))}
-        </ol>
+                    {(p.entityLayout === "rows" ? (p.entityKinds ?? []) : (p.entityKinds ?? ["_"]).slice(0, 1)).map((kind) => (
+                      <div key={kind} className={cn("flex items-center", p.compactVideo ? "h-5" : "h-6")}>
+                        <Skeleton className="h-3 w-2/3" />
+                      </div>
+                    ))}
+                    {p.showCounts !== false && (
+                      <div className="flex h-4 items-center">
+                        <Skeleton className="h-3 w-1/3" />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ol>
+        )
       ) : list.error && !list.items.length ? (
         <div role="alert" className="grid justify-items-start gap-2">
           <p className="text-destructive">{contentError(m, list.error)}</p>
