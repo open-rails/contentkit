@@ -77,6 +77,7 @@ export const content: typeof en = {
     segmentRelease: "챕터 {n} 공개 시점",
     addSegment: "챕터 추가",
     saveSegments: "챕터 저장",
+    coverHint: "카드, 목록 및 검색 결과에 표시됩니다.",
   },
   myStats: {
     accessFor: "{tier} 이용 기간",

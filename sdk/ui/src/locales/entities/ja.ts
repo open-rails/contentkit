@@ -25,6 +25,8 @@ export const entities: typeof en = {
   entityEditor: {
     internal: "内部利用のみ",
     internalHint: "公開ページ、検索、閲覧設定には表示されません。スタッフはドメインルールでこのエンティティを使用できます。",
+    attrHint_categorical: "一覧のグループ化や絞り込みに使う広範なカテゴリ。",
+    attrHint_listed: "公開ディレクトリや一覧ページに表示されます。",
     uploadAvatar: "アバターをアップロード",
     removeAvatar: "アバターを削除",
     images: "画像",

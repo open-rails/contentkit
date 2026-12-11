@@ -17,6 +17,7 @@ export function ContentSummaryTile({
   tileKey,
   kind,
   contentKind,
+  count,
   preview,
   open,
   label,
@@ -27,6 +28,8 @@ export function ContentSummaryTile({
   tileKey: string;
   kind: "premium" | "filtered";
   contentKind?: string;
+  /** Number of items collapsed into this tile. Multi-item tiles omit a single item's title below. */
+  count?: number;
   preview?: Card;
   open: boolean;
   label: string;
@@ -54,12 +57,15 @@ export function ContentSummaryTile({
         aria-label={filterNames ? `${label}: ${filterNames}` : label}
         aria-expanded={kind === "premium" ? false : undefined}
         aria-haspopup={kind === "filtered" ? "dialog" : undefined}
-        className={cn("relative flex h-auto w-full flex-col justify-center overflow-hidden rounded-lg p-0 text-center whitespace-normal", kind === "premium" && "border-transparent bg-black text-white shadow-none hover:bg-black hover:text-white dark:border-transparent")}
+        className={cn(
+          "relative flex h-auto w-full flex-col justify-center overflow-hidden rounded-lg p-0 text-center whitespace-normal",
+          kind === "premium" && "border border-border/70 bg-muted/60 text-foreground shadow-none hover:bg-muted/80 dark:border-border dark:bg-zinc-900/90 dark:text-zinc-100 dark:hover:bg-zinc-900",
+        )}
         style={{ aspectRatio: aspect }}
         onClick={onClick}
       >
         {preview && open && near && (
-          <RenditionImg outputs={preview.cover} alt="" fit="cover" loading="lazy" className="absolute inset-0 size-full opacity-[0.22]" />
+          <RenditionImg outputs={preview.cover} alt="" fit="cover" loading="lazy" sizes="(max-width: 639px) 50vw, (max-width: 1023px) 33vw, 240px" className="absolute inset-0 size-full opacity-[0.18]" />
         )}
         <span className={cn("relative grid justify-items-center", kind === "premium" ? "gap-2.5 p-3 md:gap-4 md:p-6" : "gap-3 p-4")}>
           <HugeiconsIcon icon={kind === "premium" ? StarIcon : Settings01Icon} strokeWidth={2} className={kind === "premium" ? "size-6 fill-current md:size-7" : "size-8"} aria-hidden />
@@ -72,7 +78,7 @@ export function ContentSummaryTile({
           <span className={kind === "premium" ? "max-w-[14ch] text-xs leading-[1.4] text-balance opacity-80 md:max-w-[20ch] md:text-base" : "text-sm text-muted-foreground"}>{t(kind === "premium" ? "releases.premiumHint" : "releases.manageFilters")}</span>
         </span>
       </Button>
-      {preview && <p className="mt-2 line-clamp-2 text-lg leading-snug text-muted-foreground">{preview.title}</p>}
+      {preview && count === 1 && preview.title && <p className="mt-2 line-clamp-2 text-lg leading-snug text-muted-foreground">{preview.title}</p>}
     </li>
   );
 }

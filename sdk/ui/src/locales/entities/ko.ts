@@ -25,6 +25,8 @@ export const entities: typeof en = {
   entityEditor: {
     internal: "내부 용도로만 사용",
     internalHint: "공개 페이지, 검색, 읽기 설정에서 숨겨집니다. 관리자는 이 항목을 도메인 규칙에 사용할 수 있습니다.",
+    attrHint_categorical: "목록을 묶고 필터링하는 데 쓰이는 상위 카테고리입니다.",
+    attrHint_listed: "공개 디렉터리와 탐색 목록에 표시됩니다.",
     uploadAvatar: "아바타 업로드",
     removeAvatar: "아바타 삭제",
     images: "이미지",

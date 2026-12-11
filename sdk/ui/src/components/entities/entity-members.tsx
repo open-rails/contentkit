@@ -200,11 +200,15 @@ export function EntityMembers(p: EntityMembersProps) {
     }
     return [...out].sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)));
   }, [members.items, contents]);
+  const allowedContentKinds = useMemo(
+    () => Object.entries(kinds?.kinds ?? {}).filter(([, k]) => k.entities?.includes(p.entity.kind)).map(([kind]) => kind),
+    [kinds, p.entity.kind],
+  );
   // Version-level kinds link a version, which a new item does not have yet.
   const starts = !allowsEntityScope(spec, "content")
     ? []
-    : Object.entries(kinds?.kinds ?? {}).flatMap(([kind, k]) => {
-        const href = k.entities?.includes(p.entity.kind) ? p.newContentHref?.(kind, p.entity) : undefined;
+    : allowedContentKinds.flatMap((kind) => {
+        const href = p.newContentHref?.(kind, p.entity);
         return href ? [{ kind, href }] : [];
       });
   return (
@@ -217,12 +221,12 @@ export function EntityMembers(p: EntityMembersProps) {
         <div className="flex flex-wrap gap-2">
           {starts.map((x) => (
             <a key={x.kind} href={x.href} className={buttonVariants({ variant: "outline", size: "sm" })} data-ckui="entity-member-new">
-              {t("memberships.newContent", { kind: labelOf(p.labels, x.kind, "one"), name: p.entity.name })}
+              {t("memberships.newContent", { kind: labelOf(p.labels, x.kind, "one"), name: p.entity.name || p.entity.slug })}
             </a>
           ))}
         </div>
       )}
-      <AddContent spec={spec} labels={p.labels} client={client} onAdd={(x) => save.run(() => members.add([x]))} />
+      <AddContent spec={spec} contentKinds={allowedContentKinds} labels={p.labels} client={client} onAdd={(x) => save.run(() => members.add([x]))} />
       {members.loading && !members.items.length ? (
         <Skeleton className="h-40 w-full" />
       ) : members.error && !members.items.length ? (
@@ -292,7 +296,7 @@ export function EntityMembers(p: EntityMembersProps) {
 }
 
 /** A title search over contents the caller manages; picking one adds it, after its role or version when the kind has them. */
-function AddContent({ spec, labels, client, onAdd }: { spec: EntityKind; labels?: Labels; client: ContentKitClient; onAdd: (m: Membership) => Promise<unknown> }) {
+function AddContent({ spec, contentKinds, labels, client, onAdd }: { spec: EntityKind; contentKinds: readonly string[]; labels?: Labels; client: ContentKitClient; onAdd: (m: Membership) => Promise<unknown> }) {
   const { t } = useMessages(WORDS);
   const id = useId();
   const [text, setText] = useState("");
@@ -302,8 +306,15 @@ function AddContent({ spec, labels, client, onAdd }: { spec: EntityKind; labels?
   const [role, setRole] = useState("");
   const request = useCallback(
     (q: TypeaheadLookupQuery, signal: AbortSignal) =>
-      client.discovery.adminSuggestions({ q: q.q, display_language: q.display_language, include_contents: true, include_entities: false, limit: 8 }, signal),
-    [client],
+      client.discovery.adminSuggestions({
+        q: q.q,
+        display_language: q.display_language,
+        content_kinds: contentKinds.length ? contentKinds : undefined,
+        include_contents: true,
+        include_entities: false,
+        limit: 8,
+      }, signal),
+    [client, contentKinds],
   );
   const found = useTypeahead(text, { request, client, limit: 8 });
   const results = found.contents;

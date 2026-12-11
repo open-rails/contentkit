@@ -64,6 +64,7 @@ export class ActivityReporter {
 
   /** The reader opened a content item, from a list (source) or from outside. */
   open(contentId: string, source: OpenSource = {}): void {
+    if (this.anonymous()) return;
     const at = this.now(), last = this.opened.get(contentId);
     if (last !== undefined && at - last < OPEN_WINDOW) return;
     // Only opens within the window matter: the map holds what one session opens in it.
@@ -78,6 +79,7 @@ export class ActivityReporter {
 
   /** A progress report; ProgressTracker sends these. */
   progress(contentId: string, p: Omit<ActivityEvent, "type" | "content_id">, keepalive = false): void {
+    if (this.anonymous()) return;
     this.add({ type: "progress", content_id: contentId, ...p, active_ms: Math.min(MAX_ACTIVE_MS, Math.max(0, Math.round(p.active_ms ?? 0))) });
     if (keepalive) void this.flush(true);
   }
@@ -88,7 +90,7 @@ export class ActivityReporter {
     this.timer = undefined;
     const generation = this.generation;
     const events = this.queue.splice(0);
-    if (!events.length || this.paused() || generation !== this.generation) return;
+    if (!events.length || this.anonymous() || this.paused() || generation !== this.generation) return;
     const sends: Promise<void>[] = [];
     for (let i = 0; i < events.length; i += MAX_EVENTS) sends.push(this.client.discovery.activity(events.slice(i, i + MAX_EVENTS), { keepalive }));
     const done = await Promise.allSettled(sends);
@@ -96,10 +98,14 @@ export class ActivityReporter {
   }
 
   private add(event: ActivityEvent): void {
-    if (this.paused()) return;
+    if (this.anonymous() || this.paused()) return;
     this.queue.push(event);
     if (this.queue.length >= MAX_EVENTS) return void this.flush();
     this.timer ??= setTimeout(() => void this.flush(), this.delay);
+  }
+
+  private anonymous(): boolean {
+    return this.client.preferences?.identity() === null;
   }
 
   private paused(): boolean {

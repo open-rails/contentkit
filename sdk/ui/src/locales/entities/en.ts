@@ -24,6 +24,8 @@ export const entities = {
   entityEditor: {
     internal: "Internal use only",
     internalHint: "Hidden from public pages, search and reader settings. Staff can use this entity in domain rules.",
+    attrHint_categorical: "Broad category used to group and filter listings.",
+    attrHint_listed: "Shown in public directories and browse lists.",
     uploadAvatar: "Upload avatar",
     removeAvatar: "Remove avatar",
     images: "Images",

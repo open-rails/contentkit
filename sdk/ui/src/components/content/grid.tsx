@@ -47,6 +47,8 @@ export interface CardListProps extends Omit<ContentCardProps, "card" | "onOpen" 
   cardLimit?: number;
   /** Limit cards in mobile previews without mounting their images. */
   mobileCardLimit?: number;
+  /** Leading cards loaded eagerly with high fetch priority for above-the-fold LCP. Default 4 for grids, 0 for horizontal rails. */
+  eagerCount?: number;
   /** Host-specific nouns for summary controls. */
   summaryLabels?: { premium?: (count: number) => string; filtered?: (count: number) => string };
   /** Opt into a fluid grid, optionally with a desktop column ceiling. */
@@ -185,15 +187,16 @@ function CardGridBody({ list, render: _render, filterKinds, filterLanguage, hori
   const premiumLabel = lowerBound + (p.summaryLabels?.premium?.(lockedCount) ?? m.plural("contents.lockedShow", lockedCount));
   const filteredLabel = lowerBound + (p.summaryLabels?.filtered?.(filteredCount) ?? m.plural("releases.filteredMore", filteredCount));
   const showGrid = entries.length > 0 || (!pastEnd && (filteredCount > 0 || (collapse && lockedCount > 0)));
+  const eager = Math.max(0, Math.floor(p.eagerCount ?? (horizontal ? 0 : 4)));
   return (
     <ContentKitUiRoot appearance={p.appearance} className={cn("grid gap-4 text-sm", p.className)} data-ckui="content-grid" aria-busy={list.loading}>
       {list.loading && !list.items.length ? (
         <ol aria-hidden className={layout.className} style={layout.style}>
           {Array.from({ length: 8 }, (_, i) => (
-            // The card's own shape: cover, then its title and entity rows, so loading does not jump.
+            // The card's own shape: cover, title, meta, entity rows and counts, so loading does not jump.
             <li key={i} className="grid content-start gap-2">
               <Skeleton
-                className={p.aspectRatio === undefined ? (p.shape === "landscape" ? "aspect-video w-full" : "aspect-[3/4] w-full") : "w-full"}
+                className={cn("rounded-lg", p.aspectRatio === undefined ? (p.shape === "landscape" ? "aspect-video w-full" : "aspect-[3/4] w-full") : "w-full")}
                 style={p.aspectRatio === undefined ? undefined : { aspectRatio: p.aspectRatio }}
               />
               {p.titlePosition !== "cover" && (
@@ -202,11 +205,19 @@ function CardGridBody({ list, render: _render, filterKinds, filterLanguage, hori
                     <Skeleton className="h-4 w-full" />
                     <Skeleton className="h-4 w-3/4" />
                   </div>
-                  {(p.entityLayout === "rows" ? (p.entityKinds ?? []) : (p.entityKinds ?? []).slice(0, 1)).map((kind) => (
-                    <div key={kind} className="flex h-5 items-center">
+                  <div className="flex h-4 items-center">
+                    <Skeleton className="h-3 w-1/2" />
+                  </div>
+                  {(p.entityLayout === "rows" ? (p.entityKinds ?? []) : (p.entityKinds ?? ["_"]).slice(0, 1)).map((kind) => (
+                    <div key={kind} className={cn("flex items-center", p.compactVideo ? "h-5" : "h-6")}>
                       <Skeleton className="h-3 w-2/3" />
                     </div>
                   ))}
+                  {p.showCounts !== false && (
+                    <div className="flex h-4 items-center">
+                      <Skeleton className="h-3 w-1/3" />
+                    </div>
+                  )}
                 </div>
               )}
             </li>
@@ -225,13 +236,14 @@ function CardGridBody({ list, render: _render, filterKinds, filterLanguage, hori
         </div>
       ) : (
         <ol ref={grid} tabIndex={-1} className={layout.className} style={layout.style}>
-          {entries.map((entry) =>
+          {entries.map((entry, index) =>
             "premium" in entry ? (
               <ContentSummaryTile
                 key={entry.key}
                 tileKey={entry.key}
                 kind="premium"
                 contentKind={filterKinds?.[0] ?? entry.card?.kind}
+                count={lockedCount}
                 preview={entry.card}
                 open
                 cardProps={p}
@@ -256,6 +268,8 @@ function CardGridBody({ list, render: _render, filterKinds, filterLanguage, hori
                     aspectRatio={p.aspectRatio}
                     titlePosition={p.titlePosition}
                     loadMedia={p.loadMedia}
+                    priority={p.priority ?? index < eager}
+                    coverSizes={p.coverSizes}
                     entityKinds={p.entityKinds}
                     chips={p.chips}
                     chipOverflow={p.chipOverflow}

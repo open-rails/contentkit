@@ -61,11 +61,23 @@ export function usePostCoverAspect(kind: string, aspectRatio?: CSSProperties["as
   return aspectRatio ?? ratio(presets.find((p) => p.kind === kind && p.name === "cover")?.aspect) ?? LEGACY_POST_COVER;
 }
 
+/** True when a sidebar list only repeats the articles already visible in the main list. */
+export function isRedundantSidebar(sidebarItems: readonly Pick<Card, "id">[], mainItems: readonly Pick<Card, "id">[]): boolean {
+  if (!sidebarItems.length || !mainItems.length) return false;
+  if (sidebarItems.length <= mainItems.length && sidebarItems.every((card, i) => card.id === mainItems[i]?.id)) return true;
+  if (sidebarItems.length === mainItems.length) {
+    const mainIds = new Set(mainItems.map((card) => card.id));
+    if (sidebarItems.every((card) => mainIds.has(card.id))) return true;
+  }
+  return false;
+}
+
 /**
  * Posts newest first with cover, date, excerpt and an unread mark, beside a
  * Newest/Trending sidebar. Trending is the kind's popular window; it never
- * counts views. With pagination="pages" the list is numbered pages, the page
- * kept by the host (page/onPageChange) or by the list.
+ * counts views. Redundant sidebar blocks that repeat the main list are omitted.
+ * With pagination="pages" the list is numbered pages, the page kept by the
+ * host (page/onPageChange) or by the list.
  */
 export function PostList(p: PostListProps) {
   return p.pagination === "pages" ? <PagedPosts {...p} /> : <CursorPosts {...p} />;
@@ -76,7 +88,7 @@ function CursorPosts(p: PostListProps) {
   const { kind, language, pageSize = 10, client } = p;
   const list = useContents(useMemo(() => ({ kind, sort: "newest" as const, limit: pageSize, display_language: language }), [kind, pageSize, language]), { client });
   return (
-    <PostListLayout {...p} items={list.items} loading={list.loading}>
+    <PostListLayout {...p} page={1} items={list.items} loading={list.loading}>
       {list.hasMore && (
         <Button variant="outline" className="justify-self-center" disabled={list.loadingMore} onClick={() => void list.loadMore()}>
           {list.loadingMore ? t("contents.loading") : t("contents.loadMore")}
@@ -108,20 +120,29 @@ function PagedPosts(p: PostListProps) {
       />
     ) : null;
   return (
-    <PostListLayout {...p} items={result.items} loading={result.loading} listRef={top} header={controls(false)}>
+    <PostListLayout {...p} page={page} items={result.items} loading={result.loading} listRef={top} header={controls(false)}>
       {result.items.length > 0 && controls(true)}
     </PostListLayout>
   );
 }
 
-function PostListLayout({ kind, language, href, pageSize = 10, aspectRatio, trending = "week", sidebarSize = 5, excerptLength = 220, unreadDays = 30, tiers, labels, empty, client, appearance, className, items, loading, listRef, header, children }: PostListProps & { items: Card[]; loading: boolean; listRef?: Ref<HTMLDivElement>; header?: ReactNode; children?: ReactNode }) {
+function PostListLayout({ kind, language, href, pageSize = 10, aspectRatio, trending = "week", sidebarSize = 5, excerptLength = 220, unreadDays = 30, tiers, labels, empty, client, appearance, className, page = 1, items, loading, listRef, header, children }: PostListProps & { page?: number; items: Card[]; loading: boolean; listRef?: Ref<HTMLDivElement>; header?: ReactNode; children?: ReactNode }) {
   const m = useMessages();
   const { t } = m;
   const reads = usePostReads(unreadDays);
   const aspect = usePostCoverAspect(kind, aspectRatio, client);
   const url = (card: Card) => (href ? href(card) : card.path);
-  const sidebar = sidebarSize > 0;
-  const ranked = !!trending;
+  const sidebarEnabled = sidebarSize > 0;
+  // Page 1 is already sorted newest first, so a "Newest" sidebar would only repeat the top of the main list.
+  const wantNewest = sidebarEnabled && page > 1;
+  const wantTrending = sidebarEnabled && !!trending;
+  const newestList = useContents(useMemo(() => (wantNewest ? { kind, sort: "newest" as const, limit: sidebarSize, display_language: language } : null), [wantNewest, kind, sidebarSize, language]), { client });
+  const trendingList = useContents(useMemo(() => (wantTrending ? { kind, sort: "popular" as const, window: trending as FeaturedWindow, limit: sidebarSize, display_language: language } : null), [wantTrending, kind, trending, sidebarSize, language]), { client });
+  const newestItems = newestList.items.slice(0, sidebarSize);
+  const trendingItems = trendingList.items.slice(0, sidebarSize);
+  const showNewest = wantNewest && (newestList.loading || (newestItems.length > 0 && !isRedundantSidebar(newestItems, items)));
+  const showTrending = wantTrending && !trendingList.loading && trendingItems.length > 0 && !isRedundantSidebar(trendingItems, items) && (!showNewest || !isRedundantSidebar(trendingItems, newestItems));
+  const sidebar = showNewest || showTrending;
   return (
     <ContentKitUiRoot appearance={appearance} className={cn("grid gap-6 text-sm", sidebar && "lg:grid-cols-[minmax(0,1fr)_18rem]", className)} data-ckui="post-list">
       <div ref={listRef} className="grid min-w-0 scroll-mt-20 content-start gap-3">
@@ -144,12 +165,13 @@ function PostListLayout({ kind, language, href, pageSize = 10, aspectRatio, tren
           <p className="text-muted-foreground">{empty ?? t("contents.empty")}</p>
         ) : (
           <ol className="grid divide-y divide-border">
-            {items.map((card) => (
+            {items.map((card, index) => (
               <PostRow
                 key={card.id}
                 card={card}
                 url={url(card)}
                 aspect={aspect}
+                priority={index < 2}
                 unread={reads.unread(card.id, card.published_at, card.viewer?.seen || card.viewer?.completed)}
                 excerptLength={excerptLength}
                 lock={lockLabel(m, card.access, tiers, labels)}
@@ -161,21 +183,21 @@ function PostListLayout({ kind, language, href, pageSize = 10, aspectRatio, tren
       </div>
       {sidebar && (
         <aside className="grid content-start gap-6" data-ckui="post-list-sidebar">
-          <SidebarSection title={t("postList.newest")} kind={kind} sort="newest" size={sidebarSize} language={language} url={url} aspect={aspect} client={client} />
-          {ranked && <SidebarSection title={t("postList.trending")} kind={kind} sort="popular" window={trending as FeaturedWindow} size={sidebarSize} language={language} url={url} aspect={aspect} client={client} />}
+          {showNewest && <SidebarSection title={t("postList.newest")} items={newestItems} loading={newestList.loading} size={sidebarSize} url={url} aspect={aspect} />}
+          {showTrending && <SidebarSection title={t("postList.trending")} items={trendingItems} loading={trendingList.loading} size={sidebarSize} url={url} aspect={aspect} />}
         </aside>
       )}
     </ContentKitUiRoot>
   );
 }
 
-function PostRow({ card, url, aspect, unread, lock, excerptLength }: { card: Card; url: string; aspect: CSSProperties["aspectRatio"]; unread: boolean; lock: string | null; excerptLength: number }) {
+function PostRow({ card, url, aspect, priority, unread, lock, excerptLength }: { card: Card; url: string; aspect: CSSProperties["aspectRatio"]; priority?: boolean; unread: boolean; lock: string | null; excerptLength: number }) {
   const { t } = useMessages();
   const text = excerpt(card.excerpt ?? "", excerptLength);
   return (
     <li className="grid gap-4 py-4 sm:grid-cols-[14rem_minmax(0,1fr)]" data-ckui="post-row" data-id={card.id} data-unread={unread || undefined} lang={card.language || undefined}>
       <InAppLink href={url} className="relative block overflow-hidden rounded-lg bg-muted" style={{ aspectRatio: aspect }} tabIndex={-1} aria-hidden>
-        {card.cover.length > 0 ? <RenditionImg outputs={card.cover} alt="" fit="cover" skeleton loading="lazy" className={cn("size-full", lock && "blur-md")} /> : <NoCover className="size-8" />}
+        {card.cover.length > 0 ? <RenditionImg outputs={card.cover} alt="" fit="cover" skeleton loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : undefined} sizes="(max-width: 639px) 100vw, 224px" className={cn("size-full", lock && "blur-md")} /> : <NoCover className="size-8" />}
       </InAppLink>
       <div className="grid min-w-0 content-start gap-1.5">
         <InAppLink href={url} className="flex items-start gap-2 text-lg leading-snug font-semibold break-words hover:underline">
@@ -210,20 +232,19 @@ function NoCover({ className }: { className: string }) {
   );
 }
 
-function SidebarSection({ title, kind, sort, window, size, language, url, aspect, client }: { title: string; kind: string; sort: "newest" | "popular"; window?: FeaturedWindow; size: number; language?: string; url: (card: Card) => string; aspect: CSSProperties["aspectRatio"]; client?: ContentKitClient }) {
-  const list = useContents(useMemo(() => ({ kind, sort, window, limit: size, display_language: language }), [kind, sort, window, size, language]), { client });
-  if (!list.loading && list.items.length === 0) return null;
+function SidebarSection({ title, items, loading, size, url, aspect }: { title: string; items: readonly Card[]; loading: boolean; size: number; url: (card: Card) => string; aspect: CSSProperties["aspectRatio"] }) {
+  if (!loading && items.length === 0) return null;
   return (
     <section className="grid content-start gap-3" aria-label={title}>
       <h2 className="text-base font-semibold">{title}</h2>
       <ol className="grid gap-3">
-        {list.loading
+        {loading
           ? Array.from({ length: Math.min(size, 3) }, (_, i) => <Skeleton key={i} className="h-14 w-full" />)
-          : list.items.slice(0, size).map((card) => (
+          : items.slice(0, size).map((card) => (
               <li key={card.id}>
                 <InAppLink href={url(card)} className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-3 hover:underline">
                   <span className="block overflow-hidden rounded-md bg-muted" style={{ aspectRatio: aspect }}>
-                    {card.cover.length > 0 ? <RenditionImg outputs={card.cover} alt="" fit="cover" skeleton loading="lazy" className={cn("size-full", !card.access.allowed && "blur-sm")} /> : <NoCover className="size-5" />}
+                    {card.cover.length > 0 ? <RenditionImg outputs={card.cover} alt="" fit="cover" skeleton loading="lazy" sizes="80px" className={cn("size-full", !card.access.allowed && "blur-sm")} /> : <NoCover className="size-5" />}
                   </span>
                   <span className="grid min-w-0 gap-0.5">
                     <span className="line-clamp-2 font-medium break-words">{card.title || card.code}</span>

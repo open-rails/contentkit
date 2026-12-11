@@ -246,6 +246,7 @@ export const admin: AdminMessages = {
     phase_processing: "Procesando…",
     poster: "Póster",
     choosePoster: "Elegir póster",
+    posterHint: "Se muestra en el reproductor antes de iniciar la reproducción.",
     subtitles: "Subtítulos",
     noSubtitles: "No hay subtítulos.",
     forced: "Forzados",

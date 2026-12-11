@@ -76,6 +76,7 @@ export const content = {
     segmentRelease: "Chapter {n} release",
     addSegment: "Add chapter",
     saveSegments: "Save chapters",
+    coverHint: "Shown on cards, listings and search results.",
   },
   myStats: {
     accessFor: "{tier} for",

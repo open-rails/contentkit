@@ -69,6 +69,7 @@ export const discovery: typeof en = {
     clearRecent: "Löschen",
     clearAllRecent: "Alle löschen",
     removeRecent: "„{q}“ entfernen",
+    episode: "Episode {n}",
   },
   listing: {
     activityRange: "Aktivität vom {from} bis einschließlich {until} (UTC)",
