@@ -10,8 +10,8 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/jonboulle/clockwork v0.5.0
-	github.com/open-rails/authkit v1.67.0
-	github.com/open-rails/contentkit v0.159.0
+	github.com/open-rails/authkit v1.71.1
+	github.com/open-rails/contentkit v0.165.0
 	github.com/open-rails/contentkit/adapters/authkit v0.14.0
 	github.com/open-rails/contentkit/adapters/openrails v0.11.0
 	github.com/open-rails/contentkit/server v0.11.0

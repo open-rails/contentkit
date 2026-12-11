@@ -5,8 +5,8 @@ go 1.27.5
 require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.11.0
-	github.com/open-rails/authkit v1.67.0
-	github.com/open-rails/contentkit v0.159.0
+	github.com/open-rails/authkit v1.71.1
+	github.com/open-rails/contentkit v0.165.0
 )
 
 require (
