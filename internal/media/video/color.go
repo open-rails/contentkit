@@ -33,8 +33,9 @@ type mastering struct {
 type light struct{ maxCLL, maxFALL int }
 
 // probeVersion marks probes that carry the color fields and HDR frame data,
-// and whose packet scan has its last frame's start.
-const probeVersion = 3
+// and whose packet scan has its last frame's start and places packets
+// without a presentation time.
+const probeVersion = 4
 
 func (c color) dynamicRange() media.DynamicRange {
 	switch c.transfer {

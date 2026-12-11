@@ -2,8 +2,10 @@ package video
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -219,20 +221,20 @@ func TestPassthroughRejects180RotationAndFlippedMatrix(t *testing.T) {
 
 func TestParsePacketScanGuardsNaNAndInf(t *testing.T) {
 	input := strings.Join([]string{
-		"N/A,0.04",
-		"NaN,0.04",
-		"+Inf,0.04",
-		"10.0,NaN",
-		"10.5,+Inf",
-		"11.0,-1.0",
-		"11.5,0.5",
+		"N/A,N/A,0.04",
+		"NaN,N/A,0.04",
+		"+Inf,N/A,0.04",
+		"10.0,N/A,NaN",
+		"10.5,N/A,+Inf",
+		"11.0,N/A,-1.0",
+		"11.5,N/A,0.5",
 	}, "\n") + "\n"
 	scan, err := parsePacketScan(strings.NewReader(input))
 	if err != nil {
 		t.Fatalf("parsePacketScan failed: %v", err)
 	}
-	if scan.Count != 7 {
-		t.Fatalf("Count = %d, want 7", scan.Count)
+	if scan.Count != 4 || scan.demuxed != 7 {
+		t.Fatalf("Count = %d of %d, want 4 of 7", scan.Count, scan.demuxed)
 	}
 	if math.IsNaN(scan.Start) || math.IsInf(scan.Start, 0) || scan.Start != 10.0 {
 		t.Fatalf("Start = %v, want 10.0", scan.Start)
@@ -261,5 +263,25 @@ func TestRemoteInputOptionsHardened(t *testing.T) {
 	}
 	if !slices.Contains(opts, "-rw_timeout") {
 		t.Fatalf("missing -rw_timeout in %v", opts)
+	}
+}
+
+// Packed-bitstream AVI (video 651, DivX) gives most packets a decode time
+// only: they are placed by it, so the rate and the end are the stream's.
+func TestPacketScanPlacesPacketsByDecodeTime(t *testing.T) {
+	var b strings.Builder
+	for i := range 3000 {
+		pts := "N/A"
+		if i >= 2000 && i%100 == 0 {
+			pts = strconv.FormatFloat(float64(i)/30, 'f', 6, 64)
+		}
+		fmt.Fprintf(&b, "%s,%.6f,0.008342\n", pts, float64(i)/30)
+	}
+	scan, err := parsePacketScan(strings.NewReader(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fps := float64(scan.Count) / (scan.End - scan.Start); scan.Count != 3000 || scan.Start != 0 || math.Abs(fps-30) > 0.1 || math.Abs(scan.End-99.975) > 0.01 {
+		t.Fatalf("scan %+v: %.3f packets a second", scan, fps)
 	}
 }
