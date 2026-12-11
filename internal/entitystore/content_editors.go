@@ -38,6 +38,9 @@ func (s *Store) contentAuthorityEntities(ctx context.Context, a auth.Authenticat
 	if err != nil {
 		return nil, err
 	}
+	if len(held) == 0 {
+		return out, nil
+	}
 	scopeIDs := make([]string, 0, len(held))
 	for scope := range held {
 		scopeIDs = append(scopeIDs, scope)

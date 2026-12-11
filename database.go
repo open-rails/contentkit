@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -208,6 +210,19 @@ func (e *Engine) validateDatabase(ctx context.Context) error {
 		return required(err)
 	}
 	return nil
+}
+
+// applyRiverMigrations applies River's schema migrations and ensures the
+// partial schedule-due index exists so River's 5s JobScheduler loop does not
+// sequentially scan river_job while delayed GC jobs sit scheduled.
+func applyRiverMigrations(ctx context.Context, pool *pgxpool.Pool, schema string, log *slog.Logger) error {
+	if err := riverhelpers.ApplyMigrations(ctx, pool, riverhelpers.MigrationOptions{Schema: schema, Logger: log}); err != nil {
+		return err
+	}
+	_, err := pool.Exec(ctx, `CREATE INDEX IF NOT EXISTS river_job_schedule_due_idx ON `+
+		pgx.Identifier{schema, "river_job"}.Sanitize()+
+		` (scheduled_at, priority, id) WHERE state IN ('retryable', 'scheduled')`)
+	return err
 }
 
 // Connectivity, cancellation, resource pressure and server shutdown are retryable

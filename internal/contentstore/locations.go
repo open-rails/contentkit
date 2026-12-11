@@ -425,11 +425,13 @@ func (rt *Runtime) saveLocationRule(ctx context.Context, by, id string, in *cont
 	if err := tx.Commit(ctx); err != nil {
 		return r, err
 	}
+	rt.locationCache.Invalidate(rt.schema, rt.tenant)
 	if !remove {
 		r.UpdatedByName = rt.locationActorNames(ctx, []string{r.UpdatedBy})[r.UpdatedBy]
 	}
 	return r, nil
 }
+
 // recordLocationHistory keeps r as action by by, in the change's transaction.
 func (rt *Runtime) recordLocationHistory(ctx context.Context, q querier, r content.LocationRule, action, by string) error {
 	snapshot, err := json.Marshal(struct {
@@ -478,6 +480,7 @@ SELECT rule_id FROM moved ORDER BY rule_id`, rt.tenant, from, into)
 			return err
 		}
 	}
+	rt.locationCache.Invalidate(rt.schema, rt.tenant)
 	return nil
 }
 
@@ -530,7 +533,7 @@ func (rt *Runtime) checkLocation(ctx context.Context, ip netip.Addr) (content.Lo
 		names = []string{"main"}
 	}
 	for _, name := range names {
-		b, err := locationpolicy.Resolve(ctx, rt.store.pool, rt.schema, rt.tenant, name, ip.String())
+		b, err := locationpolicy.Resolve(locationpolicy.WithCache(ctx, rt.locationCache), rt.store.pool, rt.schema, rt.tenant, name, ip.String())
 		if err != nil {
 			return out, err
 		}

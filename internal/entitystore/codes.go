@@ -96,7 +96,7 @@ func (s *Store) syncCodes(ctx context.Context, q Querier, ids []string) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	watched := s.pathEntityIDs(entries)
+	watched := s.pathEntityEntries(entries)
 	before, err := s.codeSlugs(ctx, q, watched)
 	if err != nil {
 		return err
@@ -109,22 +109,22 @@ func (s *Store) syncCodes(ctx context.Context, q Querier, ids []string) error {
 		return err
 	}
 	var renamed []string
-	for _, id := range watched {
-		if before[id] != after[id] {
-			renamed = append(renamed, id)
+	for _, e := range watched {
+		if before[e.ID] != after[e.ID] {
+			renamed = append(renamed, e.ID)
 		}
 	}
 	return s.refreshMembers(ctx, q, renamed)
 }
 
-// pathEntityIDs are the entries whose kind some content kind's decorative
+// pathEntityEntries are the entries whose kind some content kind's decorative
 // path names (kinds.Kind.PathEntity).
-func (s *Store) pathEntityIDs(entries []codes.Entry) []string {
-	var out []string
+func (s *Store) pathEntityEntries(entries []codes.Entry) []codes.Entry {
+	var out []codes.Entry
 	for _, e := range entries {
 		for _, k := range s.cfg.Kinds {
 			if k.PathEntity == e.Kind {
-				out = append(out, e.ID)
+				out = append(out, e)
 				break
 			}
 		}
@@ -132,13 +132,21 @@ func (s *Store) pathEntityIDs(entries []codes.Entry) []string {
 	return out
 }
 
-// codeSlugs snapshots the entities' code slugs, default and localized.
-func (s *Store) codeSlugs(ctx context.Context, q Querier, ids []string) (map[string]string, error) {
+// codeSlugs snapshots the entities' code slugs, default and localized,
+// matching (tenant_id, content_kind, content_id) on content_codes_ref_key.
+func (s *Store) codeSlugs(ctx context.Context, q Querier, entries []codes.Entry) (map[string]string, error) {
 	out := map[string]string{}
-	if len(ids) == 0 {
+	if len(entries) == 0 {
 		return out, nil
 	}
-	rows, err := q.Query(ctx, `SELECT content_id, slug || ' ' || slugs::text FROM `+s.qs+`.content_codes WHERE tenant_id = $1 AND content_id = ANY($2::text[])`, s.tenant, ids)
+	kinds := make([]string, len(entries))
+	ids := make([]string, len(entries))
+	for i, e := range entries {
+		kinds[i], ids[i] = e.Kind, e.ID
+	}
+	rows, err := q.Query(ctx, `SELECT c.content_id, c.slug || ' ' || c.slugs::text FROM `+s.qs+`.content_codes c
+ JOIN unnest($2::text[], $3::text[]) AS r(kind, id) ON c.content_kind = r.kind AND c.content_id = r.id
+ WHERE c.tenant_id = $1`, s.tenant, kinds, ids)
 	if err != nil {
 		return nil, err
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/open-rails/contentkit/contentref"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	"github.com/open-rails/contentkit/internal/gate"
+	"github.com/open-rails/contentkit/internal/locationpolicy"
 	"github.com/open-rails/contentkit/internal/ratelimit"
 	"github.com/open-rails/contentkit/internal/resolve"
 	"github.com/open-rails/contentkit/kinds"
@@ -94,6 +95,9 @@ type Options struct {
 	NotificationPublisher notify.Publisher
 	// Accounts serves the account lifecycle routes; nil answers them 500.
 	Accounts content.AccountLifecycle
+	// LocationPolicyCache optionally caches locationpolicy rule lookups and
+	// is invalidated immediately on rule writes or target merges.
+	LocationPolicyCache *locationpolicy.Cache
 
 	// Logger receives the access log: each request at DEBUG, a 500 at ERROR
 	// with its cause. nil -> slog.Default().
@@ -106,6 +110,7 @@ type Runtime struct {
 	locate          func(context.Context, netip.Addr) content.VisitorLocation
 	accounts        content.AccountLifecycle
 	notifier        notify.Publisher
+	locationCache   *locationpolicy.Cache
 	store           *store
 	schema          string
 	tenant          string
@@ -177,6 +182,7 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 	rt := &Runtime{
 		store:           newStore(opts.Pool, opts.ReadPool, opts.Schema, opts.Tenant),
 		locate:          opts.Locate,
+		locationCache:   opts.LocationPolicyCache,
 		schema:          opts.Schema,
 		tenant:          opts.Tenant,
 		app:             app,

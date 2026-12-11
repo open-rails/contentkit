@@ -136,7 +136,7 @@ func (t interactionTargets) Resolve(ctx context.Context, refs []contentref.Conte
 		return out, nil
 	}
 	domain, _ := cfg.DomainFor(gate.Domain(ctx))
-	block, err := locationpolicy.Resolve(ctx, t.e.pool, t.e.schema, t.e.cfg.Scope.AppID.String(), locationpolicy.DomainName(domain.Name), actor.IP)
+	block, err := locationpolicy.Resolve(locationpolicy.WithCache(ctx, t.e.locationCache), t.e.readerPool(), t.e.schema, t.e.cfg.Scope.AppID.String(), locationpolicy.DomainName(domain.Name), actor.IP)
 	if err != nil {
 		return nil, err
 	}

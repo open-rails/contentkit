@@ -75,13 +75,15 @@ func (f Filter) selective() bool {
 // sel is one compiled request: the reader's predicate over content_facets
 // row f, with its args.
 type sel struct {
-	where     []string
-	args      pgx.NamedArgs
-	reader    discovery.Reader
-	viewer    *catalogstore.Viewer
-	display   string // the language of cards' text and paths
-	loc       *time.Location
-	selective bool // entities, channel, creators, ids or keyword match
+	where       []string
+	args        pgx.NamedArgs
+	reader      discovery.Reader
+	viewer      *catalogstore.Viewer
+	display     string // the language of cards' text and paths
+	loc         *time.Location
+	selective   bool // entities, channel, creators, ids or keyword match
+	hiddenKnown bool
+	hasHidden   bool
 }
 
 func (q *sel) and(pred string, args pgx.NamedArgs) {
@@ -122,6 +124,10 @@ func (s *Service) compileKnown(ctx context.Context, r discovery.Reader, f Filter
 // compileWithViewer reuses a resolved request viewer for a private selection
 // under the same domain, entitlements and captured clock. Nil resolves normally.
 func (s *Service) compileWithViewer(ctx context.Context, r discovery.Reader, f Filter, v *catalogstore.Viewer) (*sel, error) {
+	return s.compileWithViewerHidden(ctx, r, f, v, nil)
+}
+
+func (s *Service) compileWithViewerHidden(ctx context.Context, r discovery.Reader, f Filter, v *catalogstore.Viewer, knownHidden *bool) (*sel, error) {
 	if r.Mode == "" {
 		r.Mode = access.Lock
 	}
@@ -253,9 +259,20 @@ func (s *Service) compileWithViewer(ctx context.Context, r discovery.Reader, f F
 		q.and("f.published_at >= @d_from AND f.published_at < @d_to", pgx.NamedArgs{"d_from": from, "d_to": to})
 	}
 	if who, known := s.reader(r); known {
-		// Hidden galleries leave every list the reader is served.
-		q.and(`NOT EXISTS (SELECT 1 FROM `+s.t.reading+` h WHERE h.app_id = @d_app AND h.subject = @d_reader AND h.content_id = f.content_id::uuid AND h.hidden)`,
-			pgx.NamedArgs{"d_app": s.app(), "d_reader": who})
+		var hasHidden bool
+		if knownHidden != nil {
+			hasHidden = *knownHidden
+		} else {
+			if err := s.readPool().QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+s.t.reading+` WHERE app_id = $1 AND subject = $2 AND hidden)`, s.app(), who).Scan(&hasHidden); err != nil {
+				return nil, err
+			}
+		}
+		q.hiddenKnown, q.hasHidden = true, hasHidden
+		if hasHidden {
+			// Hidden galleries leave every list the reader is served.
+			q.and(`NOT EXISTS (SELECT 1 FROM `+s.t.reading+` h WHERE h.app_id = @d_app AND h.subject = @d_reader AND h.content_id = f.content_id::uuid AND h.hidden)`,
+				pgx.NamedArgs{"d_app": s.app(), "d_reader": who})
+		}
 	}
 	if f.ViewStatus != "" {
 		if err := s.viewStatus(q, f.ViewStatus); err != nil {

@@ -13,8 +13,10 @@ import (
 	"github.com/open-rails/contentkit/access"
 	discovery "github.com/open-rails/contentkit/discovery"
 	channelstore "github.com/open-rails/contentkit/internal/channelstore"
+	"github.com/open-rails/contentkit/internal/domainpolicy"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	entitystore "github.com/open-rails/contentkit/internal/entitystore"
+	"github.com/open-rails/contentkit/internal/locationpolicy"
 	"github.com/open-rails/contentkit/internal/rankings"
 	"github.com/open-rails/contentkit/internal/readingstore"
 	"github.com/open-rails/contentkit/internal/resolve"
@@ -37,8 +39,8 @@ type Options struct {
 	// Nil falls back to Pool.
 	ReadPool *pgxpool.Pool
 	Schema   string
-	Tenant string
-	Kinds  kinds.Config
+	Tenant   string
+	Kinds    kinds.Config
 	// Visibility is the catalog's visibility rule; every read applies it.
 	Visibility Visibility
 	// Resolver decides direct reads: the anchor of a similar list and the
@@ -60,8 +62,12 @@ type Options struct {
 	// Tenure supplies elapsed access to configured tiers; nil omits it from
 	// account statistics. Billing adapters may implement access.TenureReader.
 	Tenure access.TenureReader
-	Logger *slog.Logger
-	Now    func() time.Time
+	// DomainPolicyCache optionally caches domainpolicy.Resolve lookups.
+	DomainPolicyCache *domainpolicy.Cache
+	// LocationPolicyCache optionally caches locationpolicy rule lookups.
+	LocationPolicyCache *locationpolicy.Cache
+	Logger              *slog.Logger
+	Now                 func() time.Time
 }
 
 // Service serves discovery for one tenant.

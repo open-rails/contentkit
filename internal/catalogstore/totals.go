@@ -146,7 +146,7 @@ func (s *Store) loadTotals(ctx context.Context, keys []totalsKey) (map[totalsKey
 // anyone and every tier, a tier row to its tiers, others to nobody. Versions collapse to
 // their content item, once per language and once per kind.
 func (s *Store) countTotals(ctx context.Context, site kinds.Domain, kindNames []string) (map[string]catalog.Total, error) {
-	policies, err := domainpolicy.Resolve(ctx, s.reader(ctx), s.t.entities, s.tenant, site, s.cfg.ContentFilters.AppliesTo)
+	policies, err := domainpolicy.Resolve(domainpolicy.WithCache(ctx, s.domainCache), s.reader(ctx), s.t.entities, s.tenant, site, s.cfg.ContentFilters.AppliesTo)
 	if err != nil {
 		return nil, err
 	}

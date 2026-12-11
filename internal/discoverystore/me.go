@@ -75,7 +75,7 @@ func (s *Service) mine(ctx context.Context, o discovery.MineOptions, table, valu
 	exists := fmt.Sprintf(`EXISTS (SELECT 1 FROM %s g WHERE g.tenant_id = @d_tenant AND g.id = x.content_id::text AND g.kind = x.content_kind AND g.state = 'active' AND NOT g.internal)`, s.t.entities)
 	if o.Target == discovery.TargetChannels {
 		d, _ := s.o.Kinds.DomainFor(cmp.Or(o.Host, gate.Domain(ctx)))
-		block, err := locationpolicy.Resolve(ctx, s.readPool(), s.o.Schema, s.o.Tenant, locationpolicy.DomainName(d.Name), o.Actor.IP)
+		block, err := locationpolicy.Resolve(locationpolicy.WithCache(ctx, s.o.LocationPolicyCache), s.readPool(), s.o.Schema, s.o.Tenant, locationpolicy.DomainName(d.Name), o.Actor.IP)
 		if err != nil {
 			return out, err
 		}

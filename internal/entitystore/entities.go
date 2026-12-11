@@ -15,7 +15,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/open-rails/contentkit/contentref"
 	entities "github.com/open-rails/contentkit/entities"
+	"github.com/open-rails/contentkit/internal/domainpolicy"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
+	"github.com/open-rails/contentkit/internal/locationpolicy"
 	"github.com/open-rails/contentkit/internal/rankings"
 	"github.com/open-rails/contentkit/internal/resolve"
 	"github.com/open-rails/contentkit/internal/search"
@@ -54,7 +56,7 @@ type Options struct {
 	// reads. Nil falls back to Pool.
 	ReadPool *pgxpool.Pool
 	Schema   string
-	Tenant string
+	Tenant   string
 	// Kinds is the site's content model; its EntityKinds govern every write.
 	Kinds kinds.Config
 	// ContentChanged runs whenever the effective entities of contents may have
@@ -98,34 +100,40 @@ type Options struct {
 	// Hidden are the entities a public request's content filters hide:
 	// public listings leave them out. Optional.
 	Hidden func(ctx context.Context) ([]string, error)
+	// DomainPolicyCache optionally caches domainpolicy.Resolve lookups.
+	DomainPolicyCache *domainpolicy.Cache
+	// LocationPolicyCache optionally caches locationpolicy rule lookups.
+	LocationPolicyCache *locationpolicy.Cache
 	// Logger receives the HTTP API's failures. nil -> slog.Default().
 	Logger *slog.Logger
 }
 
 // Store is one tenant's entities.
 type Store struct {
-	channels bool // private reserved-channel storage handle
-	pool     *pgxpool.Pool
-	readPool *pgxpool.Pool
-	tx       pgx.Tx
-	qs       string
-	schema   string
-	tenant   string
-	cfg      kinds.Config
-	changed  func(ctx context.Context, q Querier, contentIDs []string) error
-	renamed  func(ctx context.Context, q Querier, entityIDs []string) error
-	recorded func(ctx context.Context, q Querier, changes []entities.Change) error
-	merged   func(ctx context.Context, q Querier, from, into string) error
-	covers   entities.CoverResolver
-	gate     *entitlement.Gate
-	scopes   entities.Scopes
-	folders  Folders
-	keep     time.Duration
-	owned    entities.OwnedContent
-	rankings *rankings.Engine
-	hidden   func(ctx context.Context) ([]string, error)
-	log      *slog.Logger
-	as       *writer
+	channels      bool // private reserved-channel storage handle
+	pool          *pgxpool.Pool
+	readPool      *pgxpool.Pool
+	tx            pgx.Tx
+	qs            string
+	schema        string
+	tenant        string
+	cfg           kinds.Config
+	changed       func(ctx context.Context, q Querier, contentIDs []string) error
+	renamed       func(ctx context.Context, q Querier, entityIDs []string) error
+	recorded      func(ctx context.Context, q Querier, changes []entities.Change) error
+	merged        func(ctx context.Context, q Querier, from, into string) error
+	covers        entities.CoverResolver
+	gate          *entitlement.Gate
+	scopes        entities.Scopes
+	folders       Folders
+	keep          time.Duration
+	owned         entities.OwnedContent
+	rankings      *rankings.Engine
+	hidden        func(ctx context.Context) ([]string, error)
+	domainCache   *domainpolicy.Cache
+	locationCache *locationpolicy.Cache
+	log           *slog.Logger
+	as            *writer
 }
 
 // New validates the options and returns the store.
@@ -162,7 +170,18 @@ func New(opts Options) (*Store, error) {
 	}
 	return &Store{pool: opts.Pool, readPool: readPool, qs: qs, schema: strings.TrimSpace(opts.Schema), tenant: tenant, cfg: opts.Kinds, changed: opts.ContentChanged, renamed: opts.NamesChanged, recorded: opts.EntitiesChanged, merged: opts.Merged,
 		covers: opts.Covers, gate: opts.Gate, scopes: opts.Scopes, folders: opts.Folders, keep: keep, owned: opts.Owned,
-		rankings: opts.Rankings, hidden: opts.Hidden, log: log}, nil
+		rankings: opts.Rankings, hidden: opts.Hidden, domainCache: opts.DomainPolicyCache, locationCache: opts.LocationPolicyCache, log: log}, nil
+}
+
+// InvalidatePolicyCaches drops cached domain and location policy lookups for
+// this store's tenant after entity mutations commit.
+func (s *Store) InvalidatePolicyCaches() {
+	if s.domainCache != nil {
+		s.domainCache.Invalidate(s.table("content_entities"), s.tenant)
+	}
+	if s.locationCache != nil {
+		s.locationCache.Invalidate(s.schema, s.tenant)
+	}
 }
 
 // Tenant returns the tenant this store is scoped to.
@@ -182,7 +201,11 @@ func (s *Store) run(ctx context.Context, fn func(q Querier) error) error {
 	if err := fn(tx); err != nil {
 		return mapPGError(err)
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	s.InvalidatePolicyCaches()
+	return nil
 }
 
 // read executes fn against the bound transaction or the read pool (primary

@@ -285,6 +285,9 @@ func (s *Service) runChunk(ctx context.Context, run *batchRun, sec section, from
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
+	if s.o.Entities != nil {
+		s.o.Entities.InvalidatePolicyCaches()
+	}
 	written = s.finish(ctx, run, sec, written)
 	if len(written) > 0 {
 		run.res.Written[sec.name] += len(written)

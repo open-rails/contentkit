@@ -27,6 +27,7 @@ import (
 	channelstore "github.com/open-rails/contentkit/internal/channelstore"
 	contentstore "github.com/open-rails/contentkit/internal/contentstore"
 	discoverystore "github.com/open-rails/contentkit/internal/discoverystore"
+	"github.com/open-rails/contentkit/internal/domainpolicy"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	entitystore "github.com/open-rails/contentkit/internal/entitystore"
 	importstore "github.com/open-rails/contentkit/internal/importstore"
@@ -82,6 +83,8 @@ type Engine struct {
 	auth            auth.Authenticator
 	gate            *entitlement.Gate
 	geo             *locationpolicy.Geo
+	domainCache     *domainpolicy.Cache
+	locationCache   *locationpolicy.Cache
 
 	reading  *readingstore.Store
 	now      func() time.Time
@@ -187,6 +190,8 @@ func newEngine(ctx context.Context, cfg Config, deps Deps, recovery bool) (_ *En
 	if e.gate, err = entitlement.NewGate(entitlement.GateConfig{Tenant: cfg.Scope.AppID.String(), Kinds: cfg.Content, Billing: deps.Billing, Logger: e.log, Now: now}); err != nil {
 		return nil, err
 	}
+	e.domainCache = domainpolicy.NewCache(domainpolicy.DefaultCacheTTL)
+	e.locationCache = locationpolicy.NewCache(locationpolicy.DefaultCacheTTL)
 	e.reading = readingstore.New(e.pool, e.schema, uuid.UUID(cfg.Scope.AppID), now)
 	if err := e.newCatalog(ctx, deps, now); err != nil {
 		return nil, err
@@ -343,7 +348,7 @@ func (e *Engine) migratePostgres(ctx context.Context, options MigrationOptions) 
 	if options.SkipQueues {
 		return nil
 	}
-	if err := riverhelpers.ApplyMigrations(ctx, direct, riverhelpers.MigrationOptions{Schema: e.riverSchema, Logger: e.log}); err != nil {
+	if err := applyRiverMigrations(ctx, direct, e.riverSchema, e.log); err != nil {
 		return fmt.Errorf("contentkit: River migrations: %w", err)
 	}
 	if account, ok := e.accountMediaStorage(); ok {
@@ -383,6 +388,8 @@ func (e *Engine) newCatalog(ctx context.Context, deps Deps, now func() time.Time
 		opts.Covers, opts.Folders = entityCovers{e}, entityFolders{e}
 	}
 	opts.Rankings = e.rankings
+	opts.DomainPolicyCache = e.domainCache
+	opts.LocationPolicyCache = e.locationCache
 	var err error
 	opts.Gate = e.gate
 	if e.entities, err = entitystore.New(opts); err != nil {
@@ -391,6 +398,7 @@ func (e *Engine) newCatalog(ctx context.Context, deps Deps, now func() time.Time
 	e.channels = channelstore.FromStore(e.entities)
 	co := catalogstore.Options{Pool: e.pool, ReadPool: e.readPool, Locks: e.locks, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Kinds: c, Auth: e.auth, Gate: e.gate, Entities: e.entities, Channels: e.channels,
 		Body: deps.BodySanitizer, Now: now, Logger: e.log,
+		DomainPolicyCache: e.domainCache, LocationPolicyCache: e.locationCache,
 		EventRetention: e.cfg.EventRetention, OnPurge: e.forgetPurgedTx}
 	if e.catalog, err = catalogstore.New(ctx, co); err != nil {
 		return err
@@ -521,6 +529,7 @@ func (e *Engine) contentOptions(deps Deps) contentstore.Options {
 	l := in.Limits
 	o := contentstore.Options{
 		Locate: e.geo.Lookup, Pool: e.pool, ReadPool: e.readPool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Auth: e.auth, UserInfo: deps.Users, Resolver: interactionTargets{e}, Kinds: e.cfg.Content,
+		LocationPolicyCache:   e.locationCache,
 		TextProcessor:         deps.TextProcessor,
 		NotificationPublisher: deps.Notifications,
 		Accounts:              e,
@@ -610,7 +619,8 @@ func (e *Engine) mount(deps Deps) error {
 // mountDiscovery builds the public read routes over the catalog's rule.
 func (e *Engine) mountDiscovery(deps Deps) error {
 	o := discoverystore.Options{Pool: e.pool, ReadPool: e.readPool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Kinds: e.cfg.Content, Resolver: e.catalog.Resolver(), Gate: e.gate,
-		Entities: e.entities, Channels: e.channels, Logger: e.log, Now: deps.Clock, Visibility: e.catalog, Reading: e.reading, Rankings: e.rankings}
+		Entities: e.entities, Channels: e.channels, Logger: e.log, Now: deps.Clock, Visibility: e.catalog, Reading: e.reading, Rankings: e.rankings,
+		DomainPolicyCache: e.domainCache, LocationPolicyCache: e.locationCache}
 	o.Tenure, _ = deps.Billing.(access.TenureReader)
 	if e.media != nil {
 		o.Media = e.media.versions

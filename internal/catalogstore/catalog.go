@@ -18,9 +18,11 @@ import (
 	"github.com/open-rails/contentkit/contentref"
 	"github.com/open-rails/contentkit/entities"
 	channelstore "github.com/open-rails/contentkit/internal/channelstore"
+	"github.com/open-rails/contentkit/internal/domainpolicy"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	entitystore "github.com/open-rails/contentkit/internal/entitystore"
 	"github.com/open-rails/contentkit/internal/gate"
+	"github.com/open-rails/contentkit/internal/locationpolicy"
 	"github.com/open-rails/contentkit/internal/pglock"
 	"github.com/open-rails/contentkit/internal/resolve"
 	"github.com/open-rails/contentkit/internal/urlstore"
@@ -75,6 +77,10 @@ type Options struct {
 	// AfterPurge completes durable cross-store cleanup after local deletion.
 	// It runs even when some local deletions failed, and retries via this sweep.
 	AfterPurge func(context.Context) error
+	// DomainPolicyCache optionally caches domainpolicy.Resolve lookups.
+	DomainPolicyCache *domainpolicy.Cache
+	// LocationPolicyCache optionally caches locationpolicy rule lookups.
+	LocationPolicyCache *locationpolicy.Cache
 
 	Now    func() time.Time
 	Logger *slog.Logger
@@ -103,6 +109,8 @@ type Store struct {
 	eventRetention time.Duration
 	onPurge        func(context.Context, pgx.Tx, []contentref.ContentRef) error
 	afterPurge     func(context.Context) error
+	domainCache    *domainpolicy.Cache
+	locationCache  *locationpolicy.Cache
 	now            func() time.Time
 	log            *slog.Logger
 	totals         *cache.Cache[totalsKey, catalog.Total]
@@ -112,7 +120,7 @@ type Store struct {
 type tables struct {
 	items, creators, versions, versionText, segments, facets    string
 	entities, entityNames, memberships, prefs, counts, recounts string
-	reactions, favorites, comments, accessHistory, feedback     string
+	reactions, favorites, comments, accessHistory               string
 }
 
 func catalogTables(schema string) tables {
@@ -121,8 +129,7 @@ func catalogTables(schema string) tables {
 		versionText: q("content_version_text"), segments: q("content_segments"), facets: q("content_facets"),
 		entities: q("content_entities"), entityNames: q("content_entity_names"), memberships: q("content_memberships"),
 		prefs: q("content_filter_prefs"), counts: q("content_interaction_counts"), recounts: q("content_import_recounts"),
-		reactions: q("content_reactions"), favorites: q("content_favorites"), comments: q("content_comments"), accessHistory: q("content_access_history"),
-		feedback: q("content_reaction_feedback")}
+		reactions: q("content_reactions"), favorites: q("content_favorites"), comments: q("content_comments"), accessHistory: q("content_access_history")}
 }
 
 // New validates opts and checks the schema has the catalog tables.
@@ -152,6 +159,7 @@ func New(ctx context.Context, opts Options) (*Store, error) {
 		t:     catalogTables(opts.Schema),
 		guard: &gate.Gate{Auth: opts.Auth, Log: opts.Logger}, accessG: opts.Gate, entities: opts.Entities, channels: opts.Channels,
 		body: opts.Body, retention: opts.DeletedRetention, eventRetention: opts.EventRetention, onPurge: opts.OnPurge, afterPurge: opts.AfterPurge,
+		domainCache: opts.DomainPolicyCache, locationCache: opts.LocationPolicyCache,
 		now: opts.Now, log: opts.Logger,
 	}
 	if s.accessG == nil {

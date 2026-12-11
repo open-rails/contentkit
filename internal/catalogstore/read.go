@@ -49,8 +49,15 @@ func (s *Store) contents(ctx context.Context, v *Viewer, ids []string, vid strin
 	if err != nil {
 		return nil, err
 	}
+	anyEditor := false
+	for _, id := range visible {
+		if views[id].editor {
+			anyEditor = true
+			break
+		}
+	}
 	reader := map[string][]catalog.Segment{}
-	versions, err := s.readVersions(ctx, visible, vid, reader)
+	versions, err := s.readVersions(ctx, visible, vid, reader, anyEditor)
 	if err != nil {
 		return nil, err
 	}
@@ -273,7 +280,7 @@ func (s *Store) fillCovers(ctx context.Context, built map[string]*catalog.Conten
 	for id, c := range built {
 		for i := range c.Versions {
 			if v := &c.Versions[i]; v.Cover != nil {
-				asked, at = append(asked, versions.CoverOf{Kind: c.Kind, ID: id, Version: v.ID}), append(at, v)
+				asked, at = append(asked, versions.CoverOf{Kind: c.Kind, ID: id, Version: v.ID, Image: v.Cover.Image, CoverKnown: true}), append(at, v)
 			}
 		}
 	}
@@ -401,7 +408,7 @@ func (s *Store) readCreators(ctx context.Context, ids []string) (map[string][]ca
 // reader receives each released version's released chapters, independent
 // of the author's pending chapter markers; it never leaves the store
 // directly. Their page spans are the reader plan's.
-func (s *Store) readVersions(ctx context.Context, ids []string, vid string, reader map[string][]catalog.Segment) (map[string]*catalog.Version, error) {
+func (s *Store) readVersions(ctx context.Context, ids []string, vid string, reader map[string][]catalog.Segment, includeSegments bool) (map[string]*catalog.Version, error) {
 	q := `SELECT id, code, revision, position, languages, traits, label, state, publish_at, published_at, access, attributes,
  pages, duration_ms, width, height, has_audio, ordinal, coalesce(cover->>'image', ''),coalesce(original_title,''),coalesce(original_language,''),
  CASE WHEN v.released THEN jsonb_build_object('id','','state','completed','scheduled_at',v.published_at,'completed_at',v.published_at)
@@ -482,6 +489,9 @@ func (s *Store) readVersions(ctx context.Context, ids []string, vid string, read
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	if !includeSegments {
+		return out, nil
 	}
 	rows, err = s.reader(ctx).Query(ctx, `SELECT version_id, id, position, title, coalesce(start_index, 0), coalesce(end_index, 0), release_at, coalesce(start_page, ''), released_at FROM `+s.t.segments+`
  WHERE tenant_id = $1 AND version_id = ANY($2) ORDER BY version_id, position`, s.tenant, vids)

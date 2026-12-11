@@ -142,7 +142,7 @@ func (s *Service) Covers(ctx context.Context, covers []versions.CoverOf) ([][]me
 	at := make([]int, len(covers))
 	for i, c := range covers {
 		at[i] = -1
-		if c.Image != "" || c.Preset == media.AvatarPreset {
+		if c.Image != "" || c.CoverKnown || c.Preset == media.AvatarPreset {
 			continue
 		}
 		id := c.ContentID
@@ -195,6 +195,8 @@ JOIN `+s.t.versions+` v ON v.tenant_id = $1 AND v.id = f.version_id`, s.o.Tenant
 		if c.Preset == media.AvatarPreset {
 			q.Preset = media.AvatarPreset
 			q.Ref, err = s.reg.Ref(c.Kind, c.ID)
+		} else if c.CoverKnown && c.Version != "" {
+			q.Ref, err = s.reg.Ref(c.Kind, c.Version)
 		} else if c.Image != "" {
 			q.Ref, err = s.reg.Ref(c.Kind, c.ID)
 		} else if e, ok := found[at[i]]; ok && at[i] >= 0 {

@@ -7,11 +7,12 @@ package versions
 // its default edition's in Language (internal/edition). With Preset media.AvatarPreset it names an entity's
 // avatar: Image, else the item's first, else the kind's default.
 type CoverOf struct {
-	Kind      string
-	ID        string
-	Image     string
-	ContentID string
-	Version   string
-	Language  string
-	Preset    string
+	Kind       string
+	ID         string
+	Image      string
+	CoverKnown bool
+	ContentID  string
+	Version    string
+	Language   string
+	Preset     string
 }

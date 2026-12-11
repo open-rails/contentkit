@@ -578,7 +578,7 @@ SELECT c.content_id FROM (
 						}
 					}
 					if len(ids) > 0 {
-						cards, err := svc.o.Entities.Cards(ctx, ids, entitystore.CardOptions{Language: visible.display})
+						cards, err := svc.o.Entities.Cards(ctx, ids, entitystore.CardOptions{Language: visible.display, NamesOnly: true})
 						if err != nil {
 							t.Fatalf("entities.Cards: %v", err)
 						}

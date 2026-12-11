@@ -667,15 +667,22 @@ func (rt *Runtime) RecountQueued(ctx context.Context, limit int) (done, failed i
 // queuedTargets reads the n oldest queued targets past after.
 func (rt *Runtime) queuedTargets(ctx context.Context, n int, after *queued) ([]queued, error) {
 	s := rt.store
-	var cursor queued
-	if after != nil {
-		cursor = *after
-	}
-	rows, err := s.pool.Query(ctx, `SELECT target, content_kind, content_id, coalesce(content_version_id, ''), mark, marked_at FROM `+s.t.recounts+`
- WHERE tenant_id = $1 AND ($3::timestamptz IS NULL
-  OR (marked_at, target, content_kind, content_id, coalesce(content_version_id, '')) > ($3::timestamptz, $4::text, $5::text, $6::text, $7::text))
+	var (
+		rows pgx.Rows
+		err  error
+	)
+	if after == nil {
+		rows, err = s.pool.Query(ctx, `SELECT target, content_kind, content_id, coalesce(content_version_id, ''), mark, marked_at FROM `+s.t.recounts+`
+ WHERE tenant_id = $1
  ORDER BY marked_at, target, content_kind, content_id, coalesce(content_version_id, '') LIMIT $2`,
-		rt.tenant, n, cursorTime(after), cursor.Target, cursor.Kind, cursor.ID, cursor.Version)
+			rt.tenant, n)
+	} else {
+		rows, err = s.pool.Query(ctx, `SELECT target, content_kind, content_id, coalesce(content_version_id, ''), mark, marked_at FROM `+s.t.recounts+`
+ WHERE tenant_id = $1
+  AND (marked_at, target, content_kind, content_id, coalesce(content_version_id, '')) > ($3::timestamptz, $4::text, $5::text, $6::text, $7::text)
+ ORDER BY marked_at, target, content_kind, content_id, coalesce(content_version_id, '') LIMIT $2`,
+			rt.tenant, n, after.MarkedAt, after.Target, after.Kind, after.ID, after.Version)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -728,13 +735,6 @@ DELETE FROM `+s.t.recounts+` q USING done WHERE q.ctid = done.ctid`, rt.tenant, 
 		return 0, err
 	}
 	return int(tag.RowsAffected()), tx.Commit(ctx)
-}
-
-func cursorTime(q *queued) *time.Time {
-	if q == nil {
-		return nil
-	}
-	return &q.MarkedAt
 }
 
 // QueuedRecounts is how many targets wait for RecountQueued.

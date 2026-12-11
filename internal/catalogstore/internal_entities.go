@@ -47,7 +47,7 @@ func (s *Store) redactInternalEntities(ctx context.Context, items map[string]*ca
 	if len(ids) == 0 {
 		return nil
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id FROM `+s.t.entities+` WHERE tenant_id=$1 AND id=ANY($2::text[]) AND internal`, s.tenant, ids)
+	rows, err := s.reader(ctx).Query(ctx, `SELECT id FROM `+s.t.entities+` WHERE tenant_id=$1 AND id=ANY($2::text[]) AND internal`, s.tenant, ids)
 	if err != nil {
 		return err
 	}
