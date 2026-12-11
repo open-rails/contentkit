@@ -273,10 +273,20 @@
     text-decoration-color: var(--ckui-primary);
     text-underline-offset: 0.2em;
   }
-  [data-ckui="post-body"] blockquote {
+  [data-ckui="post-body"] blockquote,
+  [data-ckui="post-body"] .ql-snow .ql-editor blockquote {
     border-inline-start: 2px solid var(--ckui-border);
     padding-inline-start: 1.2em;
     font-style: italic;
+  }
+  [data-ckui="post-body"] :not(pre) > code,
+  [data-ckui="post-body"] .ql-snow .ql-editor code {
+    padding: 0.15em 0.35em;
+    background: var(--ckui-muted);
+    color: var(--ckui-foreground);
+    border-radius: 0.25rem;
+    font-family: ui-monospace, monospace;
+    font-size: 0.85em;
   }
   [data-ckui="post-body"] pre {
     max-width: 100%;
@@ -287,6 +297,16 @@
     font-family: ui-monospace, monospace;
     font-size: 0.8em;
     white-space: pre;
+  }
+  [data-ckui="post-body"] table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-block: 0 1.4em;
+  }
+  [data-ckui="post-body"] :is(th, td),
+  [data-ckui="post-body"] .ql-editor :is(th, td) {
+    border: 1px solid var(--ckui-border);
+    padding: 0.5rem 0.75rem;
   }
   [data-ckui="post-body"] img {
     max-width: 100%;
