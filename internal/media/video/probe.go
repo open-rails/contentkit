@@ -99,7 +99,9 @@ type sideData struct {
 }
 
 // packetScan is a stream's packets as demuxed: their count and the span of
-// their timestamps, seconds on the container's clock.
+// their timestamps, seconds on the container's clock. A packet without a
+// presentation time is placed by its decode time (AVI's packed DivX has few
+// of the former); one with neither is not counted.
 type packetScan struct {
 	Count int     `json:"count"`
 	Start float64 `json:"start"`
@@ -107,6 +109,8 @@ type packetScan struct {
 	// Last is the last packet's start: no frame starts after it. Probes of
 	// probeVersion 2 lack it.
 	Last *float64 `json:"last,omitempty"`
+
+	demuxed int // every packet, timed or not
 }
 
 // scanTimeout bounds reading a whole source's packets; probeTimeout bounds
@@ -131,13 +135,13 @@ func scanPackets(ctx context.Context, src string, stream int, opts []string) (pa
 		done <- perr
 	}()
 	args := append(append([]string{"-v", "error"}, opts...), "-select_streams", strconv.Itoa(stream),
-		"-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", src)
+		"-show_entries", "packet=pts_time,dts_time,duration_time", "-of", "csv=p=0", src)
 	err := run(ctx, pw, "ffprobe", args...)
 	_ = pw.Close()
 	if serr := <-done; err == nil {
 		err = serr
 	}
-	if err == nil && s.Count == 0 {
+	if err == nil && s.demuxed == 0 {
 		err = errNoVideo
 	}
 	return s, err
@@ -148,16 +152,18 @@ func parsePacketScan(r io.Reader) (packetScan, error) {
 	havePTS := false
 	sc := bufio.NewScanner(r)
 	for sc.Scan() {
-		pts, dur, _ := strings.Cut(strings.TrimSpace(sc.Text()), ",")
-		if pts == "" {
+		f := strings.Split(strings.TrimSpace(sc.Text()), ",")
+		if len(f) < 3 { // MPEG-TS adds a side-data field
 			continue
 		}
-		s.Count++
-		t, err := strconv.ParseFloat(pts, 64)
-		if err != nil || math.IsInf(t, 0) || math.IsNaN(t) {
-			continue
+		s.demuxed++
+		t, ok := timestamp(f[0])
+		if !ok {
+			if t, ok = timestamp(f[1]); !ok {
+				continue
+			}
 		}
-		d, derr := strconv.ParseFloat(dur, 64)
+		d, derr := strconv.ParseFloat(f[2], 64)
 		if derr != nil || math.IsInf(d, 0) || math.IsNaN(d) || d < 0 {
 			d = 0
 		}
@@ -165,6 +171,7 @@ func parsePacketScan(r io.Reader) (packetScan, error) {
 		if math.IsInf(end, 0) || math.IsNaN(end) {
 			continue
 		}
+		s.Count++
 		if s.Last == nil || t > *s.Last {
 			s.Last = &t
 		}
@@ -181,6 +188,11 @@ func parsePacketScan(r io.Reader) (packetScan, error) {
 		}
 	}
 	return s, sc.Err()
+}
+
+func timestamp(v string) (float64, bool) {
+	t, err := strconv.ParseFloat(v, 64)
+	return t, err == nil && !math.IsInf(t, 0) && !math.IsNaN(t)
 }
 
 func probe(ctx context.Context, path string) (probeResult, error) {
@@ -324,6 +336,11 @@ func newPlan(p probeResult) (plan, error) {
 				if pk.Last != nil {
 					pl.lastStart = *pk.Last - pl.start
 				}
+			}
+			if out < r {
+				// A measured rate's long fraction overflows SVT-AV1 2.3's
+				// rate control (SIGFPE on x86 with mbr set).
+				out = math.Round(out*1000) / 1000
 			}
 			pl.fps, pl.limitFPS = out, r > out
 			if rotated(s) {
