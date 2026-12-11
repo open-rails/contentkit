@@ -31,11 +31,6 @@ func LiveActor(ctx context.Context, provider auth.Authenticator, actor access.Ac
 	if scoper, ok := provider.(RequestScoper); ok {
 		ctx = scoper.WithRequest(ctx)
 	}
-	if checker, ok := verified.(auth.CredentialChecker); ok {
-		if err := checker.CheckCredential(ctx); err != nil {
-			return access.Actor{}, err
-		}
-	}
 	actor.Verified = &memo{v: verified}
 	if _, err := Can(ctx, provider, actor, access.ContentWrite.String()); err != nil {
 		return access.Actor{}, err
