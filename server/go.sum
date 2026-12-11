@@ -175,14 +175,8 @@ github.com/nyaruka/phonenumbers v1.8.1 h1:2K9YMQuv1dCGqjjzB1DwmdCe89khT4KPBQb2Cx
 github.com/nyaruka/phonenumbers v1.8.1/go.mod h1:fsKPJ70O9JetEA4ggnJadYTFWwtGPvu/lETTXNXq6Cs=
 github.com/oasisprotocol/curve25519-voi v0.0.0-20251114093237-2ab5a27a1729 h1:yfQ2sO9WJXUAIUR+g7NUkxJSKCAFJcR5sUDu+ZmjTZI=
 github.com/oasisprotocol/curve25519-voi v0.0.0-20251114093237-2ab5a27a1729/go.mod h1:hVoHR2EVESiICEMbg137etN/Lx+lSrHPTD39Z/uE+2s=
-github.com/open-rails/authkit v1.67.0 h1:bVGsVigiQFwITl8fH9y7p9tFKCGz7V1kgJe+qRwnW84=
-github.com/open-rails/authkit v1.67.0/go.mod h1:M00L7HQ1zxbPBdTSQN+ssFttrzEWlqgpDrf3iezsuyk=
-github.com/open-rails/contentkit v0.159.0 h1:cQG6ZXoQ8XdhDecBYnqGtJCsoRweAd10RaBKbn/VDFU=
-github.com/open-rails/contentkit v0.159.0/go.mod h1:7K6uK7pVtLKWeO5TO4iX5x0y4o69kz/4aT9uylOgQQo=
-github.com/open-rails/contentkit/adapters/authkit v0.14.0 h1:SLL1Xf1HPLnKNPAiurb6QuTLtcC7j49t1do2KfPyfQ8=
-github.com/open-rails/contentkit/adapters/authkit v0.14.0/go.mod h1:flJllCbylRMDAD3LnTOuRqch6kEeh1+Vp5IdNN29WiU=
-github.com/open-rails/contentkit/adapters/openrails v0.11.0 h1:QNg+1J2arrZ427fRifLoRfCl60sxkdMc7bFzvVDhYDc=
-github.com/open-rails/contentkit/adapters/openrails v0.11.0/go.mod h1:XZQhGYksjhRpxX0JQlzUV7b65PME9XCi2qTfy2Y1akI=
+github.com/open-rails/authkit v1.71.1 h1:kk8Fj+6HbRGF/xH77CBdnr0ZrjkflSAq5dwgHCGDsC4=
+github.com/open-rails/authkit v1.71.1/go.mod h1:aJIrKw+5XCJ1YGqZj+fMMBbAC2NOiSG1IjV+eB9vjuE=
 github.com/open-rails/helpers v1.28.0 h1:wzwSQU6veopxgXP/j6xxBk61tazdoX96L2BHLU9OGcU=
 github.com/open-rails/helpers v1.28.0/go.mod h1:G61bW1m3jkFdkMFkZJHI5lJtq+35w17J7/6Y+JENylQ=
 github.com/open-rails/migratekit v1.13.0 h1:9IYOZpvbszlWewiXTdD4MjuJ5beDwjdecw72xomUUog=

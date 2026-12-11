@@ -28,6 +28,9 @@ func LiveActor(ctx context.Context, provider auth.Authenticator, actor access.Ac
 	if _, ok := verified.(auth.PermissionChecker); !ok {
 		return access.Actor{}, auth.ErrUnavailable
 	}
+	if scoper, ok := provider.(RequestScoper); ok {
+		ctx = scoper.WithRequest(ctx)
+	}
 	actor.Verified = &memo{v: verified}
 	if _, err := Can(ctx, provider, actor, access.ContentWrite.String()); err != nil {
 		return access.Actor{}, err
