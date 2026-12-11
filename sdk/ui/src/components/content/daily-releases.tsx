@@ -19,7 +19,7 @@ import { useReleaseReveal } from "./release-reveal.js";
 import { ContentCard } from "./card.js";
 import { cardGridLayout, type CardListProps } from "./grid.js";
 
-export interface DailyReleasesProps extends Omit<CardListProps, "infinite" | "pageSize" | "renderCard" | "loadMedia"> {
+export interface DailyReleasesProps extends Omit<CardListProps, "infinite" | "pageSize" | "renderCard" | "renderSkeleton" | "loadMedia"> {
   /** One complete calendar window. Defaults to 10 days in the browser's time zone. */
   query?: DailyReleasesQuery;
   /** Cards initially revealed, allocated newest first. Zero defers an explicit single day until expanded. Default 30. */
@@ -80,9 +80,37 @@ export function DailyReleases({ query, initialVisible = 30, revealStep = 30, col
     </div>
   );
   const empty = <div role="status" className="text-muted-foreground">{p.empty ?? m.t("contents.empty")}</div>;
-  const status = deferredDate && (releases.loading && !releases.data ? (
-    <p role="status" className="text-muted-foreground">{m.t("contents.loading")}</p>
-  ) : error || (data && !days.some((day) => day.contents.length || day.filtered_count) ? empty : undefined));
+  const cardsSkeleton = (
+    <ol aria-hidden className={layout.className} style={layout.style}>
+      {Array.from({ length: 6 }, (_, i) => (
+        <li key={i} className="grid content-start gap-2">
+          <Skeleton
+            className={cn("rounded-lg", p.aspectRatio === undefined ? (p.shape === "landscape" ? "aspect-video w-full" : "aspect-[3/4] w-full") : "w-full")}
+            style={p.aspectRatio === undefined ? undefined : { aspectRatio: p.aspectRatio }}
+          />
+          {p.titlePosition !== "cover" && (
+            <div className="grid gap-1">
+              <div className="grid h-[2lh] content-center gap-2 text-lg leading-snug sm:text-xl">
+                <Skeleton className="h-4 w-full" />
+                <Skeleton className="h-4 w-3/4" />
+              </div>
+              <div className="flex h-4 items-center">
+                <Skeleton className="h-3 w-1/2" />
+              </div>
+            </div>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+  const loadingSkeleton = (
+    <div role="status" className="pt-2">
+      <span className="sr-only">{m.t("contents.loading")}</span>
+      {cardsSkeleton}
+    </div>
+  );
+  const deferredLoading = Boolean(deferredDate && releases.loading && !releases.data);
+  const status = deferredDate && (deferredLoading ? undefined : error || (data && !days.some((day) => day.contents.length || day.filtered_count) ? empty : undefined));
   if (releases.loading && !data && remaining === 0 && !deferredDate) return null;
   return (
     <ContentKitUiRoot
@@ -93,35 +121,15 @@ export function DailyReleases({ query, initialVisible = 30, revealStep = 30, col
       aria-busy={releases.loading}
     >
       {!deferredDate && data && error}
-      {!deferredDate && releases.loading && !data ? (
-        <ol aria-hidden className={layout.className} style={layout.style}>
-          {Array.from({ length: 6 }, (_, i) => (
-            <li key={i} className="grid content-start gap-2">
-              <Skeleton
-                className={cn("rounded-lg", p.aspectRatio === undefined ? (p.shape === "landscape" ? "aspect-video w-full" : "aspect-[3/4] w-full") : "w-full")}
-                style={p.aspectRatio === undefined ? undefined : { aspectRatio: p.aspectRatio }}
-              />
-              {p.titlePosition !== "cover" && (
-                <div className="grid gap-1">
-                  <div className="grid h-[2lh] content-center gap-2 text-lg leading-snug sm:text-xl">
-                    <Skeleton className="h-4 w-full" />
-                    <Skeleton className="h-4 w-3/4" />
-                  </div>
-                  <div className="flex h-4 items-center">
-                    <Skeleton className="h-3 w-1/2" />
-                  </div>
-                </div>
-              )}
-            </li>
-          ))}
-        </ol>
-      ) : !deferredDate && releases.error && !data ? error : !days.length ? empty : days.map((day, dayIndex) => {
+      {!deferredDate && releases.loading && !data ? cardsSkeleton : !deferredDate && releases.error && !data ? error : !days.length ? empty : days.map((day, dayIndex) => {
         const initial = Math.min(remaining, day.contents.length);
         remaining -= initial;
         return <ReleaseDaySection
           key={JSON.stringify([requestKey, deferredDate ?? data?.from_date, day.date])}
           day={day}
           pending={pending}
+          loading={deferredLoading}
+          loadingSkeleton={loadingSkeleton}
           collapsePremium={collapsePremium}
           summaryLabels={summaryLabels}
           language={request.display_language ?? request.language}
@@ -141,8 +149,8 @@ export function DailyReleases({ query, initialVisible = 30, revealStep = 30, col
 type ReleaseCardProps = Omit<DailyReleasesProps, "query" | "initialVisible" | "revealStep" | "collapsePremium" | "summaryLabels">;
 const lockedPremium = (card: Card) => !card.access.allowed && card.access.level === "tier";
 
-function ReleaseDaySection({ day, initial, eagerCount, step, pending, cardProps: p, collapsePremium, summaryLabels, language, kinds, requestDay, status }: {
-  day: ReleaseDay; initial: number; eagerCount: number; step: number; pending: boolean; cardProps: ReleaseCardProps;
+function ReleaseDaySection({ day, initial, eagerCount, step, pending, loading, loadingSkeleton, cardProps: p, collapsePremium, summaryLabels, language, kinds, requestDay, status }: {
+  day: ReleaseDay; initial: number; eagerCount: number; step: number; pending: boolean; loading: boolean; loadingSkeleton: ReactNode; cardProps: ReleaseCardProps;
   collapsePremium: boolean; summaryLabels?: DailyReleasesProps["summaryLabels"]; language?: string; kinds?: string[];
   requestDay?: () => void; status?: ReactNode;
 }) {
@@ -192,9 +200,10 @@ function ReleaseDaySection({ day, initial, eagerCount, step, pending, cardProps:
           <HugeiconsIcon icon={ArrowDown01Icon} strokeWidth={2} className={cn("box-content size-5 shrink-0 rounded-full bg-muted p-1.5 text-muted-foreground transition-transform duration-200 group-hover/button:text-foreground motion-reduce:transition-none", !open && "-rotate-90")} aria-hidden />
         </Button>
       </h2>
-      {open && pending && (status || <Skeleton className="h-24 w-full" />)}
+      {open && pending && (status || loadingSkeleton)}
       <div hidden={pending} style={pending ? { display: "none" } : undefined} id={`${id}-contents`} role="region" aria-labelledby={`${id}-heading`} aria-hidden={!open || pending} inert={!open || pending} className={cn("grid transition-[grid-template-rows,opacity] duration-250 ease-out motion-reduce:transition-none", open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0")}>
         <div className="min-h-0 overflow-hidden">
+          {!pending && loading && loadingSkeleton}
           {!pending && status && <div className="py-3">{status}</div>}
           <ol ref={reveal.grid} className={cn(layout.className, "pt-2")} style={layout.style}>
             {entries.map((entry, index) => entry.summary ?
