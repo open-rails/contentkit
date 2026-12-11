@@ -174,3 +174,23 @@ func TestIdentityMatrixSourceEncodes(t *testing.T) {
 		t.Fatalf("the same source untagged is no candidate: %s", why)
 	}
 }
+
+// A source whose packets average under its declared rate is encoded at the
+// measured rate (video 651: 47.67161345… fps). SVT-AV1 2.3 SIGFPEs on such a
+// rate's long fraction once its bitrate cap is set, so the plan rounds it.
+func TestMeasuredRateEncodesInAV1(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "src.mp4")
+	ffmpeg(t, "-f", "lavfi", "-i", "testsrc2=s=256x144:r=120", "-t", "10", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", src)
+	pr, err := probe(context.Background(), src)
+	must(t, err)
+	last := 9.99
+	pr.Packets = &packetScan{Count: 477, End: 10.005954, Last: &last} // 47.6716163… a second
+	pl, err := newPlan(pr)
+	must(t, err)
+	if pl.fps != 47.672 || !pl.limitFPS {
+		t.Fatalf("fps %v (limited %v); want 47.672", pl.fps, pl.limitFPS)
+	}
+	if _, err := encodeBoundCodecs(t, src, pl, [2]int64{0, 10006}, []media.Codec{media.CodecAV1}); err != nil {
+		t.Fatal(err)
+	}
+}

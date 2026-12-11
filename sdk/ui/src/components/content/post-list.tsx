@@ -141,7 +141,7 @@ function PostListLayout({ kind, language, href, pageSize = 10, aspectRatio, tren
   const newestItems = newestList.items.slice(0, sidebarSize);
   const trendingItems = trendingList.items.slice(0, sidebarSize);
   const showNewest = wantNewest && (newestList.loading || (newestItems.length > 0 && !isRedundantSidebar(newestItems, items)));
-  const showTrending = wantTrending && !trendingList.loading && trendingItems.length > 0 && !isRedundantSidebar(trendingItems, items) && (!showNewest || !isRedundantSidebar(trendingItems, newestItems));
+  const showTrending = wantTrending && !loading && !trendingList.loading && trendingItems.length > 0 && !isRedundantSidebar(trendingItems, items) && (!showNewest || !isRedundantSidebar(trendingItems, newestItems));
   const sidebar = showNewest || showTrending;
   return (
     <ContentKitUiRoot appearance={appearance} className={cn("grid gap-6 text-sm", sidebar && "lg:grid-cols-[minmax(0,1fr)_18rem]", className)} data-ckui="post-list">
