@@ -367,6 +367,9 @@ type Result struct {
 	IDs map[string]map[string]string `json:"ids"`
 	// Recounted is how many queued targets the batch's Recount recounted.
 	Recounted int `json:"recounted,omitempty"`
+	// RecountsFailed is how many queued targets the batch's Recount failed
+	// to recount: they stay queued, and later recounts move past them.
+	RecountsFailed int `json:"recounts_failed,omitempty"`
 	// RecountsQueued is how many targets still wait for a recount, when the
 	// batch defers recounts or recounts.
 	RecountsQueued *int `json:"recounts_queued,omitempty"`

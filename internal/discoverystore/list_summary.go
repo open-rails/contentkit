@@ -41,7 +41,12 @@ func (s *Service) listingSummary(ctx context.Context, filter Filter, selected *s
 func (s *Service) settledListingSummary(ctx context.Context, filter Filter, selected *sel, sort order, candidates *summaryCandidates) (*discovery.ListingSummary, bool, error) {
 	out := &discovery.ListingSummary{FilteredEntities: []discovery.ReleaseFilteredEntity{}}
 	reader := selected.reader
-	visible, err := s.compileWithViewer(ctx, reader, filter, selected.viewer)
+	var knownHidden *bool
+	if selected.hiddenKnown {
+		h := selected.hasHidden
+		knownHidden = &h
+	}
+	visible, err := s.compileWithViewerHidden(ctx, reader, filter, selected.viewer, knownHidden)
 	if err != nil {
 		return nil, false, err
 	}
@@ -66,7 +71,7 @@ func (s *Service) settledListingSummary(ctx context.Context, filter Filter, sele
 	}
 	var relaxed *sel
 	if len(ids) > 0 {
-		cards, err := s.o.Entities.Cards(ctx, ids, entitystore.CardOptions{Language: visible.display})
+		cards, err := s.o.Entities.Cards(ctx, ids, entitystore.CardOptions{Language: visible.display, NamesOnly: true})
 		if err != nil {
 			return nil, false, err
 		}
@@ -80,7 +85,7 @@ func (s *Service) settledListingSummary(ctx context.Context, filter Filter, sele
 			}
 			return strings.Compare(string(a.Entity.ID), string(b.Entity.ID))
 		})
-		relaxed, err = s.compileWithViewer(ctx, reader, filter, selected.viewer.WithoutContentFilters())
+		relaxed, err = s.compileWithViewerHidden(ctx, reader, filter, selected.viewer.WithoutContentFilters(), knownHidden)
 		if err != nil {
 			return nil, false, err
 		}
@@ -103,9 +108,15 @@ func (s *Service) settledListingSummary(ctx context.Context, filter Filter, sele
 		return out, false, nil
 	}
 
-	visibleIDs := map[string]struct{}{}
+	var visibleIDs map[string]struct{}
+	if relaxed != nil {
+		visibleIDs = map[string]struct{}{}
+	}
 	unknownVisible, truncated, err := s.summaryRows(ctx, visible, sort, nil, maxSummaryRows, candidates != nil && candidates.timeout, func(row cardRow) {
-		visibleIDs[row.ID] = struct{}{}
+		out.Total++
+		if visibleIDs != nil {
+			visibleIDs[row.ID] = struct{}{}
+		}
 		if !row.Access.Allowed && !row.Access.Unknown {
 			switch row.Access.Level {
 			case access.TierLevel, access.ChannelLevel, access.PPV, access.ChannelPPV:
@@ -117,7 +128,6 @@ func (s *Service) settledListingSummary(ctx context.Context, filter Filter, sele
 		return nil, false, err
 	}
 	out.Truncated = out.Truncated || truncated
-	out.Total = len(visibleIDs)
 	if relaxed == nil {
 		return out, unknownVisible, nil
 	}
@@ -160,9 +170,6 @@ func (s *Service) sqlListingSummary(ctx context.Context, visible, relaxed *sel, 
 				args[k] = v
 			}
 		}
-	}
-	for k, v := range sort.args {
-		args[k] = v
 	}
 	tiers := []string{}
 	for _, t := range s.o.Gate.Tiers() {
@@ -291,14 +298,14 @@ SELECT
 		deadline = time.Now().Add(2 * time.Second)
 	}
 	run := func() (truncated bool, total, lockedCount, filteredCount int, rawCounts []byte, lockedOwners []string, err error) {
-		queryRow := s.o.Pool.QueryRow
+		queryRow := s.readPool().QueryRow
 		var tx pgx.Tx
 		if timeout {
 			remainingMS := int(time.Until(deadline).Milliseconds())
 			if remainingMS <= 0 {
 				return false, 0, 0, 0, nil, nil, search.Timeout(ctx, ctx, context.DeadlineExceeded)
 			}
-			tx, err = s.o.Pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+			tx, err = s.readPool().BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 			if err != nil {
 				return false, 0, 0, 0, nil, nil, search.Timeout(ctx, ctx, err)
 			}
@@ -382,14 +389,14 @@ func (s *Service) summaryRows(ctx context.Context, q *sel, sort order, counted [
 	// Descriptive associations only support filter counts; they never open content.
 	args["summary_entities"] = counted
 	entityIDs := "ARRAY(SELECT e FROM unnest(f.entity_ids) e WHERE e = ANY(@summary_entities::text[]))"
-	query := s.o.Pool.Query
+	query := s.readPool().Query
 	queryCtx := ctx
 	var tx pgx.Tx
 	if timeout {
 		var cancel context.CancelFunc
 		queryCtx, cancel = context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
-		tx, err = s.o.Pool.BeginTx(queryCtx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+		tx, err = s.readPool().BeginTx(queryCtx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 		if err != nil {
 			return false, false, search.Timeout(ctx, queryCtx, err)
 		}
@@ -412,40 +419,70 @@ func (s *Service) summaryRows(ctx context.Context, q *sel, sort order, counted [
 		}
 		return false, false, err
 	}
-	all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (cardRow, error) {
+	defer rows.Close()
+
+	const batchSize = 2048
+	batch := make([]cardRow, 0, batchSize)
+	flush := func() error {
+		if len(batch) == 0 {
+			return nil
+		}
+		if err := s.settle(ctx, q, batch); err != nil {
+			return err
+		}
+		for _, row := range batch {
+			unknown = unknown || row.Access.Unknown
+		}
+		kept := batch[:0]
+		for _, row := range batch {
+			if !row.Access.Allowed && q.reader.Mode == access.Hide {
+				continue
+			}
+			kept = append(kept, row)
+		}
+		s.lock(kept)
+		for _, row := range kept {
+			visit(row)
+		}
+		clear(batch)
+		batch = batch[:0]
+		return nil
+	}
+
+	seen := 0
+	for rows.Next() {
+		if limit > 0 && seen >= limit {
+			truncated = true
+			break
+		}
 		var c cardRow
-		err := r.Scan(&c.ID, &c.Kind, &c.contentRule, &c.override, &c.Version.ID, &c.entityIDs, &c.owner, &c.PublishedAt, &c.creator)
-		return c, err
-	})
-	if err != nil {
+		if err := rows.Scan(&c.ID, &c.Kind, &c.contentRule, &c.override, &c.Version.ID, &c.entityIDs, &c.owner, &c.PublishedAt, &c.creator); err != nil {
+			if timeout {
+				err = search.Timeout(ctx, queryCtx, err)
+			}
+			return false, false, err
+		}
+		seen++
+		batch = append(batch, c)
+		if len(batch) == batchSize {
+			if err := flush(); err != nil {
+				return false, false, err
+			}
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
 		if timeout {
 			err = search.Timeout(ctx, queryCtx, err)
 		}
 		return false, false, err
 	}
 	if timeout {
-		// Free the connection before settling access, which reads on its own.
+		// Free the read-only transaction before settling the final batch.
 		_ = tx.Rollback(ctx)
 	}
-	if limit > 0 && len(all) > limit {
-		all, truncated = all[:limit], true
-	}
-	const batchSize = 2048
-	for start := 0; start < len(all); start += batchSize {
-		batch := all[start:min(start+batchSize, len(all))]
-		if err := s.settle(ctx, q, batch); err != nil {
-			return false, false, err
-		}
-		for _, row := range batch {
-			unknown = unknown || row.Access.Unknown
-		}
-		batch = slices.DeleteFunc(batch, func(c cardRow) bool {
-			return !c.Access.Allowed && q.reader.Mode == access.Hide
-		})
-		s.lock(batch)
-		for _, row := range batch {
-			visit(row)
-		}
+	if err := flush(); err != nil {
+		return false, false, err
 	}
 	return unknown, truncated, nil
 }

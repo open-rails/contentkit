@@ -30,7 +30,7 @@ func (s *Service) filteredReleases(ctx context.Context, out *discovery.DailyRele
 	if len(ids) == 0 {
 		return nil
 	}
-	entityCards, err := s.o.Entities.Cards(ctx, ids, entitystore.CardOptions{Language: visible.display})
+	entityCards, err := s.o.Entities.Cards(ctx, ids, entitystore.CardOptions{Language: visible.display, NamesOnly: true})
 	if err != nil {
 		return err
 	}
@@ -77,7 +77,7 @@ func (s *Service) filteredReleases(ctx context.Context, out *discovery.DailyRele
 		for i, r := range batch {
 			picks[i], dates[r.content] = r.pick, r.at.In(visible.loc).Format(time.DateOnly)
 		}
-		rows, err := s.cardRows(ctx, q, picks)
+		rows, err := s.cardRows(ctx, q, picks, false)
 		if err != nil {
 			return err
 		}

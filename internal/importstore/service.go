@@ -45,9 +45,6 @@ type Options struct {
 	Content  *contentstore.Runtime
 	// Signals imports legacy reading into reading state; nil skips it.
 	Signals *discoverystore.Service
-	// Rebuild queues the jobs that rebuild what an import changed: search
-	// documents, entity counts and listing counts.
-	Rebuild func(ctx context.Context) error
 	Logger  *slog.Logger
 }
 
@@ -74,7 +71,7 @@ var sourceRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,63}$`)
 // Import writes a batch, section by section, then recounts the queued
 // targets it asks for. It fails as a whole only for a batch it refuses
 // outright or when ctx ends; records that fail are in the result, and a
-// recount that fails leaves the rest queued.
+// target that fails to recount stays queued and is counted in RecountsFailed.
 func (s *Service) Import(ctx context.Context, b importer.Batch) (importer.Result, error) {
 	res := importer.Result{Written: map[string]int{}, Failed: []importer.RecordFailure{}, IDs: map[string]map[string]string{}}
 	if !sourceRE.MatchString(b.Source) {
@@ -106,12 +103,12 @@ func (s *Service) Import(ctx context.Context, b importer.Batch) (importer.Result
 		}
 	}
 	if b.Recount > 0 {
-		n, err := s.o.Content.RecountQueued(ctx, b.Recount)
-		if res.Recounted = n; err != nil {
+		var err error
+		if res.Recounted, res.RecountsFailed, err = s.o.Content.RecountQueued(ctx, b.Recount); err != nil {
 			if ctx.Err() != nil {
 				return res, ctx.Err()
 			}
-			s.o.Logger.WarnContext(ctx, "contentkit: import recount stopped; the rest stays queued", "recounted", n, "err", err)
+			s.o.Logger.WarnContext(ctx, "contentkit: import recount stopped; the rest stays queued", "recounted", res.Recounted, "err", err)
 		}
 	}
 	if b.DeferRecounts || b.Recount > 0 {
@@ -120,11 +117,6 @@ func (s *Service) Import(ctx context.Context, b importer.Batch) (importer.Result
 			return res, err
 		}
 		res.RecountsQueued = &n
-	}
-	if len(res.Written) > 0 && s.o.Rebuild != nil {
-		if err := s.o.Rebuild(ctx); err != nil {
-			s.o.Logger.WarnContext(ctx, "contentkit: import could not queue its rebuild; the periodic jobs will", "err", err)
-		}
 	}
 	return res, nil
 }
@@ -292,6 +284,9 @@ func (s *Service) runChunk(ctx context.Context, run *batchRun, sec section, from
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
+	}
+	if s.o.Entities != nil {
+		s.o.Entities.InvalidatePolicyCaches()
 	}
 	written = s.finish(ctx, run, sec, written)
 	if len(written) > 0 {
@@ -510,8 +505,8 @@ type resolver struct {
 // (or a new one, timed createdAt), recorded with the record.
 func (r *resolver) own(entity, external, given string, createdAt *time.Time) (string, error) {
 	external = strings.TrimSpace(external)
-	if external == "" || len(external) > 256 {
-		return "", fmt.Errorf("%w: a %s needs an external_id of 1-256 bytes", errInvalid, entity)
+	if external == "" || len(external) > 256 || strings.IndexByte(external, 0) >= 0 {
+		return "", fmt.Errorf("%w: a %s needs an external_id of 1-256 bytes without NUL", errInvalid, entity)
 	}
 	k := extKey{entity, external}
 	if r.collect {
@@ -570,14 +565,18 @@ func (r *resolver) mapped(entity string, ref importer.Ref) (string, error) {
 	case ref.ID != "" && ref.ExternalID != "":
 		return "", fmt.Errorf("%w: a %s reference names an id or an external_id, not both", errInvalid, entity)
 	case ref.ID != "":
+		// Checked before load reads it: a NUL fails the record, not the chunk.
+		if err := contentref.ValidateID(ref.ID); err != nil {
+			return "", fmt.Errorf("%w: %s id: %v", errInvalid, entity, err)
+		}
 		if r.collect {
 			r.direct = append(r.direct, ref.ID)
 			return ref.ID, nil
 		}
-		if err := contentref.ValidateID(ref.ID); err != nil {
-			return "", fmt.Errorf("%w: %s id: %v", errInvalid, entity, err)
-		}
 	case ref.ExternalID != "":
+		if strings.IndexByte(ref.ExternalID, 0) >= 0 {
+			return "", fmt.Errorf("%w: a %s external_id has a NUL byte", errInvalid, entity)
+		}
 		k := extKey{entity, ref.ExternalID}
 		if r.collect {
 			r.keys = append(r.keys, k)

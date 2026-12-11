@@ -15,8 +15,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/open-rails/contentkit/contentref"
 	entities "github.com/open-rails/contentkit/entities"
+	"github.com/open-rails/contentkit/internal/domainpolicy"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
+	"github.com/open-rails/contentkit/internal/locationpolicy"
 	"github.com/open-rails/contentkit/internal/rankings"
+	"github.com/open-rails/contentkit/internal/resolve"
 	"github.com/open-rails/contentkit/internal/search"
 	"github.com/open-rails/contentkit/kinds"
 )
@@ -48,9 +51,12 @@ type Querier interface {
 
 // Options configures one tenant's store.
 type Options struct {
-	Pool   *pgxpool.Pool
-	Schema string
-	Tenant string
+	Pool *pgxpool.Pool
+	// ReadPool is an optional read-only replica pool for non-transactional
+	// reads. Nil falls back to Pool.
+	ReadPool *pgxpool.Pool
+	Schema   string
+	Tenant   string
 	// Kinds is the site's content model; its EntityKinds govern every write.
 	Kinds kinds.Config
 	// ContentChanged runs whenever the effective entities of contents may have
@@ -60,14 +66,9 @@ type Options struct {
 	// transactions. Optional.
 	ContentChanged func(ctx context.Context, q Querier, contentIDs []string) error
 	// NamesChanged runs in the writing transaction after the names or slugs
-	// of entities changed, so the engine can queue the reindexing of content
-	// that shows them (search documents carry entity names). Their facets are
-	// unchanged; it must not lock content, and should write per entity, not
-	// per item. Optional.
+	// of entities changed. Their facets are unchanged; it must not lock
+	// content, and should write per entity, not per item. Optional.
 	NamesChanged func(ctx context.Context, q Querier, entityIDs []string) error
-	// DocumentsChanged runs in the writing transaction after a write queued
-	// search documents, so the engine can sync them at once. Optional.
-	DocumentsChanged func(ctx context.Context, q Querier) error
 	// EntitiesChanged records entity events in the writing transaction: the
 	// catalog event log. Optional.
 	EntitiesChanged func(ctx context.Context, q Querier, changes []entities.Change) error
@@ -99,34 +100,40 @@ type Options struct {
 	// Hidden are the entities a public request's content filters hide:
 	// public listings leave them out. Optional.
 	Hidden func(ctx context.Context) ([]string, error)
+	// DomainPolicyCache optionally caches domainpolicy.Resolve lookups.
+	DomainPolicyCache *domainpolicy.Cache
+	// LocationPolicyCache optionally caches locationpolicy rule lookups.
+	LocationPolicyCache *locationpolicy.Cache
 	// Logger receives the HTTP API's failures. nil -> slog.Default().
 	Logger *slog.Logger
 }
 
 // Store is one tenant's entities.
 type Store struct {
-	channels  bool // private reserved-channel storage handle
-	pool      *pgxpool.Pool
-	tx        pgx.Tx
-	qs        string
-	schema    string
-	tenant    string
-	cfg       kinds.Config
-	changed   func(ctx context.Context, q Querier, contentIDs []string) error
-	renamed   func(ctx context.Context, q Querier, entityIDs []string) error
-	documents func(ctx context.Context, q Querier) error
-	recorded  func(ctx context.Context, q Querier, changes []entities.Change) error
-	merged    func(ctx context.Context, q Querier, from, into string) error
-	covers    entities.CoverResolver
-	gate      *entitlement.Gate
-	scopes    entities.Scopes
-	folders   Folders
-	keep      time.Duration
-	owned     entities.OwnedContent
-	rankings  *rankings.Engine
-	hidden    func(ctx context.Context) ([]string, error)
-	log       *slog.Logger
-	as        *writer
+	channels      bool // private reserved-channel storage handle
+	pool          *pgxpool.Pool
+	readPool      *pgxpool.Pool
+	tx            pgx.Tx
+	qs            string
+	schema        string
+	tenant        string
+	cfg           kinds.Config
+	changed       func(ctx context.Context, q Querier, contentIDs []string) error
+	renamed       func(ctx context.Context, q Querier, entityIDs []string) error
+	recorded      func(ctx context.Context, q Querier, changes []entities.Change) error
+	merged        func(ctx context.Context, q Querier, from, into string) error
+	covers        entities.CoverResolver
+	gate          *entitlement.Gate
+	scopes        entities.Scopes
+	folders       Folders
+	keep          time.Duration
+	owned         entities.OwnedContent
+	rankings      *rankings.Engine
+	hidden        func(ctx context.Context) ([]string, error)
+	domainCache   *domainpolicy.Cache
+	locationCache *locationpolicy.Cache
+	log           *slog.Logger
+	as            *writer
 }
 
 // New validates the options and returns the store.
@@ -157,9 +164,24 @@ func New(opts Options) (*Store, error) {
 	if keep <= 0 {
 		keep = entities.DefaultDeletedRetention
 	}
-	return &Store{pool: opts.Pool, qs: qs, schema: strings.TrimSpace(opts.Schema), tenant: tenant, cfg: opts.Kinds, changed: opts.ContentChanged, renamed: opts.NamesChanged, documents: opts.DocumentsChanged, recorded: opts.EntitiesChanged, merged: opts.Merged,
+	readPool := opts.ReadPool
+	if readPool == nil {
+		readPool = opts.Pool
+	}
+	return &Store{pool: opts.Pool, readPool: readPool, qs: qs, schema: strings.TrimSpace(opts.Schema), tenant: tenant, cfg: opts.Kinds, changed: opts.ContentChanged, renamed: opts.NamesChanged, recorded: opts.EntitiesChanged, merged: opts.Merged,
 		covers: opts.Covers, gate: opts.Gate, scopes: opts.Scopes, folders: opts.Folders, keep: keep, owned: opts.Owned,
-		rankings: opts.Rankings, hidden: opts.Hidden, log: log}, nil
+		rankings: opts.Rankings, hidden: opts.Hidden, domainCache: opts.DomainPolicyCache, locationCache: opts.LocationPolicyCache, log: log}, nil
+}
+
+// InvalidatePolicyCaches drops cached domain and location policy lookups for
+// this store's tenant after entity mutations commit.
+func (s *Store) InvalidatePolicyCaches() {
+	if s.domainCache != nil {
+		s.domainCache.Invalidate(s.table("content_entities"), s.tenant)
+	}
+	if s.locationCache != nil {
+		s.locationCache.Invalidate(s.schema, s.tenant)
+	}
 }
 
 // Tenant returns the tenant this store is scoped to.
@@ -179,17 +201,28 @@ func (s *Store) run(ctx context.Context, fn func(q Querier) error) error {
 	if err := fn(tx); err != nil {
 		return mapPGError(err)
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	s.InvalidatePolicyCaches()
+	return nil
 }
 
-// read executes fn against the bound transaction or the pool. When s.tx == nil,
-// queries inside fn (including hasFutureLive + rollup reads) execute as
-// separate READ COMMITTED statements on the pool.
+// read executes fn against the bound transaction or the read pool (primary
+// pool during editor/mutation reads). When s.tx == nil, queries inside fn
+// execute as separate READ COMMITTED statements on the pool.
 func (s *Store) read(ctx context.Context, fn func(q Querier) error) error {
 	if s.tx != nil {
 		return mapPGError(fn(s.tx))
 	}
-	return mapPGError(fn(s.pool))
+	return mapPGError(fn(s.reader(ctx)))
+}
+
+func (s *Store) reader(ctx context.Context) *pgxpool.Pool {
+	if s.readPool != nil && !resolve.EditorRead(ctx) {
+		return s.readPool
+	}
+	return s.pool
 }
 
 func (s *Store) table(name string) string { return s.qs + "." + name }

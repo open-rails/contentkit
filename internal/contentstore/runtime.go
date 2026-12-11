@@ -19,6 +19,7 @@ import (
 	"github.com/open-rails/contentkit/contentref"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	"github.com/open-rails/contentkit/internal/gate"
+	"github.com/open-rails/contentkit/internal/locationpolicy"
 	"github.com/open-rails/contentkit/internal/ratelimit"
 	"github.com/open-rails/contentkit/internal/resolve"
 	"github.com/open-rails/contentkit/kinds"
@@ -31,6 +32,9 @@ type Options struct {
 	Locate func(context.Context, netip.Addr) content.VisitorLocation
 	// Pool is the host's shared pgx pool; the runtime does not own its lifecycle.
 	Pool *pgxpool.Pool
+	// ReadPool is an optional read-only replica pool for read-only interaction
+	// queries. Nil falls back to Pool.
+	ReadPool *pgxpool.Pool
 	// Schema is ContentKit's schema.
 	Schema string
 	// Tenant scopes every row, index, cursor and result. Required.
@@ -91,6 +95,9 @@ type Options struct {
 	NotificationPublisher notify.Publisher
 	// Accounts serves the account lifecycle routes; nil answers them 500.
 	Accounts content.AccountLifecycle
+	// LocationPolicyCache optionally caches locationpolicy rule lookups and
+	// is invalidated immediately on rule writes or target merges.
+	LocationPolicyCache *locationpolicy.Cache
 
 	// Logger receives the access log: each request at DEBUG, a 500 at ERROR
 	// with its cause. nil -> slog.Default().
@@ -103,6 +110,7 @@ type Runtime struct {
 	locate          func(context.Context, netip.Addr) content.VisitorLocation
 	accounts        content.AccountLifecycle
 	notifier        notify.Publisher
+	locationCache   *locationpolicy.Cache
 	store           *store
 	schema          string
 	tenant          string
@@ -172,8 +180,9 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 		return nil, fmt.Errorf("content: Tenant is the app id: %w", err)
 	}
 	rt := &Runtime{
-		store:           newStore(opts.Pool, opts.Schema, opts.Tenant),
+		store:           newStore(opts.Pool, opts.ReadPool, opts.Schema, opts.Tenant),
 		locate:          opts.Locate,
+		locationCache:   opts.LocationPolicyCache,
 		schema:          opts.Schema,
 		tenant:          opts.Tenant,
 		app:             app,

@@ -1,6 +1,6 @@
-// Package search is ContentKit's keyword retrieval over content_search_documents:
-// exact names and aliases, literal substrings, prefixes and bounded typos for
-// every language, with eligibility applied inside every indexed route.
+// Package search provides bounded literal name retrieval for management
+// quick-search over current management name views, plus shared query bounds
+// and timeout helpers.
 package search
 
 import (
@@ -97,13 +97,6 @@ type Result struct {
 	Truncated bool
 }
 
-// Candidate is one document proposed by another retrieval source.
-type Candidate struct {
-	contentref.ContentRef
-	Language string
-	Score    float32
-}
-
 func quoteIdent(ident string) (string, error) {
 	ident = strings.TrimSpace(ident)
 	if ident == "" {
@@ -135,12 +128,8 @@ func mergeNamedArgs(dst pgx.NamedArgs, extra map[string]any) error {
 	return nil
 }
 
-// hostClauses renders the tenant/language/kind filters and the eligibility
-// join shared by every route.
-func hostClauses(opts Options, args pgx.NamedArgs) (from, where, priority string, err error) {
-	return hostClausesFrom(opts, args, "content_search_documents", false)
-}
-
+// hostClausesFrom renders the tenant/language/kind filters and the eligibility
+// join over relation aliased sd.
 func hostClausesFrom(opts Options, args pgx.NamedArgs, relation string, allLanguages bool) (from, where, priority string, err error) {
 	qs, err := quoteIdent(opts.Schema)
 	if err != nil {

@@ -29,13 +29,9 @@ import (
 	"github.com/open-rails/contentkit/kinds"
 )
 
-// Filter selects contents: what lists, search and release dates share.
+// Filter selects contents: what lists and release dates share.
 type Filter struct {
 	Kind string
-
-	// named are entities a search names; the reader's content filters do not
-	// hide them.
-	named []string
 	// IDs bounds a public hydration read; normal visibility/domain rules apply.
 	IDs []string
 	// Entities are all required (effective on the card's version); a position
@@ -79,13 +75,15 @@ func (f Filter) selective() bool {
 // sel is one compiled request: the reader's predicate over content_facets
 // row f, with its args.
 type sel struct {
-	where     []string
-	args      pgx.NamedArgs
-	reader    discovery.Reader
-	viewer    *catalogstore.Viewer
-	display   string // the language of cards' text and paths
-	loc       *time.Location
-	selective bool // entities, channel, creators, ids or keyword match
+	where       []string
+	args        pgx.NamedArgs
+	reader      discovery.Reader
+	viewer      *catalogstore.Viewer
+	display     string // the language of cards' text and paths
+	loc         *time.Location
+	selective   bool // entities, channel, creators, ids or keyword match
+	hiddenKnown bool
+	hasHidden   bool
 }
 
 func (q *sel) and(pred string, args pgx.NamedArgs) {
@@ -126,6 +124,10 @@ func (s *Service) compileKnown(ctx context.Context, r discovery.Reader, f Filter
 // compileWithViewer reuses a resolved request viewer for a private selection
 // under the same domain, entitlements and captured clock. Nil resolves normally.
 func (s *Service) compileWithViewer(ctx context.Context, r discovery.Reader, f Filter, v *catalogstore.Viewer) (*sel, error) {
+	return s.compileWithViewerHidden(ctx, r, f, v, nil)
+}
+
+func (s *Service) compileWithViewerHidden(ctx context.Context, r discovery.Reader, f Filter, v *catalogstore.Viewer, knownHidden *bool) (*sel, error) {
 	if r.Mode == "" {
 		r.Mode = access.Lock
 	}
@@ -159,7 +161,7 @@ func (s *Service) compileWithViewer(ctx context.Context, r discovery.Reader, f F
 	selected := append(append([]string{}, required...), owners...)
 	var internalFilter bool
 	if len(selected) > 0 {
-		if err := s.o.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+s.t.entities+` WHERE tenant_id = $1 AND id = ANY($2::text[]) AND internal)`, s.o.Tenant, selected).Scan(&internalFilter); err != nil {
+		if err := s.readPool().QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+s.t.entities+` WHERE tenant_id = $1 AND id = ANY($2::text[]) AND internal)`, s.o.Tenant, selected).Scan(&internalFilter); err != nil {
 			return nil, err
 		}
 	}
@@ -168,9 +170,7 @@ func (s *Service) compileWithViewer(ctx context.Context, r discovery.Reader, f F
 		var editorEntities, requested []string
 		if !internalFilter {
 			editorEntities = owners
-			requested = append(required, f.named...)
-		} else {
-			requested = f.named
+			requested = required
 		}
 		v, err = s.o.Visibility.Viewer(ctx, catalog.ViewerOptions{Actor: r.Actor, Host: r.Host, Language: r.Language, Mode: r.Mode, EditorEntities: editorEntities,
 			Requested: requested})
@@ -259,9 +259,20 @@ func (s *Service) compileWithViewer(ctx context.Context, r discovery.Reader, f F
 		q.and("f.published_at >= @d_from AND f.published_at < @d_to", pgx.NamedArgs{"d_from": from, "d_to": to})
 	}
 	if who, known := s.reader(r); known {
-		// Hidden galleries leave every list the reader is served.
-		q.and(`NOT EXISTS (SELECT 1 FROM `+s.t.reading+` h WHERE h.app_id = @d_app AND h.subject = @d_reader AND h.content_id = f.content_id::uuid AND h.hidden)`,
-			pgx.NamedArgs{"d_app": s.app(), "d_reader": who})
+		var hasHidden bool
+		if knownHidden != nil {
+			hasHidden = *knownHidden
+		} else {
+			if err := s.readPool().QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+s.t.reading+` WHERE app_id = $1 AND subject = $2 AND hidden)`, s.app(), who).Scan(&hasHidden); err != nil {
+				return nil, err
+			}
+		}
+		q.hiddenKnown, q.hasHidden = true, hasHidden
+		if hasHidden {
+			// Hidden galleries leave every list the reader is served.
+			q.and(`NOT EXISTS (SELECT 1 FROM `+s.t.reading+` h WHERE h.app_id = @d_app AND h.subject = @d_reader AND h.content_id = f.content_id::uuid AND h.hidden)`,
+				pgx.NamedArgs{"d_app": s.app(), "d_reader": who})
+		}
 	}
 	if f.ViewStatus != "" {
 		if err := s.viewStatus(q, f.ViewStatus); err != nil {
@@ -419,6 +430,14 @@ type order struct {
 	titleKind  string
 	origKinds  []string
 	localKinds []string
+	// countsDriven enables index-driven top-N scans on content_interaction_counts
+	// for non-selective sort=most_favorited and sort=top_rated queries (both
+	// single-kind when countsKind is set and cross-kind when countsKind is empty).
+	countsDriven bool
+	countsKind   string
+	countsExpr   string
+	countsFilter string
+	countsCast   string
 }
 
 func (s *Service) parseSort(ctx context.Context, raw string, f Filter) (order, error) {
@@ -454,8 +473,18 @@ func (s *Service) parseSort(ctx context.Context, raw string, f Filter) (order, e
 	case discovery.SortTopRated:
 		o.expr = contentstore.RatingSQL("coalesce(counts.likes, 0)", "coalesce(counts.dislikes, 0)")
 		o.join = s.countsJoin()
+		o.countsDriven = true
+		o.countsKind = f.Kind
+		o.countsExpr = contentstore.RatingSQL("counts.likes", "counts.dislikes")
+		o.countsFilter = "(counts.likes + counts.dislikes) > 0 AND (" + o.countsExpr + ") > 0"
+		o.countsCast = "float8"
 	case discovery.SortMostFavorited:
 		o.expr, o.cast, o.join = "coalesce(counts.favorites, 0)::bigint", "bigint", s.countsJoin()
+		o.countsDriven = true
+		o.countsKind = f.Kind
+		o.countsExpr = "counts.favorites"
+		o.countsFilter = "counts.favorites > 0"
+		o.countsCast = "integer"
 
 	case discovery.SortPosition:
 		if len(f.Entities) == 0 {
@@ -463,7 +492,7 @@ func (s *Service) parseSort(ctx context.Context, raw string, f Filter) (order, e
 		}
 		entity := strings.TrimSpace(f.Entities[0])
 		var kind string
-		err := s.o.Pool.QueryRow(ctx, `SELECT kind FROM `+s.t.entities+` WHERE tenant_id = $1 AND id = $2 AND NOT internal`, s.o.Tenant, entity).Scan(&kind)
+		err := s.readPool().QueryRow(ctx, `SELECT kind FROM `+s.t.entities+` WHERE tenant_id = $1 AND id = $2 AND NOT internal`, s.o.Tenant, entity).Scan(&kind)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows): // lists nothing
 		case err != nil:
@@ -636,6 +665,17 @@ func (s *Service) page(ctx context.Context, q *sel, o order, after string, limit
 	if cur.ID != "" {
 		args["d_cv"], args["d_cid"] = cur.Value, cur.ID
 	}
+	var got []pageRow
+	if o.countsDriven && !q.selective {
+		var ok bool
+		got, ok, err = s.pageByCounts(ctx, q, o, cur, args, limit, offset)
+		if err != nil {
+			return nil, "", err
+		}
+		if ok {
+			return s.finishPage(ctx, q, o, cur, got, limit)
+		}
+	}
 	var sql string
 	switch {
 	case o.join != "":
@@ -665,21 +705,26 @@ WHERE %s ORDER BY c.sk %s, c.content_id %s LIMIT @d_limit OFFSET @d_offset`, o.e
 		sql = fmt.Sprintf(`SELECT f.content_id, %[5]s FROM %[2]s f WHERE %[3]s
  GROUP BY (%[1]s), f.content_id ORDER BY (%[1]s) %[4]s, f.content_id %[4]s LIMIT @d_limit OFFSET @d_offset`, o.expr, s.t.facets, ordered.predicate(), dir, o.keyText(o.expr))
 	}
-	rows, err := s.o.Pool.Query(ctx, sql, args)
+	rows, err := s.readPool().Query(ctx, sql, args)
 	if err != nil {
 		return nil, "", err
 	}
-	type row struct {
-		content, sk string
-	}
-	got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
-		var x row
+	got, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (pageRow, error) {
+		var x pageRow
 		err := r.Scan(&x.content, &x.sk)
 		return x, err
 	})
 	if err != nil {
 		return nil, "", err
 	}
+	return s.finishPage(ctx, q, o, cur, got, limit)
+}
+
+type pageRow struct {
+	content, sk string
+}
+
+func (s *Service) finishPage(ctx context.Context, q *sel, o order, cur cursor, got []pageRow, limit int) ([]pick, string, error) {
 	next := ""
 	if len(got) > limit {
 		last := got[limit-1]
@@ -697,6 +742,98 @@ WHERE %s ORDER BY c.sk %s, c.content_id %s LIMIT @d_limit OFFSET @d_offset`, o.e
 	return out, next, nil
 }
 
+// pageByCounts drives non-selective most_favorited and top_rated pages from
+// content_interaction_counts' partial content-level indexes so Postgres stops
+// after limit+1 visible hits instead of scanning every comment/content count
+// row and content_facets row. Returns ok=false to fall back to the full join
+// when an offset page crosses past the positive-score prefix.
+func (s *Service) pageByCounts(ctx context.Context, q *sel, o order, cur cursor, baseArgs pgx.NamedArgs, limit, offset int) ([]pageRow, bool, error) {
+	cursorZero := false
+	if cur.ID != "" {
+		v, err := strconv.ParseFloat(cur.Value, 64)
+		if err != nil {
+			return nil, false, nil
+		}
+		if o.countsCast == "integer" {
+			iv, ierr := strconv.ParseInt(cur.Value, 10, 64)
+			if ierr != nil || iv > 2147483647 || iv < -2147483648 {
+				return nil, false, nil
+			}
+		}
+		if v <= 0 {
+			cursorZero = true
+		}
+	}
+	var got []pageRow
+	if !cursorZero {
+		pArgs := maps.Clone(baseArgs)
+		pArgs["d_scan_limit"] = limit + 1 + offset
+		var where string
+		if o.countsKind != "" {
+			where = fmt.Sprintf("counts.tenant_id = @d_tenant AND counts.content_kind = @d_kind AND counts.content_version_id IS NULL AND %s", o.countsFilter)
+		} else {
+			where = fmt.Sprintf("counts.tenant_id = @d_tenant AND counts.content_version_id IS NULL AND counts.content_kind <> 'comment' AND %s", o.countsFilter)
+		}
+		if cur.ID != "" {
+			where += fmt.Sprintf(" AND ((%s), counts.content_id) < (@d_cv::%s, @d_cid::text)", o.countsExpr, o.countsCast)
+		}
+		sql := fmt.Sprintf(`SELECT counts.content_id, %[1]s FROM %[2]s counts
+ WHERE %[3]s
+   AND EXISTS (SELECT 1 FROM %[4]s f WHERE f.tenant_id = counts.tenant_id AND f.kind = counts.content_kind AND f.content_id = counts.content_id AND %[5]s)
+ ORDER BY (%[6]s) DESC, counts.content_id DESC LIMIT @d_scan_limit`,
+			o.keyText(o.countsExpr), s.t.counts, where, s.t.facets, q.predicate(), o.countsExpr)
+		rows, err := s.readPool().Query(ctx, sql, pArgs)
+		if err != nil {
+			return nil, false, err
+		}
+		got, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (pageRow, error) {
+			var x pageRow
+			err := r.Scan(&x.content, &x.sk)
+			return x, err
+		})
+		if err != nil {
+			return nil, false, err
+		}
+		if len(got) >= offset+limit+1 {
+			return got[offset : offset+limit+1], true, nil
+		}
+		if offset > 0 {
+			return nil, false, nil
+		}
+	} else if offset > 0 {
+		return nil, false, nil
+	}
+	// Fewer than limit+1 positive-score items remain (or cursor is already at 0);
+	// append the zero-score tail in content_id DESC order.
+	need := (limit + 1) - len(got)
+	if need <= 0 {
+		return got, true, nil
+	}
+	zArgs := maps.Clone(baseArgs)
+	zArgs["d_zero_limit"] = need
+	zeroWhere := q.predicate() + fmt.Sprintf(
+		` AND NOT EXISTS (SELECT 1 FROM %s counts WHERE counts.tenant_id = f.tenant_id AND counts.content_kind = f.kind AND counts.content_id = f.content_id AND counts.content_version_id IS NULL AND %s)`,
+		s.t.counts, o.countsFilter)
+	if cursorZero && cur.ID != "" {
+		zeroWhere += " AND f.content_id < @d_cid::text"
+	}
+	zeroSQL := fmt.Sprintf(`SELECT f.content_id, '0'::text FROM %s f WHERE %s GROUP BY f.content_id ORDER BY f.content_id DESC LIMIT @d_zero_limit`,
+		s.t.facets, zeroWhere)
+	rows, err := s.readPool().Query(ctx, zeroSQL, zArgs)
+	if err != nil {
+		return nil, false, err
+	}
+	tail, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (pageRow, error) {
+		var x pageRow
+		err := r.Scan(&x.content, &x.sk)
+		return x, err
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	return append(got, tail...), true, nil
+}
+
 // pickAmong returns the matching contents among ids with their versions, in
 // ids order.
 func (s *Service) pickAmong(ctx context.Context, q *sel, ids []string) ([]pick, error) {
@@ -707,7 +844,7 @@ func (s *Service) pickAmong(ctx context.Context, q *sel, ids []string) ([]pick, 
 	for k, v := range q.args {
 		args[k] = v
 	}
-	rows, err := s.o.Pool.Query(ctx, fmt.Sprintf(`SELECT DISTINCT ON (f.content_id) f.content_id, f.version_id FROM %s f
+	rows, err := s.readPool().Query(ctx, fmt.Sprintf(`SELECT DISTINCT ON (f.content_id) f.content_id, f.version_id FROM %s f
  WHERE %s AND f.content_id = ANY(@d_ids::text[]) ORDER BY f.content_id, %s`, s.t.facets, q.predicate(), preference), args)
 	if err != nil {
 		return nil, err

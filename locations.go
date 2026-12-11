@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"net/netip"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/open-rails/contentkit/content"
+	"github.com/open-rails/contentkit/internal/domainpolicy"
 	"github.com/open-rails/contentkit/internal/httpapi"
 	"github.com/open-rails/contentkit/internal/locationpolicy"
 )
@@ -18,6 +20,13 @@ type SiteBlock struct {
 	RuleID string `json:"rule_id"`
 }
 
+func (e *Engine) readerPool() *pgxpool.Pool {
+	if e.readPool != nil {
+		return e.readPool
+	}
+	return e.pool
+}
+
 // SiteBlock checks the tenant's current enabled whole-site rules for a visitor.
 // A GeoIP miss never matches countries or subdivisions; networks still match.
 func (e *Engine) SiteBlock(ctx context.Context, ip netip.Addr, host string) (SiteBlock, bool, error) {
@@ -25,9 +34,9 @@ func (e *Engine) SiteBlock(ctx context.Context, ip netip.Addr, host string) (Sit
 		return SiteBlock{}, false, ErrErasureReplayRequired
 	}
 	l := e.geo.Lookup(ctx, ip)
-	ctx = locationpolicy.WithLocation(ctx, l)
+	ctx = locationpolicy.WithCache(locationpolicy.WithLocation(ctx, l), e.locationCache)
 	d, _ := e.cfg.Content.DomainFor(host)
-	b, err := locationpolicy.Resolve(ctx, e.pool, e.schema, e.cfg.Scope.AppID.String(), locationpolicy.DomainName(d.Name), ip.String())
+	b, err := locationpolicy.Resolve(ctx, e.readerPool(), e.schema, e.cfg.Scope.AppID.String(), locationpolicy.DomainName(d.Name), ip.String())
 	if err != nil {
 		return SiteBlock{}, false, err
 	}
@@ -47,10 +56,12 @@ func (e *Engine) locationRequest(next http.Handler, reader bool) http.Handler {
 		}
 		ip, _ := netip.ParseAddr(ipText)
 		ctx := locationpolicy.WithLocation(r.Context(), e.geo.Lookup(r.Context(), ip))
+		ctx = locationpolicy.WithCache(ctx, e.locationCache)
+		ctx = domainpolicy.WithCache(ctx, e.domainCache)
 		if reader {
 			d, _ := e.cfg.Content.DomainFor(r.Host)
 			name := locationpolicy.DomainName(d.Name)
-			block, err := locationpolicy.Prime(ctx, e.pool, e.schema, e.cfg.Scope.AppID.String(), name, ipText)
+			block, err := locationpolicy.Prime(ctx, e.readerPool(), e.schema, e.cfg.Scope.AppID.String(), name, ipText)
 			if err != nil {
 				e.log.ErrorContext(ctx, "location: read rules", "err", err)
 				fail(w, http.StatusInternalServerError, httpapi.CodeInternal, httpapi.Message(httpapi.CodeInternal), 0)

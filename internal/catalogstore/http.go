@@ -269,7 +269,7 @@ func (s *Store) viewer(r *http.Request, o catalog.ViewerOptions) (*Viewer, error
 	if (r.Method != http.MethodGet && r.Method != http.MethodHead) || r.URL.Path == "/manage" || strings.HasPrefix(r.URL.Path, "/manage/") {
 		ctx = resolve.WithEditorRead(ctx)
 	}
-	return s.Viewer(ctx, o)
+	return s.directViewer(ctx, o)
 }
 
 // requestLanguage is the language query parameter, else the first site

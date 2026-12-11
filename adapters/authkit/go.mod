@@ -1,12 +1,12 @@
 module github.com/open-rails/contentkit/adapters/authkit
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.11.0
-	github.com/open-rails/authkit v1.67.0
-	github.com/open-rails/contentkit v0.159.0
+	github.com/open-rails/authkit v1.71.1
+	github.com/open-rails/contentkit v0.165.0
 )
 
 require (
@@ -55,8 +55,8 @@ require (
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.uber.org/atomic v1.12.0 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/oauth2 v0.37.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect

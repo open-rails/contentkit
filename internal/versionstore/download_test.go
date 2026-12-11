@@ -1,6 +1,7 @@
 package versionstore
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"errors"
@@ -22,9 +23,14 @@ type stubArchiveStore struct {
 	body    []byte
 	objSize int64
 	readN   int64
+	byKey   map[string][]byte
 }
 
 func (s *stubArchiveStore) Get(_ context.Context, key string, _ media.GetOptions) (io.ReadCloser, media.Object, error) {
+	if s.byKey != nil {
+		b := s.byKey[key]
+		return &countingReadCloser{r: bytes.NewReader(b), n: &s.readN}, media.Object{Key: key, Size: int64(len(b))}, nil
+	}
 	return &countingReadCloser{r: bytes.NewReader(s.body), n: &s.readN}, media.Object{Key: key, Size: s.objSize}, nil
 }
 
@@ -174,5 +180,82 @@ func TestArchiveWriterSetsWriteDeadline(t *testing.T) {
 	}
 	if rw.deadlines[0].Before(time.Now().Add(archiveWriteTimeout - 5*time.Second)) {
 		t.Fatalf("write deadline %v too soon", rw.deadlines[0])
+	}
+}
+
+func TestStreamZipStreamsUnmarkedPagesPastMarkedLimit(t *testing.T) {
+	prev := maxMarkedPageBytes
+	maxMarkedPageBytes = 1024
+	defer func() { maxMarkedPageBytes = prev }()
+
+	scope := layout.Scope{
+		TenantID: "0190a000-0000-7000-8000-000000000001",
+		AppID:    "0190a000-0000-7000-8000-000000000002",
+	}
+	reg, err := mediastore.NewRegistry(media.Config{
+		Scope: scope,
+		Kinds: []media.Kind{{
+			Name:    "gallery",
+			Uploads: []media.Upload{{Path: "pages/{name}", Types: []string{"image/png"}, MaxBytes: 1 << 20}},
+		}},
+	}, mediastore.Hooks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	markedPage := bytes.Repeat([]byte("M"), 512)
+	unmarkedLargePage := bytes.Repeat([]byte("U"), 4096) // > maxMarkedPageBytes, must stream directly
+	store := &stubArchiveStore{
+		byKey: map[string][]byte{
+			"k1": markedPage,
+			"k2": unmarkedLargePage,
+		},
+	}
+	manifests, err := mediastore.NewManifests(store, reg, mediastore.ManifestOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := &stubMarkPolicy{}
+	svc := &Service{
+		o:  Options{Policy: policy},
+		m:  Media{Manifests: manifests},
+		dl: &quotas{marked: newMarkedStreamLimiter(2, 16)},
+	}
+	a := &Archive{
+		ctx: t.Context(),
+		s:   svc,
+		entries: []zipEntry{
+			{Name: "001.png", Key: "k1", Size: int64(len(markedPage))},
+			{Name: "002.png", Key: "k2", Size: int64(len(unmarkedLargePage))},
+		},
+		mark: []int{0},
+		who:  access.Actor{ID: "u-1"},
+	}
+
+	var out bytes.Buffer
+	if err := svc.streamZip(t.Context(), &out, a, 0); err != nil {
+		t.Fatalf("streamZip error = %v, want nil", err)
+	}
+	if policy.marked != 1 {
+		t.Fatalf("Policy.Mark calls = %d, want 1", policy.marked)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(out.Bytes()), int64(out.Len()))
+	if err != nil {
+		t.Fatalf("zip.NewReader: %v", err)
+	}
+	if len(zr.File) != 2 {
+		t.Fatalf("zip entries = %d, want 2", len(zr.File))
+	}
+	rc, err := zr.File[1].Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(rc)
+	_ = rc.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, unmarkedLargePage) {
+		t.Fatalf("unmarked page length = %d, want %d", len(got), len(unmarkedLargePage))
 	}
 }

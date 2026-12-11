@@ -214,10 +214,7 @@ func MigratePostgresWithConfig(ctx context.Context, cfg MigrationConfig) error {
 	if cfg.SkipQueues {
 		return nil
 	}
-	if err := riverhelpers.ApplyMigrations(ctx, resolved.pool, riverhelpers.MigrationOptions{
-		Schema: resolved.riverSchema,
-		Logger: resolved.log,
-	}); err != nil {
+	if err := applyRiverMigrations(ctx, resolved.pool, resolved.riverSchema, resolved.log); err != nil {
 		return fmt.Errorf("contentkit: River migrations: %w", err)
 	}
 	if resolved.mediaWorkerSchema != "" {

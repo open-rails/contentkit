@@ -52,8 +52,28 @@ func NewGate(c GateConfig) (*Gate, error) {
 	if !access.ValidTenant(c.Tenant) {
 		return nil, fmt.Errorf("access: GateConfig.Tenant %q must match [a-z0-9_-]{1,64}", c.Tenant)
 	}
+	var prefixes []string
+	if len(c.Kinds.Kinds) == 0 {
+		prefixes = []string{access.ContentPrefix(c.Tenant), access.ChannelPrefix(c.Tenant)}
+	} else {
+		var needContent, needChannel bool
+		for _, k := range c.Kinds.Kinds {
+			if k.AllowsAccess(string(access.PPV)) || k.AllowsAccess(string(access.ChannelPPV)) {
+				needContent = true
+			}
+			if k.AllowsAccess(string(access.ChannelLevel)) || k.AllowsAccess(string(access.ChannelPPV)) {
+				needChannel = true
+			}
+		}
+		if needContent {
+			prefixes = append(prefixes, access.ContentPrefix(c.Tenant))
+		}
+		if needChannel {
+			prefixes = append(prefixes, access.ChannelPrefix(c.Tenant))
+		}
+	}
 	g := &Gate{billing: c.Billing, tenant: c.Tenant, tierSet: map[string]bool{}, claimable: map[string]bool{},
-		prefixes: []string{access.ContentPrefix(c.Tenant), access.ChannelPrefix(c.Tenant)}, log: c.Logger, now: c.Now}
+		prefixes: prefixes, log: c.Logger, now: c.Now}
 	if g.now == nil {
 		g.now = time.Now
 	}
@@ -133,7 +153,7 @@ func (g *Gate) read(ctx context.Context, actor access.Actor) *Filter {
 			q.Keys = append(q.Keys, t)
 		}
 	}
-	if g.billing == nil {
+	if g.billing == nil || len(q.Keys) == 0 && len(q.Prefixes) == 0 {
 		for _, t := range q.Keys {
 			f.tiers[t] = false
 		}

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	ck "github.com/open-rails/contentkit"
+	"github.com/open-rails/contentkit/internal/catalogstore"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivertype"
@@ -25,14 +26,14 @@ func TestObsoletePeriodicJobsDoNotBlockStartup(t *testing.T) {
 	old := map[int64]string{}
 	foreign := []int64{}
 	terminal := []int64{}
-	for _, kind := range []string{"contentkit_reclassify", "contentkit_projection_repair"} {
+	for _, kind := range []string{"contentkit_reclassify", "contentkit_projection_repair", "contentkit_search_sync", "contentkit_search_prune"} {
 		old[insert(kind, "contentkit")] = kind
 		foreign = append(foreign, insert(kind, "other_owner"))
 		terminal = append(terminal, insert(kind, "contentkit"))
 	}
 	_, err = w.pool.Exec(t.Context(), `UPDATE `+w.schema+`_river.river_job SET state='completed',finalized_at=clock_timestamp() WHERE id=ANY($1::bigint[])`, terminal)
 	must(t, err)
-	control := insert("contentkit_search_sync", "contentkit")
+	control := insert("contentkit_content_purge_deleted", catalogstore.QueueFor(a.cfg.Scope.AppID.String()))
 	t.Run("CK-J01-S20_unknown_jobs_fail_finitely_while_supported_work_continues", func(t *testing.T) {
 		must(t, ck.MigratePostgres(t.Context(), w.pool, a.cfg))
 		a.server.Close()

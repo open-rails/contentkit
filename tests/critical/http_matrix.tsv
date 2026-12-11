@@ -107,8 +107,6 @@ CK-API-139	GET	/v1/versions/{id}/archive	public		included-critical functionality
 CK-API-140	GET	/v1/me/library	user		included-critical functionality and security
 CK-API-143	GET	/v1/releases	public		included-critical functionality and security
 CK-API-144	GET	/v1/content-cards	public		included-critical functionality and security
-CK-API-145	GET	/v1/search	public		included-critical functionality and security
-CK-API-146	GET	/v1/typeahead	public		included-critical functionality and security
 CK-API-147	GET	/v1/contents/{id}/similar	public		included-critical functionality and security
 CK-API-149	GET	/v1/release-dates	public		included-critical functionality and security
 CK-API-150	GET	/v1/content-filters	public		partial-security-only; positive/full functionality deferred P1
@@ -116,8 +114,6 @@ CK-API-151	PATCH	/v1/me/content-filters	user		partial-security-only; positive/fu
 CK-API-153	GET	/v1/me/history	user		partial-security-only; positive/full functionality deferred P1
 CK-API-154	DELETE	/v1/me/history	user		partial-security-only; positive/full functionality deferred P1
 CK-API-157	GET	/v1/me/favorites	user		partial-security-only; positive/full functionality deferred P1
-CK-API-159	GET	/v1/me/searches	user		partial-security-only; positive/full functionality deferred P1
-CK-API-160	DELETE	/v1/me/searches	user		partial-security-only; positive/full functionality deferred P1
 CK-API-161	GET	/v1/sitemap/contents	open		included-critical functionality and security
 CK-API-162	GET	/v1/sitemap/entities	open		included-critical functionality and security
 CK-API-164	GET	/v1/me/stats	user		partial-security-only; positive/full functionality deferred P1

@@ -3,6 +3,8 @@ package critical_test
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"os"
 	"reflect"
 	"testing"
 	"time"
@@ -10,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	ck "github.com/open-rails/contentkit"
+	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/importer"
 	"github.com/open-rails/contentkit/internal/readingstore"
 )
@@ -235,6 +238,64 @@ CREATE TRIGGER critical_recount_gate BEFORE UPDATE ON %[1]s.content_interaction_
 	}
 }
 
+// A queued target whose recount fails holds back neither the targets queued
+// after it nor later drains: it stays queued and each drain reports it.
+func TestDeferredRecountSkipsFailingTarget(t *testing.T) {
+	w := newWorld(t, func(cfg *ck.Config) { cfg.Interactions.Limits.Disabled = true })
+	a := w.apps[0]
+	poisoned := publishedArticle(t, a, "Poisoned recount")
+	healthy := []catalog.Content{publishedArticle(t, a, "Healthy recount one"), publishedArticle(t, a, "Healthy recount two")}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	qs := pgx.Identifier{w.schema}.Sanitize()
+	favorite := func(items ...catalog.Content) {
+		t.Helper()
+		batch := importer.Batch{Source: "failing-recount", DeferRecounts: true}
+		for _, item := range items {
+			batch.Favorites = append(batch.Favorites, importer.FavoriteRecord{Target: importer.TargetRef{Content: &importer.Ref{ID: item.ID}}, UserID: legacyAccount(1)})
+		}
+		result, err := a.engine.Client().PostImport(ctx, batch)
+		must(t, err)
+		if len(result.Failed) != 0 {
+			t.Fatalf("bulk favorites failed: %+v", result.Failed)
+		}
+	}
+	// The poisoned target is queued first, so every drain reaches it first.
+	favorite(poisoned)
+	favorite(healthy...)
+	_, err := w.pool.Exec(ctx, fmt.Sprintf(`CREATE FUNCTION %[1]s.critical_recount_fails() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'poisoned recount'; END$$;
+CREATE TRIGGER critical_recount_fails BEFORE INSERT OR UPDATE ON %[1]s.content_interaction_counts FOR EACH ROW
+ WHEN (NEW.content_id = '%[2]s') EXECUTE FUNCTION %[1]s.critical_recount_fails()`, qs, poisoned.ID))
+	must(t, err)
+	favorites := func(item catalog.Content) int {
+		t.Helper()
+		var n int
+		must(t, w.pool.QueryRow(ctx, `SELECT coalesce(max(favorites), 0) FROM `+qs+`.content_interaction_counts WHERE content_id=$1 AND content_version_id IS NULL`, item.ID).Scan(&n))
+		return n
+	}
+	drain := func(recounted, failed, queued int) {
+		t.Helper()
+		result, err := a.engine.Client().PostImport(ctx, importer.Batch{Source: "failing-recount", Recount: 10})
+		must(t, err)
+		if result.RecountsQueued == nil || result.Recounted != recounted || result.RecountsFailed != failed || *result.RecountsQueued != queued {
+			t.Fatalf("drain recounted %d, failed %d, left %v; want %d, %d and %d", result.Recounted, result.RecountsFailed, result.RecountsQueued, recounted, failed, queued)
+		}
+	}
+	drain(2, 1, 1)
+	for _, item := range healthy {
+		if got := favorites(item); got != 1 {
+			t.Fatalf("a target queued after the failing one has %d favorites; want 1", got)
+		}
+	}
+	drain(0, 1, 1)
+	_, err = w.pool.Exec(ctx, `DROP TRIGGER critical_recount_fails ON `+qs+`.content_interaction_counts`)
+	must(t, err)
+	drain(1, 0, 0)
+	if got := favorites(poisoned); got != 1 {
+		t.Fatalf("the repaired target has %d favorites; want 1", got)
+	}
+}
+
 func TestImportEngagementRemovals(t *testing.T) {
 	w := newWorld(t, func(c *ck.Config) { c.Interactions.Limits.Disabled = true })
 	a := w.apps[0]
@@ -422,6 +483,42 @@ func TestImportLegacyReadingRemoval(t *testing.T) {
 	write(row)
 	if got, ok := x.state(t, legacyOnly, item.ID); !ok || got.furthest != 8 {
 		t.Fatalf("new legacy fact did not restore progress: %+v", got)
+	}
+}
+
+// Legacy reading imports hold only their own connection: more of them at once
+// than the pool has connections all finish.
+func TestImportLegacyReadingSmallPool(t *testing.T) {
+	dsn := os.Getenv("CONTENTKIT_CRITICAL_PG")
+	if parsed, err := url.Parse(dsn); err == nil && (parsed.Scheme == "postgres" || parsed.Scheme == "postgresql") {
+		query := parsed.Query()
+		query.Set("pool_max_conns", "8")
+		parsed.RawQuery = query.Encode()
+		dsn = parsed.String()
+	} else if dsn != "" {
+		dsn += " pool_max_conns=8"
+	}
+	t.Setenv("CONTENTKIT_CRITICAL_PG", dsn)
+	x := newAnalyticsWorld(t)
+	item := x.article(t, "Legacy reading pool", 10)
+	at := x.clock.now().Add(-time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	const imports = 30
+	errs := make(chan error, imports)
+	for range imports {
+		go func() {
+			row := importer.LegacyReadingRecord{Target: importer.TargetRef{Version: &importer.Ref{ID: item.Versions[0].ID}}, UserID: uuid.NewString(),
+				LastReadAt: at, Progress: 4, ProgressMax: 10}
+			result, err := x.a.engine.Client().PostImport(ctx, importer.Batch{Source: "legacy-reading-pool", LegacyReading: []importer.LegacyReadingRecord{row}})
+			if err == nil && (len(result.Failed) != 0 || result.Written[importer.SectionLegacyReading] != 1) {
+				err = fmt.Errorf("legacy reading import: %+v", result)
+			}
+			errs <- err
+		}()
+	}
+	for range imports {
+		must(t, <-errs)
 	}
 }
 

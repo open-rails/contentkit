@@ -1,10 +1,12 @@
 package importstore
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"fmt"
 	"slices"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	importer "github.com/open-rails/contentkit/importer"
@@ -54,7 +56,7 @@ func (s *Service) ExternalIDs(ctx context.Context, q importer.ExternalIDsQuery) 
 func (s *Service) externalIDs(ctx context.Context, source string, l importer.ExternalIDList) (importer.ExternalIDPage, error) {
 	page := importer.ExternalIDPage{Entity: l.Entity, IDs: []importer.ExternalID{}}
 	after, err := base64.RawURLEncoding.DecodeString(l.Cursor)
-	if err != nil {
+	if err != nil || !utf8.Valid(after) || bytes.IndexByte(after, 0) >= 0 {
 		return page, fmt.Errorf("%w: cursor", ErrInvalid)
 	}
 	limit := l.Limit

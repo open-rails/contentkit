@@ -51,8 +51,6 @@ go:Client.GetVersionArchive	go	Go generated Client route	Client.GetVersionArchiv
 go:Client.GetMeLibrary	go	Go generated Client route	Client.GetMeLibrary	client_gen.go	included-critical
 go:Client.GetReleases	go	Go generated Client route	Client.GetReleases	client_gen.go	included-critical
 go:Client.GetContentCards	go	Go generated Client route	Client.GetContentCards	client_gen.go	included-critical
-go:Client.GetSearch	go	Go generated Client route	Client.GetSearch	client_gen.go	included-critical
-go:Client.GetTypeahead	go	Go generated Client route	Client.GetTypeahead	client_gen.go	included-critical
 go:Client.GetContentSimilar	go	Go generated Client route	Client.GetContentSimilar	client_gen.go	included-critical
 go:Client.GetRecommendations	go	Go generated Client route	Client.GetRecommendations	client_gen.go	included-critical
 go:Client.GetReleaseDates	go	Go generated Client route	Client.GetReleaseDates	client_gen.go	included-critical
@@ -122,8 +120,6 @@ ts:ContentsClient.removeVersion	ts	TS class member	ContentsClient.removeVersion	
 ts:DiscoveryClient.library	ts	TS class member	DiscoveryClient.library	sdk/ui/src/client/discovery.ts	included-critical
 ts:DiscoveryClient.list	ts	TS class member	DiscoveryClient.list	sdk/ui/src/client/discovery.ts	included-critical
 ts:DiscoveryClient.knownCards	ts	TS class member	DiscoveryClient.knownCards	sdk/ui/src/client/discovery.ts	included-critical
-ts:DiscoveryClient.search	ts	TS class member	DiscoveryClient.search	sdk/ui/src/client/discovery.ts	included-critical
-ts:DiscoveryClient.typeahead	ts	TS class member	DiscoveryClient.typeahead	sdk/ui/src/client/discovery.ts	included-critical
 ts:DiscoveryClient.adminSuggestions	ts	TS class member	DiscoveryClient.adminSuggestions	sdk/ui/src/client/discovery.ts	included-critical
 ts:DiscoveryClient.similar	ts	TS class member	DiscoveryClient.similar	sdk/ui/src/client/discovery.ts	included-critical
 ts:DiscoveryClient.releaseDates	ts	TS class member	DiscoveryClient.releaseDates	sdk/ui/src/client/discovery.ts	included-critical

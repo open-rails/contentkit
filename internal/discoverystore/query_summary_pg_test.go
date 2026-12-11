@@ -210,30 +210,31 @@ func newTestDiscoveryHarness(t *testing.T, pool *pgxpool.Pool, schema string, te
 			favorites:   q("content_favorites"),
 			reactions:   q("content_reactions"),
 			counts:      q("content_interaction_counts"),
-			searches:    q("content_searches"),
 			erased:      q("content_erased_subjects"),
 			creators:    q("content_creators"),
 			comments:    q("content_comments"),
-			entityNames: q("content_entity_names"),
-			normalize:   q("contentkit_keyword_normalize"),
 			reposts:     q("content_channel_reposts"),
 			reading:     q("reading_state"),
 		},
 	}
 }
 
-func TestKeywordSearchStopsStatementAtCallerDeadline(t *testing.T) {
+func TestNameSearchStopsStatementAtCallerDeadline(t *testing.T) {
 	pool, schema := openDiscoveryTestPG(t)
 	var hasPGroonga bool
 	if err := pool.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pgroonga')`).Scan(&hasPGroonga); err != nil {
 		t.Fatal(err)
 	}
 	if !hasPGroonga {
-		t.Skip("PGroonga is required for keyword search")
+		t.Skip("PGroonga is required for management name search")
 	}
-	documents := pgx.Identifier{schema}.Sanitize() + ".content_search_documents"
-	if _, err := pool.Exec(t.Context(), `INSERT INTO `+documents+` (tenant_id, content_kind, content_id, language, title)
-VALUES ('tenant', 'article', 'item', 'en', 'ok')`); err != nil {
+	qs := pgx.Identifier{schema}.Sanitize()
+	if _, err := pool.Exec(t.Context(), `INSERT INTO `+qs+`.content_entities (tenant_id, id, kind, slug, state, internal)
+VALUES ('tenant', 'item', 'tag', 'ok', 'active', false)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), `INSERT INTO `+qs+`.content_entity_names (tenant_id, entity_id, language, kind, name)
+VALUES ('tenant', 'item', 'en', 'name', 'ok')`); err != nil {
 		t.Fatal(err)
 	}
 	// Let Postgres report the timeout before pgx can cancel the statement.
@@ -251,8 +252,8 @@ VALUES ('tenant', 'article', 'item', 'en', 'ok')`); err != nil {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	_, err = search.KeywordSearch(ctx, searchPool, "ok", search.Options{Schema: schema, Tenant: "tenant", Language: "en", Limit: 1,
-		Eligibility: &search.Eligibility{SQL: `SELECT 0 AS priority FROM pg_sleep(4) WHERE sd.content_id <> ''`}})
+	_, err = search.NameSearchFrom(ctx, searchPool, "ok", search.Options{Schema: schema, Tenant: "tenant", Language: "en", Limit: 1,
+		Eligibility: &search.Eligibility{SQL: `SELECT 0 AS priority FROM pg_sleep(4) WHERE sd.content_id <> ''`}}, search.CurrentEntityNames)
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) || pgErr.Code != "57014" {
 		t.Fatalf("search returned %v, want a Postgres statement timeout", err)
@@ -263,7 +264,7 @@ VALUES ('tenant', 'article', 'item', 'en', 'ok')`); err != nil {
 	}
 	var sleeping bool
 	err = pool.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-WHERE wait_event = 'PgSleep' AND strpos(query, $1) > 0)`, documents).Scan(&sleeping)
+WHERE wait_event = 'PgSleep' AND strpos(query, $1) > 0)`, qs+".content_management_entity_names").Scan(&sleeping)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -577,7 +578,7 @@ SELECT c.content_id FROM (
 						}
 					}
 					if len(ids) > 0 {
-						cards, err := svc.o.Entities.Cards(ctx, ids, entitystore.CardOptions{Language: visible.display})
+						cards, err := svc.o.Entities.Cards(ctx, ids, entitystore.CardOptions{Language: visible.display, NamesOnly: true})
 						if err != nil {
 							t.Fatalf("entities.Cards: %v", err)
 						}

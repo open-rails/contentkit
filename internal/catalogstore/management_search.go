@@ -14,7 +14,7 @@ import (
 	"github.com/open-rails/contentkit/entities"
 	entitystore "github.com/open-rails/contentkit/internal/entitystore"
 	"github.com/open-rails/contentkit/internal/gate"
-	"github.com/open-rails/contentkit/internal/hub"
+	"github.com/open-rails/contentkit/internal/normalize"
 	"github.com/open-rails/contentkit/internal/search"
 	"github.com/open-rails/contentkit/kinds"
 )
@@ -97,14 +97,10 @@ func (s *Store) ManagementSearch(ctx context.Context, actor access.Actor, q cata
 	if !canContents && !canEntities {
 		return out, ErrForbidden
 	}
-	if strings.TrimSpace(q.Query) == "" {
+	query := strings.TrimSpace(q.Query)
+	if query == "" || !normalize.HasAnyLetterOrNumber(query) {
 		return out, nil
 	}
-	client, err := hub.NewClient(hub.ClientConfig{Pool: s.pool, Schema: s.schema, Tenant: s.tenant, DefaultLanguage: s.defaultLanguage()})
-	if err != nil {
-		return out, err
-	}
-	mode := hub.LanguageModeExact
 	if canContents && len(q.ContentKinds) > 0 {
 		var editorEntities []string
 		if !rights.write {
@@ -129,7 +125,7 @@ func (s *Store) ManagementSearch(ctx context.Context, actor access.Actor, q cata
  OR c.owner_entity_id=ANY(@ms_groups::text[]))`
 		eligible := &search.Eligibility{SQL: `SELECT 0 AS priority WHERE EXISTS (SELECT 1 FROM ` + s.t.items + ` c
  WHERE c.tenant_id=sd.tenant_id AND c.id=sd.content_id AND c.kind=sd.content_kind AND c.state<>'deleted' AND ` + allowed + `)`, Args: args}
-		hits, err := client.Typeahead(ctx, q.Query, hub.TypeaheadOptions{Language: q.Language, LanguageMode: mode, ContentKinds: q.ContentKinds, Limit: q.Limit, Eligibility: eligible, Source: search.CurrentContentNames})
+		hits, err := s.managementNameHits(ctx, query, q.Language, q.ContentKinds, q.Limit, eligible, search.CurrentContentNames)
 		if err != nil {
 			return out, err
 		}
@@ -171,8 +167,8 @@ func (s *Store) ManagementSearch(ctx context.Context, actor access.Actor, q cata
 		}
 	}
 	if canEntities && len(q.EntityKinds) > 0 {
-		hits, err := client.Typeahead(ctx, q.Query, hub.TypeaheadOptions{Language: q.Language, LanguageMode: mode, ContentKinds: q.EntityKinds, Limit: q.Limit, Source: search.CurrentEntityNames,
-			Eligibility: &search.Eligibility{SQL: `SELECT 0 AS priority WHERE EXISTS (SELECT 1 FROM ` + s.t.entities + ` g WHERE g.tenant_id=sd.tenant_id AND g.id=sd.content_id AND g.kind=sd.content_kind AND g.state='active')`}})
+		eligible := &search.Eligibility{SQL: `SELECT 0 AS priority WHERE EXISTS (SELECT 1 FROM ` + s.t.entities + ` g WHERE g.tenant_id=sd.tenant_id AND g.id=sd.content_id AND g.kind=sd.content_kind AND g.state='active')`}
+		hits, err := s.managementNameHits(ctx, query, q.Language, q.EntityKinds, q.Limit, eligible, search.CurrentEntityNames)
 		if err != nil {
 			return out, err
 		}
@@ -187,7 +183,7 @@ func (s *Store) ManagementSearch(ctx context.Context, actor access.Actor, q cata
 			if s.entities == nil {
 				return out, fmt.Errorf("catalog: entity management is not configured")
 			}
-			out.Entities, err = s.entities.Cards(ctx, ids, entitystore.CardOptions{Language: q.Language, IncludeInternal: true})
+			out.Entities, err = s.entities.Cards(ctx, ids, entitystore.CardOptions{Language: q.Language, IncludeInternal: true, NamesOnly: true})
 			if err != nil {
 				return out, err
 			}
@@ -195,4 +191,28 @@ func (s *Store) ManagementSearch(ctx context.Context, actor access.Actor, q cata
 		}
 	}
 	return out, nil
+}
+
+func (s *Store) managementNameHits(ctx context.Context, query, language string, targetKinds []string, limit int, eligible *search.Eligibility, source search.NameSource) ([]search.Hit, error) {
+	result, err := search.NameSearchFrom(ctx, s.pool, query, search.Options{
+		Schema: s.schema, Tenant: s.tenant, Language: language, ContentKinds: targetKinds, Limit: limit * 2, Eligibility: eligible,
+	}, source)
+	if err != nil {
+		return nil, err
+	}
+	type itemKey struct{ kind, id string }
+	seen := make(map[itemKey]struct{}, len(result.Hits))
+	hits := make([]search.Hit, 0, min(limit, len(result.Hits)))
+	for _, h := range result.Hits {
+		k := itemKey{h.ContentKind, h.ContentID}
+		if _, ok := seen[k]; ok {
+			continue
+		}
+		seen[k] = struct{}{}
+		hits = append(hits, h)
+		if len(hits) == limit {
+			break
+		}
+	}
+	return hits, nil
 }

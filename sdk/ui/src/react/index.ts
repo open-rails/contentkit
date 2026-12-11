@@ -100,12 +100,9 @@ export {
   useLockedCount,
   useMyFavorites,
   useMyFavoritesPage,
-  useRecentSearches,
   useReleaseDates,
   useDailyReleases,
   type UseDailyReleases,
-  useSearch,
-  useSearchPage,
   useSimilar,
   useTypeahead,
   type MyInteraction,
@@ -117,7 +114,6 @@ export {
   type UseHistory,
   type UseHistoryPage,
   type UseRail,
-  type UseRecentSearches,
   type UseTypeahead,
 } from "./discovery.js";
 export {

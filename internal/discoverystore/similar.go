@@ -41,7 +41,7 @@ func (s *Service) Similar(ctx context.Context, anchorID string, o SimilarOptions
 		return empty, fmt.Errorf("%w: content id: %w", ErrInvalid, err)
 	}
 	var kind string
-	err := s.o.Pool.QueryRow(ctx, `SELECT kind FROM `+s.t.items+` WHERE tenant_id = $1 AND id = $2`, s.o.Tenant, anchorID).Scan(&kind)
+	err := s.readPool().QueryRow(ctx, `SELECT kind FROM `+s.t.items+` WHERE tenant_id = $1 AND id = $2`, s.o.Tenant, anchorID).Scan(&kind)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return empty, ErrNotFound
 	}

@@ -210,22 +210,17 @@ func (s *Store) importEntities(ctx context.Context, q pgx.Tx, in []entities.Impo
 	if err != nil {
 		return err
 	}
-	marks := make([]entities.Entity, 0, len(written))
 	changes := make([]entities.Change, 0, len(list))
 	for _, id := range list {
 		g, ok := written[entities.EntityID(id)]
 		if !ok {
 			continue
 		}
-		marks = append(marks, g)
 		typ := entities.EventCreated
 		if before, ok := stored[id]; ok {
 			typ = transition(before.State, g.State)
 		}
 		changes = append(changes, entities.Change{Type: typ, Kind: g.Kind, ID: g.ID})
-	}
-	if err := s.markDirty(ctx, q, marks); err != nil {
-		return err
 	}
 	return s.record(ctx, q, changes)
 }

@@ -27,6 +27,7 @@ import (
 	channelstore "github.com/open-rails/contentkit/internal/channelstore"
 	contentstore "github.com/open-rails/contentkit/internal/contentstore"
 	discoverystore "github.com/open-rails/contentkit/internal/discoverystore"
+	"github.com/open-rails/contentkit/internal/domainpolicy"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	entitystore "github.com/open-rails/contentkit/internal/entitystore"
 	importstore "github.com/open-rails/contentkit/internal/importstore"
@@ -54,7 +55,6 @@ import (
 	"github.com/open-rails/contentkit/internal/endpoint"
 	"github.com/open-rails/contentkit/internal/gate"
 	"github.com/open-rails/contentkit/internal/httpapi"
-	"github.com/open-rails/contentkit/internal/hub"
 	"github.com/open-rails/contentkit/internal/locationpolicy"
 	"github.com/open-rails/contentkit/internal/media/workqueue"
 	"github.com/open-rails/contentkit/internal/migrations"
@@ -76,14 +76,16 @@ type Engine struct {
 	schema          string
 	riverSchema     string
 	pool            *pgxpool.Pool
+	readPool        *pgxpool.Pool
 	session         *pgxpool.Config // Deps.PostgresSession; nil when pool is direct
 	locks           *pglock.Locks
 	log             *slog.Logger
 	auth            auth.Authenticator
 	gate            *entitlement.Gate
 	geo             *locationpolicy.Geo
+	domainCache     *domainpolicy.Cache
+	locationCache   *locationpolicy.Cache
 
-	hub      *hub.Hub
 	reading  *readingstore.Store
 	now      func() time.Time
 	content  *contentstore.Runtime
@@ -142,7 +144,11 @@ func NewForErasureReplay(ctx context.Context, cfg Config, deps Deps) (*Engine, e
 }
 
 func newEngine(ctx context.Context, cfg Config, deps Deps, recovery bool) (_ *Engine, err error) {
-	e := &Engine{cfg: cfg, pool: deps.Postgres, auth: deps.Auth, log: deps.Logger, erasureRecovery: recovery}
+	readPool := deps.PostgresRead
+	if readPool == nil {
+		readPool = deps.Postgres
+	}
+	e := &Engine{cfg: cfg, pool: deps.Postgres, readPool: readPool, auth: deps.Auth, log: deps.Logger, erasureRecovery: recovery}
 	if e.log == nil {
 		e.log = slog.Default()
 	}
@@ -177,16 +183,15 @@ func newEngine(ctx context.Context, cfg Config, deps Deps, recovery bool) (_ *En
 			e.log.Warn("contentkit: country and subdivision rules match nobody because no GeoIP City database is configured (geoip_city_path)")
 		}
 	}
-	if e.hub, err = hub.New(hub.Config{PG: e.pool, PGSchema: e.schema, Tenant: cfg.Scope.AppID.String(), DefaultLanguage: cfg.Content.Languages[0]}); err != nil {
-		return nil, err
-	}
-	if e.rankings, err = rankings.New(rankings.Options{Pool: e.pool, Schema: e.schema, Tenant: cfg.Scope.AppID.String(), Kinds: cfg.Content,
+	if e.rankings, err = rankings.New(rankings.Options{Pool: e.pool, ReadPool: e.readPool, Schema: e.schema, Tenant: cfg.Scope.AppID.String(), Kinds: cfg.Content,
 		Redis: deps.Redis, Logger: e.log, Now: now}); err != nil {
 		return nil, err
 	}
 	if e.gate, err = entitlement.NewGate(entitlement.GateConfig{Tenant: cfg.Scope.AppID.String(), Kinds: cfg.Content, Billing: deps.Billing, Logger: e.log, Now: now}); err != nil {
 		return nil, err
 	}
+	e.domainCache = domainpolicy.NewCache(domainpolicy.DefaultCacheTTL)
+	e.locationCache = locationpolicy.NewCache(locationpolicy.DefaultCacheTTL)
 	e.reading = readingstore.New(e.pool, e.schema, uuid.UUID(cfg.Scope.AppID), now)
 	if err := e.newCatalog(ctx, deps, now); err != nil {
 		return nil, err
@@ -343,7 +348,7 @@ func (e *Engine) migratePostgres(ctx context.Context, options MigrationOptions) 
 	if options.SkipQueues {
 		return nil
 	}
-	if err := riverhelpers.ApplyMigrations(ctx, direct, riverhelpers.MigrationOptions{Schema: e.riverSchema, Logger: e.log}); err != nil {
+	if err := applyRiverMigrations(ctx, direct, e.riverSchema, e.log); err != nil {
 		return fmt.Errorf("contentkit: River migrations: %w", err)
 	}
 	if account, ok := e.accountMediaStorage(); ok {
@@ -365,14 +370,10 @@ func (e *Engine) migratePostgres(ctx context.Context, options MigrationOptions) 
 // newCatalog builds the stores media is built over: entities and the catalog, which refreshes facets when entities change.
 func (e *Engine) newCatalog(ctx context.Context, deps Deps, now func() time.Time) error {
 	c := e.cfg.Content
-	opts := entitystore.Options{Pool: e.pool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Kinds: c, Scopes: deps.Scopes, Logger: e.log,
+	opts := entitystore.Options{Pool: e.pool, ReadPool: e.readPool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Kinds: c, Scopes: deps.Scopes, Logger: e.log,
 		ContentChanged: func(ctx context.Context, q entitystore.Querier, ids []string) error {
 			return e.catalog.ContentChanged(ctx, q, ids)
 		},
-		NamesChanged: func(ctx context.Context, q entitystore.Querier, ids []string) error {
-			return e.catalog.EntitiesRenamed(ctx, q, ids)
-		},
-		DocumentsChanged: func(ctx context.Context, q entitystore.Querier) error { return e.syncDocuments(ctx, q) },
 		EntitiesChanged: func(ctx context.Context, q entitystore.Querier, changes []entities.Change) error {
 			return e.catalog.EntitiesChanged(ctx, q, changes)
 		},
@@ -387,16 +388,18 @@ func (e *Engine) newCatalog(ctx context.Context, deps Deps, now func() time.Time
 		opts.Covers, opts.Folders = entityCovers{e}, entityFolders{e}
 	}
 	opts.Rankings = e.rankings
+	opts.DomainPolicyCache = e.domainCache
+	opts.LocationPolicyCache = e.locationCache
 	var err error
 	opts.Gate = e.gate
 	if e.entities, err = entitystore.New(opts); err != nil {
 		return err
 	}
 	e.channels = channelstore.FromStore(e.entities)
-	co := catalogstore.Options{Pool: e.pool, Locks: e.locks, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Kinds: c, Auth: e.auth, Gate: e.gate, Entities: e.entities, Channels: e.channels,
+	co := catalogstore.Options{Pool: e.pool, ReadPool: e.readPool, Locks: e.locks, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Kinds: c, Auth: e.auth, Gate: e.gate, Entities: e.entities, Channels: e.channels,
 		Body: deps.BodySanitizer, Now: now, Logger: e.log,
-		EventRetention: e.cfg.EventRetention, OnPurge: e.forgetPurgedTx,
-		DocumentsChanged: func(ctx context.Context, q catalogstore.Querier) error { return e.syncDocuments(ctx, q) }}
+		DomainPolicyCache: e.domainCache, LocationPolicyCache: e.locationCache,
+		EventRetention: e.cfg.EventRetention, OnPurge: e.forgetPurgedTx}
 	if e.catalog, err = catalogstore.New(ctx, co); err != nil {
 		return err
 	}
@@ -448,7 +451,7 @@ func (e *Engine) newMedia(ctx context.Context, deps Deps, now func() time.Time) 
 		return nil, err
 	}
 	// Commits enqueue their own processing; the cache wakes releases and GC.
-	cacheOptions := mediastore.CacheOptions{Lock: recorded.Lock, Recorded: recorded.Recorded, GC: mediastore.RiverGC{Client: host}, Now: now}
+	cacheOptions := mediastore.CacheOptions{ReadPool: e.readPool, Lock: recorded.Lock, Recorded: recorded.Recorded, GC: mediastore.RiverGC{Client: host}, Now: now}
 	if m.cache, err = mediastore.NewPGCache(e.pool, e.schema, m.reg, cacheOptions); err != nil {
 		return nil, err
 	}
@@ -525,7 +528,8 @@ func (e *Engine) contentOptions(deps Deps) contentstore.Options {
 	}
 	l := in.Limits
 	o := contentstore.Options{
-		Locate: e.geo.Lookup, Pool: e.pool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Auth: e.auth, UserInfo: deps.Users, Resolver: interactionTargets{e}, Kinds: e.cfg.Content,
+		Locate: e.geo.Lookup, Pool: e.pool, ReadPool: e.readPool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Auth: e.auth, UserInfo: deps.Users, Resolver: interactionTargets{e}, Kinds: e.cfg.Content,
+		LocationPolicyCache:   e.locationCache,
 		TextProcessor:         deps.TextProcessor,
 		NotificationPublisher: deps.Notifications,
 		Accounts:              e,
@@ -592,13 +596,13 @@ func (e *Engine) mount(deps Deps) error {
 	}
 	e.modules[httpapi.Kinds] = kindsHandler((&gate.Gate{Auth: e.auth, Log: e.log}).Guard, c, avatars)
 	if e.importer, err = importstore.New(importstore.Options{Pool: e.pool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Catalog: e.catalog, Entities: e.entities, Channels: e.channels,
-		Content: e.content, Signals: e.discover, Rebuild: e.rebuild, Logger: e.log}); err != nil {
+		Content: e.content, Signals: e.discover, Logger: e.log}); err != nil {
 		return err
 	}
 	if e.modules[httpapi.Import], err = e.importer.Handler(e.auth); err != nil {
 		return err
 	}
-	urls, err := urlstore.New(urlstore.Options{Pool: e.pool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String()})
+	urls, err := urlstore.New(urlstore.Options{Pool: e.readPool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String()})
 	if err != nil {
 		return err
 	}
@@ -614,8 +618,9 @@ func (e *Engine) mount(deps Deps) error {
 
 // mountDiscovery builds the public read routes over the catalog's rule.
 func (e *Engine) mountDiscovery(deps Deps) error {
-	o := discoverystore.Options{Pool: e.pool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Kinds: e.cfg.Content, Resolver: e.catalog.Resolver(), Gate: e.gate,
-		Entities: e.entities, Channels: e.channels, Hub: e.hub, Logger: e.log, Now: deps.Clock, Visibility: e.catalog, Reading: e.reading, Rankings: e.rankings}
+	o := discoverystore.Options{Pool: e.pool, ReadPool: e.readPool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Kinds: e.cfg.Content, Resolver: e.catalog.Resolver(), Gate: e.gate,
+		Entities: e.entities, Channels: e.channels, Logger: e.log, Now: deps.Clock, Visibility: e.catalog, Reading: e.reading, Rankings: e.rankings,
+		DomainPolicyCache: e.domainCache, LocationPolicyCache: e.locationCache}
 	o.Tenure, _ = deps.Billing.(access.TenureReader)
 	if e.media != nil {
 		o.Media = e.media.versions
@@ -723,9 +728,6 @@ func (e *Engine) Close(ctx context.Context) error {
 	}
 	e.closed = true
 	var errs []error
-	if e.geo != nil {
-		errs = append(errs, e.geo.Close())
-	}
 	if e.working {
 		if err := e.river.Stop(ctx); err != nil {
 			hard, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -735,6 +737,15 @@ func (e *Engine) Close(ctx context.Context) error {
 	}
 	if e.stopRun != nil {
 		e.stopRun()
+	}
+	if e.catalog != nil {
+		e.catalog.Close()
+	}
+	if e.locks != nil {
+		e.locks.Close()
+	}
+	if e.geo != nil {
+		errs = append(errs, e.geo.Close())
 	}
 	return errors.Join(errs...)
 }

@@ -9,10 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/open-rails/contentkit/content"
@@ -347,5 +349,137 @@ func TestResolveFromPostgres(t *testing.T) {
 	}
 	if !next.Empty() || next.Ruled {
 		t.Fatal("next request retained deleted rules")
+	}
+}
+
+type fakeLocRows struct {
+	pgx.Rows
+	rows []cachedRule
+	idx  int
+}
+
+func (r *fakeLocRows) Close()                                       {}
+func (r *fakeLocRows) Err() error                                   { return nil }
+func (r *fakeLocRows) CommandTag() pgconn.CommandTag                { return pgconn.CommandTag{} }
+func (r *fakeLocRows) FieldDescriptions() []pgconn.FieldDescription { return nil }
+func (r *fakeLocRows) Values() ([]any, error)                       { return nil, nil }
+func (r *fakeLocRows) RawValues() [][]byte                          { return nil }
+func (r *fakeLocRows) Conn() *pgx.Conn                              { return nil }
+func (r *fakeLocRows) Next() bool {
+	if r.idx >= len(r.rows) {
+		return false
+	}
+	r.idx++
+	return true
+}
+func (r *fakeLocRows) Scan(dest ...any) error {
+	row := r.rows[r.idx-1]
+	*dest[0].(*string) = row.ruleID
+	*dest[1].(*string) = row.target
+	*dest[2].(*[]string) = append([]string(nil), row.contentIDs...)
+	*dest[3].(*[]string) = append([]string(nil), row.entityIDs...)
+	*dest[4].(*string) = row.entry.Country
+	*dest[5].(*string) = row.entry.Subdivision
+	*dest[6].(*string) = row.entry.Network
+	return nil
+}
+
+type fakeLocQuerier struct {
+	calls atomic.Int32
+	rows  map[string][]cachedRule
+}
+
+func (q *fakeLocQuerier) Query(_ context.Context, _ string, args ...any) (pgx.Rows, error) {
+	q.calls.Add(1)
+	tenant := args[0].(string)
+	domain := args[1].(string)
+	return &fakeLocRows{rows: append([]cachedRule(nil), q.rows[tenant+":"+domain]...)}, nil
+}
+
+func TestCacheHitsAndInvalidatesOnWrite(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	c := NewCache(30 * time.Second)
+	c.now = func() time.Time { return now }
+
+	q := &fakeLocQuerier{
+		rows: map[string][]cachedRule{
+			"tenant-a:main": {{
+				ruleID:     "r1",
+				target:     "content",
+				contentIDs: []string{"item-1"},
+				entry:      content.LocationEntry{Country: "GB"},
+			}},
+			"tenant-b:main": {{
+				ruleID: "r2",
+				target: "site",
+				entry:  content.LocationEntry{Country: "FR"},
+			}},
+		},
+	}
+
+	// Visitor in GB hits rule r1; visitor in US misses rule r1; both share 1 cached rule read.
+	ctxGB := WithCache(WithLocation(context.Background(), content.VisitorLocation{Country: "GB"}), c)
+	bGB, err := Resolve(ctxGB, q, "ck", "tenant-a", "main", "81.2.69.142")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bGB.Allows("item-1", nil, "") || !bGB.Ruled {
+		t.Fatalf("expected GB visitor blocked from item-1, got %+v", bGB)
+	}
+
+	ctxUS := WithCache(WithLocation(context.Background(), content.VisitorLocation{Country: "US"}), c)
+	bUS, err := Resolve(ctxUS, q, "ck", "tenant-a", "main", "198.51.100.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bUS.Allows("item-1", nil, "") || !bUS.Ruled {
+		t.Fatalf("expected US visitor allowed on item-1 while domain stays ruled, got %+v", bUS)
+	}
+	if got := q.calls.Load(); got != 1 {
+		t.Fatalf("different visitors on same tenant/domain ran %d queries, want 1", got)
+	}
+
+	// Tenant isolation: tenant-b loads its own rules.
+	ctxFR := WithCache(WithLocation(context.Background(), content.VisitorLocation{Country: "FR"}), c)
+	bFR, err := Resolve(ctxFR, q, "ck", "tenant-b", "main", "198.51.100.2")
+	if err != nil || !bFR.Site {
+		t.Fatalf("expected tenant-b site block for FR, got %+v, %v", bFR, err)
+	}
+	if got := q.calls.Load(); got != 2 {
+		t.Fatalf("expected 2 queries across two tenants, got %d", got)
+	}
+
+	// Admin write invalidates tenant-a immediately without evicting tenant-b.
+	q.rows["tenant-a:main"] = nil
+	c.Invalidate("ck", "tenant-a")
+
+	ctxGB2 := WithCache(WithLocation(context.Background(), content.VisitorLocation{Country: "GB"}), c)
+	bGB2, err := Resolve(ctxGB2, q, "ck", "tenant-a", "main", "81.2.69.142")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bGB2.Allows("item-1", nil, "") || bGB2.Ruled {
+		t.Fatalf("expected invalidated tenant-a to see removed rule, got %+v", bGB2)
+	}
+	if got := q.calls.Load(); got != 3 {
+		t.Fatalf("expected 3 queries after invalidation, got %d", got)
+	}
+
+	// tenant-b remains cached until TTL expires.
+	ctxFR2 := WithCache(WithLocation(context.Background(), content.VisitorLocation{Country: "FR"}), c)
+	if _, err := Resolve(ctxFR2, q, "ck", "tenant-b", "main", "198.51.100.2"); err != nil {
+		t.Fatal(err)
+	}
+	if got := q.calls.Load(); got != 3 {
+		t.Fatalf("invalidating tenant-a evicted tenant-b: queries=%d, want 3", got)
+	}
+
+	now = now.Add(31 * time.Second)
+	ctxFR3 := WithCache(WithLocation(context.Background(), content.VisitorLocation{Country: "FR"}), c)
+	if _, err := Resolve(ctxFR3, q, "ck", "tenant-b", "main", "198.51.100.2"); err != nil {
+		t.Fatal(err)
+	}
+	if got := q.calls.Load(); got != 4 {
+		t.Fatalf("expected refresh after TTL expiry, got %d queries", got)
 	}
 }

@@ -7,10 +7,92 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/open-rails/contentkit/content"
 )
+
+const DefaultCacheTTL = 30 * time.Second
+
+type rulesKey struct {
+	schema string
+	tenant string
+	domain string
+}
+
+type cachedRule struct {
+	ruleID     string
+	target     string
+	contentIDs []string
+	entityIDs  []string
+	entry      content.LocationEntry
+}
+
+type rulesEntry struct {
+	rows  []cachedRule
+	until time.Time
+}
+
+type cacheCtxKey struct{}
+
+// Cache holds short-TTL enabled location rules keyed by (schema, tenant, domain),
+// evaluating each visitor's IP/location in memory and invalidating immediately
+// on local rule or target writes.
+type Cache struct {
+	ttl     time.Duration
+	now     func() time.Time
+	mu      sync.RWMutex
+	entries map[rulesKey]rulesEntry
+}
+
+// NewCache returns a locationpolicy Cache with the given TTL (defaulting to DefaultCacheTTL).
+func NewCache(ttl time.Duration) *Cache {
+	if ttl <= 0 {
+		ttl = DefaultCacheTTL
+	}
+	return &Cache{ttl: ttl, now: time.Now, entries: map[rulesKey]rulesEntry{}}
+}
+
+// WithCache binds c to ctx so Prime and Resolve read rules through c.
+func WithCache(ctx context.Context, c *Cache) context.Context {
+	if c == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, cacheCtxKey{}, c)
+}
+
+func cacheFrom(ctx context.Context) *Cache {
+	if ctx == nil {
+		return nil
+	}
+	c, _ := ctx.Value(cacheCtxKey{}).(*Cache)
+	return c
+}
+
+// Invalidate drops all cached rules for (schema, tenant).
+func (c *Cache) Invalidate(schema, tenant string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	for k := range c.entries {
+		if k.schema == schema && k.tenant == tenant {
+			delete(c.entries, k)
+		}
+	}
+	c.mu.Unlock()
+}
+
+// Prime reads the request's rules through c without marking them consulted.
+func (c *Cache) Prime(ctx context.Context, q Querier, schema, tenant, domain, ip string) (Block, error) {
+	return resolve(WithCache(ctx, c), q, schema, tenant, domain, ip, false)
+}
+
+// Resolve reads the block for a visitor at ip on domain through c.
+func (c *Cache) Resolve(ctx context.Context, q Querier, schema, tenant, domain, ip string) (Block, error) {
+	return resolve(WithCache(ctx, c), q, schema, tenant, domain, ip, true)
+}
 
 func DomainName(name string) string {
 	if name == "" {
@@ -163,8 +245,24 @@ func GeoRules(ctx context.Context, q Querier, schema, tenant string) (bool, erro
 }
 
 func read(ctx context.Context, q Querier, schema, tenant, domain, ip string, l content.VisitorLocation) (Block, error) {
-	b := Block{ContentIDs: []string{}, EntityIDs: []string{}, Matches: []content.LocationRuleMatch{}}
-	addr, _ := netip.ParseAddr(ip)
+	cached, err := loadRules(ctx, cacheFrom(ctx), q, schema, tenant, domain)
+	if err != nil {
+		return Block{ContentIDs: []string{}, EntityIDs: []string{}, Matches: []content.LocationRuleMatch{}}, err
+	}
+	return matchRules(cached, ip, l), nil
+}
+
+func loadRules(ctx context.Context, c *Cache, q Querier, schema, tenant, domain string) ([]cachedRule, error) {
+	key := rulesKey{schema: schema, tenant: tenant, domain: domain}
+	if c != nil {
+		now := c.now()
+		c.mu.RLock()
+		e, ok := c.entries[key]
+		c.mu.RUnlock()
+		if ok && now.Before(e.until) {
+			return e.rows, nil
+		}
+	}
 	rules := pgx.Identifier{schema, "content_location_rules"}.Sanitize()
 	entries := pgx.Identifier{schema, "content_location_rule_entries"}.Sanitize()
 	domains := pgx.Identifier{schema, "content_location_rule_domains"}.Sanitize()
@@ -180,32 +278,59 @@ func read(ctx context.Context, q Querier, schema, tenant, domain, ip string, l c
  WHERE r.tenant_id=$1 AND r.enabled AND (r.target='site' OR c.ids IS NOT NULL OR t.ids IS NOT NULL)
  ORDER BY r.id,e.position`, tenant, domain)
 	if err != nil {
-		return b, err
+		return nil, err
 	}
 	defer rows.Close()
-	seen := map[string]bool{}
+	var out []cachedRule
 	for rows.Next() {
-		var m content.LocationRuleMatch
-		var e content.LocationEntry
-		if err := rows.Scan(&m.RuleID, &m.Target, &m.ContentIDs, &m.EntityIDs, &e.Country, &e.Subdivision, &e.Network); err != nil {
-			return b, err
+		var r cachedRule
+		if err := rows.Scan(&r.ruleID, &r.target, &r.contentIDs, &r.entityIDs, &r.entry.Country, &r.entry.Subdivision, &r.entry.Network); err != nil {
+			return nil, err
 		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if c != nil {
+		c.mu.Lock()
+		if c.entries == nil {
+			c.entries = map[rulesKey]rulesEntry{}
+		}
+		c.entries[key] = rulesEntry{rows: out, until: c.now().Add(c.ttl)}
+		c.mu.Unlock()
+	}
+	return out, nil
+}
+
+func matchRules(rows []cachedRule, ip string, l content.VisitorLocation) Block {
+	b := Block{ContentIDs: []string{}, EntityIDs: []string{}, Matches: []content.LocationRuleMatch{}}
+	addr, _ := netip.ParseAddr(ip)
+	seen := map[string]bool{}
+	for _, r := range rows {
 		b.Ruled = true
-		b.SiteRuled = b.SiteRuled || m.Target == "site"
-		m.Kind = Match(e, addr, l)
-		if m.Kind == "" || seen[m.RuleID] {
+		b.SiteRuled = b.SiteRuled || r.target == "site"
+		kind := Match(r.entry, addr, l)
+		if kind == "" || seen[r.ruleID] {
 			continue
 		}
-		seen[m.RuleID] = true
+		seen[r.ruleID] = true
+		m := content.LocationRuleMatch{
+			RuleID:     r.ruleID,
+			Target:     r.target,
+			Kind:       kind,
+			ContentIDs: slices.Clone(r.contentIDs),
+			EntityIDs:  slices.Clone(r.entityIDs),
+		}
 		b.Matches = append(b.Matches, m)
-		switch m.Target {
+		switch r.target {
 		case "site":
 			b.Site = true
 		case "content":
-			b.ContentIDs = append(b.ContentIDs, m.ContentIDs...)
+			b.ContentIDs = append(b.ContentIDs, r.contentIDs...)
 		case "entities":
-			b.EntityIDs = append(b.EntityIDs, m.EntityIDs...)
+			b.EntityIDs = append(b.EntityIDs, r.entityIDs...)
 		}
 	}
-	return b, rows.Err()
+	return b
 }

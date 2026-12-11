@@ -32,7 +32,7 @@ func (s *Store) Visibility(r *http.Request, links []contenturl.Link) ([]contentu
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := s.pool.Query(r.Context(), `SELECT c.id, c.state = 'deleted' AND c.published FROM unnest($2::text[], $3::text[]) AS l(id, kind)
+	rows, err := s.reader(r.Context()).Query(r.Context(), `SELECT c.id, c.state = 'deleted' AND c.published FROM unnest($2::text[], $3::text[]) AS l(id, kind)
  JOIN `+s.t.items+` c ON c.tenant_id = $1 AND c.id = l.id AND c.kind = l.kind`, s.tenant, ids, kinds)
 	if err != nil {
 		return nil, err
@@ -64,7 +64,7 @@ func (s *Store) Visibility(r *http.Request, links []contenturl.Link) ([]contentu
 	if len(candidates) == 0 {
 		return out, nil
 	}
-	v, err := s.Viewer(r.Context(), catalog.ViewerOptions{Actor: access.Actor{Anonymous: true}, Host: r.Host})
+	v, err := s.directViewer(r.Context(), catalog.ViewerOptions{Actor: access.Actor{Anonymous: true}, Host: r.Host})
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +86,7 @@ func (s *Store) Visibility(r *http.Request, links []contenturl.Link) ([]contentu
 	if len(hidden) == 0 || actor.Anonymous {
 		return out, nil
 	}
-	ev, err := s.Viewer(r.Context(), catalog.ViewerOptions{Actor: actor, Host: r.Host})
+	ev, err := s.directViewer(r.Context(), catalog.ViewerOptions{Actor: actor, Host: r.Host})
 	if err != nil {
 		return nil, err
 	}

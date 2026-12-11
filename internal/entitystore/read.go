@@ -260,10 +260,11 @@ func (s *Store) compile(opts ListOptions, ids []string, bound readScope, futureL
 	c.args["limit"] = c.limit + 1
 	scope, parent := "coalesce(g.scope_id, '')", "coalesce(g.parent_id, '')"
 	if !opts.IncludeInternal {
-		visibleLink := func(column string) string {
-			return fmt.Sprintf("CASE WHEN EXISTS (SELECT 1 FROM %s link WHERE link.tenant_id=g.tenant_id AND link.id=g.%s AND NOT link.internal) THEN coalesce(g.%s, '') ELSE '' END", s.table("content_entities"), column, column)
+		visibleLink := func(column, nonEmpty string) string {
+			return fmt.Sprintf("CASE WHEN %s AND EXISTS (SELECT 1 FROM %s link WHERE link.tenant_id=g.tenant_id AND link.id=g.%s AND NOT link.internal) THEN coalesce(g.%s, '') ELSE '' END", nonEmpty, s.table("content_entities"), column, column)
 		}
-		scope, parent = visibleLink("scope_id"), visibleLink("parent_id")
+		scope = visibleLink("scope_id", "g.scope_id <> ''")
+		parent = visibleLink("parent_id", "g.parent_id IS NOT NULL")
 	}
 	bound = effectiveBound
 	listed := LiveListed
@@ -354,10 +355,21 @@ func (s *Store) compile(opts ListOptions, ids []string, bound readScope, futureL
 	paging := " LIMIT @limit OFFSET @offset"
 	// Select the page first, then derive covers and any remaining counts
 	// only for its rows. Display names join the selection only when the sort
-	// or a letter reads them.
+	// or a letter reads them, and are projected out so the outer query never
+	// repeats the join.
 	selectJoins := ""
+	innerDisplayCols := ""
+	outerDisplayJoins := displayJoins
+	nameCol, langCol := "nm.name", "nm.language"
+	outerKey, outerOrder := key, order
 	if c.sort == entities.SortName || strings.TrimSpace(opts.Letter) != "" {
 		selectJoins = displayJoins
+		innerDisplayCols = ", nm.name AS _nm_name, nm.language AS _nm_language, nm.normalized AS _nm_normalized, t.sort_key AS _t_sort_key"
+		outerDisplayJoins = ""
+		nameCol, langCol = "g._nm_name", "g._nm_language"
+		const outerSortName = `coalesce(nullif(lower(g._t_sort_key), ''), g._nm_normalized, '')`
+		outerKey = strings.ReplaceAll(key, sortName, outerSortName)
+		outerOrder = strings.ReplaceAll(order, sortName, outerSortName)
 	}
 	countFrom := s.table("content_entities") + " g" + eligibilityJoin
 	if strings.TrimSpace(opts.Letter) != "" {
@@ -370,27 +382,27 @@ func (s *Store) compile(opts ListOptions, ids []string, bound readScope, futureL
 		// compute both the page slice and exact total without running eligible twice.
 		c.withTotal = true
 		ctePrefix = strings.TrimRight(eligible, "\n") + fmt.Sprintf(`,
-matched AS MATERIALIZED (SELECT g.*, %s AS content_count FROM %s %s %s ORDER BY %s),
+matched AS MATERIALIZED (SELECT g.*, %s AS content_count%s FROM %s %s %s ORDER BY %s),
 paged AS (SELECT * FROM matched%s)
-`, count, from, selectJoins, predicate, order, paging)
+`, count, innerDisplayCols, from, selectJoins, predicate, order, paging)
 		from = "(SELECT count(*)::int AS total FROM matched) _t LEFT JOIN paged g ON true"
 		totalCol = "_t.total, "
 		count, counts = "coalesce(g.content_count, 0)", ""
 		if c.sort == entities.SortCount {
-			order = "coalesce(g.content_count, 0) DESC, g.id"
+			outerOrder = "coalesce(g.content_count, 0) DESC, g.id"
 		}
 	} else if c.sort == entities.SortCount || eligibilityJoin != "" {
 		// Carry precomputed counts outward instead of aggregating them twice.
-		from = "(SELECT g.*, " + count + " AS content_count FROM " + from + " " + counts + " " + selectJoins + " " + predicate + " ORDER BY " + order + paging + ") g"
+		from = "(SELECT g.*, " + count + " AS content_count" + innerDisplayCols + " FROM " + from + " " + counts + " " + selectJoins + " " + predicate + " ORDER BY " + order + paging + ") g"
 		count, counts = "g.content_count", ""
 		if c.sort == entities.SortCount {
-			order = count + " DESC, g.id"
+			outerOrder = count + " DESC, g.id"
 		}
 	} else {
-		from = "(SELECT g.* FROM " + from + " " + selectJoins + " " + predicate + " ORDER BY " + order + paging + ") g"
+		from = "(SELECT g.*" + innerDisplayCols + " FROM " + from + " " + selectJoins + " " + predicate + " ORDER BY " + order + paging + ") g"
 	}
 	predicate, paging = "", ""
-	base := fmt.Sprintf(`SELECT %[14]sg.id, coalesce(g.kind, ''), coalesce(g.slug, ''), %[9]s, %[10]s, coalesce(nm.name, ''), coalesce(nm.language, ''),
+	base := fmt.Sprintf(`SELECT %[14]sg.id, coalesce(g.kind, ''), coalesce(g.slug, ''), %[9]s, %[10]s, coalesce(%[15]s, ''), coalesce(%[16]s, ''),
  coalesce(cd.code, ''), coalesce(cd.slugs->>@language, cd.slug, ''), CASE WHEN g.cover IS NULL OR g.cover ? 'auto' THEN %[13]s ELSE g.cover END, coalesce(g.avatar, ''), %[5]s, g.attributes, g.created_at, %[6]s, coalesce(g.internal, false), coalesce(g.state, ''), coalesce(g.merged_into, '')
 FROM %[1]s
 %[11]s
@@ -399,8 +411,8 @@ LEFT JOIN %[4]s cd ON cd.tenant_id = g.tenant_id AND cd.content_kind = g.kind AN
 %[7]s
 %[8]s`,
 		from, s.table("content_entity_names"), s.table("content_entity_text"), s.table("content_codes"),
-		count, key, counts, predicate, scope, parent, displayJoins, covers, autoCover, totalCol)
-	c.sql = ctePrefix + base + " ORDER BY " + order + paging
+		count, outerKey, counts, predicate, scope, parent, outerDisplayJoins, covers, autoCover, totalCol, nameCol, langCol)
+	c.sql = ctePrefix + base + " ORDER BY " + outerOrder + paging
 	if opts.Page > 0 {
 		c.count = eligible + "SELECT count(*) FROM " + countFrom + " WHERE " + strings.Join(where, " AND ")
 	}

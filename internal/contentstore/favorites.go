@@ -195,13 +195,13 @@ func favoriteRoutes() []httpapi.Route[*favorites] {
 
 // state reads userID's bookmark of ref ("" for none) and, when count, ref's
 // favorite count.
-func (f *favorites) state(ctx context.Context, userID string, ref contentref.ContentRef, count bool) (content.FavoriteState, error) {
+func (f *favorites) state(ctx context.Context, q querier, userID string, ref contentref.ContentRef, count bool) (content.FavoriteState, error) {
 	var out content.FavoriteState
 	var n int
 	where, kargs, _ := keyWhere(ref.Key(), 1)
-	err := f.s.pool.QueryRow(ctx, `SELECT coalesce((SELECT favorites FROM `+f.s.t.counts+` WHERE `+where+`), 0)`, kargs...).Scan(&n)
+	err := q.QueryRow(ctx, `SELECT coalesce((SELECT favorites FROM `+f.s.t.counts+` WHERE `+where+`), 0)`, kargs...).Scan(&n)
 	if fwhere, fargs, _, ok := favoriteWhere(ref.Key(), userID, 1); ok && err == nil {
-		err = f.s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+f.s.t.favorites+` WHERE `+fwhere+` AND value = 1)`, fargs...).Scan(&out.Favorited)
+		err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+f.s.t.favorites+` WHERE `+fwhere+` AND value = 1)`, fargs...).Scan(&out.Favorited)
 	}
 	if count {
 		out.Count = &n
@@ -225,15 +225,15 @@ func (f *favorites) handleSet(typ content.TargetType, on bool) http.HandlerFunc 
 		} else if err == nil {
 			ref, res, err = f.remove(req.Context(), actor, ref)
 		}
-		f.writeState(w, req, actor.AccountID(), ref, res, err)
+		f.writeState(w, req, f.s.pool, actor.AccountID(), ref, res, err)
 	}
 }
 
 // writeState answers the state of ref as res resolved it (err its failure).
-func (f *favorites) writeState(w http.ResponseWriter, req *http.Request, userID string, ref contentref.ContentRef, res resolve.Resolution, err error) {
+func (f *favorites) writeState(w http.ResponseWriter, req *http.Request, q querier, userID string, ref contentref.ContentRef, res resolve.Resolution, err error) {
 	var st content.FavoriteState
 	if err == nil {
-		st, err = f.state(req.Context(), userID, ref, f.rt.shows(ref, res, kinds.ShowFavorites))
+		st, err = f.state(req.Context(), q, userID, ref, f.rt.shows(ref, res, kinds.ShowFavorites))
 	}
 	if err != nil {
 		writeErr(w, err)
@@ -260,5 +260,5 @@ func (f *favorites) handleStatus(w http.ResponseWriter, req *http.Request, targe
 			err = nil
 		}
 	}
-	f.writeState(w, req, userID, ref, res, err)
+	f.writeState(w, req, f.s.readPool, userID, ref, res, err)
 }

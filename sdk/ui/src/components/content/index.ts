@@ -1,10 +1,8 @@
 export { CardStatusBadges, ContentCard, ChannelChip, PostCard, cardStatus, lockLabel, type CardMetadata, type CardStatus, type CardStatusOptions, type ContentCardProps, type PostCardProps } from "./card.js";
-export { cardGridLayout, CardGrid, ContentGrid, ContentHistory, ContentRail, SearchEntities, SearchResults, type CardGridLayout, type CardListProps, type ContentRailProps, type LockedCards, type SearchResultsProps } from "./grid.js";
+export { cardGridLayout, CardGrid, ContentGrid, ContentHistory, ContentRail, type CardGridLayout, type CardListProps, type ContentRailProps, type LockedCards } from "./grid.js";
 export { DailyReleases, type DailyReleasesProps } from "./daily-releases.js";
 export { ReleaseDatePicker, isReleaseDate, localReleaseDate, type ReleaseDatePickerProps } from "./release-date-picker.js";
 export { PopularContentGrid, type PopularContentGridProps } from "./popular.js";
-export { SearchBox, type SearchBoxProps } from "./search.js";
-export { SearchDialog, type SearchDialogProps } from "./search-dialog.js";
 export { ReaderSettings, type ReaderSettingsProps } from "./reader-settings.js";
 export { ContentFilterDialog, type ContentFilterDialogProps } from "./filter-dialog.js";
 export { ContentFilterSettings, ReleaseDateIndex, type ContentFilterSettingsProps, type ContentFilterCount, type ReleaseDateIndexProps } from "./filters.js";

@@ -49,6 +49,13 @@ type ScopedAccounts interface {
 	ResolveTenantAccount(context.Context, auth.Verified, string) (string, bool, error)
 }
 
+// RequestScoper is an optional capability on an Authenticator to attach
+// request-scoped memoization state to ctx before authentication and
+// authorization run. State lives only for a single HTTP request.
+type RequestScoper interface {
+	WithRequest(context.Context) context.Context
+}
+
 // Check refuses a missing Authenticator, typed nil pointers included.
 func Check(a auth.Authenticator) error {
 	if isNil(a) {
@@ -177,6 +184,9 @@ func (g *Gate) Guard(s httpapi.Spec, next http.Handler) http.Handler {
 		next = g.Then(next)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if scoper, ok := g.Auth.(RequestScoper); ok {
+			r = r.WithContext(scoper.WithRequest(r.Context()))
+		}
 		a := anonymous(r)
 		if s.Auth != httpapi.Open {
 			var err error
@@ -339,15 +349,16 @@ func (g *Gate) actor(r *http.Request) (access.Actor, error) {
 	if strings.TrimSpace(id.Issuer) == "" {
 		return access.Actor{}, errors.Join(auth.ErrUnavailable, fault("scoped identity names no issuer"))
 	}
-	a := access.Actor{Kind: id.SubjectKind, IP: clientIP(r), Verified: &memo{v: v}}
-	if a.ID, err = resolveActor(r.Context(), p, v); err != nil {
+	m := &memo{v: v}
+	a := access.Actor{Kind: id.SubjectKind, IP: clientIP(r), Verified: m}
+	if a.ID, err = resolveActor(r.Context(), p, m); err != nil {
 		return access.Actor{}, err
 	}
 	if strings.TrimSpace(a.ID) == "" {
 		return access.Actor{}, errors.Join(auth.ErrUnavailable, fault("app authorization returned an empty actor ID"))
 	}
 	if accounts, ok := g.Auth.(ScopedAccounts); ok {
-		account, member, err := resolveTenantAccount(r.Context(), accounts, v, a.ID)
+		account, member, err := resolveTenantAccount(r.Context(), accounts, m, a.ID)
 		if err != nil {
 			return access.Actor{}, err
 		}
@@ -366,21 +377,57 @@ func (g *Gate) actor(r *http.Request) (access.Actor, error) {
 }
 
 func resolveTenantAccount(ctx context.Context, a ScopedAccounts, v auth.Verified, actorID string) (id string, member bool, err error) {
+	var memoized *memo
+	if m, wrapped := v.(*memo); wrapped {
+		memoized = m
+		m.mu.Lock()
+		if m.accountOK {
+			id, member = m.accountID, m.accountMember
+			m.mu.Unlock()
+			return id, member, nil
+		}
+		m.mu.Unlock()
+		v = m.v
+	}
 	defer func() {
 		if p := recover(); p != nil {
 			id, member, err = "", false, errors.Join(auth.ErrUnavailable, fault(fmt.Sprintf("app authorization ResolveTenantAccount panicked: %v", p)))
 		}
 	}()
-	return a.ResolveTenantAccount(ctx, v, actorID)
+	id, member, err = a.ResolveTenantAccount(ctx, v, actorID)
+	if err == nil && memoized != nil {
+		memoized.mu.Lock()
+		memoized.accountID, memoized.accountMember, memoized.accountOK = id, member, true
+		memoized.mu.Unlock()
+	}
+	return id, member, err
 }
 
 func resolveActor(ctx context.Context, a ScopedAuthorization, v auth.Verified) (id string, err error) {
+	var memoized *memo
+	if m, wrapped := v.(*memo); wrapped {
+		memoized = m
+		m.mu.Lock()
+		if m.actorOK {
+			id = m.actorID
+			m.mu.Unlock()
+			return id, nil
+		}
+		m.mu.Unlock()
+		v = m.v
+	}
 	defer func() {
 		if p := recover(); p != nil {
 			id, err = "", errors.Join(auth.ErrUnavailable, fault(fmt.Sprintf("app authorization ResolveActor panicked: %v", p)))
 		}
 	}()
-	return a.ResolveActor(ctx, v)
+	id, err = a.ResolveActor(ctx, v)
+	if err == nil && memoized != nil {
+		memoized.mu.Lock()
+		memoized.actorID, memoized.actorOK = id, true
+		memoized.mu.Unlock()
+	}
+	return id, err
 }
 
 func authorize(ctx context.Context, a ScopedAuthorization, v auth.Verified, group, permission string) (ok bool, err error) {
@@ -490,13 +537,18 @@ func (g *Gate) refuse(w http.ResponseWriter, r *http.Request, s httpapi.Spec, er
 	}{msg, code})
 }
 
-// memo is the request's Verified, remembering each Can it answered, so the
-// gate and the handler ask the provider once per permission.
+// memo is the request's Verified, remembering each Can, ResolveActor and
+// ResolveTenantAccount it answered, so the gate and handler ask once.
 type memo struct {
-	v      auth.Verified
-	mu     sync.Mutex
-	can    map[canKey]bool
-	scoped map[canKey]bool
+	v             auth.Verified
+	mu            sync.Mutex
+	can           map[canKey]bool
+	scoped        map[canKey]bool
+	actorID       string
+	actorOK       bool
+	accountID     string
+	accountMember bool
+	accountOK     bool
 }
 
 type canKey struct {

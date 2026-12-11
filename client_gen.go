@@ -1490,6 +1490,8 @@ type GetEntitiesQuery struct {
 	Scope string
 	// only the entity with this slug
 	Slug string
+	// match a canonical name, alias or slug; sorted by name, the exact matches come first
+	Q string
 	// only sort names starting with this letter (a-z), or with anything else (#)
 	Letter string
 	// the language names, text and slugs resolve in, counts are scoped to and paths are prefixed with
@@ -1521,6 +1523,9 @@ func (q GetEntitiesQuery) values() url.Values {
 	}
 	if q.Slug != "" {
 		v.Set("slug", q.Slug)
+	}
+	if q.Q != "" {
+		v.Set("q", q.Q)
 	}
 	if q.Letter != "" {
 		v.Set("letter", q.Letter)
@@ -2632,193 +2637,6 @@ func (c *Client) GetContents(ctx context.Context, q GetContentsQuery) (discovery
 	return out, err
 }
 
-// GetSearchQuery is the query of GetSearch.
-type GetSearchQuery struct {
-	// the query
-	Q string
-	// only this content kind
-	Kind string
-	// bounded public card hydration: 1-100 content ids, under all current visibility, domain and reader filters
-	Ids []string
-	// group ids every listed version is in; a position sort orders by the first
-	Entities []string
-	// primary channel ids: only content one of them owns
-	ChannelId []string
-	// user ids: only content one of them is credited on
-	Creators []string
-	// public (what anyone opens now), tier, group, ppv or group_ppv (what stays locked at that level): only content at one of them
-	Access []string
-	// configured tiers: only content locked behind one of them
-	Tiers []string
-	// version traits every listed version has
-	Traits []string
-	// name:value of one of the kind's filterable attributes; repeat for more
-	Attribute []string
-	// published on this day (YYYY-MM-DD) or month (YYYY-MM)
-	ReleasedOn string
-	// the IANA time zone of released_on and release dates; UTC by default
-	Tz string
-	// the signed-in reader's unseen (new to them: never opened or hidden), in_progress or completed contents
-	ViewStatus string
-	// only content with a live version in this language
-	Language string
-	// the language of titles, group names and paths, and the preferred language of each card's version; language by default
-	DisplayLanguage string
-	// lock (the default: everything listed, locked cards marked) or hide (only what the reader opens)
-	Mode string
-	// relevance (the default) or a list sort of every match
-	Sort string
-	// the group kinds cards name; every kind with a page by default
-	CardEntities []string
-	// selection-wide total, filtered and locked counts on the first page or every numbered page
-	Summary *bool
-	// false ranks the reader's results as anyone's
-	Personalize *bool
-	// the popular sort's ranking snapshot key or window (week by default)
-	Window string
-	// the previous page's next_cursor
-	Cursor string
-	// page size: 24 by default, at most 100
-	Limit int
-	// a numbered page from 1 instead of cursor; summary then comes with every page; page × limit is at most 10,000
-	Page int
-}
-
-func (q GetSearchQuery) values() url.Values {
-	v := url.Values{}
-	if q.Q != "" {
-		v.Set("q", q.Q)
-	}
-	if q.Kind != "" {
-		v.Set("kind", q.Kind)
-	}
-	if len(q.Ids) > 0 {
-		v.Set("ids", strings.Join(q.Ids, ","))
-	}
-	if len(q.Entities) > 0 {
-		v.Set("groups", strings.Join(q.Entities, ","))
-	}
-	if len(q.ChannelId) > 0 {
-		v.Set("channel_id", strings.Join(q.ChannelId, ","))
-	}
-	if len(q.Creators) > 0 {
-		v.Set("creators", strings.Join(q.Creators, ","))
-	}
-	if len(q.Access) > 0 {
-		v.Set("access", strings.Join(q.Access, ","))
-	}
-	if len(q.Tiers) > 0 {
-		v.Set("tiers", strings.Join(q.Tiers, ","))
-	}
-	if len(q.Traits) > 0 {
-		v.Set("traits", strings.Join(q.Traits, ","))
-	}
-	for _, s := range q.Attribute {
-		v.Add("attribute", s)
-	}
-	if q.ReleasedOn != "" {
-		v.Set("released_on", q.ReleasedOn)
-	}
-	if q.Tz != "" {
-		v.Set("tz", q.Tz)
-	}
-	if q.ViewStatus != "" {
-		v.Set("view_status", q.ViewStatus)
-	}
-	if q.Language != "" {
-		v.Set("language", q.Language)
-	}
-	if q.DisplayLanguage != "" {
-		v.Set("display_language", q.DisplayLanguage)
-	}
-	if q.Mode != "" {
-		v.Set("mode", q.Mode)
-	}
-	if q.Sort != "" {
-		v.Set("sort", q.Sort)
-	}
-	if len(q.CardEntities) > 0 {
-		v.Set("card_entities", strings.Join(q.CardEntities, ","))
-	}
-	if q.Summary != nil {
-		v.Set("summary", fmt.Sprint(*q.Summary))
-	}
-	if q.Personalize != nil {
-		v.Set("personalize", fmt.Sprint(*q.Personalize))
-	}
-	if q.Window != "" {
-		v.Set("window", q.Window)
-	}
-	if q.Cursor != "" {
-		v.Set("cursor", q.Cursor)
-	}
-	if q.Limit != 0 {
-		v.Set("limit", fmt.Sprint(q.Limit))
-	}
-	if q.Page != 0 {
-		v.Set("page", fmt.Sprint(q.Page))
-	}
-	return v
-}
-
-// GetSearch is GET /v1/search (public). Keyword search over contents, grouped per content item, personalized for a signed-in reader with reading state unless sorted otherwise.
-func (c *Client) GetSearch(ctx context.Context, q GetSearchQuery) (discovery.SearchPage, error) {
-	var out discovery.SearchPage
-	err := c.call(ctx, http.MethodGet, "/v1/search", q.values(), nil, &out)
-	return out, err
-}
-
-// GetTypeaheadQuery is the query of GetTypeahead.
-type GetTypeaheadQuery struct {
-	// the partial query
-	Q string
-	// only contents of this kind
-	Kind string
-	// the group kinds suggested; every kind with a page by default
-	EntityKinds []string
-	// only content with a live version in this language
-	Language string
-	// the language of titles, group names and paths, and the preferred language of each card's version; language by default
-	DisplayLanguage string
-	// lock (the default: everything listed, locked cards marked) or hide (only what the reader opens)
-	Mode string
-	// per section: 8 by default, at most 20
-	Limit int
-}
-
-func (q GetTypeaheadQuery) values() url.Values {
-	v := url.Values{}
-	if q.Q != "" {
-		v.Set("q", q.Q)
-	}
-	if q.Kind != "" {
-		v.Set("kind", q.Kind)
-	}
-	if len(q.EntityKinds) > 0 {
-		v.Set("entity_kinds", strings.Join(q.EntityKinds, ","))
-	}
-	if q.Language != "" {
-		v.Set("language", q.Language)
-	}
-	if q.DisplayLanguage != "" {
-		v.Set("display_language", q.DisplayLanguage)
-	}
-	if q.Mode != "" {
-		v.Set("mode", q.Mode)
-	}
-	if q.Limit != 0 {
-		v.Set("limit", fmt.Sprint(q.Limit))
-	}
-	return v
-}
-
-// GetTypeahead is GET /v1/typeahead (public). Completes literal own title and entity-name/alias substrings while the reader types (name prefixes only under three characters), with prefixes first and common fillers ignored; excludes contextual keywords and typos.
-func (c *Client) GetTypeahead(ctx context.Context, q GetTypeaheadQuery) (discovery.Typeahead, error) {
-	var out discovery.Typeahead
-	err := c.call(ctx, http.MethodGet, "/v1/typeahead", q.values(), nil, &out)
-	return out, err
-}
-
 // GetContentSimilarQuery is the query of GetContentSimilar.
 type GetContentSimilarQuery struct {
 	// only this content kind
@@ -3299,46 +3117,6 @@ func (c *Client) GetMeFavorites(ctx context.Context, q GetMeFavoritesQuery) (dis
 	var out discovery.InteractionPage
 	err := c.call(ctx, http.MethodGet, "/v1/me/favorites", q.values(), nil, &out)
 	return out, err
-}
-
-// GetMeSearchesQuery is the query of GetMeSearches.
-type GetMeSearchesQuery struct {
-	// 10 by default, at most 100
-	Limit int
-}
-
-func (q GetMeSearchesQuery) values() url.Values {
-	v := url.Values{}
-	if q.Limit != 0 {
-		v.Set("limit", fmt.Sprint(q.Limit))
-	}
-	return v
-}
-
-// GetMeSearches is GET /v1/me/searches (user). The signed-in reader's recent searches, newest first, since they last cleared them.
-func (c *Client) GetMeSearches(ctx context.Context, q GetMeSearchesQuery) (discovery.RecentSearches, error) {
-	var out discovery.RecentSearches
-	err := c.call(ctx, http.MethodGet, "/v1/me/searches", q.values(), nil, &out)
-	return out, err
-}
-
-// DeleteMeSearchesQuery is the query of DeleteMeSearches.
-type DeleteMeSearchesQuery struct {
-	// only this query
-	Query string
-}
-
-func (q DeleteMeSearchesQuery) values() url.Values {
-	v := url.Values{}
-	if q.Query != "" {
-		v.Set("query", q.Query)
-	}
-	return v
-}
-
-// DeleteMeSearches is DELETE /v1/me/searches (user). Clears the signed-in reader's recent searches: one query, or every one so far.
-func (c *Client) DeleteMeSearches(ctx context.Context, q DeleteMeSearchesQuery) error {
-	return c.call(ctx, http.MethodDelete, "/v1/me/searches", q.values(), nil, nil)
 }
 
 // GetSitemapContentsQuery is the query of GetSitemapContents.

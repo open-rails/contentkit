@@ -75,7 +75,7 @@ func (s *Service) mine(ctx context.Context, o discovery.MineOptions, table, valu
 	exists := fmt.Sprintf(`EXISTS (SELECT 1 FROM %s g WHERE g.tenant_id = @d_tenant AND g.id = x.content_id::text AND g.kind = x.content_kind AND g.state = 'active' AND NOT g.internal)`, s.t.entities)
 	if o.Target == discovery.TargetChannels {
 		d, _ := s.o.Kinds.DomainFor(cmp.Or(o.Host, gate.Domain(ctx)))
-		block, err := locationpolicy.Resolve(ctx, s.o.Pool, s.o.Schema, s.o.Tenant, locationpolicy.DomainName(d.Name), o.Actor.IP)
+		block, err := locationpolicy.Resolve(locationpolicy.WithCache(ctx, s.o.LocationPolicyCache), s.readPool(), s.o.Schema, s.o.Tenant, locationpolicy.DomainName(d.Name), o.Actor.IP)
 		if err != nil {
 			return out, err
 		}
@@ -114,7 +114,7 @@ func (s *Service) mine(ctx context.Context, o discovery.MineOptions, table, valu
 			}
 		}
 	}
-	rows, err := s.o.Pool.Query(ctx, fmt.Sprintf(`SELECT id, value, at FROM (
+	rows, err := s.readPool().Query(ctx, fmt.Sprintf(`SELECT id, value, at FROM (
  SELECT DISTINCT ON (x.content_id) x.content_id::text AS id, x.value, %[1]s AS at FROM %[2]s x
  WHERE x.app_id = @d_app::uuid AND x.user_id = @d_user::uuid AND x.content_kind = ANY(@d_kinds) AND %[3]s AND %[4]s
  ORDER BY x.content_id, %[1]s DESC NULLS LAST) m

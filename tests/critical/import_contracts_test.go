@@ -2,6 +2,7 @@ package critical_test
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -154,6 +155,27 @@ func TestImportContracts(t *testing.T) {
 		must(t, err)
 		if counts.Likes == nil || *counts.Likes != 1 || counts.Dislikes == nil || *counts.Dislikes != 1 {
 			t.Fatalf("imported counts %+v", counts)
+		}
+	})
+
+	t.Run("a_NUL_byte_in_an_id_fails_only_its_record", func(t *testing.T) {
+		res, err := admin.PostImport(ctx, importer.Batch{Source: "nul",
+			Contents: []importer.ContentRecord{{ExternalID: "clean", Kind: "article", State: catalog.StateDraft, Access: public, Versions: []importer.VersionRecord{version("clean/version", "Clean", "")}},
+				{ExternalID: "nul\x00content", Kind: "article", State: catalog.StateDraft, Access: public, Versions: []importer.VersionRecord{version("nul/version", "NUL", "")}}},
+			Favorites: []importer.FavoriteRecord{{Target: importer.TargetRef{Content: &importer.Ref{ID: "nul\x00id"}}, UserID: legacyAccount(1)},
+				{Target: importer.TargetRef{Content: &importer.Ref{ExternalID: "nul\x00ref"}}, UserID: legacyAccount(1)}},
+			Deletes: []importer.DeleteRecord{{Entity: importer.RecordContent, ExternalID: "nul\x00delete"}}})
+		must(t, err)
+		want := []importFailure{{importer.SectionContents, 1, importer.CodeInvalid}, {importer.SectionDeletes, 0, importer.CodeInvalid},
+			{importer.SectionFavorites, 0, importer.CodeInvalid}, {importer.SectionFavorites, 1, importer.CodeInvalid}}
+		if got := importFailures(res); !reflect.DeepEqual(got, want) || res.Written[importer.SectionContents] != 1 {
+			t.Fatalf("NUL ids: %+v", res)
+		}
+		_, err = admin.PostImportExternalIds(ctx, importer.ExternalIDsQuery{Source: "nul", Lists: []importer.ExternalIDList{{Entity: importer.RecordContent,
+			Cursor: base64.RawURLEncoding.EncodeToString([]byte("nul\x00cursor"))}}})
+		var refused *ck.Error
+		if !errors.As(err, &refused) || refused.Status != http.StatusBadRequest {
+			t.Fatalf("a NUL cursor answered %v; want 400", err)
 		}
 	})
 }

@@ -83,7 +83,7 @@ export interface EntityPickerProps {
   className?: string;
 }
 
-/** A typeahead over one kind's entities (GET /v1/typeahead). */
+/** A lookup over one kind's entities (GET /v1/entities or GET /v1/manage/entities). */
 export function EntityPicker({ kind, language, exclude, label, onPick, client, autoFocus, className, management }: EntityPickerProps) {
   const entityDisplayName = useEntityName();
   const { t } = useMessages();

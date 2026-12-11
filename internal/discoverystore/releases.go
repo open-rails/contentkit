@@ -76,42 +76,57 @@ func (s *Service) Releases(ctx context.Context, o DailyReleasesOptions) (discove
 	if err != nil {
 		return out, err
 	}
-	until := through.AddDate(0, 0, 1)
-	got, err := s.releasePicks(ctx, q, from, until, now)
-	if err != nil {
-		return out, err
-	}
-	indices := make(map[string]int, len(out.Days))
-	for i, day := range out.Days {
-		indices[day.Date] = i
-	}
-	// Bound each hydration query, never the result. Every selected item is
-	// returned, while a busy window does not become one oversized SQL array.
-	const batchSize = 256
-	visible := make([]string, 0, len(got))
-	for offset := 0; offset < len(got); offset += batchSize {
-		batch := got[offset:min(offset+batchSize, len(got))]
-		picks := make([]pick, len(batch))
-		dates := make(map[string]string, len(batch))
-		for i, r := range batch {
-			picks[i] = r.pick
-			dates[r.content] = r.at.In(loc).Format(time.DateOnly)
+	load := func(loadCtx context.Context) (discovery.DailyReleases, error) {
+		res := out
+		res.Days = make([]discovery.ReleaseDay, len(out.Days))
+		for i, d := range out.Days {
+			d.Contents = []discovery.Card{}
+			d.FilteredEntities = []discovery.ReleaseFilteredEntity{}
+			res.Days[i] = d
 		}
-		cards, err := s.cards(ctx, q, picks, cardOptions{chips: o.CardEntities})
+		until := through.AddDate(0, 0, 1)
+		got, err := s.releasePicks(loadCtx, q, from, until, now)
 		if err != nil {
-			return out, err
+			return res, err
 		}
-		for _, card := range cards {
-			visible = append(visible, card.ID)
-			if i, ok := indices[dates[card.ID]]; ok {
-				out.Days[i].Contents = append(out.Days[i].Contents, card)
+		indices := make(map[string]int, len(res.Days))
+		for i, day := range res.Days {
+			indices[day.Date] = i
+		}
+		// Bound each hydration query, never the result. Every selected item is
+		// returned, while a busy window does not become one oversized SQL array.
+		const batchSize = 256
+		visible := make([]string, 0, len(got))
+		for offset := 0; offset < len(got); offset += batchSize {
+			batch := got[offset:min(offset+batchSize, len(got))]
+			picks := make([]pick, len(batch))
+			dates := make(map[string]string, len(batch))
+			for i, r := range batch {
+				picks[i] = r.pick
+				dates[r.content] = r.at.In(loc).Format(time.DateOnly)
+			}
+			cards, err := s.cards(loadCtx, q, picks, cardOptions{chips: o.CardEntities})
+			if err != nil {
+				return res, err
+			}
+			for _, card := range cards {
+				visible = append(visible, card.ID)
+				if i, ok := indices[dates[card.ID]]; ok {
+					res.Days[i].Contents = append(res.Days[i].Contents, card)
+				}
 			}
 		}
+		if err := s.filteredReleases(loadCtx, &res, filter, q, visible, from, until, now); err != nil {
+			return res, err
+		}
+		return res, nil
 	}
-	if err := s.filteredReleases(ctx, &out, filter, q, visible, from, until, now); err != nil {
-		return out, err
+	if canCacheReleases(o, q) {
+		if key, kerr := releasesCacheKey(q, from, through, loc, o); kerr == nil {
+			return s.releases.getOrLoad(ctx, key, s.now, load)
+		}
 	}
-	return out, nil
+	return load(ctx)
 }
 
 type releasePick struct {
@@ -129,7 +144,7 @@ func (s *Service) releasePicks(ctx context.Context, q *sel, from, until, now tim
 		args["r_language"] = q.reader.Language
 	}
 	q = q.with(pred, args)
-	rows, err := s.o.Pool.Query(ctx, fmt.Sprintf(`SELECT p.content_id, p.version_id, p.published_at FROM (
+	rows, err := s.readPool().Query(ctx, fmt.Sprintf(`SELECT p.content_id, p.version_id, p.published_at FROM (
  SELECT DISTINCT ON (f.content_id) f.content_id, f.version_id, f.published_at
  FROM %s f WHERE %s ORDER BY f.content_id, %s) p
  ORDER BY p.published_at DESC, p.content_id DESC`, s.t.facets, q.predicate(), preference), q.args)

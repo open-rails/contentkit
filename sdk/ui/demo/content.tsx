@@ -1,5 +1,5 @@
 import { ContentKitProvider, useContentDetail } from "@openrails/contentkit-ui/react";
-import { ContentKitUiProvider, ContentListing, ContentRail, Paywall, SearchBox, SearchResults, VersionPicker, useVersionMenuItems } from "@openrails/contentkit-ui";
+import { ContentKitUiProvider, ContentListing, ContentRail, Paywall, VersionPicker, useVersionMenuItems } from "@openrails/contentkit-ui";
 import type { Card, ContentQuery, ListSort } from "@openrails/contentkit-ui/client";
 import { StrictMode, useMemo, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
@@ -7,8 +7,8 @@ import { client, dark, q, theme, viewer } from "./session";
 
 // Content pages: ?view=listing&kind=&groups= a listing (its sort and filters in
 // the URL), ?view=rails&featured=&groups= a featured rail, a list rail and
-// continue watching, ?view=search a search page, ?view=detail&id= a content
-// page (version picker, paywall, the player's version menu; ?v= picks the version). Checkouts land in window.events.
+// continue watching, ?view=detail&id= a content page (version picker, paywall,
+// the player's version menu; ?v= picks the version). Checkouts land in window.events.
 const lang = q.get("lang") ?? "en";
 const groups = (q.get("groups") ?? "").split(",").filter(Boolean);
 const panel: React.CSSProperties = { display: "grid", gap: 12, padding: 16, borderRadius: 14, background: dark ? "#18181b" : "#fff", border: `1px solid ${dark ? "#27272a" : "#e4e4e7"}` };
@@ -75,17 +75,6 @@ function Rails() {
   );
 }
 
-function Search() {
-  const [p, push] = useSearchParams();
-  const text = p.get("q") ?? "";
-  return (
-    <>
-      <SearchBox key={text} defaultValue={text} kind={q.get("kind") ?? undefined} href={(x) => ("title" in x ? href(x) : undefined)} onSearch={(s) => push((u) => u.set("q", s))} />
-      <SearchResults query={{ q: text, kind: q.get("kind") ?? undefined }} href={href} />
-    </>
-  );
-}
-
 function Detail({ id }: { id: string }) {
   // The version shown, the picker and the player menu all follow the page's ?v=.
   const d = useContentDetail(id);
@@ -115,7 +104,6 @@ function Page() {
       <section data-demo={view} style={panel}>
         {view === "listing" && <Listing />}
         {view === "rails" && <Rails />}
-        {view === "search" && <Search />}
         {view === "detail" && <Detail id={q.get("id")!} />}
       </section>
     </main>

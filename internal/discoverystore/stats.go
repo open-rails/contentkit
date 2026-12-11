@@ -38,7 +38,7 @@ func (s *Service) MyStats(ctx context.Context, actor access.Actor) (discovery.My
 			out.AccessSeconds = seconds
 		}
 	}
-	if err := s.o.Pool.QueryRow(ctx, `SELECT count(*), coalesce(sum(likes), 0), coalesce(sum(dislikes), 0) FROM `+s.t.comments+`
+	if err := s.readPool().QueryRow(ctx, `SELECT count(*), coalesce(sum(likes), 0), coalesce(sum(dislikes), 0) FROM `+s.t.comments+`
  WHERE tenant_id = $1 AND user_id = $2 AND deleted_at IS NULL AND moderation = 'approved' AND NOT author_hidden`, s.o.Tenant, actor.AccountID()).Scan(
 		&out.Comments, &out.CommentLikes, &out.CommentDislikes); err != nil {
 		return out, err
@@ -50,7 +50,7 @@ func (s *Service) MyStats(ctx context.Context, actor access.Actor) (discovery.My
 	if !ok {
 		return out, nil
 	}
-	rows, err := s.o.Pool.Query(ctx, `SELECT c.kind, count(*) FROM `+s.t.reading+` r JOIN `+s.t.items+` c ON c.tenant_id = $1 AND c.id = r.content_id::text
+	rows, err := s.readPool().Query(ctx, `SELECT c.kind, count(*) FROM `+s.t.reading+` r JOIN `+s.t.items+` c ON c.tenant_id = $1 AND c.id = r.content_id::text
  WHERE r.app_id = $2 AND r.subject = $3 AND r.best_outcome = $4 GROUP BY c.kind`, s.o.Tenant, s.app(), who, readingstore.OutcomeComplete)
 	if err != nil {
 		return out, err

@@ -13,9 +13,10 @@ import (
 	"github.com/open-rails/contentkit/access"
 	discovery "github.com/open-rails/contentkit/discovery"
 	channelstore "github.com/open-rails/contentkit/internal/channelstore"
+	"github.com/open-rails/contentkit/internal/domainpolicy"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	entitystore "github.com/open-rails/contentkit/internal/entitystore"
-	"github.com/open-rails/contentkit/internal/hub"
+	"github.com/open-rails/contentkit/internal/locationpolicy"
 	"github.com/open-rails/contentkit/internal/rankings"
 	"github.com/open-rails/contentkit/internal/readingstore"
 	"github.com/open-rails/contentkit/internal/resolve"
@@ -33,10 +34,13 @@ var (
 
 // Options configure a Service.
 type Options struct {
-	Pool   *pgxpool.Pool
-	Schema string
-	Tenant string
-	Kinds  kinds.Config
+	Pool *pgxpool.Pool
+	// ReadPool is an optional read-only replica pool for discovery queries.
+	// Nil falls back to Pool.
+	ReadPool *pgxpool.Pool
+	Schema   string
+	Tenant   string
+	Kinds    kinds.Config
 	// Visibility is the catalog's visibility rule; every read applies it.
 	Visibility Visibility
 	// Resolver decides direct reads: the anchor of a similar list and the
@@ -52,16 +56,18 @@ type Options struct {
 	Channels *channelstore.Store
 	// Media resolves cards' covers and ladders; nil leaves them out.
 	Media discovery.Media
-	// Hub is the keyword search client.
-	Hub *hub.Hub
-	// Rankings serve pushed ranking snapshots (popular sort, search popularity)
+	// Rankings serve pushed ranking snapshots (popular sort)
 	// and pure-Postgres entity/tag similar lists. Required.
 	Rankings *rankings.Engine
 	// Tenure supplies elapsed access to configured tiers; nil omits it from
 	// account statistics. Billing adapters may implement access.TenureReader.
 	Tenure access.TenureReader
-	Logger *slog.Logger
-	Now    func() time.Time
+	// DomainPolicyCache optionally caches domainpolicy.Resolve lookups.
+	DomainPolicyCache *domainpolicy.Cache
+	// LocationPolicyCache optionally caches locationpolicy rule lookups.
+	LocationPolicyCache *locationpolicy.Cache
+	Logger              *slog.Logger
+	Now                 func() time.Time
 }
 
 // Service serves discovery for one tenant.
@@ -70,10 +76,11 @@ type Service struct {
 	appID     uuid.UUID
 	t         tables
 	summaries summaryCache
+	releases  releasesCache
 }
 
 type tables struct {
-	facets, items, versions, versionText, codes, memberships, entities, prefs, favorites, reactions, counts, searches, erased, creators, comments, entityNames, normalize, reposts, reading string
+	facets, items, versions, versionText, codes, memberships, entities, prefs, favorites, reactions, counts, erased, creators, comments, reposts, reading string
 }
 
 // New validates o.
@@ -81,11 +88,14 @@ func New(o Options) (*Service, error) {
 	if o.Pool == nil || strings.TrimSpace(o.Schema) == "" || strings.TrimSpace(o.Tenant) == "" {
 		return nil, errors.New("discovery: Pool, Schema and Tenant are required")
 	}
-	if o.Visibility == nil || o.Resolver == nil || o.Gate == nil || o.Entities == nil || o.Hub == nil || o.Reading == nil || o.Rankings == nil {
-		return nil, errors.New("discovery: Visibility, Resolver, Gate, Groups, Hub, Reading and Rankings are required")
+	if o.Visibility == nil || o.Resolver == nil || o.Gate == nil || o.Entities == nil || o.Reading == nil || o.Rankings == nil {
+		return nil, errors.New("discovery: Visibility, Resolver, Gate, Groups, Reading and Rankings are required")
 	}
 	if err := o.Kinds.Validate(); err != nil {
 		return nil, fmt.Errorf("discovery: Kinds: %w", err)
+	}
+	if o.ReadPool == nil {
+		o.ReadPool = o.Pool
 	}
 	if o.Logger == nil {
 		o.Logger = slog.Default()
@@ -101,14 +111,23 @@ func New(o Options) (*Service, error) {
 	s := &Service{o: o, appID: app, t: tables{facets: q("content_facets"), items: q("content_items"), versions: q("content_versions"),
 		versionText: q("content_version_text"), codes: q("content_codes"), memberships: q("content_memberships"),
 		entities: q("content_entities"), prefs: q("content_filter_prefs"), favorites: q("content_favorites"), reactions: q("content_reactions"), counts: q("content_interaction_counts"),
-		searches: q("content_searches"), erased: q("content_erased_subjects"), creators: q("content_creators"),
-		comments:    q("content_comments"),
-		entityNames: q("content_entity_names"), normalize: q("contentkit_keyword_normalize"), reposts: q("content_channel_reposts"), reading: q("reading_state")}}
+		erased: q("content_erased_subjects"), creators: q("content_creators"),
+		comments: q("content_comments"),
+		reposts:  q("content_channel_reposts"), reading: q("reading_state")}}
 	return s, nil
+}
+
+func (s *Service) readPool() *pgxpool.Pool {
+	if s.o.ReadPool != nil {
+		return s.o.ReadPool
+	}
+	return s.o.Pool
 }
 
 // app is the tenant as the UUID reading state is keyed by.
 func (s *Service) app() uuid.UUID { return s.appID }
+
+func (s *Service) now() time.Time { return s.o.Now() }
 
 // reader is the signed-in account UUID reading state belongs to; false when
 // anonymous or non-UUID.

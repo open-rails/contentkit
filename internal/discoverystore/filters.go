@@ -43,7 +43,7 @@ func (s *Service) filterEntities(ctx context.Context) (filterInventory, error) {
 func (s *Service) filterEntitiesForDomains(ctx context.Context, domains []kinds.Domain) (filterInventory, error) {
 	out := filterInventory{}
 	for _, d := range domains {
-		policies, err := domainpolicy.Resolve(ctx, s.o.Pool, s.t.entities, s.o.Tenant, d, s.o.Kinds.ContentFilters.AppliesTo)
+		policies, err := domainpolicy.Resolve(domainpolicy.WithCache(ctx, s.o.DomainPolicyCache), s.readPool(), s.t.entities, s.o.Tenant, d, s.o.Kinds.ContentFilters.AppliesTo)
 		if err != nil {
 			return nil, err
 		}
@@ -59,7 +59,7 @@ func (s *Service) filterEntitiesForDomains(ctx context.Context, domains []kinds.
 
 func (s *Service) prefs(ctx context.Context, userID string) (map[string]string, error) {
 	var raw []byte
-	err := s.o.Pool.QueryRow(ctx, `SELECT overrides FROM `+s.t.prefs+` WHERE tenant_id = $1 AND user_id = $2`,
+	err := s.readPool().QueryRow(ctx, `SELECT overrides FROM `+s.t.prefs+` WHERE tenant_id = $1 AND user_id = $2`,
 		s.o.Tenant, userID).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return map[string]string{}, nil
@@ -112,7 +112,7 @@ func (s *Service) ContentFilters(ctx context.Context, actor access.Actor, langua
 			seen[id] = true
 		}
 	}
-	cards, err := s.o.Entities.Cards(ctx, ids, entitystore.CardOptions{Language: language})
+	cards, err := s.o.Entities.Cards(ctx, ids, entitystore.CardOptions{Language: language, NamesOnly: true})
 	if err != nil {
 		return out, err
 	}
