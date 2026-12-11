@@ -228,13 +228,14 @@ func TestParsePacketScanGuardsNaNAndInf(t *testing.T) {
 		"10.5,N/A,+Inf",
 		"11.0,N/A,-1.0",
 		"11.5,N/A,0.5",
+		"11.9,11.8,0.1,",
 	}, "\n") + "\n"
 	scan, err := parsePacketScan(strings.NewReader(input))
 	if err != nil {
 		t.Fatalf("parsePacketScan failed: %v", err)
 	}
-	if scan.Count != 4 || scan.demuxed != 7 {
-		t.Fatalf("Count = %d of %d, want 4 of 7", scan.Count, scan.demuxed)
+	if scan.Count != 5 || scan.demuxed != 8 {
+		t.Fatalf("Count = %d of %d, want 5 of 8", scan.Count, scan.demuxed)
 	}
 	if math.IsNaN(scan.Start) || math.IsInf(scan.Start, 0) || scan.Start != 10.0 {
 		t.Fatalf("Start = %v, want 10.0", scan.Start)

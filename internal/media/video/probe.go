@@ -153,7 +153,7 @@ func parsePacketScan(r io.Reader) (packetScan, error) {
 	sc := bufio.NewScanner(r)
 	for sc.Scan() {
 		f := strings.Split(strings.TrimSpace(sc.Text()), ",")
-		if len(f) != 3 {
+		if len(f) < 3 { // MPEG-TS adds a side-data field
 			continue
 		}
 		s.demuxed++
