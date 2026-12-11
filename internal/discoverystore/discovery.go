@@ -76,6 +76,7 @@ type Service struct {
 	appID     uuid.UUID
 	t         tables
 	summaries summaryCache
+	releases  releasesCache
 }
 
 type tables struct {
