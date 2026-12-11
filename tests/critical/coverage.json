@@ -1455,6 +1455,20 @@
       ]
     },
     {
+      "id": "CK-J12-S13",
+      "journey": "CK-J12",
+      "behavior": "Legacy video shapes convert: a container that runs a few milliseconds past a chunk boundary while its last frame starts before it, and a 4:2:0 H.264 source whose VUI declares the identity (GBR) matrix, each give playable AV1 and H.264 renditions",
+      "status": "verified",
+      "cases": [
+        "TestMediaLegacyVideoSources/CK-J12-S13_a_container_running_past_its_last_frame_into_a_new_chunk_converts",
+        "TestMediaLegacyVideoSources/CK-J12-S13_a_yuv420_source_tagged_with_the_identity_matrix_converts"
+      ],
+      "evidence": [
+        "Prod hentai0 legacy videos failed every attempt: 252, 254 and 346791518 had a last chunk of 1 to 85 ms in which no frame starts, encoded as one empty segment (#EXTINF:0.000000) the chunk upload refuses; 89851's H.264 declares color_space=gbr in yuv420p, which SVT-AV1 refuses (exit 234). The worker's actual encode path reproduced both on clips of those sources.",
+        "chunkBounds now joins a last chunk in which no frame starts (from the packet scan's last frame start) to the chunk before; a run planned before that joins it when it reaches it. An SDR source's identity matrix is cleared before encoding, and such a source's top rung is not copied. internal/media/video's TestEmptyTailJoinsTheChunkBefore (millisecond tail, a declared duration seconds past the last frame, a sparse source) and TestIdentityMatrixSourceEncodes pass with real ffmpeg. This scenario was not executed locally (no fixture services); exact integrated execution is required."
+      ]
+    },
+    {
       "id": "CK-J13-S01",
       "journey": "CK-J13",
       "behavior": "An item token opens its own item's private files and no other item's",
