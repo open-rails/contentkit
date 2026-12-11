@@ -74,6 +74,12 @@ func TestPostgresReadPoolAndDiscoveryCountsPagination(t *testing.T) {
 					Entities:     []string{"tag"},
 					Versions:     kinds.VersionRules{Languages: "one"},
 				},
+				"blog": {
+					Route:        "b",
+					Presentation: "post",
+					Entities:     []string{"tag"},
+					Versions:     kinds.VersionRules{Languages: "one"},
+				},
 			},
 			EntityKinds: map[string]kinds.EntityKind{
 				"tag": {Route: "tag", MembershipScopes: []kinds.MembershipScope{kinds.ContentScope, kinds.VersionScope}},
@@ -93,7 +99,7 @@ func TestPostgresReadPoolAndDiscoveryCountsPagination(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = eng.Close(context.Background()) })
 
-	// Verify 0008 indexes exist in the migrated schema.
+	// Verify 0008 and 0010 indexes exist in the migrated schema.
 	for _, idx := range []string{
 		"content_entities_kind_scope_slug_idx",
 		"content_facets_published_order_live_idx",
@@ -102,13 +108,15 @@ func TestPostgresReadPoolAndDiscoveryCountsPagination(t *testing.T) {
 		"content_comments_toplevel_version_all_lang_idx",
 		"content_interaction_counts_content_favorites_idx",
 		"content_interaction_counts_content_best_idx",
+		"content_interaction_counts_all_favorites_idx",
+		"content_interaction_counts_all_best_idx",
 	} {
 		var found bool
 		if err := writePool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = $1 AND indexname = $2)`, schema, idx).Scan(&found); err != nil {
 			t.Fatalf("check index %s: %v", idx, err)
 		}
 		if !found {
-			t.Fatalf("expected index %s from migration 0008", idx)
+			t.Fatalf("expected index %s from migration 0008/0010", idx)
 		}
 	}
 
@@ -126,7 +134,7 @@ func TestPostgresReadPoolAndDiscoveryCountsPagination(t *testing.T) {
 		if _, err := writePool.Exec(ctx, `INSERT INTO `+qs+`.content_items (tenant_id, id, kind, state, published, published_at, first_published_at, access) VALUES ($1,$2,'gallery','published',true,$3,$3,'{"level":"public"}')`, appID.String(), id, pub); err != nil {
 			t.Fatalf("insert item %s: %v", id, err)
 		}
-		if _, err := writePool.Exec(ctx, `INSERT INTO `+qs+`.content_versions (tenant_id, id, content_id, position, state, languages, released, access, released_access) VALUES ($1,$2,$3,0,'ready',ARRAY['en'],true,'{"level":"public"}','{"level":"public"}')`, appID.String(), vid, id); err != nil {
+		if _, err := writePool.Exec(ctx, `INSERT INTO `+qs+`.content_versions (tenant_id, id, content_id, position, state, languages, released, access, released_access) VALUES ($1,$2,$3,0,'published',ARRAY['en'],true,'{"level":"public"}','{"level":"public"}')`, appID.String(), vid, id); err != nil {
 			t.Fatalf("insert version %s: %v", vid, err)
 		}
 		if _, err := writePool.Exec(ctx, `INSERT INTO `+qs+`.content_version_text (tenant_id, version_id, language, title, slug, sort_key) VALUES ($1,$2,'en',$3,$4,$4)`, appID.String(), vid, "Title "+id[len(id)-1:], "slug-"+id[len(id)-1:]); err != nil {
@@ -138,7 +146,24 @@ func TestPostgresReadPoolAndDiscoveryCountsPagination(t *testing.T) {
 	}
 	// Item 2 has 50 favorites + 20 likes/0 dislikes; item 1 has 10 favorites + 5 likes/1 dislike;
 	// items 3 & 4 have zero counts (and item 4 sorts before item 3 in content_id DESC).
-	if _, err := writePool.Exec(ctx, `INSERT INTO `+qs+`.content_interaction_counts (tenant_id, content_kind, content_id, content_version_id, likes, dislikes, favorites) VALUES ($1,'gallery',$2,NULL,5,1,10), ($1,'gallery',$3,NULL,20,0,50)`, appID.String(), ids[0], ids[1]); err != nil {
+	// Also seed a cross-kind blog item with 25 favorites + 12 likes/0 dislikes and a comment
+	// count row with 999 likes to verify cross-kind pageByCounts interleaves kinds and ignores comments.
+	blogID := "01970000-0000-7000-8000-000000000005"
+	blogVID := "01970000-0000-7000-9000-000000000005"
+	blogPub := now.Add(-5 * time.Hour)
+	if _, err := writePool.Exec(ctx, `INSERT INTO `+qs+`.content_items (tenant_id, id, kind, state, published, published_at, first_published_at, access) VALUES ($1,$2,'blog','published',true,$3,$3,'{"level":"public"}')`, appID.String(), blogID, blogPub); err != nil {
+		t.Fatalf("insert blog item: %v", err)
+	}
+	if _, err := writePool.Exec(ctx, `INSERT INTO `+qs+`.content_versions (tenant_id, id, content_id, position, state, languages, released, access, released_access) VALUES ($1,$2,$3,0,'published',ARRAY['en'],true,'{"level":"public"}','{"level":"public"}')`, appID.String(), blogVID, blogID); err != nil {
+		t.Fatalf("insert blog version: %v", err)
+	}
+	if _, err := writePool.Exec(ctx, `INSERT INTO `+qs+`.content_version_text (tenant_id, version_id, language, title, slug, sort_key) VALUES ($1,$2,'en','Blog 5','blog-5','blog-5')`, appID.String(), blogVID); err != nil {
+		t.Fatalf("insert blog version text: %v", err)
+	}
+	if _, err := writePool.Exec(ctx, `INSERT INTO `+qs+`.content_facets (tenant_id, version_id, content_id, kind, position, released, deleted, languages, published_at, access_level, sort_key, original_sort_key) VALUES ($1,$2,$3,'blog',0,true,false,ARRAY['en'],$4,'public','blog-5','blog-5')`, appID.String(), blogVID, blogID, blogPub); err != nil {
+		t.Fatalf("insert blog facet: %v", err)
+	}
+	if _, err := writePool.Exec(ctx, `INSERT INTO `+qs+`.content_interaction_counts (tenant_id, content_kind, content_id, content_version_id, likes, dislikes, favorites) VALUES ($1,'gallery',$2,NULL,5,1,10), ($1,'gallery',$3,NULL,20,0,50), ($1,'blog',$4,NULL,12,0,25), ($1,'comment','01970000-0000-7000-8000-000000000099',NULL,999,0,999)`, appID.String(), ids[0], ids[1], blogID); err != nil {
 		t.Fatalf("insert counts: %v", err)
 	}
 
@@ -221,6 +246,89 @@ func TestPostgresReadPoolAndDiscoveryCountsPagination(t *testing.T) {
 		t.Fatalf("top_rated cursor order = %v, want %v", ratedOrder, wantOrder)
 	}
 
+	// 2b. Cross-kind (omitting kind=) most_favorited and top_rated must use pageByCounts
+	// with the 0010 partial indexes, interleaving gallery + blog and ignoring comment counts.
+	wantCrossOrder := []string{ids[1], blogID, ids[0], ids[3], ids[2]}
+	for _, sortName := range []string{"most_favorited", "top_rated"} {
+		var crossOrder []string
+		cursor = ""
+		for range 4 {
+			u := ts.URL + "/api/v1/contents?sort=" + sortName + "&limit=2"
+			if cursor != "" {
+				u += "&cursor=" + cursor
+			}
+			resp, err := http.Get(u)
+			if err != nil {
+				t.Fatalf("GET cross-kind %s: %v", sortName, err)
+			}
+			var page discovery.ContentPage
+			if err := json.NewDecoder(resp.Body).Decode(&page); err != nil {
+				_ = resp.Body.Close()
+				t.Fatalf("decode cross-kind %s: %v", sortName, err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("GET %s status = %d", u, resp.StatusCode)
+			}
+			for _, c := range page.Contents {
+				crossOrder = append(crossOrder, c.ID)
+			}
+			cursor = page.NextCursor
+			if cursor == "" {
+				break
+			}
+		}
+		if strings.Join(crossOrder, ",") != strings.Join(wantCrossOrder, ",") {
+			t.Fatalf("cross-kind %s cursor order = %v, want %v", sortName, crossOrder, wantCrossOrder)
+		}
+	}
+
+	// Verify Postgres can match both 0010 partial indexes for the cross-kind pageByCounts queries.
+	tx, err := writePool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin explain tx: %v", err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SET LOCAL enable_seqscan = off`); err != nil {
+		t.Fatalf("set enable_seqscan: %v", err)
+	}
+	wilson := `(CASE WHEN (counts.likes + counts.dislikes) = 0 THEN 0::float8 ELSE (((counts.likes::numeric + 1.9208) / (counts.likes + counts.dislikes)::numeric)::float8 - 1.96::float8 * sqrt(((counts.likes::float8 * counts.dislikes::float8) / (counts.likes + counts.dislikes)::float8) + 0.9604::float8) / (counts.likes + counts.dislikes)::float8) / (1::numeric + 3.8416 / (counts.likes + counts.dislikes)::numeric)::float8 END)`
+	for _, tc := range []struct {
+		wantIdx string
+		sql     string
+	}{
+		{
+			wantIdx: "content_interaction_counts_all_favorites_idx",
+			sql:     `EXPLAIN (FORMAT TEXT) SELECT counts.content_id FROM ` + qs + `.content_interaction_counts counts WHERE counts.tenant_id = $1 AND counts.content_version_id IS NULL AND counts.content_kind <> 'comment' AND counts.favorites > 0 ORDER BY (counts.favorites) DESC, counts.content_id DESC LIMIT 25`,
+		},
+		{
+			wantIdx: "content_interaction_counts_all_best_idx",
+			sql:     `EXPLAIN (FORMAT TEXT) SELECT counts.content_id FROM ` + qs + `.content_interaction_counts counts WHERE counts.tenant_id = $1 AND counts.content_version_id IS NULL AND counts.content_kind <> 'comment' AND (counts.likes + counts.dislikes) > 0 AND (` + wilson + `) > 0 ORDER BY (` + wilson + `) DESC, counts.content_id DESC LIMIT 25`,
+		},
+	} {
+		rows, err := tx.Query(ctx, tc.sql, appID.String())
+		if err != nil {
+			t.Fatalf("explain %s: %v", tc.wantIdx, err)
+		}
+		var planLines []string
+		for rows.Next() {
+			var line string
+			if err := rows.Scan(&line); err != nil {
+				rows.Close()
+				t.Fatalf("scan plan %s: %v", tc.wantIdx, err)
+			}
+			planLines = append(planLines, line)
+		}
+		rows.Close()
+		plan := strings.Join(planLines, "\n")
+		if !strings.Contains(plan, tc.wantIdx) {
+			t.Fatalf("expected plan to use %s, got:\n%s", tc.wantIdx, plan)
+		}
+		if strings.Contains(plan, "Sort ") {
+			t.Fatalf("expected streaming index scan without Sort for %s, got:\n%s", tc.wantIdx, plan)
+		}
+	}
+
 	// 3. Totals and public catalog detail GET also route cleanly over read-only PostgresRead.
 	readQueries = 0
 	resp, err := http.Get(ts.URL + "/api/v1/catalog/totals")
@@ -241,7 +349,7 @@ func TestPostgresReadPoolAndDiscoveryCountsPagination(t *testing.T) {
 	}
 
 	readQueries = 0
-	resp, err = http.Get(ts.URL + "/api/v1/comments?content_kind=gallery&content_id=" + ids[0])
+	resp, err = http.Get(ts.URL + "/api/v1/contents/" + ids[0] + "/comments")
 	if err != nil {
 		t.Fatalf("GET comments: %v", err)
 	}
@@ -253,6 +361,33 @@ func TestPostgresReadPoolAndDiscoveryCountsPagination(t *testing.T) {
 	}
 	if readQueries == 0 {
 		t.Fatalf("expected public comments GET to query Deps.PostgresRead")
+	}
+
+	// 4. Anonymous /releases hits readPool once and serves repeat calls from the 30s cache.
+	readQueries = 0
+	for i := range 2 {
+		resp, err := http.Get(ts.URL + "/api/v1/releases?days=2")
+		if err != nil {
+			t.Fatalf("GET releases #%d: %v", i, err)
+		}
+		var rel discovery.DailyReleases
+		if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
+			_ = resp.Body.Close()
+			t.Fatalf("decode releases #%d: %v", i, err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || len(rel.Days) != 2 {
+			t.Fatalf("GET releases #%d status=%d days=%d", i, resp.StatusCode, len(rel.Days))
+		}
+		if i == 0 && readQueries == 0 {
+			t.Fatalf("expected first /releases call to query Deps.PostgresRead")
+		}
+		if i == 0 {
+			readQueries = 0
+		} else if readQueries != 0 {
+			// Domain/location policy caches + anonymous releases cache should avoid repeat discovery queries.
+			t.Fatalf("expected second anonymous /releases call to hit cache (0 read queries, got %d)", readQueries)
+		}
 	}
 }
 

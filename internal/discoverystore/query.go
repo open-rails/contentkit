@@ -430,8 +430,10 @@ type order struct {
 	titleKind  string
 	origKinds  []string
 	localKinds []string
-	// countsKind enables index-driven top-N scans on content_interaction_counts
-	// for non-selective sort=most_favorited and sort=top_rated queries.
+	// countsDriven enables index-driven top-N scans on content_interaction_counts
+	// for non-selective sort=most_favorited and sort=top_rated queries (both
+	// single-kind when countsKind is set and cross-kind when countsKind is empty).
+	countsDriven bool
 	countsKind   string
 	countsExpr   string
 	countsFilter string
@@ -471,20 +473,18 @@ func (s *Service) parseSort(ctx context.Context, raw string, f Filter) (order, e
 	case discovery.SortTopRated:
 		o.expr = contentstore.RatingSQL("coalesce(counts.likes, 0)", "coalesce(counts.dislikes, 0)")
 		o.join = s.countsJoin()
-		if f.Kind != "" {
-			o.countsKind = f.Kind
-			o.countsExpr = contentstore.RatingSQL("counts.likes", "counts.dislikes")
-			o.countsFilter = "(counts.likes + counts.dislikes) > 0 AND (" + o.countsExpr + ") > 0"
-			o.countsCast = "float8"
-		}
+		o.countsDriven = true
+		o.countsKind = f.Kind
+		o.countsExpr = contentstore.RatingSQL("counts.likes", "counts.dislikes")
+		o.countsFilter = "(counts.likes + counts.dislikes) > 0 AND (" + o.countsExpr + ") > 0"
+		o.countsCast = "float8"
 	case discovery.SortMostFavorited:
 		o.expr, o.cast, o.join = "coalesce(counts.favorites, 0)::bigint", "bigint", s.countsJoin()
-		if f.Kind != "" {
-			o.countsKind = f.Kind
-			o.countsExpr = "counts.favorites"
-			o.countsFilter = "counts.favorites > 0"
-			o.countsCast = "integer"
-		}
+		o.countsDriven = true
+		o.countsKind = f.Kind
+		o.countsExpr = "counts.favorites"
+		o.countsFilter = "counts.favorites > 0"
+		o.countsCast = "integer"
 
 	case discovery.SortPosition:
 		if len(f.Entities) == 0 {
@@ -666,7 +666,7 @@ func (s *Service) page(ctx context.Context, q *sel, o order, after string, limit
 		args["d_cv"], args["d_cid"] = cur.Value, cur.ID
 	}
 	var got []pageRow
-	if o.countsKind != "" && !q.selective {
+	if o.countsDriven && !q.selective {
 		var ok bool
 		got, ok, err = s.pageByCounts(ctx, q, o, cur, args, limit, offset)
 		if err != nil {
@@ -768,7 +768,12 @@ func (s *Service) pageByCounts(ctx context.Context, q *sel, o order, cur cursor,
 	if !cursorZero {
 		pArgs := maps.Clone(baseArgs)
 		pArgs["d_scan_limit"] = limit + 1 + offset
-		where := fmt.Sprintf("counts.tenant_id = @d_tenant AND counts.content_kind = @d_kind AND counts.content_version_id IS NULL AND %s", o.countsFilter)
+		var where string
+		if o.countsKind != "" {
+			where = fmt.Sprintf("counts.tenant_id = @d_tenant AND counts.content_kind = @d_kind AND counts.content_version_id IS NULL AND %s", o.countsFilter)
+		} else {
+			where = fmt.Sprintf("counts.tenant_id = @d_tenant AND counts.content_version_id IS NULL AND counts.content_kind <> 'comment' AND %s", o.countsFilter)
+		}
 		if cur.ID != "" {
 			where += fmt.Sprintf(" AND ((%s), counts.content_id) < (@d_cv::%s, @d_cid::text)", o.countsExpr, o.countsCast)
 		}
