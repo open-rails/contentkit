@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { parseSpriteVtt, playedBetween, type PlaySample, type SpriteCue } from "../client/player.js";
 import type { HlsLoader } from "../client/http.js";
-import { fetchPlaylist } from "./gallery.js";
+import { fetchPlaylist } from "./hls-player.js";
 
 /** What the controls show about a `<video>`, kept current from its events. */
 export interface MediaState {

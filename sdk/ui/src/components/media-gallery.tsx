@@ -13,11 +13,12 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "cn";
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useMemo, useState, type ReactNode } from "react";
 import type { ContentKitUiAppearance } from "../appearance.js";
 import { formatDuration, galleryItems, stageAspect, type GalleryItem, type GalleryMediaItem } from "../client/gallery.js";
-import { useCarousel, useGalleryView, useHlsPlayer, useRefreshBeforeExpiry, type GalleryViewOptions, type HlsPlayerOptions } from "../react/gallery.js";
-import { useInlinePreview } from "../react/inline-preview.js";
+import { useCarousel, useGalleryView, type GalleryViewOptions } from "../react/gallery.js";
+import type { HlsPlayerOptions } from "../react/hls-player.js";
+import { useRefreshBeforeExpiry } from "../react/refresh.js";
 import { useMessages } from "../i18n/context.js";
 import { publicRenditions, type PublicPreset } from "../client/public.js";
 import { ContentKitUiRoot, useScopeProps } from "../scope.js";
@@ -26,9 +27,12 @@ import type { ContentKitClient } from "../client/client.js";
 import type { FileInfo, ReadResult, RefBody } from "../client/generated/wire.js";
 import { useOptionalContentKitClient } from "../react/context.js";
 import { useMediaRead } from "../react/read.js";
-import { previewStartAt, SpriteFrame, VideoPlayer } from "./video-player.js";
 import { Button } from "#ckui/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "#ckui/ui/toggle-group";
+
+// VideoPlayer and HLS preview load only when the gallery contains a video item.
+const MediaGalleryVideoSlide = lazy(() => import("./media-gallery-video.js").then((m) => ({ default: m.MediaGalleryVideoSlide })));
+const MediaGalleryVideoTilePreview = lazy(() => import("./media-gallery-video.js").then((m) => ({ default: m.MediaGalleryVideoTilePreview })));
 
 export interface MediaGalleryProps extends GalleryViewOptions, Pick<HlsPlayerOptions, "loader" | "refresh" | "abr"> {
   /**
@@ -73,6 +77,9 @@ export interface MediaGalleryProps extends GalleryViewOptions, Pick<HlsPlayerOpt
 interface Ctx extends MediaGalleryProps {
   items: GalleryItem[];
 }
+
+const previewStartAt = (start: number | undefined, duration: number | undefined): number =>
+  Math.max(0, start ?? (duration && duration > 1 ? Math.min(duration * 0.1, duration - 1) : 0));
 
 // The item's poster and preview start belong to its first video.
 function videoArt(ctx: Ctx, item: GalleryMediaItem): { poster?: PublicPreset | string; start: number } {
@@ -291,23 +298,24 @@ function Slide({ ctx, item, position, active, lightbox }: { ctx: Ctx; item: Gall
   }
   const { poster, start } = videoArt(ctx, item);
   return (
-    <VideoPlayer
-      inlinePreview={lightbox ? false : ctx.inlinePreview}
-      previewStart={start}
-      layout="fill"
-      base={baseOf(ctx, item)}
-      poster={poster}
-      width={f.w}
-      height={f.h}
-      duration={f.dur}
-      active={active}
-      loader={ctx.loader}
-      refresh={ctx.refresh}
-      expires={ctx.read?.expires}
-      abr={ctx.abr}
-      label={t("gallery.video", { index: position + 1 })}
-      className={lightbox ? "bg-transparent" : undefined}
-    />
+    <Suspense fallback={<div className="absolute inset-0 bg-muted" aria-busy="true" />}>
+      <MediaGalleryVideoSlide
+        inlinePreview={ctx.inlinePreview}
+        lightbox={lightbox}
+        start={start}
+        base={baseOf(ctx, item)}
+        poster={poster}
+        width={f.w}
+        height={f.h}
+        duration={f.dur}
+        active={active}
+        loader={ctx.loader}
+        refresh={ctx.refresh}
+        expires={ctx.read?.expires}
+        abr={ctx.abr}
+        label={t("gallery.video", { index: position + 1 })}
+      />
+    </Suspense>
   );
 }
 
@@ -429,10 +437,22 @@ function Tile({ ctx, item, label, onOpen }: { ctx: Ctx; item: GalleryItem; label
           <img src={poster} alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" />
         ) : covers.length ? (
           <RenditionImg outputs={covers} loading="lazy" className="absolute inset-0 size-full object-cover" />
-        ) : base ? (
-          <SpriteFrame vtt={`${base}sprite.vtt`} loader={ctx.loader} fit="cover" />
         ) : null}
-        {base && <TilePreview ctx={ctx} base={base} start={start} target={el} />}
+        {base && (
+          <Suspense fallback={null}>
+            <MediaGalleryVideoTilePreview
+              base={base}
+              start={start}
+              target={el}
+              inlinePreview={ctx.inlinePreview}
+              loader={ctx.loader}
+              refresh={ctx.refresh}
+              expires={ctx.read?.expires}
+              abr={ctx.abr}
+              showSprite={typeof poster !== "string" && covers.length === 0}
+            />
+          </Suspense>
+        )}
         {f.failed ? (
           <span className="absolute inset-0 flex items-center justify-center bg-muted text-destructive">
             <HugeiconsIcon icon={AlertCircleIcon} className="size-6" />
@@ -464,27 +484,6 @@ function Tile({ ctx, item, label, onOpen }: { ctx: Ctx; item: GalleryItem; label
     >
       {body}
     </button>
-  );
-}
-
-// A grid tile's inline preview; the tile opens the lightbox for real playback.
-function TilePreview({ ctx, base, start, target }: { ctx: Ctx; base: string; start: number; target: HTMLElement | null }) {
-  const player = useHlsPlayer({ src: `${base}master.m3u8`, loader: ctx.loader, refresh: ctx.refresh, expires: ctx.read?.expires, abr: ctx.abr, qualityKey: null });
-  useInlinePreview({ setting: ctx.inlinePreview, available: true, target, start: () => player.preview(start), stop: player.unload });
-  return (
-    <video
-      ref={player.ref}
-      muted
-      playsInline
-      preload="none"
-      aria-hidden
-      tabIndex={-1}
-      className={cn(
-        "pointer-events-none absolute inset-0 size-full object-cover opacity-0 transition-opacity duration-300 motion-reduce:transition-none",
-        player.previewing && player.status === "playing" && "opacity-100",
-      )}
-      data-ckui="tile-preview"
-    />
   );
 }
 
