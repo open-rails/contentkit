@@ -1142,6 +1142,7 @@ export interface ListingSummary {
 export interface LocationCheck {
   location: VisitorLocation;
   domains: Record<string, LocationRuleMatch[]>;
+  lookup_configured?: boolean;
 }
 
 export interface LocationEntry {
@@ -1204,6 +1205,7 @@ export interface LocationRulePage {
   items: LocationRule[];
   total: number;
   domains: string[];
+  lookup_configured?: boolean;
 }
 
 export interface LocationRuleTarget {

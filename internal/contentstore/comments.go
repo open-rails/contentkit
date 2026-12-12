@@ -536,7 +536,10 @@ func (c *comments) latest(ctx context.Context, actor access.Actor, language, cur
 // adminList returns comments newest-first for moderation, soft-deleted, held
 // and rejected ones included with their real bodies, optionally only those on
 // one content kind or by one author.
-func (c *comments) adminList(ctx context.Context, kind, author string, limit, offset int) ([]content.AdminComment, error) {
+func (c *comments) adminList(ctx context.Context, kind, author, anonName string, limit, offset int) ([]content.AdminComment, error) {
+	if !textValue(anonName) {
+		return nil, badRequest("invalid anon_name")
+	}
 	where, args := "", []any{c.s.tenant, limit, offset}
 	if kind != "" {
 		args = append(args, kind)
@@ -545,6 +548,10 @@ func (c *comments) adminList(ctx context.Context, kind, author string, limit, of
 	if author != "" {
 		args = append(args, author)
 		where += fmt.Sprintf(` AND user_id = $%d`, len(args))
+	}
+	if anonName != "" {
+		args = append(args, anonName)
+		where += fmt.Sprintf(` AND user_id IS NULL AND lower(anon_name) = lower($%d)`, len(args))
 	}
 	rows, err := c.s.pool.Query(ctx, `SELECT `+commentCols+`, content_kind, content_id, content_version_id, author_hidden
 		FROM `+c.s.t.comments+` WHERE tenant_id = $1`+where+`
@@ -1026,7 +1033,8 @@ var otherCommentRoutes = []httpapi.Route[*comments]{
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/comments/admin", Resource: "comments", Auth: httpapi.Staff, Perm: string(access.CommentsModerate),
 		Doc: "Every comment, newest first, deleted, held and rejected ones with their real bodies.",
 		Query: append([]httpapi.Param{httpapi.Text("content_kind", "only comments on this kind"),
-			httpapi.Text("author", "only comments by this user id")}, httpapi.Page...),
+			httpapi.Text("author", "only comments by this user id"),
+			httpapi.Text("anon_name", "only anonymous comments with this display name")}, httpapi.Page...),
 		Responses: []httpapi.Reply{httpapi.OK([]content.AdminComment{})}},
 		Serve: httpapi.H((*comments).handleAdminList)},
 	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/comments/{cid}/restore", Resource: "comments", Auth: httpapi.Staff, Perm: string(access.CommentsModerate),
@@ -1100,7 +1108,7 @@ func (c *comments) handleAdminList(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	q := req.URL.Query()
-	items, err := c.adminList(req.Context(), q.Get("content_kind"), strings.TrimSpace(q.Get("author")), limit, offset)
+	items, err := c.adminList(req.Context(), q.Get("content_kind"), strings.TrimSpace(q.Get("author")), strings.TrimSpace(q.Get("anon_name")), limit, offset)
 	if err != nil {
 		writeErr(w, err)
 		return

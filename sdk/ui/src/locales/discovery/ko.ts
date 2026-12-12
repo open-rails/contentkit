@@ -70,6 +70,7 @@ export const discovery: typeof en = {
     clearAllRecent: "모두 지우기",
     removeRecent: "“{q}” 삭제",
     episode: "{n}화",
+    chapter: "{n}장",
   },
   listing: {
     activityRange: "{from}부터 {until}까지의 활동 (양일 포함, UTC)",

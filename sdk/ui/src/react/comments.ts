@@ -141,16 +141,17 @@ export interface UseAdminComments extends UseList<AdminComment> {
 }
 
 /** Staff: every comment, newest first, deleted, held and rejected ones with their bodies (root:comments:moderate); or one content kind's, or one author's. */
-export function useAdminComments(o: { contentKind?: string; author?: string; pageSize?: number; client?: ContentKitClient } = {}): UseAdminComments {
+export function useAdminComments(o: { contentKind?: string; author?: string; anonName?: string; pageSize?: number; client?: ContentKitClient } = {}): UseAdminComments {
   const { client, store, scope } = useContentScope(o.client);
   const size = o.pageSize ?? 25;
   const kind = o.contentKind || undefined;
   const author = o.author || undefined;
+  const anonName = o.anonName || undefined;
   const list = useList(
     store,
-    keyOf("admin-comments", scope, kind, author, size),
+    keyOf("admin-comments", scope, kind, author, anonName, size),
     { type: "admin-comments" },
-    offsetPages(size, (q, signal) => client.comments.adminList({ ...q, contentKind: kind, author }, signal)),
+    offsetPages(size, (q, signal) => client.comments.adminList({ ...q, contentKind: kind, author, anonName }, signal)),
   );
   const remove = useCallback((id: string) => client.comments.delete(id), [client]);
   const restore = useCallback((id: string) => client.comments.restore(id), [client]);
@@ -244,6 +245,8 @@ export interface UseLocationRules {
   total: number;
   /** The configured domains a rule may name. */
   domains: string[];
+  /** Whether the server has a GeoIP database configured for country/state matching. */
+  lookupConfigured?: boolean;
   loading: boolean;
   error?: ContentKitError;
   reload: () => void;
@@ -261,7 +264,7 @@ export function useLocationRules(o: { enabled?: boolean; client?: ContentKitClie
   const create = useCallback((rule: LocationRuleInput) => client.moderation.createLocationRule(rule), [client]);
   const update = useCallback((id: string, patch: LocationRuleUpdate) => client.moderation.updateLocationRule(id, patch), [client]);
   const remove = useCallback((id: string) => client.moderation.deleteLocationRule(id), [client]);
-  return { rules: r.data?.items ?? [], total: r.data?.total ?? 0, domains: r.data?.domains ?? [], loading: o.enabled !== false && (r.loading || !r.loaded), error: r.error, reload: r.reload, create, update, remove };
+  return { rules: r.data?.items ?? [], total: r.data?.total ?? 0, domains: r.data?.domains ?? [], lookupConfigured: r.data?.lookup_configured, loading: o.enabled !== false && (r.loading || !r.loaded), error: r.error, reload: r.reload, create, update, remove };
 }
 
 export interface UseGlobalCommentBan {

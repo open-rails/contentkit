@@ -183,8 +183,16 @@ func (rt *Runtime) locationRule(ctx context.Context, tx pgx.Tx, id string) (cont
 	}
 	return scanLocationRule(tx.QueryRow(ctx, rt.locationSelect()+` WHERE r.tenant_id=$1 AND r.id=$2`, rt.tenant, id))
 }
+func (rt *Runtime) geoConfigured() bool {
+	if rt.locateConfigured != nil {
+		return rt.locateConfigured()
+	}
+	return rt.locate != nil
+}
+
 func (rt *Runtime) locationRules(ctx context.Context, limit, offset int) (content.LocationRulePage, error) {
-	page := content.LocationRulePage{Items: []content.LocationRule{}, Domains: []string{}}
+	configured := rt.geoConfigured()
+	page := content.LocationRulePage{Items: []content.LocationRule{}, Domains: []string{}, LookupConfigured: &configured}
 	for _, d := range rt.cfg.ContentFilters.Domains {
 		page.Domains = append(page.Domains, d.Name)
 	}
@@ -523,7 +531,8 @@ func (rt *Runtime) checkLocation(ctx context.Context, ip netip.Addr) (content.Lo
 	if rt.locate != nil {
 		l = rt.locate(ctx, ip)
 	}
-	out := content.LocationCheck{Location: l, Domains: map[string][]content.LocationRuleMatch{}}
+	configured := rt.geoConfigured()
+	out := content.LocationCheck{Location: l, Domains: map[string][]content.LocationRuleMatch{}, LookupConfigured: &configured}
 	ctx = locationpolicy.WithLocation(ctx, l)
 	names := []string{}
 	for _, d := range rt.cfg.ContentFilters.Domains {

@@ -57,6 +57,7 @@ export const content: typeof en = {
     addVersion: "バージョンを追加",
     versionSettings: "バージョン設定",
     versionSettingsHint: "このバージョンの言語・公開日時・アクセス。保存はここだけに適用されます。",
+    versionSettingsHintNoAccess: "このバージョンの言語と公開日時。保存はここだけに適用されます。",
     addVersionHint: "新しいバージョンの言語を選択してください。",
     chooseLanguage: "言語",
     versionLanguage: "バージョンの言語",

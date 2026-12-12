@@ -23,6 +23,8 @@ export interface AdminCommentQuery extends PageQuery {
   contentKind?: string;
   /** Only comments by this user id. */
   author?: string;
+  /** Only anonymous comments with this display name. */
+  anonName?: string;
 }
 
 /** Comments on an item: threads, replies, edits, tombstones, reactions, standing, the latest feed and moderation. */
@@ -79,8 +81,8 @@ export class CommentsClient {
   }
   /** Every comment, newest first, deleted, held and rejected ones with their bodies (root:comments:moderate). */
   adminList(q: AdminCommentQuery = {}, signal?: AbortSignal): Promise<AdminComment[]> {
-    const { contentKind, ...rest } = q;
-    return call(this.http, "GET", "/comments/admin", { query: { ...rest, content_kind: contentKind }, signal });
+    const { contentKind, anonName, ...rest } = q;
+    return call(this.http, "GET", "/comments/admin", { query: { ...rest, content_kind: contentKind, anon_name: anonName }, signal });
   }
   /** Restores a deleted comment (root:comments:moderate). */
   async restore(id: string): Promise<void> {

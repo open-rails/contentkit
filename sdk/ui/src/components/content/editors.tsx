@@ -501,7 +501,7 @@ export function VersionsEditor({ content, media = true, activeVersion, showAcces
   useEditorSaveTask(`versions:${content.id}`, {label:t("contentEditor.versions"),dirty:false,pending:order.pending||add.pending,valid:true,save:async()=>true});
   const versions = useMemo(() => [...content.versions].sort((a, b) => a.position - b.position), [content.versions]);
   if (!spec) return null;
-  const hasChapters = !!spec.segments && spec.presentation === "reader";
+  const hasChapters = !!spec.segments;
   if (spec.versions.hidden) {
     const only = versions[0];
     if (!only || (!media && !hasChapters)) return null;
@@ -723,9 +723,9 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
     const clean=settle(seed(out));setSaved(clean);return clean;
   };
   useEditorSaveTask(`version:${v.id}`,{label:t("contentEditor.versions"),dirty:v.state!=="deleted"&&fields.dirty.length>0,pending:save.pending||remove.pending,valid,save:submit,order:10});
-  const schedule = <div className="grid gap-1.5">
+  const schedule = <div className="grid min-w-0 gap-1.5">
     <Label htmlFor={`${id}-at`}>{t("contentEditor.versionPublishAt")}</Label>
-    <Input id={`${id}-at`} className="h-8" type="datetime-local" value={at} onChange={(e)=>edit({at:e.target.value})} disabled={save.pending || scheduleDisabled} />
+    <Input id={`${id}-at`} className="h-8 w-full max-w-full sm:w-56" type="datetime-local" value={at} onChange={(e)=>edit({at:e.target.value})} disabled={save.pending || scheduleDisabled} />
   </div>;
   const readingLayout = !!layoutTrait && spec?.versions.traits?.includes(layoutTrait) && <div className="grid gap-1.5 sm:max-w-xs">
     <Label htmlFor={`${id}-layout`}>{t("contentEditor.readingLayout")}</Label>
@@ -756,7 +756,9 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
   }
   // A player version reads as one task, top to bottom: its video, then chapters, then its
   // settings and the Save/Publish that applies to them. Reader works keep settings alone.
-  const segments = chapters && !!spec?.segments && spec.presentation === "reader";
+  const segments = chapters && !!spec?.segments;
+  const showsAccess = showAccess && !content.channel_id && offersAccessChoice(spec);
+  const versionDirty = fields.dirty.length > 0;
   return (
     <div className="grid gap-4 pt-2">
 
@@ -768,7 +770,10 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
       )}
       {media && spec?.presentation === "reader" && (
         <div className="border-t border-border pt-4">
-          <ReaderManifestEditor kind={content.kind} version={v.id} client={p.client} onError={p.onError} />
+          <details open={v.has_audio} className="grid gap-3">
+            <summary className="cursor-pointer text-sm font-medium">{t("readerManifest.title")}</summary>
+            <ReaderManifestEditor kind={content.kind} version={v.id} client={p.client} onError={p.onError} heading={false} />
+          </details>
         </div>
       )}
       {segments && (
@@ -780,7 +785,7 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
         {media && (
           <div className="grid gap-0.5">
             <h4 className="text-sm font-medium">{t("contentEditor.versionSettings")}</h4>
-            <p className="text-xs text-muted-foreground">{t("contentEditor.versionSettingsHint")}</p>
+            <p className="text-xs text-muted-foreground">{t(showsAccess ? "contentEditor.versionSettingsHint" : "contentEditor.versionSettingsHintNoAccess")}</p>
           </div>
         )}
         <form className="grid gap-3" onSubmit={(event)=>{event.preventDefault();if (coordinated) event.stopPropagation();else void submit();}}>
@@ -799,13 +804,13 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
             </fieldset>
           )}
           {scheduleTarget === undefined ? schedule : scheduleTarget && createPortal(schedule, scheduleTarget)}
-          {showAccess && !content.channel_id && offersAccessChoice(spec) && <RuleFields value={rule} onChange={(rule)=>edit({rule})} model={model} kind={content.kind} labels={p.labels} client={client} />}
+          {showsAccess && <RuleFields value={rule} onChange={(rule)=>edit({rule})} model={model} kind={content.kind} labels={p.labels} client={client} />}
           {publicationOf(v)?.error && <ErrorLine>{publicationOf(v)!.error}</ErrorLine>}
           <ErrorLine error={save.error} />
           <div className="flex flex-wrap items-center gap-3">
             {publicationPhase(v) === "failed" && <Button type="button" size="sm" variant="outline" disabled={save.pending || !valid} onClick={() => void submit("published")}>{t("common.retry")}</Button>}
             {!coordinated && <>
-              <Button type="submit" size="sm" disabled={save.pending || !langs.length}>
+              <Button type="submit" size="sm" variant={versionDirty ? "default" : "outline"} disabled={save.pending || !langs.length || !versionDirty}>
                 {save.pending ? t("common.saving") : t("common.save")}
               </Button>
               <Button type="button" size="sm" variant="outline" disabled={save.pending || !valid} onClick={() => void submit(v.state === "draft" ? "published" : "draft")}>
@@ -920,7 +925,7 @@ type SegmentsEditorProps = Common & { content: Content; version: Version; headin
 export function SegmentsEditor(p: SegmentsEditorProps) {
   const { spec } = useKind(p.content.kind, p.client);
   if (!spec) return <Skeleton className="h-24 w-full" />;
-  if (spec.presentation !== "reader") return null;
+  if (!spec.segments) return null;
   return <ReaderChaptersEditor {...p} />;
 }
 

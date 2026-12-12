@@ -12,10 +12,26 @@ export interface BulkDraftDefaults {
   access?: Rule;
   /** Entities of the kind's artist kind (artistKindOf). */
   artists?: readonly string[];
+  /** Entities grouped by entity kind to link to every created draft. */
+  entities?: Readonly<Record<string, readonly string[]>>;
 }
 
 /** The first entity kind of a content kind declared as naming who made it (`artist`). */
 export const artistKindOf = (model: ContentModel, kind: string) => model.kinds[kind]?.entities?.find((k) => model.entity_kinds[k]?.artist);
+
+/** Default entity pickers for bulk upload: artist kind when declared, otherwise primary non-scoped kinds for the content model. */
+export function defaultBulkEntityKinds(model: ContentModel, kind: string): string[] {
+  const artist = artistKindOf(model, kind);
+  if (artist) return [artist];
+  const allowed = model.kinds[kind]?.entities ?? [];
+  const primary = allowed.filter((k) => {
+    const spec = model.entity_kinds[k];
+    return spec && !spec.scoped_by;
+  });
+  const ordered = primary.filter((k) => model.entity_kinds[k]?.ordered);
+  const rest = primary.filter((k) => !model.entity_kinds[k]?.ordered);
+  return [...ordered, ...rest].slice(0, 2);
+}
 
 /** A file name as a title: no extension or [bracketed] / 【bracketed】 circle, artist and tag groups, separators as spaces. */
 export const fileTitle = (name: string) => {
@@ -51,10 +67,15 @@ export async function applyDraftDefaults(client: ContentKitClient, draft: { cont
       ...(defaults.access && versionAccess ? { access: defaults.access } : {}),
     });
   }
+  const byKind = new Map<string, readonly string[]>();
   const artistKind = artistKindOf(model, content.kind);
-  if (artistKind && defaults.artists?.length) {
-    const set = { kinds: [artistKind], memberships: defaults.artists.map((group_id) => ({ group_id })) };
-    if (allowsEntityScope(model.entity_kinds[artistKind], "content")) await client.entities.setSharedOfContent(content.id, set, defaults.language);
+  if (artistKind && defaults.artists?.length) byKind.set(artistKind, defaults.artists);
+  for (const [ek, ids] of Object.entries(defaults.entities ?? {})) {
+    if (ids.length && model.kinds[content.kind]?.entities?.includes(ek)) byKind.set(ek, ids);
+  }
+  for (const [ek, ids] of byKind) {
+    const set = { kinds: [ek], memberships: ids.map((group_id) => ({ group_id })) };
+    if (allowsEntityScope(model.entity_kinds[ek], "content")) await client.entities.setSharedOfContent(content.id, set, defaults.language);
     else await client.entities.setOfVersion(draft.ref.id, set, defaults.language);
   }
   return content;

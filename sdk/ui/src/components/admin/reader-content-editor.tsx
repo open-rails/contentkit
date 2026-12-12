@@ -1,5 +1,6 @@
+import { cn } from "cn";
 import { MediaReadinessNotice } from "../media-readiness-notice.js";
-import { ImageAdd01Icon } from "@hugeicons/core-free-icons";
+import { Delete02Icon, ImageAdd01Icon, MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { parseAttributes } from "../../client/entity-fields.js";
@@ -27,6 +28,8 @@ import { Label } from "#ckui/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#ckui/ui/select";
 import { Textarea } from "#ckui/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "#ckui/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "#ckui/ui/dropdown-menu";
+import { PageHeading } from "../page-heading.js";
 import { AttributeFields, formOf } from "../entities/fields.js";
 import { EntityChips } from "../entities/entity-chips.js";
 import { labelOf } from "../entities/parts.js";
@@ -52,6 +55,7 @@ import { readerEditor, editor, contentManager, readerManifest } from "../../loca
 const WORDS = { ...readerEditor, ...editor, ...contentManager, ...readerManifest };
 
 const NO_REF: RefBody = { kind: "", id: "" };
+const statusDot = { published: "bg-success", scheduled: "bg-sky-500", publishing: "bg-sky-500", draft: "bg-muted-foreground/50" } as const;
 const blank = (): VersionText => ({ title: "", slug: "", description: "", body: "" });
 const editableText = (version: Version | undefined, language: string): VersionText => version?.text?.[language] ?? blank();
 const textOf = (text: VersionText): VersionText => ({
@@ -576,10 +580,15 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
               </span>
             )}
           </button>
-          <div className="min-w-32 flex-1">
-            <h1 className="sr-only">{text.title || t("readerEditor.new")}</h1>
+          <div className="grid min-w-40 flex-1 gap-1.5">
+            <PageHeading className="line-clamp-2 text-lg font-semibold tracking-tight break-words sm:text-xl">
+              {(originalAndVersion ? displayTitle : text.title) || t("readerEditor.new")}
+            </PageHeading>
             <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-              <Badge variant={item?.live ? "default" : "outline"}>{t("readerEditor.galleryStatus", { status: t(`contentManager.${status}`) })}</Badge>
+              <Badge variant="outline" className="gap-1.5" data-status={status}>
+                <span aria-hidden className={cn("size-2 shrink-0 rounded-full", statusDot[status])} />
+                {t("readerEditor.galleryStatus", { status: t(`contentManager.${status}`) })}
+              </Badge>
               {version && <span>{t("contentEditor.pageCount", { count: folder.read.read ? selectedPages : version.pages ?? 0 })}</span>}
               {allocating && <span role="status">{t("common.saving")}</span>}
             </div>
@@ -598,7 +607,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
               {t(item.live ? "contentManager.view" : "readerEditor.preview")}
             </a>
           )}
-          <div ref={setVersionScheduleTarget} className="min-w-48" data-ckui="version-schedule-header" />
+          <div ref={setVersionScheduleTarget} className="w-full max-w-full empty:hidden sm:w-auto sm:min-w-52" data-ckui="version-schedule-header" />
         </div>
         {/* Only the actions stay pinned while editing, below any host header that sets --ckui-sticky-top. */}
         <div className="sticky top-[var(--ckui-sticky-top,0px)] z-10 flex flex-wrap items-center justify-end gap-3 rounded-xl border border-border bg-background px-4 py-3 shadow-sm transition-[top] duration-300 motion-reduce:transition-none" data-ckui="editor-toolbar">
@@ -619,6 +628,30 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
             <Button variant="outline" disabled={saving || publishingBlocked} onClick={() => void save(true)}>
               {versionSchedule || publishAt ? t("readerEditor.schedule") : t("contentManager.publish")}
             </Button>
+          )}
+          {item && item.state !== "deleted" && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<Button size="icon-sm" variant="ghost" disabled={saving || actions.pending} aria-label={t("contentManager.moreActions", { title: (originalAndVersion ? displayTitle : text.title) || item.title || t("contentManager.itemTitle") })} />}
+              >
+                <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-40">
+                <DropdownMenuItem
+                  className="text-destructive focus:text-destructive"
+                  onClick={() => void actions.run(async () => {
+                    if (!(await confirm({ title: t("contentManager.deleteTitle", { title: item.title }), description: t("contentManager.deleteBody"), confirm: t("contentManager.delete") }))) return false;
+                    const active = versions.filter((v) => v.state !== "deleted");
+                    for (const v of active) await client.contents.removeVersion(v.id);
+                    if (current()) p.onDeleted?.(item);
+                    return true;
+                  })}
+                >
+                  <HugeiconsIcon icon={Delete02Icon} strokeWidth={2} data-icon="inline-start" />
+                  {t("contentManager.delete")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
         </div>
         {error != null && <ErrorLine>{typeof error === "string" ? error : contentError(m, toContentKitError(error))}</ErrorLine>}
@@ -707,11 +740,21 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
                 <SegmentsEditor key={version.id} content={item} version={version} client={client} onError={p.onError} heading={false} />
               </Panel>
             )}
-            {item && version && uploadRules(folder.read.read).some(isAudioRule) && (
-              <Panel title={t("readerManifest.title")}>
-                <ReaderManifestEditor key={`${version.id}:${draftGeneration}`} kind={item.kind} version={version.id} client={client} onError={p.onError} heading={false} />
-              </Panel>
-            )}
+            {item && version && uploadRules(folder.read.read).some(isAudioRule) && (() => {
+              const hasAudioFiles = files.some((f) => {
+                if (!f.upload || f.unattached) return false;
+                const rule = ruleFor(rules, f.path);
+                return !!rule && isAudioRule(rule);
+              });
+              return (
+                <details open={!!version.has_audio || hasAudioFiles} className="rounded-xl border border-border bg-muted/30 p-4" data-ckui="reader-audio-panel">
+                  <summary className="cursor-pointer font-medium">{t("readerManifest.title")}</summary>
+                  <div className="mt-4">
+                    <ReaderManifestEditor key={`${version.id}:${draftGeneration}`} kind={item.kind} version={version.id} client={client} onError={p.onError} heading={false} />
+                  </div>
+                </details>
+              );
+            })()}
             {item && version && !!p.layoutTrait && spec.versions.traits?.includes(p.layoutTrait) && (
               <details className="rounded-xl border border-border bg-muted/30 p-4" onToggle={(e) => setToolsExpanded(e.currentTarget.open)}>
                 <summary className="cursor-pointer font-medium">{t("readerEditor.readerTools")}</summary>

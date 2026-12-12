@@ -8,7 +8,7 @@ import type { Content, ContentModel, EntityCard, Membership } from "../../client
 import { useLanguageName, useMessages } from "../../i18n/context.js";
 import { useAdminLocation, useFlowClient, useStaffAccess, type AdminLocation, type FlowClientOptions, type StaffAccess } from "../../react/admin.js";
 import { useEntities, useKinds, type EntitySort } from "../../react/entities.js";
-import { Button } from "#ckui/ui/button";
+import { Button, buttonVariants } from "#ckui/ui/button";
 import { Input } from "#ckui/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#ckui/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "#ckui/ui/tabs";
@@ -34,6 +34,8 @@ export interface EntityManagerProps extends AdminFlowProps, AdminRouteProps {
   newContentHref?: EntityMembersProps["newContentHref"];
   /** Replaces a member's card body; default its cover and title. */
   renderContent?: (member: Membership, content?: Content) => ReactNode;
+  /** Optional host subtitle formatter for member cards/rows. */
+  formatSubtitle?: EntityMembersProps["formatSubtitle"];
   pageSize?: number;
   /** Tabs to switch kind (default true); off when the host's own navigation already lists the kinds. */
   kindTabs?: boolean;
@@ -152,16 +154,25 @@ function List({ loc, href, kind, kinds, client, contentKind, labels, onError, pa
   }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
   const entities = useEntities({ kind, letter, sort, language, contentKind, pageSize, query: query || undefined, deleted }, { client, management: true });
   const restore = useAction("entity.save", onError);
-  const label = labelOf(labels, kind);
+  const label = labelOf(labels, kind, "other");
   const items = entities.items;
+  const total = entities.metadata?.total;
   // Tags have no pictures; artists, series and seasons do. Only show the column when one is there.
   const pictured = items.some((g) => g.avatar?.renditions?.length || g.cover?.renditions?.length);
   // From md up the rows line up as a table: picture, name, contents, action.
-  const columns = [pictured && "5rem", "minmax(0,1fr)", "6rem", "6rem"].filter(Boolean).join(" ");
+  const columns = [pictured && "3.5rem", "minmax(0,1fr)", "6rem", "6rem"].filter(Boolean).join(" ");
   return (
     <div className="grid gap-5" data-ckui="entity-list" data-kind={kind}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <PageHeading className="text-xl font-semibold tracking-tight">{label}</PageHeading>
+        <div className="flex items-baseline gap-2">
+          <PageHeading className="text-xl font-semibold tracking-tight">{label}</PageHeading>
+          {!entities.loading && !entities.error && (
+            <span className="text-sm text-muted-foreground tabular-nums" data-ckui="entity-total">
+              {new Intl.NumberFormat(m.language).format(total ?? items.length)}
+              {total === undefined && entities.hasMore && "+"}
+            </span>
+          )}
+        </div>
         <Button size="sm" aria-label={t("entityManager.new", { kind: labelOf(labels, kind, "one") })} onClick={() => loc.go(`${kind}/new`)}>
           <HugeiconsIcon icon={Add01Icon} strokeWidth={2} data-icon="inline-start" />
           {t("entityManager.newShort")}
@@ -270,7 +281,9 @@ function List({ loc, href, kind, kinds, client, contentKind, labels, onError, pa
                   )}
                   {g.internal && <span className="shrink-0 text-xs text-muted-foreground">{t("entityEditor.internal")}</span>}
                 </div>
-                <span className="truncate font-mono text-xs text-muted-foreground">{g.slug}</span>
+                {g.slug && g.slug.toLowerCase() !== (g.name || g.slug).trim().toLowerCase() && (
+                  <span className="truncate font-mono text-xs text-muted-foreground">{g.slug}</span>
+                )}
               </div>
               <span className="text-sm text-muted-foreground tabular-nums md:text-end" title={t("entityManager.count")}>
                 {new Intl.NumberFormat(m.language).format(g.count)}
@@ -281,6 +294,20 @@ function List({ loc, href, kind, kinds, client, contentKind, labels, onError, pa
                     onClick={() => void restore.run(() => client.entities.update(g.id, { state: "active" })).then((d) => d !== undefined && entities.reload())}>
                     {t("entityEditor.restore")}
                   </Button>
+                ) : href ? (
+                  <a
+                    href={href(`${kind}/${g.id}`)}
+                    className={buttonVariants({ size: "sm", variant: "outline" })}
+                    tabIndex={-1}
+                    aria-hidden
+                    onClick={(e) => {
+                      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                      e.preventDefault();
+                      loc.go(`${kind}/${g.id}`);
+                    }}
+                  >
+                    {t("comments.edit")}
+                  </a>
                 ) : (
                   <Button size="sm" variant="outline" tabIndex={-1} aria-hidden onClick={() => loc.go(`${kind}/${g.id}`)}>
                     {t("comments.edit")}
@@ -329,21 +356,22 @@ function EntityLink({ href, title, onOpen, children }: { href?: string; title: s
   );
 }
 
-/** An entity's picture in its own shape: a round avatar, or its cover as wide or tall as the image is. */
+/** An entity's picture in a uniform square/round thumbnail box so wide banners never distort rows. */
 function EntityPicture({ card }: { card: EntityCard }) {
   const avatar = card.avatar?.renditions?.length ? card.avatar.renditions : undefined;
   const outputs = avatar ?? (card.cover?.renditions?.length ? card.cover.renditions : undefined);
   if (!outputs) return <span aria-hidden className="hidden md:block" />;
-  const first = outputs[0]!;
-  const shape = first.w > 0 && first.h > 0 ? first.w / first.h : 1;
   return (
-    <RenditionImg
-      outputs={outputs}
-      alt=""
-      loading="lazy"
-      className={cn("shrink-0 bg-muted object-cover", avatar ? "size-10 rounded-full" : cn("rounded-md", shape >= 1 ? "w-20" : "w-12"))}
-      style={avatar ? undefined : { aspectRatio: String(shape) }}
-    />
+    <span className={cn("block shrink-0 overflow-hidden bg-muted", avatar ? "size-10 rounded-full" : "size-12 rounded-md")}>
+      <RenditionImg
+        outputs={outputs}
+        alt=""
+        fit="cover"
+        sizes="48px"
+        loading="lazy"
+        className="size-full object-cover"
+      />
+    </span>
   );
 }
 
@@ -373,7 +401,7 @@ function Create({ loc, kind, client, labels, onError }: Ctx) {
   );
 }
 
-function Edit({ loc, kind, client, labels, onError, renderContent, contentHref, newContentHref, id, onLeaveGuard, merged }: Ctx & { id: string }) {
+function Edit({ loc, kind, client, labels, onError, renderContent, formatSubtitle, contentHref, newContentHref, id, onLeaveGuard, merged }: Ctx & { id: string }) {
   return (
     <div className="grid gap-4">
       <Back loc={loc} kind={kind} />
@@ -396,6 +424,7 @@ function Edit({ loc, kind, client, labels, onError, renderContent, contentHref, 
               client={client}
               onError={onError}
               renderContent={renderContent}
+              formatSubtitle={formatSubtitle}
               contentHref={contentHref}
               newContentHref={newContentHref}
               onUseCover={(content) => client.entities.update(entity.id, { cover: { content_id: content } })}

@@ -30,6 +30,8 @@ import (
 // mandatory; the rest fall back to documented defaults.
 type Options struct {
 	Locate func(context.Context, netip.Addr) content.VisitorLocation
+	// LocateConfigured reports whether a GeoIP database is currently loaded.
+	LocateConfigured func() bool
 	// Pool is the host's shared pgx pool; the runtime does not own its lifecycle.
 	Pool *pgxpool.Pool
 	// ReadPool is an optional read-only replica pool for read-only interaction
@@ -107,7 +109,8 @@ type Options struct {
 // Runtime is one tenant's embedded content module: shared deps + the module
 // services, exposing one mountable http.Handler.
 type Runtime struct {
-	locate          func(context.Context, netip.Addr) content.VisitorLocation
+	locate           func(context.Context, netip.Addr) content.VisitorLocation
+	locateConfigured func() bool
 	accounts        content.AccountLifecycle
 	notifier        notify.Publisher
 	locationCache   *locationpolicy.Cache
@@ -181,7 +184,8 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 	}
 	rt := &Runtime{
 		store:           newStore(opts.Pool, opts.ReadPool, opts.Schema, opts.Tenant),
-		locate:          opts.Locate,
+		locate:           opts.Locate,
+		locateConfigured: opts.LocateConfigured,
 		locationCache:   opts.LocationPolicyCache,
 		schema:          opts.Schema,
 		tenant:          opts.Tenant,

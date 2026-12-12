@@ -200,6 +200,8 @@ type GetCommentsAdminQuery struct {
 	ContentKind string
 	// only comments by this user id
 	Author string
+	// only anonymous comments with this display name
+	AnonName string
 	// page size: 20 by default, at most 100
 	Limit int
 	// items to skip
@@ -213,6 +215,9 @@ func (q GetCommentsAdminQuery) values() url.Values {
 	}
 	if q.Author != "" {
 		v.Set("author", q.Author)
+	}
+	if q.AnonName != "" {
+		v.Set("anon_name", q.AnonName)
 	}
 	if q.Limit != 0 {
 		v.Set("limit", fmt.Sprint(q.Limit))
@@ -1610,6 +1615,8 @@ type GetManageEntitiesQuery struct {
 	Window string
 	// the previous page's next_cursor
 	Cursor string
+	// a numbered page from 1 instead of cursor, with the total; page × limit is at most 10,000
+	Page int
 	// page size: at most 200
 	Limit int
 }
@@ -1654,6 +1661,9 @@ func (q GetManageEntitiesQuery) values() url.Values {
 	}
 	if q.Cursor != "" {
 		v.Set("cursor", q.Cursor)
+	}
+	if q.Page != 0 {
+		v.Set("page", fmt.Sprint(q.Page))
 	}
 	if q.Limit != 0 {
 		v.Set("limit", fmt.Sprint(q.Limit))
