@@ -18,6 +18,8 @@ export interface VersionDownloadButtonProps {
   onDownload?: (d: FileDownload) => void;
   /** Called instead of showing the locked notice (a paywall, sign in). */
   onLocked?: () => void;
+  /** Show the label beside the icon. Default true. */
+  label?: boolean;
   size?: "sm" | "default";
   variant?: "default" | "secondary" | "outline" | "ghost";
   client?: ContentKitClient;
@@ -33,7 +35,7 @@ export interface VersionDownloadButtonProps {
  * quota refused and for how long, when the version is locked, and when the
  * site's download policy holds it back ("available to download in N days").
  */
-export function VersionDownloadButton({ version, onDownload, onLocked, size = "default", variant = "secondary", client, onError, className, appearance }: VersionDownloadButtonProps) {
+export function VersionDownloadButton({ version, onDownload, onLocked, label = true, size = "default", variant = "secondary", client, onError, className, appearance }: VersionDownloadButtonProps) {
   const { t } = useMessages();
   const d = useVersionDownload(version, { client });
   const report = useErrorReporter(onError);
@@ -66,11 +68,21 @@ export function VersionDownloadButton({ version, onDownload, onLocked, size = "d
     : d.error?.code === "rate_limited" || (d.error?.code === "forbidden" && onLocked)
       ? undefined
       : d.message;
+  const text = d.preparing ? t("versionDownload.preparing") : t("versionDownload.label");
   return (
     <ContentKitUiRoot appearance={appearance} className={cn("inline-flex flex-col items-start gap-1", className)} data-ckui="version-download">
-      <Button variant={variant} size={size} disabled={d.preparing || limited} aria-busy={d.preparing} onClick={run}>
+      <Button
+        variant={variant}
+        size={label ? size : size === "sm" ? "icon-sm" : "icon"}
+        className={cn(variant === "ghost" && "text-muted-foreground hover:bg-card hover:text-foreground")}
+        aria-label={label ? undefined : text}
+        title={label ? undefined : text}
+        disabled={d.preparing || limited}
+        aria-busy={d.preparing}
+        onClick={run}
+      >
         <HugeiconsIcon icon={Download01Icon} strokeWidth={2} />
-        <span>{d.preparing ? t("versionDownload.preparing") : t("versionDownload.label")}</span>
+        {label && <span>{text}</span>}
       </Button>
       {notice && (
         <p role="status" className="text-xs text-muted-foreground">

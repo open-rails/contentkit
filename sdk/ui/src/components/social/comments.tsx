@@ -23,6 +23,9 @@ import { Textarea } from "#ckui/ui/textarea";
 import { BanNotice, CommentBanDialog } from "./bans.js";
 import { ConfirmDialog, contentError, ErrorLine, RelativeTime, UserAvatar, UserName } from "./parts.js";
 
+/** Visual style of Comments: standard bordered notices/composer (default) or low-noise quiet layout. */
+export type CommentsVariant = "default" | "quiet";
+
 export interface CommentsProps {
   /** The commented content item, version or channel. */
   item: CommentTarget;
@@ -48,6 +51,8 @@ export interface CommentsProps {
   userHref?: (user: PublicUser) => string | undefined;
   /** The heading; false hides it. Defaults to Comments with a positive count badge. */
   heading?: ReactNode | false;
+  /** Visual variant: "default" or "quiet" (borderless notices, bottom-hairline composer, ghost sort). */
+  variant?: CommentsVariant;
   client?: ContentKitClient;
   onError?: ContentKitErrorHandler;
   className?: string;
@@ -79,6 +84,7 @@ interface Thread {
   onBanned: (ban: BanNoticeData) => void;
   /** A write was refused as locked: the standing changed. */
   onLocked: () => void;
+  variant: CommentsVariant;
 }
 
 type Act = "comment" | "react";
@@ -129,6 +135,8 @@ export function Comments(p: CommentsProps) {
     return out;
   }, [scopes, ownerBans.items, globalBans.items]);
 
+  const variant = p.variant ?? "default";
+  const quiet = variant === "quiet";
   // Signed out where the server refuses it: the standing says for comments; reactions require signing in.
   const mustSignIn = (kind: Act) => signedIn === false && (kind === "comment" ? standing?.anonymous === false : true);
   const thread: Thread = {
@@ -152,6 +160,7 @@ export function Comments(p: CommentsProps) {
       reloadStanding();
     },
     onLocked: reloadStanding,
+    variant,
   };
   const ban = standing?.ban ?? refusal;
   const canWrite = standing ? standing.can_comment : true;
@@ -163,30 +172,44 @@ export function Comments(p: CommentsProps) {
   const showSort = count === undefined ? comments.items.length > 1 || comments.hasMore : count > 1;
   const empty = standing?.comments === "open" && !standing.locked && !ban && count === 0 &&
     !comments.loading && !comments.error && !comments.hasMore && comments.items.length === 0;
+  const rootClass = cn(
+    "grid w-full leading-normal [&_button]:text-sm [&_button]:leading-normal [&_label]:leading-normal",
+    quiet ? "gap-3 text-sm" : "gap-6 text-base",
+    p.className,
+  );
+  const headingClass = quiet ? "flex items-center gap-2 text-[0.9375rem] font-semibold leading-[1.3]" : "flex items-center gap-2 text-xl font-semibold leading-[1.4]";
+  const noticeClass = quiet ? "py-1 text-[0.8125rem] text-muted-foreground" : "rounded-lg border border-border p-3 text-muted-foreground";
 
   if (standing?.comments === "hidden") return null;
   if (standing?.locked)
     return (
-      <ContentKitUiRoot appearance={p.appearance} className={cn("grid w-full gap-6 text-base leading-normal [&_button]:text-sm [&_button]:leading-normal [&_label]:leading-normal", p.className)} data-ckui="comments" data-locked="">
-        {heading !== false && <h2 className="text-xl font-semibold leading-[1.4]">{p.heading ?? t("comments.title")}</h2>}
-        <p className="rounded-lg border border-border p-3 text-muted-foreground" data-ckui="comments-locked">
+      <ContentKitUiRoot appearance={p.appearance} className={rootClass} data-ckui="comments" data-locked="" data-variant={quiet ? "quiet" : undefined}>
+        {heading !== false && <h2 className={headingClass}>{p.heading ?? t("comments.title")}</h2>}
+        <p className={noticeClass} data-ckui="comments-locked">
           {t("comments.unlock")}
         </p>
       </ContentKitUiRoot>
     );
   return (
     <ThreadContext.Provider value={thread}>
-      <ContentKitUiRoot appearance={p.appearance} className={cn("grid w-full gap-6 text-base leading-normal [&_button]:text-sm [&_button]:leading-normal [&_label]:leading-normal", p.className)} data-ckui="comments">
+      <ContentKitUiRoot appearance={p.appearance} className={rootClass} data-ckui="comments" data-variant={quiet ? "quiet" : undefined}>
         {(heading !== false || showSort) && (
-          <div className="flex min-h-10 flex-wrap items-center justify-between gap-2">
+          <div className={cn("flex flex-wrap items-center justify-between gap-2", quiet ? "min-h-8" : "min-h-10")}>
             {heading !== false && (
-              <h2 className="flex items-center gap-2 text-xl font-semibold leading-[1.4]" aria-label={showCount ? m.plural("comments.count", count!) : undefined}>
+              <h2 className={headingClass} aria-label={showCount ? m.plural("comments.count", count!) : undefined}>
                 {heading}
-                {showCount && <span data-ckui="comments-count" className="rounded-full bg-muted px-2.5 py-0.5 text-sm font-medium text-muted-foreground">{count!.toLocaleString(m.language)}</span>}
+                {showCount && (
+                  <span
+                    data-ckui="comments-count"
+                    className={quiet ? "text-[0.8125rem] font-medium text-muted-foreground" : "rounded-full bg-muted px-2.5 py-0.5 text-sm font-medium text-muted-foreground"}
+                  >
+                    {count!.toLocaleString(m.language)}
+                  </span>
+                )}
               </h2>
             )}
             {showSort && <Select value={sort} onValueChange={(v) => setSort(v as Sort)}>
-              <SelectTrigger size="sm" aria-label={t("comments.sort")} className="ms-auto h-10!">
+              <SelectTrigger size="sm" variant={quiet ? "ghost" : "default"} aria-label={t("comments.sort")} className={quiet ? "ms-auto" : "ms-auto h-10!"}>
                 <SelectValue>{(v: string) => t(v === "best" ? "comments.best" : "comments.newest")}</SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -196,21 +219,30 @@ export function Comments(p: CommentsProps) {
             </Select>}
           </div>
         )}
-        {empty && <p className="text-muted-foreground" data-ckui="comments-empty">{t("comments.empty")}</p>}
+        {empty && <p className={quiet ? "py-1 text-[0.8125rem] text-muted-foreground" : "text-muted-foreground"} data-ckui="comments-empty">{t("comments.empty")}</p>}
         {standing?.comments === "closed" ? (
-          <p className="rounded-lg border border-border p-3 text-muted-foreground">{t("comments.closed")}</p>
+          <p className={noticeClass}>{t("comments.closed")}</p>
         ) : ban ? (
           <BanNotice ban={ban} />
         ) : mustSignIn("comment") ? (
           signIn ? (
-            <Button variant="outline" size="lg" className="mb-4 justify-self-start px-5" onClick={signIn}>
+            <Button
+              variant={quiet ? "ghost" : "outline"}
+              size={quiet ? "sm" : "lg"}
+              className={
+                quiet
+                  ? "h-auto justify-self-start px-0 py-1 text-[0.8125rem] font-medium text-muted-foreground hover:bg-transparent hover:text-foreground hover:underline hover:underline-offset-4"
+                  : "mb-4 justify-self-start px-5"
+              }
+              onClick={signIn}
+            >
               {t("comments.signIn")}
             </Button>
           ) : (
-            <p className="rounded-lg border border-border p-3 text-muted-foreground">{t("comments.signIn")}</p>
+            <p className={noticeClass}>{t("comments.signIn")}</p>
           )
         ) : !canWrite ? (
-          <p className="rounded-lg border border-border p-3 text-muted-foreground">{t("comments.locked")}</p>
+          <p className={noticeClass}>{t("comments.locked")}</p>
         ) : (
           <Composer
             placeholder={t("comments.placeholder")}
@@ -252,7 +284,8 @@ export function Comments(p: CommentsProps) {
 
 function CommentList() {
   const { t } = useMessages();
-  const { comments } = useThread();
+  const { comments, variant } = useThread();
+  const quiet = variant === "quiet";
   if (comments.loading && !comments.items.length) {
     return (
       <div className="grid gap-4" aria-busy aria-label={t("comments.loading")}>
@@ -281,9 +314,9 @@ function CommentList() {
   if (!comments.items.length) return null;
   return (
     <>
-      <ul className="grid divide-y divide-border">
+      <ul className={cn("grid divide-y", quiet ? "divide-border/45" : "divide-border")}>
         {comments.items.map((c) => (
-          <li key={c.id} className="py-5 first:pt-0">
+          <li key={c.id} className={cn(quiet ? "py-3.5 first:pt-0" : "py-5 first:pt-0")}>
             <TopLevel comment={c} />
           </li>
         ))}
@@ -439,7 +472,7 @@ function Row({ comment: c, onReply }: { comment: Comment; onReply?: (name: strin
         ) : c.deleted ? (
           <p className="text-muted-foreground italic">{t("comments.deleted")}</p>
         ) : (
-          <div className="break-words whitespace-pre-wrap leading-[1.6]">
+          <div className={cn("break-words whitespace-pre-wrap", thread.variant === "quiet" ? "max-w-[66ch] text-sm leading-normal" : "leading-[1.6]")}>
             {thread.renderBody ? thread.renderBody(c.body, c) : body}
             {long && (
               <Button variant="link" size="xs" className="ms-1 h-auto px-0" onClick={() => setExpanded(!expanded)}>
@@ -564,7 +597,11 @@ function Composer(p: ComposerProps) {
         </div>
       )}
       <Textarea
-        className="text-base leading-normal md:text-base"
+        className={
+          thread.variant === "quiet"
+            ? "min-h-10 rounded-none border-0 border-b border-border/65 bg-transparent px-0 py-2 text-sm leading-normal shadow-none focus-visible:border-b-foreground focus-visible:ring-0 dark:bg-transparent md:text-sm"
+            : "text-base leading-normal md:text-base"
+        }
         ref={area}
         value={body}
         rows={p.initial === undefined ? 2 : 3}
