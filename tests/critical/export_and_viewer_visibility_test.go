@@ -20,8 +20,9 @@ func TestExportCatalogAndViewerVisibility(t *testing.T) {
 	w := newWorld(t, func(cfg *ck.Config) {
 		cfg.GeoIPCityPath = "../../internal/locationpolicy/testdata/GeoIP2-City-Test.mmdb"
 		cfg.Content.EntityKinds["tag"] = kinds.EntityKind{Route: "tags"}
+		cfg.Content.EntityKinds["season"] = kinds.EntityKind{Route: "seasons", Ordered: true}
 		gallery := cfg.Content.Kinds["gallery"]
-		gallery.Entities = []string{"tag"}
+		gallery.Entities = []string{"tag", "season"}
 		cfg.Content.Kinds["gallery"] = gallery
 		article := cfg.Content.Kinds["article"]
 		article.Entities = []string{"tag"}
@@ -65,6 +66,7 @@ func TestExportCatalogAndViewerVisibility(t *testing.T) {
 		{Kind: "tag", Slug: "restricted", Internal: true},
 		{Kind: "tag", Slug: "sfw"},
 		{Kind: "tag", Slug: "geo-tag"},
+		{Kind: "season", Slug: "season-1"},
 	})
 	must(t, err)
 	tagID := map[string]entities.EntityID{}
@@ -95,8 +97,13 @@ func TestExportCatalogAndViewerVisibility(t *testing.T) {
 		}},
 	})
 	must(t, err)
+	pos2 := 2
 	_, err = admin.PutContentEntitiesShared(ctx, g1.ID, entities.ContentEntities{
-		Memberships: []entities.Membership{{EntityID: tagID["restricted"]}, {EntityID: tagID["yaoi"]}},
+		Memberships: []entities.Membership{
+			{EntityID: tagID["restricted"]},
+			{EntityID: tagID["yaoi"]},
+			{EntityID: tagID["season-1"], Position: &pos2},
+		},
 	}, ck.PutContentEntitiesSharedQuery{})
 	must(t, err)
 	publishAt(g1.ID, now.Add(-time.Hour), true)
@@ -106,8 +113,12 @@ func TestExportCatalogAndViewerVisibility(t *testing.T) {
 		Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "SFW Gallery"}}}},
 	})
 	must(t, err)
+	pos3 := 3
 	_, err = admin.PutContentEntitiesShared(ctx, g2.ID, entities.ContentEntities{
-		Memberships: []entities.Membership{{EntityID: tagID["sfw"]}},
+		Memberships: []entities.Membership{
+			{EntityID: tagID["sfw"]},
+			{EntityID: tagID["season-1"], Position: &pos3},
+		},
 	}, ck.PutContentEntitiesSharedQuery{})
 	must(t, err)
 	publishAt(g2.ID, now.Add(-30*time.Minute), true)
@@ -142,6 +153,28 @@ func TestExportCatalogAndViewerVisibility(t *testing.T) {
 	byID := map[string]catalog.Content{exported[0].ID: exported[0], exported[1].ID: exported[1]}
 	if !slices.ContainsFunc(byID[g1.ID].Entities, func(e catalog.EntitySummary) bool { return e.Slug == "restricted" }) {
 		t.Fatalf("internal tag/restricted missing from exported content: %+v", byID[g1.ID].Entities)
+	}
+	if !slices.ContainsFunc(byID[g1.ID].Entities, func(e catalog.EntitySummary) bool {
+		return e.Slug == "season-1" && e.Position != nil && *e.Position == 2
+	}) {
+		t.Fatalf("ordered season-1 position=2 missing from ExportCatalogPage: %+v", byID[g1.ID].Entities)
+	}
+	if !slices.ContainsFunc(byID[g1.ID].Entities, func(e catalog.EntitySummary) bool {
+		return e.Slug == "restricted" && e.Position == nil
+	}) {
+		t.Fatalf("unordered tag/restricted unexpectedly carried a position: %+v", byID[g1.ID].Entities)
+	}
+	gotG2, err := admin.GetContent(ctx, g2.ID, ck.GetContentQuery{})
+	must(t, err)
+	if !slices.ContainsFunc(gotG2.Entities, func(e catalog.EntitySummary) bool {
+		return e.Slug == "season-1" && e.Position != nil && *e.Position == 3
+	}) {
+		t.Fatalf("ordered season-1 position=3 missing from GetContent: %+v", gotG2.Entities)
+	}
+	if !slices.ContainsFunc(gotG2.Entities, func(e catalog.EntitySummary) bool {
+		return e.Slug == "sfw" && e.Position == nil
+	}) {
+		t.Fatalf("unordered tag/sfw unexpectedly carried a position on GetContent: %+v", gotG2.Entities)
 	}
 	if byID[g1.ID].Versions[0].Text["de"].Title != "Eingeschränkte Galerie" {
 		t.Fatalf("multi-language text missing from export: %+v", byID[g1.ID].Versions[0].Text)

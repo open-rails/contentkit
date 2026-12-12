@@ -78,13 +78,14 @@ func openExportTestEngine(t *testing.T, now time.Time) (*Engine, *pgxpool.Pool, 
 			Languages:    []string{"en", "ja"},
 			Restrictions: []string{"no_index"},
 			EntityKinds: map[string]kinds.EntityKind{
-				"tag": {Route: "tags", MembershipScopes: []kinds.MembershipScope{kinds.ContentScope, kinds.VersionScope}},
+				"tag":    {Route: "tags", MembershipScopes: []kinds.MembershipScope{kinds.ContentScope, kinds.VersionScope}},
+				"season": {Route: "seasons", Ordered: true, MembershipScopes: []kinds.MembershipScope{kinds.ContentScope, kinds.VersionScope}},
 			},
 			Kinds: map[string]kinds.Kind{
 				"gallery": {
 					Route:        "galleries",
 					Presentation: "reader",
-					Entities:     []string{"tag"},
+					Entities:     []string{"tag", "season"},
 					Attributes: map[string]kinds.Attribute{
 						"series_code": {Type: "string"},
 					},
@@ -93,7 +94,7 @@ func openExportTestEngine(t *testing.T, now time.Time) (*Engine, *pgxpool.Pool, 
 				"video": {
 					Route:        "videos",
 					Presentation: "player",
-					Entities:     []string{"tag"},
+					Entities:     []string{"tag", "season"},
 					Versions:     kinds.VersionRules{Languages: "one"},
 				},
 			},
@@ -167,6 +168,7 @@ func TestExportCatalogPageAndByIDsPG(t *testing.T) {
 		{Kind: "tag", Slug: "hard-hidden", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Hard Hidden"}}},
 		{Kind: "tag", Slug: "restricted", Internal: true, Names: []entities.Name{{Language: "en", Kind: "name", Name: "Restricted"}}},
 		{Kind: "tag", Slug: "sfw", Names: []entities.Name{{Language: "en", Kind: "name", Name: "SFW"}}},
+		{Kind: "season", Slug: "season-one", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Season One"}}},
 	})
 	if err != nil {
 		t.Fatalf("PostEntities: %v", err)
@@ -217,10 +219,12 @@ func TestExportCatalogPageAndByIDsPG(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create g1: %v", err)
 	}
+	pos2 := 2
 	if _, err := admin.PutContentEntitiesShared(ctx, g1.ID, entities.ContentEntities{
 		Memberships: []entities.Membership{
 			{EntityID: tagBySlug["restricted"]},
 			{EntityID: tagBySlug["action"]},
+			{EntityID: tagBySlug["season-one"], Position: &pos2},
 		},
 	}, PutContentEntitiesSharedQuery{}); err != nil {
 		t.Fatalf("attach content entities g1: %v", err)
@@ -243,8 +247,12 @@ func TestExportCatalogPageAndByIDsPG(t *testing.T) {
 	}, PutContentEntitiesSharedQuery{}); err != nil {
 		t.Fatalf("attach content entities g2: %v", err)
 	}
+	pos3 := 3
 	if _, err := admin.PutVersionEntities(ctx, g2.Versions[0].ID, entities.ContentEntities{
-		Memberships: []entities.Membership{{EntityID: tagBySlug["restricted"]}},
+		Memberships: []entities.Membership{
+			{EntityID: tagBySlug["restricted"]},
+			{EntityID: tagBySlug["season-one"], Position: &pos3},
+		},
 	}, PutVersionEntitiesQuery{}); err != nil {
 		t.Fatalf("attach version entities g2: %v", err)
 	}
@@ -279,8 +287,12 @@ func TestExportCatalogPageAndByIDsPG(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create g4: %v", err)
 	}
+	pos4 := 4
 	if _, err := admin.PutContentEntitiesShared(ctx, g4.ID, entities.ContentEntities{
-		Memberships: []entities.Membership{{EntityID: tagBySlug["sfw"]}},
+		Memberships: []entities.Membership{
+			{EntityID: tagBySlug["sfw"]},
+			{EntityID: tagBySlug["season-one"], Position: &pos4},
+		},
 	}, PutContentEntitiesSharedQuery{}); err != nil {
 		t.Fatalf("attach content entities g4: %v", err)
 	}
@@ -296,6 +308,15 @@ func TestExportCatalogPageAndByIDsPG(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("create v1: %v", err)
+	}
+	pos5 := 5
+	if _, err := admin.PutVersionEntities(ctx, v1.Versions[0].ID, entities.ContentEntities{
+		Memberships: []entities.Membership{
+			{EntityID: tagBySlug["action"]},
+			{EntityID: tagBySlug["season-one"], Position: &pos5},
+		},
+	}, PutVersionEntitiesQuery{}); err != nil {
+		t.Fatalf("attach version entities v1: %v", err)
 	}
 	publishNow(t, v1.ID, now.Add(-15*time.Minute), true)
 
@@ -418,6 +439,8 @@ func TestExportCatalogPageAndByIDsPG(t *testing.T) {
 	if !hasEntitySlug(expG1.Entities, "restricted") {
 		t.Fatalf("g1 content entities missing internal tag/restricted: %+v", expG1.Entities)
 	}
+	assertEntityPosition(t, "ExportCatalogPage g1", expG1.Entities, "season-one", &pos2)
+	assertEntityPosition(t, "ExportCatalogPage g1", expG1.Entities, "action", nil)
 	expG2 := byID[g2.ID]
 	if !hasEntitySlug(expG2.Entities, "yaoi") {
 		t.Fatalf("g2 content entities missing tag/yaoi: %+v", expG2.Entities)
@@ -425,6 +448,22 @@ func TestExportCatalogPageAndByIDsPG(t *testing.T) {
 	if len(expG2.Versions) != 1 || !hasEntitySlug(expG2.Versions[0].Entities, "restricted") {
 		t.Fatalf("g2 version entities missing internal tag/restricted: %+v", expG2.Versions)
 	}
+	assertEntityPosition(t, "ExportCatalogPage g2 version", expG2.Versions[0].Entities, "season-one", &pos3)
+	assertEntityPosition(t, "ExportCatalogPage g2 version", expG2.Versions[0].Entities, "restricted", nil)
+
+	// Verify GetContent (Contents path) also populates EntitySummary.Position on publicly visible items.
+	gotG4, err := admin.GetContent(ctx, g4.ID, GetContentQuery{})
+	if err != nil {
+		t.Fatalf("GetContent g4: %v", err)
+	}
+	assertEntityPosition(t, "GetContent g4", gotG4.Entities, "season-one", &pos4)
+	assertEntityPosition(t, "GetContent g4", gotG4.Entities, "sfw", nil)
+	gotV1, err := admin.GetContent(ctx, v1.ID, GetContentQuery{})
+	if err != nil {
+		t.Fatalf("GetContent v1: %v", err)
+	}
+	assertEntityPosition(t, "GetContent v1 version", gotV1.Versions[0].Entities, "season-one", &pos5)
+	assertEntityPosition(t, "GetContent v1 version", gotV1.Versions[0].Entities, "action", nil)
 
 	// Verify Kinds filter.
 	videos, err := e.ExportCatalogPage(ctx, ExportCatalogQuery{Kinds: []string{"video"}})
@@ -458,6 +497,9 @@ func TestExportCatalogPageAndByIDsPG(t *testing.T) {
 	if !hasEntitySlug(batch[0].Versions[0].Entities, "restricted") || !hasEntitySlug(batch[1].Entities, "restricted") {
 		t.Fatalf("ExportCatalogByIDs lost internal entities")
 	}
+	assertEntityPosition(t, "ExportCatalogByIDs g2 version", batch[0].Versions[0].Entities, "season-one", &pos3)
+	assertEntityPosition(t, "ExportCatalogByIDs g1", batch[1].Entities, "season-one", &pos2)
+	assertEntityPosition(t, "ExportCatalogByIDs g1", batch[1].Entities, "action", nil)
 	if batch[2].State != catalog.StateDeleted || batch[2].Live {
 		t.Fatalf("deleted item in ExportCatalogByIDs: state=%q live=%v", batch[2].State, batch[2].Live)
 	}
@@ -681,4 +723,24 @@ func hasEntitySlug(list []catalog.EntitySummary, slug string) bool {
 		}
 	}
 	return false
+}
+
+func assertEntityPosition(t *testing.T, label string, list []catalog.EntitySummary, slug string, want *int) {
+	t.Helper()
+	for _, e := range list {
+		if e.Slug != slug {
+			continue
+		}
+		if want == nil {
+			if e.Position != nil {
+				t.Fatalf("%s entity %q position = %d, want nil", label, slug, *e.Position)
+			}
+			return
+		}
+		if e.Position == nil || *e.Position != *want {
+			t.Fatalf("%s entity %q position = %v, want %d", label, slug, e.Position, *want)
+		}
+		return
+	}
+	t.Fatalf("%s entity %q not found in %+v", label, slug, list)
 }
