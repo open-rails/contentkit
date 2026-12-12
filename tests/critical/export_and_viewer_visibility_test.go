@@ -113,8 +113,12 @@ func TestExportCatalogAndViewerVisibility(t *testing.T) {
 		Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "SFW Gallery"}}}},
 	})
 	must(t, err)
+	pos3 := 3
 	_, err = admin.PutContentEntitiesShared(ctx, g2.ID, entities.ContentEntities{
-		Memberships: []entities.Membership{{EntityID: tagID["sfw"]}},
+		Memberships: []entities.Membership{
+			{EntityID: tagID["sfw"]},
+			{EntityID: tagID["season-1"], Position: &pos3},
+		},
 	}, ck.PutContentEntitiesSharedQuery{})
 	must(t, err)
 	publishAt(g2.ID, now.Add(-30*time.Minute), true)
@@ -160,12 +164,17 @@ func TestExportCatalogAndViewerVisibility(t *testing.T) {
 	}) {
 		t.Fatalf("unordered tag/restricted unexpectedly carried a position: %+v", byID[g1.ID].Entities)
 	}
-	gotG1, err := admin.GetContent(ctx, g1.ID, ck.GetContentQuery{})
+	gotG2, err := admin.GetContent(ctx, g2.ID, ck.GetContentQuery{})
 	must(t, err)
-	if !slices.ContainsFunc(gotG1.Entities, func(e catalog.EntitySummary) bool {
-		return e.Slug == "season-1" && e.Position != nil && *e.Position == 2
+	if !slices.ContainsFunc(gotG2.Entities, func(e catalog.EntitySummary) bool {
+		return e.Slug == "season-1" && e.Position != nil && *e.Position == 3
 	}) {
-		t.Fatalf("ordered season-1 position=2 missing from GetContent: %+v", gotG1.Entities)
+		t.Fatalf("ordered season-1 position=3 missing from GetContent: %+v", gotG2.Entities)
+	}
+	if !slices.ContainsFunc(gotG2.Entities, func(e catalog.EntitySummary) bool {
+		return e.Slug == "sfw" && e.Position == nil
+	}) {
+		t.Fatalf("unordered tag/sfw unexpectedly carried a position on GetContent: %+v", gotG2.Entities)
 	}
 	if byID[g1.ID].Versions[0].Text["de"].Title != "Eingeschränkte Galerie" {
 		t.Fatalf("multi-language text missing from export: %+v", byID[g1.ID].Versions[0].Text)

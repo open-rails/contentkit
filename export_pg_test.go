@@ -287,8 +287,12 @@ func TestExportCatalogPageAndByIDsPG(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create g4: %v", err)
 	}
+	pos4 := 4
 	if _, err := admin.PutContentEntitiesShared(ctx, g4.ID, entities.ContentEntities{
-		Memberships: []entities.Membership{{EntityID: tagBySlug["sfw"]}},
+		Memberships: []entities.Membership{
+			{EntityID: tagBySlug["sfw"]},
+			{EntityID: tagBySlug["season-one"], Position: &pos4},
+		},
 	}, PutContentEntitiesSharedQuery{}); err != nil {
 		t.Fatalf("attach content entities g4: %v", err)
 	}
@@ -304,6 +308,15 @@ func TestExportCatalogPageAndByIDsPG(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("create v1: %v", err)
+	}
+	pos5 := 5
+	if _, err := admin.PutVersionEntities(ctx, v1.Versions[0].ID, entities.ContentEntities{
+		Memberships: []entities.Membership{
+			{EntityID: tagBySlug["action"]},
+			{EntityID: tagBySlug["season-one"], Position: &pos5},
+		},
+	}, PutVersionEntitiesQuery{}); err != nil {
+		t.Fatalf("attach version entities v1: %v", err)
 	}
 	publishNow(t, v1.ID, now.Add(-15*time.Minute), true)
 
@@ -438,19 +451,19 @@ func TestExportCatalogPageAndByIDsPG(t *testing.T) {
 	assertEntityPosition(t, "ExportCatalogPage g2 version", expG2.Versions[0].Entities, "season-one", &pos3)
 	assertEntityPosition(t, "ExportCatalogPage g2 version", expG2.Versions[0].Entities, "restricted", nil)
 
-	// Verify GetContent (Contents path) also populates EntitySummary.Position.
-	gotG1, err := admin.GetContent(ctx, g1.ID, GetContentQuery{})
+	// Verify GetContent (Contents path) also populates EntitySummary.Position on publicly visible items.
+	gotG4, err := admin.GetContent(ctx, g4.ID, GetContentQuery{})
 	if err != nil {
-		t.Fatalf("GetContent g1: %v", err)
+		t.Fatalf("GetContent g4: %v", err)
 	}
-	assertEntityPosition(t, "GetContent g1", gotG1.Entities, "season-one", &pos2)
-	assertEntityPosition(t, "GetContent g1", gotG1.Entities, "action", nil)
-	gotG2, err := admin.GetContent(ctx, g2.ID, GetContentQuery{})
+	assertEntityPosition(t, "GetContent g4", gotG4.Entities, "season-one", &pos4)
+	assertEntityPosition(t, "GetContent g4", gotG4.Entities, "sfw", nil)
+	gotV1, err := admin.GetContent(ctx, v1.ID, GetContentQuery{})
 	if err != nil {
-		t.Fatalf("GetContent g2: %v", err)
+		t.Fatalf("GetContent v1: %v", err)
 	}
-	assertEntityPosition(t, "GetContent g2 version", gotG2.Versions[0].Entities, "season-one", &pos3)
-	assertEntityPosition(t, "GetContent g2 version", gotG2.Versions[0].Entities, "restricted", nil)
+	assertEntityPosition(t, "GetContent v1 version", gotV1.Versions[0].Entities, "season-one", &pos5)
+	assertEntityPosition(t, "GetContent v1 version", gotV1.Versions[0].Entities, "action", nil)
 
 	// Verify Kinds filter.
 	videos, err := e.ExportCatalogPage(ctx, ExportCatalogQuery{Kinds: []string{"video"}})
