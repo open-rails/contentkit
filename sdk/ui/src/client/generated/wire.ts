@@ -829,6 +829,7 @@ export interface EntitySummary {
   code?: string;
   path?: string;
   role?: string;
+  position?: number;
 }
 
 export interface EntityUpdate {

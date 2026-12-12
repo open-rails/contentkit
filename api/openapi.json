@@ -14354,6 +14354,9 @@
           },
           "role": {
             "type": "string"
+          },
+          "position": {
+            "type": "integer"
           }
         },
         "required": [
