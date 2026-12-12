@@ -55,6 +55,11 @@ export function RichTextEditor({ value, onChange, uploadImage, disabled, placeho
   const change = useRef(onChange);
   const mounted = useRef(true);
   const docGeneration = useRef(0);
+  // Track the loaded external value and Tiptap's normalized baseline so initial HTML
+  // normalization on mount never marks an untouched document dirty.
+  const lastExternalValue = useRef(value);
+  const baseline = useRef<string | undefined>(undefined);
+  const lastEmitted = useRef<string | undefined>(undefined);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -112,18 +117,42 @@ export function RichTextEditor({ value, onChange, uploadImage, disabled, placeho
         return true;
       },
     },
-    onUpdate: ({ editor }) => change.current(editor.isEmpty ? "" : editor.getHTML()),
+    onCreate: ({ editor }) => {
+      baseline.current = editor.isEmpty ? "" : editor.getHTML();
+      lastEmitted.current = undefined;
+    },
+    onUpdate: ({ editor, transaction }) => {
+      if (!transaction.docChanged) return;
+      const next = editor.isEmpty ? "" : editor.getHTML();
+      if (lastEmitted.current === undefined && transaction.getMeta("addToHistory") === false) {
+        baseline.current = next;
+        return;
+      }
+      if (next === baseline.current) {
+        if (lastEmitted.current === undefined) return;
+        lastEmitted.current = undefined;
+        change.current(lastExternalValue.current);
+        return;
+      }
+      if (next === lastEmitted.current) return;
+      lastEmitted.current = next;
+      change.current(next);
+    },
   });
   const editorRef = useRef<Editor | null>(null);
   editorRef.current = editor;
   // A value from outside (a load, a reset) replaces the document.
   useEffect(() => {
     if (!editor) return;
+    if (value === lastExternalValue.current || value === lastEmitted.current) return;
+    lastExternalValue.current = value;
     const html = editor.isEmpty ? "" : editor.getHTML();
     if (value !== html) {
       docGeneration.current++;
       editor.commands.setContent(value, { emitUpdate: false });
     }
+    baseline.current = editor.isEmpty ? "" : editor.getHTML();
+    lastEmitted.current = undefined;
   }, [editor, value]);
   useEffect(() => {
     editor?.setEditable(!disabled);

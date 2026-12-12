@@ -57,9 +57,10 @@ type LocationRuleTarget struct {
 }
 
 type LocationRulePage struct {
-	Items   []LocationRule `json:"items"`
-	Total   int            `json:"total"`
-	Domains []string       `json:"domains"`
+	Items            []LocationRule `json:"items"`
+	Total            int            `json:"total"`
+	Domains          []string       `json:"domains"`
+	LookupConfigured *bool          `json:"lookup_configured,omitempty"`
 }
 
 type LocationRuleHistory struct {
@@ -94,6 +95,7 @@ type LocationRuleMatch struct {
 }
 
 type LocationCheck struct {
-	Location VisitorLocation                `json:"location"`
-	Domains  map[string][]LocationRuleMatch `json:"domains"`
+	Location         VisitorLocation                `json:"location"`
+	Domains          map[string][]LocationRuleMatch `json:"domains"`
+	LookupConfigured *bool                          `json:"lookup_configured,omitempty"`
 }

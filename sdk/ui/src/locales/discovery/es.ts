@@ -70,6 +70,7 @@ export const discovery: typeof en = {
     clearAllRecent: "Borrar todo",
     removeRecent: "Quitar «{q}»",
     episode: "Episodio {n}",
+    chapter: "Capítulo {n}",
   },
   listing: {
     activityRange: "Actividad del {from} al {until}, inclusive (UTC)",

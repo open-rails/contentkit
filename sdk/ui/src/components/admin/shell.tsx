@@ -165,18 +165,36 @@ export interface PagerProps {
 export function Pager({ page, hasNext, onPage, disabled, total, truncated, pageSize = 20, onPageSize, pageSizes = [20, 50, 100] }: PagerProps) {
   const { t } = useMessages(WORDS);
   if (total === undefined) {
-    if (page <= 1 && !hasNext) return null;
+    if (page <= 1 && !hasNext && !onPageSize) return null;
     return (
-      <nav className="flex items-center justify-center gap-3" aria-label={t("admin.pages")} data-ckui="pager">
-        <Button size="sm" variant="outline" disabled={disabled || page <= 1} onClick={() => onPage(page - 1)}>
-          {t("admin.previous")}
-        </Button>
-        <span className="text-muted-foreground" aria-live="polite">
-          {t("admin.page", { page })}
-        </span>
-        <Button size="sm" variant="outline" disabled={disabled || !hasNext} onClick={() => onPage(page + 1)}>
-          {t("admin.next")}
-        </Button>
+      <nav className={cn("flex flex-wrap items-center gap-3 text-sm", onPageSize ? "justify-between" : "justify-center")} aria-label={t("admin.pages")} data-ckui="pager">
+        {onPageSize && (
+          <Select value={String(pageSize)} disabled={disabled} onValueChange={(v) => v && onPageSize(Number(v))}>
+            <SelectTrigger size="sm" aria-label={t("admin.perPage")}>
+              <SelectValue>{(v: string) => `${t("admin.perPage")}: ${v}`}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {pageSizes.map((n) => (
+                <SelectItem key={n} value={String(n)}>
+                  {n}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+        {(page > 1 || hasNext) && (
+          <div className="flex items-center gap-3">
+            <Button size="sm" variant="outline" disabled={disabled || page <= 1} onClick={() => onPage(page - 1)}>
+              {t("admin.previous")}
+            </Button>
+            <span className="text-muted-foreground" aria-live="polite">
+              {t("admin.page", { page })}
+            </span>
+            <Button size="sm" variant="outline" disabled={disabled || !hasNext} onClick={() => onPage(page + 1)}>
+              {t("admin.next")}
+            </Button>
+          </div>
+        )}
       </nav>
     );
   }

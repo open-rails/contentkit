@@ -48,6 +48,15 @@ func Open(path string, log *slog.Logger) (*Geo, error) {
 	return g, nil
 }
 
+func (g *Geo) Configured() bool {
+	if g == nil {
+		return false
+	}
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return g.reader != nil
+}
+
 func (g *Geo) Lookup(ctx context.Context, ip netip.Addr) content.VisitorLocation {
 	g.mu.RLock()
 	if g.path != "" && time.Since(g.checked) >= time.Minute {

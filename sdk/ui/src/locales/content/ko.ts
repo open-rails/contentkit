@@ -57,6 +57,7 @@ export const content: typeof en = {
     addVersion: "버전 추가",
     versionSettings: "버전 설정",
     versionSettingsHint: "이 버전의 언어, 공개 일정, 접근 권한입니다. 저장은 이 항목에만 적용됩니다.",
+    versionSettingsHintNoAccess: "이 버전의 언어 및 공개 일정입니다. 저장은 이 항목에만 적용됩니다.",
     addVersionHint: "새 버전의 언어를 선택하세요.",
     chooseLanguage: "언어",
     versionLanguage: "버전 언어",

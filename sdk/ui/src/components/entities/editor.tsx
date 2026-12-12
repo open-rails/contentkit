@@ -848,7 +848,6 @@ function Texts({ ordered, form, languages, onChange: set }: { ordered: boolean; 
     <Section
       title={t("entityEditor.text")}
       ckui="entity-text"
-      note={ordered ? <span id={sortHelpId}>{t("entityEditor.orderedSortKeyHint", { members: t("memberships.members") })}</span> : undefined}
     >
       {languages.length > 1 && (
         <Tabs value={active} onValueChange={(v) => setSelected(String(v))}>
@@ -890,6 +889,11 @@ function Texts({ ordered, form, languages, onChange: set }: { ordered: boolean; 
             value={current?.sort_key ?? ""}
             onChange={(e) => set(active, { sort_key: e.target.value })}
           />
+          {ordered && (
+            <p id={sortHelpId} className="text-xs text-muted-foreground">
+              {t("entityEditor.orderedSortKeyHint", { members: t("memberships.members") })}
+            </p>
+          )}
         </div>
       </div>
     </Section>

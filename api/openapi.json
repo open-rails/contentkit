@@ -681,6 +681,14 @@
             }
           },
           {
+            "name": "anon_name",
+            "in": "query",
+            "description": "only anonymous comments with this display name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "description": "page size: 20 by default, at most 100",
@@ -7280,6 +7288,14 @@
             "description": "the previous page's next_cursor",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "a numbered page from 1 instead of cursor, with the total; page × limit is at most 10,000",
+            "schema": {
+              "type": "integer"
             }
           },
           {
@@ -15376,6 +15392,9 @@
                 "$ref": "#/components/schemas/LocationRuleMatch"
               }
             }
+          },
+          "lookup_configured": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -15617,6 +15636,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "lookup_configured": {
+            "type": "boolean"
           }
         },
         "required": [

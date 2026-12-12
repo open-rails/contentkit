@@ -1,4 +1,4 @@
-import { Add01Icon, ArrowLeft02Icon, Delete02Icon, Image01Icon, LinkSquare02Icon, MoreHorizontalIcon, Search01Icon, Upload04Icon, ViewIcon } from "@hugeicons/core-free-icons";
+import { Add01Icon, ArrowLeft02Icon, Cancel01Icon, Delete02Icon, Image01Icon, LinkSquare02Icon, MoreHorizontalIcon, Search01Icon, Upload04Icon, ViewIcon } from "@hugeicons/core-free-icons";
 import { cn } from "cn";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
@@ -16,6 +16,7 @@ import { useContent } from "../../react/contents.js";
 import { useRevisionBase } from "../../react/revision-base.js";
 import { useKinds } from "../../react/entities.js";
 import { keyOf, useContentScope, usePaged, useResource } from "../../react/use-resource.js";
+import { Badge } from "#ckui/ui/badge";
 import { Button, buttonVariants } from "#ckui/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "#ckui/ui/dropdown-menu";
 import { Input } from "#ckui/ui/input";
@@ -31,7 +32,7 @@ import { AccessEditor, ContentDetailsEditor, VersionsEditor, offersAccessChoice,
 import { EditorSaveContext, useEditorSaveCoordinator } from "../content/editor-save.js";
 import { MembershipEditor } from "../entities/memberships.js";
 import { labelOf, type Labels } from "../entities/parts.js";
-import { AdminRoot, LoadFailed, NoAccess, Pager, Rows, Segmented, pageOf, useConfirm, type AdminFlowProps, type AdminRouteProps } from "./shell.js";
+import { AdminRoot, LoadFailed, NoAccess, Pager, Rows, Segmented, pageOf, useConfirm, useGuarded, type AdminFlowProps, type AdminRouteProps } from "./shell.js";
 import { contentSubtitle } from "./content-label.js";
 import { PageHeading } from "../page-heading.js";
 import { readerEditor, pollManager, contentManager } from "../../locales/admin/en.js";
@@ -69,12 +70,16 @@ export interface ContentManagerProps extends AdminFlowProps, AdminRouteProps {
   labels?: Labels;
   /** The list's default page size: 20, 50 or 100. */
   pageSize?: number;
-  /** Row checkboxes for deleting or restoring hidden editions (default true). */
+  /** Row checkboxes for bulk deleting or restoring items (default true). */
   selectable?: boolean;
   /** The kind's name, localized by the host and as it reads mid-sentence (e.g. gallery, galleries): the list heading, New button and empty state. */
   noun?: { one: string; other: string };
   /** The version trait that marks continuous vertical reading; with it a reader's tools offer paged or continuous layout. */
   layoutTrait?: string;
+  /** Optional host subtitle formatter for rows in the content list. */
+  formatSubtitle?: (content: Content) => string | undefined;
+  /** Optional entity kinds shown as default pickers in Bulk upload. */
+  bulkEntityKinds?: readonly string[];
 }
 
 /** Whether the caller manages content: root:content:write holders, creators and channel editors. */
@@ -138,9 +143,10 @@ function Contents({ basePath, navigation, ...p }: Inner) {
   };
   const target = useCodeTarget(p.client, p.kind, route?.code ?? null, known);
   const entities = useStartingEntities(p.client, loc.view === "new" ? (loc.query.get("with") ?? "") : "");
+  const editHref = basePath === undefined ? undefined : (c: Content) => `${basePath.replace(/\/+$/, "")}/${encodeURIComponent(c.code)}`;
   if (access.loading) return <Rows />;
   if (!access.allowed.contents) return <NoAccess>{t("contentManager.noAccess")}</NoAccess>;
-  if (!loc.view) return <List {...p} loc={loc} open={open} />;
+  if (!loc.view) return <List {...p} loc={loc} open={open} editHref={editHref} />;
   if (!route) return <NoAccess>{t("contentManager.notFound")}</NoAccess>;
   if (loc.view !== "new" && !target.id) {
     if (target.error) return <LoadFailed error={target.error} message={t("contentManager.loadFailed")} retry={target.retry} />;
@@ -297,7 +303,7 @@ async function eachLimited<T>(items: readonly T[], fn: (item: T) => Promise<unkn
   return failed;
 }
 
-function List({ loc, open, client, kind, languages: offered, contentHref, labels, pageSize: defaultSize = 20, selectable = true, noun, onError }: Inner & { loc: AdminLocation; open: (c: Content) => void }) {
+function List({ loc, open, editHref, client, kind, languages: offered, contentHref, labels, pageSize: defaultSize = 20, selectable = true, noun, formatSubtitle, bulkEntityKinds, onError }: Inner & { loc: AdminLocation; open: (c: Content) => void; editHref?: (c: Content) => string }) {
   const m = useMessages(WORDS);
   const { t } = m;
   const ids = useId();
@@ -326,7 +332,7 @@ function List({ loc, open, client, kind, languages: offered, contentHref, labels
   const presentation = spec?.presentation;
   const hasHiddenVersion = !!spec?.versions.hidden;
   const showEditionAccess = offersAccessChoice(spec);
-  const canSelect = selectable && hasHiddenVersion;
+  const canSelect = selectable;
   const bulkable = presentation === "reader" || presentation === "player";
   const [bulkOpen, setBulkOpen] = useState(false);
   const { store, scope } = useContentScope(client);
@@ -347,19 +353,23 @@ function List({ loc, open, client, kind, languages: offered, contentHref, labels
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => setSelected(new Set()), [kind, query, state, page, size]);
   const [bulk, setBulk] = useState<{ pending: boolean; summary?: string }>({ pending: false });
-  const removeVersion = (c: Content) => {
-    const version = c.versions.find((v) => v.state !== "deleted");
-    if (!version) throw new Error("contentkit-ui: the item has no undeleted version");
-    return client.contents.removeVersion(version.id);
+  const removeItem = async (c: Content) => {
+    const active = c.versions.filter((v) => v.state !== "deleted");
+    if (!active.length) throw new Error("contentkit-ui: the item has no undeleted version");
+    for (const version of active) await client.contents.removeVersion(version.id);
   };
   const restore = async (c: Content) => {
-    const version = c.versions.find((v) => v.state === "deleted");
-    if (version) await client.contents.updateVersion(version.id, { state: "published" });
-    else await client.contents.restore(c.id);
+    const deletedVersions = c.versions.filter((v) => v.state === "deleted");
+    if (deletedVersions.length) {
+      const nextState = hasHiddenVersion ? "published" : "draft";
+      for (const version of deletedVersions) await client.contents.updateVersion(version.id, { state: nextState });
+    } else {
+      await client.contents.restore(c.id);
+    }
   };
   const remove = async (c: Content) => {
     if (await confirm({ title: t("contentManager.deleteTitle", { title: c.title }), description: t("contentManager.deleteBody"), confirm: t("contentManager.delete") })) {
-      await del.run(() => removeVersion(c));
+      await del.run(() => removeItem(c));
     }
   };
   const chosen = items.filter((c) => selected.has(c.id));
@@ -375,7 +385,7 @@ function List({ loc, open, client, kind, languages: offered, contentHref, labels
   };
   const bulkDelete = async () => {
     if (await confirm({ title: m.plural("contentManager.bulkDeleteTitle", chosen.length), description: t("contentManager.bulkDeleteBody"), confirm: t("contentManager.delete") })) {
-      await runBulk(chosen, (c) => removeVersion(c));
+      await runBulk(chosen, (c) => removeItem(c));
     }
   };
   const allChosen = items.length > 0 && chosen.length === items.length;
@@ -421,7 +431,7 @@ function List({ loc, open, client, kind, languages: offered, contentHref, labels
       {bulkable && bulkOpen && !deleted && model && (
         <section className="grid gap-3 rounded-lg border border-border p-4" aria-label={t("contentManager.bulkUpload")} data-ckui="bulk-upload">
           <p className="text-sm text-muted-foreground">{t(presentation === "reader" ? "contentManager.bulkHintArchive" : "contentManager.bulkHintFile")}</p>
-          <ContentUploadBody client={client} kind={kind} model={model} languages={offered} labels={labels} open={open} onError={onError} />
+          <ContentUploadBody client={client} kind={kind} model={model} languages={offered} labels={labels} entityKinds={bulkEntityKinds} open={open} onError={onError} />
         </section>
       )}
       <div className="flex flex-wrap items-center gap-2">
@@ -518,11 +528,9 @@ function List({ loc, open, client, kind, languages: offered, contentHref, labels
                     {t("moderation.restore")}
                   </Button>
                 ) : (
-                  <>
-                    {hasHiddenVersion && <Button size="xs" variant="destructive" disabled={bulk.pending} onClick={() => void bulkDelete()}>
-                      {t("contentManager.delete")}
-                    </Button>}
-                  </>
+                  <Button size="xs" variant="destructive" disabled={bulk.pending} onClick={() => void bulkDelete()}>
+                    {t("contentManager.delete")}
+                  </Button>
                 )}
                 <Button size="xs" variant="ghost" className="ms-auto" disabled={bulk.pending} onClick={() => setSelected(new Set())}>
                   {t("contentManager.clearSelection")}
@@ -541,11 +549,19 @@ function List({ loc, open, client, kind, languages: offered, contentHref, labels
           </li>
           {items.map((c) => {
             const s = contentStatus(c);
-            const href = s === "published" ? contentHref?.(c) : undefined;
+            const href = !deleted ? contentHref?.(c) : undefined;
+            const itemEditHref = editHref?.(c);
             const edition = selectedEdition(c);
             const editionRule = edition?.access;
             const isPremium = editionRule?.level === "tier";
-            const subtitle = contentSubtitle(c, edition, (n) => t("contents.episode", { n }));
+            const formatNumber = (n: string) =>
+              presentation === "player" ? t("contents.episode", { n }) : presentation === "reader" ? t("contents.chapter", { n }) : `#${n}`;
+            const subtitle = formatSubtitle ? formatSubtitle(c) : contentSubtitle(c, edition, formatNumber);
+            const openOnClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+              e.preventDefault();
+              open(c);
+            };
             // The versions' own languages; the deleted ones only when nothing else is left.
             const kept = c.versions.filter((v) => v.state !== "deleted");
             const rowLanguages = [...new Set((kept.length ? kept : c.versions).flatMap((v) => v.languages))];
@@ -570,6 +586,10 @@ function List({ loc, open, client, kind, languages: offered, contentHref, labels
                   <div className="grid min-w-0 gap-0.5">
                     {deleted && hasHiddenVersion ? (
                       <span className="truncate font-medium text-muted-foreground line-through">{c.title}</span>
+                    ) : itemEditHref ? (
+                      <a href={itemEditHref} className="truncate text-start font-medium underline-offset-4 hover:underline" title={c.title} onClick={openOnClick}>
+                        {c.title}
+                      </a>
                     ) : (
                       <button type="button" className="truncate text-start font-medium underline-offset-4 hover:underline" title={c.title} onClick={() => open(c)}>
                         {c.title}
@@ -609,44 +629,43 @@ function List({ loc, open, client, kind, languages: offered, contentHref, labels
                     <Button size="sm" variant="outline" disabled={del.pending} onClick={() => void del.run(() => restore(c))}>
                       {t("moderation.restore")}
                     </Button>
+                  ) : itemEditHref ? (
+                    <a href={itemEditHref} className={buttonVariants({ size: "sm", variant: "outline" })} onClick={openOnClick}>
+                      {t("contentManager.manageVersions")}
+                    </a>
                   ) : (
                     <Button size="sm" variant="outline" onClick={() => open(c)}>{t("contentManager.manageVersions")}</Button>
                   ) : (
                     <>
-                      <Button size="sm" variant="outline" onClick={() => open(c)}>
-                        {t("comments.edit")}
-                      </Button>
-                      {/* View alone is a button; a menu only holds several actions. */}
-                      {href && !hasHiddenVersion ? (
-                        <a href={href} className={buttonVariants({ size: "icon-sm", variant: "ghost" })} aria-label={t("contentManager.view")} title={t("contentManager.view")}>
-                          <HugeiconsIcon icon={ViewIcon} strokeWidth={2} />
+                      {itemEditHref ? (
+                        <a href={itemEditHref} className={buttonVariants({ size: "sm", variant: "outline" })} onClick={openOnClick}>
+                          {t("comments.edit")}
                         </a>
-                      ) : hasHiddenVersion ? (
-                        <DropdownMenu>
-                          <DropdownMenuTrigger
-                            render={<Button size="icon-sm" variant="ghost" aria-label={t("contentManager.moreActions", { title: c.title })} />}
-                          >
-                            <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="min-w-40">
-                            {href && (
-                              <DropdownMenuItem render={<a href={href} />}>
-                                <HugeiconsIcon icon={ViewIcon} strokeWidth={2} />
-                                {t("contentManager.view")}
-                              </DropdownMenuItem>
-                            )}
-                            {hasHiddenVersion && href && <DropdownMenuSeparator />}
-                            {hasHiddenVersion && (
-                              <DropdownMenuItem className="text-destructive focus:text-destructive" disabled={del.pending} onClick={() => void remove(c)}>
-                                <HugeiconsIcon icon={Delete02Icon} strokeWidth={2} />
-                                {t("comments.delete")}
-                              </DropdownMenuItem>
-                            )}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
                       ) : (
-                        <span aria-hidden className="size-8" />
+                        <Button size="sm" variant="outline" onClick={() => open(c)}>
+                          {t("comments.edit")}
+                        </Button>
                       )}
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          render={<Button size="icon-sm" variant="ghost" aria-label={t("contentManager.moreActions", { title: c.title })} />}
+                        >
+                          <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="min-w-40">
+                          {href && (
+                            <DropdownMenuItem render={<a href={href} target="_blank" rel="noreferrer" />}>
+                              <HugeiconsIcon icon={ViewIcon} strokeWidth={2} />
+                              {t(s === "published" ? "contentManager.view" : "readerEditor.preview")}
+                            </DropdownMenuItem>
+                          )}
+                          {href && <DropdownMenuSeparator />}
+                          <DropdownMenuItem className="text-destructive focus:text-destructive" disabled={del.pending} onClick={() => void remove(c)}>
+                            <HugeiconsIcon icon={Delete02Icon} strokeWidth={2} />
+                            {t("comments.delete")}
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </>
                   )}
                 </div>
@@ -776,15 +795,17 @@ export function ContentEditor(p:ContentEditorProps){
   return <StandardContentEditor key={boundary.key} {...props}/>;
 }
 
-function StandardContentEditor({ id, client: own, kind, languages: offered, renderEditor, contentHref, labels, channelId, entities, onCreated, onDeleted, onCancel, onError, management, noun }: ContentEditorProps) {
+function StandardContentEditor({ id, client: own, kind, languages: offered, renderEditor, contentHref, labels, channelId, entities, onCreated, onDeleted, onCancel, onLeaveGuard, onError, management, noun }: ContentEditorProps) {
   const { client, store, scope } = useContentScope(own);
   const m = useMessages(WORDS);
   const { t } = m;
   const ids = useId();
+  const guarded = useGuarded();
   const languageName = useLanguageName();
   const languages = choices(offered, languageName);
   const [language, setLanguage] = useState(languages[0]?.value ?? "en");
   const [selectedVersion, setSelectedVersion] = useState<string>();
+  const [removedEntityIds, setRemovedEntityIds] = useState<ReadonlySet<string>>(new Set());
   const ed = useContent(id, kind, language, { client, version: selectedVersion });
   // The details and entities panels save with the post, not on their own.
   const coordinator = useEditorSaveCoordinator();
@@ -828,8 +849,30 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
   // A text save sends the version revision its edits were made against (409
   // once another editor changed it); a panel this page saves first moves it.
   const loaded = ed.version?.text?.[language];
-  const textBase = useRevisionBase(client, ed.version ? { kind: "version", id: ed.version.id } : undefined, ed.version?.revision,
-    !!form && (form.title.trim() !== (loaded?.title ?? "") || form.description.trim() !== (loaded?.description ?? "") || form.body !== (loaded?.body ?? "")));
+  const formDirty = !!form && (form.title.trim() !== (loaded?.title ?? "") || form.description.trim() !== (loaded?.description ?? "") || form.body !== (loaded?.body ?? ""));
+  const unsaved = formDirty || coordinator.dirty;
+  const textBase = useRevisionBase(client, ed.version ? { kind: "version", id: ed.version.id } : undefined, ed.version?.revision, formDirty);
+  useEffect(() => {
+    onLeaveGuard?.(async () => !unsaved || await confirm({
+      title: t("contentManager.leaveUnsaved"),
+      description: t("contentManager.discardUnsaved"),
+      confirm: t("readerEditor.discard"),
+    }));
+    return () => onLeaveGuard?.(undefined);
+  }, [onLeaveGuard, unsaved, confirm, t]);
+  useEffect(() => {
+    if (!unsaved) return;
+    const ask = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    addEventListener("beforeunload", ask);
+    return () => removeEventListener("beforeunload", ask);
+  }, [unsaved]);
+  const linkedEntities = useMemo(
+    () => (entities ?? []).filter((g) => !removedEntityIds.has(g.id) && model?.kinds[kind]?.entities?.includes(g.kind) && allowsEntityScope(model.entity_kinds[g.kind], "content")),
+    [entities, removedEntityIds, model, kind],
+  );
   if (id && !form) {
     if (ed.error) return <LoadFailed error={ed.error} message={t("contentManager.loadFailed")} retry={ed.reload} />;
     return (
@@ -862,10 +905,9 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
       if (!item) {
         const created = await ed.create({ kind, versions: [{ languages: [language], text: { [language]: text() } }], channel_id: model?.kinds[kind]?.channel?.fixed ? undefined : channelId });
         // Starting entities link once the item exists; version-level kinds need a version first.
-        const linked = (entities ?? []).filter((g) => model?.kinds[kind]?.entities?.includes(g.kind) && allowsEntityScope(model.entity_kinds[g.kind], "content"));
-        if (linked.length) {
+        if (linkedEntities.length) {
           await client.entities
-            .setOfContent(created.id, { kinds: [...new Set(linked.map((g) => g.kind))], memberships: linked.map((g) => ({ group_id: g.id })) }, language)
+            .setOfContent(created.id, { kinds: [...new Set(linkedEntities.map((g) => g.kind))], memberships: linkedEntities.map((g) => ({ group_id: g.id })) }, language)
             .catch(fail);
         }
         onCreated?.(created);
@@ -900,16 +942,24 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
     }
   };
   const remove = async () => {
-    if (!item || !(await confirm({ title: t("contentManager.deleteTitle", { title: item.title }), description: t("contentManager.deleteBody"), confirm: t("contentManager.delete") }))) return;
+    const target = whole ?? item;
+    if (!target || !(await confirm({ title: t("contentManager.deleteTitle", { title: target.title }), description: t("contentManager.deleteBody"), confirm: t("contentManager.delete") }))) return;
     try {
-      await ed.removeVersion();
-      onDeleted?.(item);
+      const active = target.versions.filter((v) => v.state !== "deleted");
+      if (active.length) {
+        await guarded(async () => {
+          for (const version of active) await client.contents.removeVersion(version.id);
+        });
+      } else {
+        await ed.removeVersion();
+      }
+      onDeleted?.(target);
     } catch (e) {
       fail(e);
     }
   };
   const s = item ? contentStatus(item) : "draft";
-  const href = item && s === "published" ? contentHref?.(item) : undefined;
+  const href = item && item.state !== "deleted" ? contentHref?.(item) : undefined;
   const editor: BodyEditorProps = {
     value: shown,
     onChange: (html) => set({ body: ed.storedBody(html) }),
@@ -1012,7 +1062,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
                       </Button>
                     </>
                   )}
-                  {item && hidden && (
+                  {item && item.state !== "deleted" && (
                     <DropdownMenu>
                       <DropdownMenuTrigger
                         render={<Button size="icon-sm" variant="ghost" disabled={ed.saving} aria-label={t("contentManager.moreActions", { title: storedTitle || t("contentManager.itemTitle") })} />}
@@ -1092,7 +1142,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
                         rel="noreferrer"
                       >
                         <HugeiconsIcon icon={ViewIcon} strokeWidth={2} data-icon="inline-start" />
-                        <span>{t("contentManager.view")}</span>
+                        <span>{t(s === "published" ? "contentManager.view" : "readerEditor.preview")}</span>
                         <HugeiconsIcon icon={LinkSquare02Icon} strokeWidth={2} data-icon="inline-end" />
                       </a>
                     </>
@@ -1100,6 +1150,26 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
                 </div>
               )}
             </header>
+
+            {/* Starting entities selected via ?with=<code> */}
+            {!item && linkedEntities.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm" data-ckui="starting-entities">
+                <span className="text-muted-foreground">{t("contentManager.willBeAddedTo")}</span>
+                {linkedEntities.map((g) => (
+                  <Badge key={g.id} variant="secondary" className="gap-1 pe-1">
+                    <span>{g.name || g.slug}</span>
+                    <button
+                      type="button"
+                      className="rounded-sm p-0.5 hover:bg-background/60"
+                      aria-label={t("memberships.remove", { name: g.name || g.slug })}
+                      onClick={() => setRemovedEntityIds((prev) => new Set(prev).add(g.id))}
+                    >
+                      <HugeiconsIcon icon={Cancel01Icon} strokeWidth={2} className="size-3" />
+                    </button>
+                  </Badge>
+                ))}
+              </div>
+            )}
 
             {/* Title and description */}
             <div className="rounded-lg border border-border bg-muted/30 p-4 grid gap-4">
@@ -1140,7 +1210,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
                     </p>
                   )}
                 </div>
-                {!item?.live && (
+                {(!item || hidden) && !item?.live && (
                   <div className="grid gap-1.5">
                     <Label htmlFor={`${ids}-publish`}>
                       {t("contentManager.publishAt")}
@@ -1217,7 +1287,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
             const showRightRailAccess = offersAccessChoice(model?.kinds[kind]) && (hidden || !!item.channel_id || activeCount <= 1);
             return (
               <div data-ckui="content-versions">
-                <VersionsEditor content={whole ?? item} showAccess={!showRightRailAccess} client={client} onError={onError} labels={labels} />
+                <VersionsEditor content={whole ?? item} media={!post} showAccess={!showRightRailAccess} client={client} onError={onError} labels={labels} />
               </div>
             );
           })()}

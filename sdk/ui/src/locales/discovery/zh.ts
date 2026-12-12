@@ -70,6 +70,7 @@ export const discovery: typeof en = {
     clearAllRecent: "全部清除",
     removeRecent: "移除“{q}”",
     episode: "第 {n} 集",
+    chapter: "第 {n} 章",
   },
   listing: {
     activityRange: "{from} 至 {until} 的活动（含首尾两天，UTC）",

@@ -284,27 +284,72 @@ test("isRedundantSidebar detects duplicate post sidebar lists", async () => {
   assert.equal(isRedundantSidebar([{ id: "9" }, { id: "2" }, { id: "1" }], main), false, "distinct trending items stay visible");
 });
 
-test("Admin helpers: contentSubtitle, resolveAuthorFilter, AttributeFields hints, SegmentsEditor guard, and EntityEditor language tabs", async () => {
+test("Admin helpers: contentSubtitle, resolveAuthorTarget, AttributeFields hints, SegmentsEditor, EntityEditor, and audit fixes", async () => {
   const { contentSubtitle } = await import(new URL("../dist/components/admin/content-label.js", import.meta.url).href);
-  const { resolveAuthorFilter } = await import(new URL("../dist/components/social/moderation.js", import.meta.url).href);
+  const { resolveAuthorTarget, CommentModeration } = await import(new URL("../dist/components/social/moderation.js", import.meta.url).href);
   const { AttributeFields } = await import(new URL("../dist/components/entities/fields.js", import.meta.url).href);
   const { ContentDetailsEditor, AccessEditor, SegmentsEditor } = await import(new URL("../dist/components/content/editors.js", import.meta.url).href);
   const { EditorSaveContext } = await import(new URL("../dist/components/content/editor-save.js", import.meta.url).href);
   const { EntityMembers } = await import(new URL("../dist/components/entities/entity-members.js", import.meta.url).href);
   const { EntityEditor } = await import(new URL("../dist/components/entities/editor.js", import.meta.url).href);
   const { EntityManager } = await import(new URL("../dist/components/admin/entity-manager.js", import.meta.url).href);
+  const { LocationRuleManager } = await import(new URL("../dist/components/admin/location-rules.js", import.meta.url).href);
+  const { defaultBulkEntityKinds } = await import(new URL("../dist/components/admin/bulk-drafts.js", import.meta.url).href);
+  const { labelOf } = await import(new URL("../dist/components/entities/parts.js", import.meta.url).href);
 
-  // contentSubtitle distinguishes multi-episode videos cleanly
+  // contentSubtitle distinguishes multi-episode videos and ordered-entity positions cleanly
   const ep = (n: string) => `Episode ${n}`;
+  const ch = (n: string) => `Chapter ${n}`;
   assert.equal(contentSubtitle({ title: "Series Title", attributes: { episode: 2 } }, undefined, ep), "Episode 2");
+  assert.equal(contentSubtitle({ title: "Series Title", attributes: { episode_name: "The Finale" } }, undefined, ep), "The Finale");
+  assert.equal(contentSubtitle({ title: "Series Title", attributes: {}, entities: { season: [{ position: 4 }] } }, undefined, ep), "Episode 4");
+  assert.equal(contentSubtitle({ title: "Manga Title", attributes: {}, entities: { series: [{ position: 3 }] } }, undefined, ch), "Chapter 3");
   assert.equal(contentSubtitle({ title: "Series Title", attributes: {} }, { label: "OVA Special" }, ep), "OVA Special");
   assert.equal(contentSubtitle({ title: "Series Title Episode 2", attributes: { episode: 2 } }, undefined, ep), undefined);
   assert.equal(contentSubtitle({ title: "Series Title", attributes: {} }, { ordinal: 3 }, ep), "Episode 3");
 
-  // resolveAuthorFilter resolves visible username to user_id
-  const comments = [{ user_id: "u-1234", author: { id: "u-1234", username: "SpamBot99" } }];
-  assert.equal(resolveAuthorFilter("spambot99", comments), "u-1234");
-  assert.equal(resolveAuthorFilter("u-9999", comments), "u-9999");
+  // labelOf pluralizes default English kind identifiers for "other" form
+  assert.equal(labelOf(undefined, "artist", "other"), "Artists");
+  assert.equal(labelOf(undefined, "series", "other"), "Series");
+  assert.equal(labelOf(undefined, "category", "other"), "Categories");
+  assert.equal(labelOf(undefined, "artist", "one"), "Artist");
+
+  // resolveAuthorTarget resolves visible usernames, guest names, and user IDs
+  const comments = [
+    { user_id: "u-1234", author: { id: "u-1234", username: "SpamBot99" } },
+    { anon_name: "GuestViewer" },
+  ];
+  assert.deepEqual(resolveAuthorTarget("spambot99", comments), { kind: "user", value: "u-1234" });
+  assert.deepEqual(resolveAuthorTarget("u-9999", comments), { kind: "user", value: "u-9999" });
+  assert.deepEqual(resolveAuthorTarget("guestviewer", comments), { kind: "anon", value: "GuestViewer" });
+  assert.deepEqual(resolveAuthorTarget("3fa85f64-5717-4562-b3fc-2c963f66afa6", comments), { kind: "user", value: "3fa85f64-5717-4562-b3fc-2c963f66afa6" });
+  assert.deepEqual(resolveAuthorTarget("UnknownPerson", comments), { kind: "unmatched", value: "UnknownPerson" });
+
+  // defaultBulkEntityKinds picks artist when declared, else primary non-scoped kinds (ordered first)
+  assert.deepEqual(defaultBulkEntityKinds({
+    languages: ["en"], tiers: [],
+    kinds: {
+      gallery: { route: "/g", presentation: "reader", versions: { languages: "one" }, entities: ["artist", "tag"] },
+      video: { route: "/v", presentation: "player", versions: { languages: "one" }, entities: ["tag", "season", "character"] },
+    },
+    entity_kinds: {
+      artist: { artist: true, membership_scopes: ["content"] },
+      season: { ordered: true, membership_scopes: ["content"] },
+      tag: { membership_scopes: ["content"] },
+      character: { scoped_by: "series", membership_scopes: ["content"] },
+    },
+  }, "gallery"), ["artist"]);
+  assert.deepEqual(defaultBulkEntityKinds({
+    languages: ["en"], tiers: [],
+    kinds: {
+      video: { route: "/v", presentation: "player", versions: { languages: "one" }, entities: ["tag", "season", "character"] },
+    },
+    entity_kinds: {
+      season: { ordered: true, membership_scopes: ["content"] },
+      tag: { membership_scopes: ["content"] },
+      character: { scoped_by: "series", membership_scopes: ["content"] },
+    },
+  }, "video"), ["season", "tag"]);
 
   // AttributeFields renders helper hints for categorical and listed toggles
   const attrHtml = renderToStaticMarkup(createElement(AttributeFields, {
@@ -366,8 +411,9 @@ test("Admin helpers: contentSubtitle, resolveAuthorFilter, AttributeFields hints
       attributes: { categorical: false, listed: true },
     };
     const client = {
+      now: () => Date.now(),
       kinds: async () => model,
-      media: { presets: async () => [] },
+      media: { presets: async () => [], read: async () => ({ files: [], uploads: [] }) },
       entities: {
         getForManagement: async () => entityDetail,
         members: async () => ({ memberships: [], next_cursor: undefined }),
@@ -389,7 +435,9 @@ test("Admin helpers: contentSubtitle, resolveAuthorFilter, AttributeFields hints
     const root = createRoot(container);
 
     // 1. Coordinated ContentDetailsEditor and AccessEditor omit orphan Cancel / duplicate Save buttons;
-    //    SegmentsEditor returns null for non-reader video kind even when spec.segments is true.
+    //    SegmentsEditor renders for video kind when spec.segments is true (Owner decision 2026-12-11)
+    //    and returns null when spec.segments is false.
+    const blogContent = { ...videoContent, id: "blog-1", kind: "blog", code: "blog-1" };
     const ctx = { register: () => () => {}, changed: () => {} };
     await act(async () => {
       root.render(createElement(
@@ -406,7 +454,11 @@ test("Admin helpers: contentSubtitle, resolveAuthorFilter, AttributeFields hints
     assert.equal(detailsButtons.includes("Cancel"), false, "coordinated Details card must not render an orphan Cancel button");
     const accessButtons = [...container.querySelectorAll('[data-ckui="access-editor"] button')].map((b) => b.textContent?.trim());
     assert.equal(accessButtons.includes("Save"), false, "coordinated Access card omits duplicate Save button");
-    assert.equal(container.querySelector('[data-ckui="segments-editor"]'), null, "SegmentsEditor hides reader chapters on video kind");
+    assert.ok(container.querySelector('[data-ckui="segments-editor"]'), "SegmentsEditor renders chapters on video kind when spec.segments is true");
+    await act(async () => {
+      root.render(createElement(SegmentsEditor, { content: blogContent, version: blogContent.versions[0], client }));
+    });
+    assert.equal(container.querySelector('[data-ckui="segments-editor"]'), null, "SegmentsEditor returns null when spec.segments is falsy");
 
     // 2. EntityMembers only renders "New <Kind> in 2B" for kinds whose schema allows "character" (gallery, NOT blog/video)
     await act(async () => {
@@ -499,6 +551,64 @@ test("Admin helpers: contentSubtitle, resolveAuthorFilter, AttributeFields hints
     });
     assert.equal(container.querySelector('[data-ckui="suggestion-subtitle"]')?.textContent?.trim(), "· Episode 2");
     assert.ok(container.querySelector('[data-ckui="suggestion-fallback"]'), "missing cover renders type icon fallback");
+    assert.equal(container.querySelector('[data-ckui="suggestion-thumb"]')?.getAttribute("data-landscape"), "true", "video quick-search renders landscape thumbnail");
+    assert.equal(container.querySelector('[data-ckui="suggestion-status"]')?.textContent?.trim(), "Draft", "unpublished suggestion shows Draft status badge");
+
+    // 7. New ContentEditor renders visible "Will be added to:" chip strip for starting entities
+    const tagCard = { id: "t-1", kind: "tag", slug: "action", name: "Action", code: "t1", path: "/t/action", count: 5, internal: false, state: "active" };
+    await act(async () => {
+      root.render(createElement(ContentEditor, { id: null, kind: "video", client, entities: [tagCard] }));
+    });
+    const startingStrip = container.querySelector('[data-ckui="starting-entities"]');
+    assert.ok(startingStrip, "starting entities strip renders on new content form");
+    assert.ok(startingStrip?.textContent?.includes("Will be added to:"), "strip explains starting entities");
+    assert.ok(startingStrip?.textContent?.includes("Action"), "strip shows starting entity name");
+
+    // 8. LocationRuleManager shows warning banner when server reports lookup_configured: false
+    const locClient = {
+      ...staffClient,
+      moderation: {
+        locationRules: async () => ({ items: [], total: 0, domains: ["main"], lookup_configured: false }),
+      },
+    } as unknown as ContentKitClient;
+    await act(async () => {
+      root.render(createElement(LocationRuleManager, { client: locClient }));
+    });
+    assert.ok(container.querySelector('[data-ckui="geoip-unconfigured"]'), "LocationRuleManager warns when GeoIP database is unconfigured");
+
+    // 9. CommentModeration renders h1 heading, Guest badge on anonymous comments, and selection checkboxes
+    const modClient = {
+      ...staffClient,
+      comments: {
+        adminList: async () => ([
+          {
+            id: "c-1",
+            anon_name: "AnonFox",
+            body: "Nice episode!",
+            deleted: false,
+            likes: 0,
+            dislikes: 0,
+            mine: 0,
+            reply_count: 0,
+            tenant_id: "t",
+            content_kind: "video",
+            content_id: "vid-1",
+            author_hidden: false,
+          },
+        ]),
+      },
+      moderation: {
+        held: async () => ({ items: [] }),
+        bannedWords: async () => [],
+        ipBans: async () => [],
+      },
+    } as unknown as ContentKitClient;
+    await act(async () => {
+      root.render(createElement(CommentModeration, { client: modClient, sections: ["comments"] }));
+    });
+    assert.equal(container.querySelector("h1")?.textContent?.trim(), "Comment moderation", "CommentModeration uses PageHeading h1");
+    assert.equal(container.querySelector('[data-ckui="guest-badge"]')?.textContent?.trim(), "Guest", "anonymous comment shows Guest badge");
+    assert.ok(container.querySelector('[data-ckui="comments-bulk-bar"] input[type="checkbox"]'), "All comments renders bulk selection checkbox bar");
 
     await act(async () => {
       root.unmount();
