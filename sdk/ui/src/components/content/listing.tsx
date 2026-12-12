@@ -36,6 +36,9 @@ export function sortLabel(m: Translator, sort: SortChoice | "popular" | "positio
   return period ? m.t("listing.sortPeriod", { sort: name, period: m.t(`listing.period_${period}` as MessageKey) }) : name;
 }
 
+/** Visual style of listing/sort toolbars: standard bordered controls (default) or borderless ghost controls. */
+export type ListingToolbarVariant = "default" | "ghost";
+
 export interface SortMenuProps<S extends string> {
   value: S;
   /** The sorts offered, in menu order. */
@@ -43,16 +46,28 @@ export interface SortMenuProps<S extends string> {
   onChange: (sort: S) => void;
   /** A sort's name; default the list sorts' names. */
   label?: (sort: S) => string;
+  /** Trigger visual variant: "default" (bordered) or "ghost" (borderless at rest). */
+  variant?: ListingToolbarVariant;
   className?: string;
 }
 
 /** A list's sort control; hosts keep the choice (URL, remembered per page type). */
-export function SortMenu<S extends string>({ value, sorts, onChange, label, className }: SortMenuProps<S>) {
+export function SortMenu<S extends string>({ value, sorts, onChange, label, variant = "default", className }: SortMenuProps<S>) {
   const m = useMessages();
   const name = label ?? ((s: S) => sortLabel(m, s as SortChoice));
   return (
     <Select value={value} onValueChange={(v) => onChange(v as S)}>
-      <SelectTrigger size="sm" aria-label={m.t("listing.sort")} className={cn("comfortable:data-[size=sm]:h-10", className)} data-ckui="listing-sort">
+      <SelectTrigger
+        size="sm"
+        variant={variant}
+        aria-label={m.t("listing.sort")}
+        className={cn(
+          "comfortable:data-[size=sm]:h-10",
+          variant === "ghost" && "*:data-[slot=select-value]:font-semibold *:data-[slot=select-value]:text-foreground",
+          className,
+        )}
+        data-ckui="listing-sort"
+      >
         <SelectValue>{(v: string) => name(v as S)}</SelectValue>
       </SelectTrigger>
       <SelectContent>
@@ -80,10 +95,12 @@ export interface ContentListingProps extends CardListProps {
   languages?: boolean;
   /** The traits and attributes offered; default every trait and filterable attribute of the kind. */
   filters?: readonly string[];
+  /** Toolbar visual variant: "default" (bordered controls) or "ghost" (borderless controls with a bottom hairline and right-aligned sort). */
+  toolbarVariant?: ListingToolbarVariant;
 }
 
 /** A listing page: sort, language, trait and attribute filters over a paged grid of a kind's contents. */
-export function ContentListing({ kind, query: controlled, onQueryChange, sorts = SORTS, languages, filters, ...p }: ContentListingProps) {
+export function ContentListing({ kind, query: controlled, onQueryChange, sorts = SORTS, languages, filters, toolbarVariant = "default", ...p }: ContentListingProps) {
   const m = useMessages();
   const { t } = m;
   const languageName = useLanguageName();
@@ -112,13 +129,39 @@ export function ContentListing({ kind, query: controlled, onQueryChange, sorts =
   };
   const filtered = !!(query.language || query.traits?.length || query.attribute?.length);
   const list = useMemo(() => ({ ...query, kind: kind ?? query.kind, ...choiceQuery(choice) }), [query, kind, choice]);
+  const isGhost = toolbarVariant === "ghost";
+  const ghostToggleClass = (active: boolean) =>
+    cn(
+      "rounded-lg border px-2.5 text-[0.8125rem] font-medium shadow-none",
+      active
+        ? "border-border/80 bg-card text-foreground hover:bg-card"
+        : "border-transparent bg-transparent text-muted-foreground hover:bg-card hover:text-foreground",
+    );
   return (
-    <ContentKitUiRoot appearance={p.appearance} className={cn("grid gap-4 text-sm", p.className)} data-ckui="content-listing">
-      <div role="toolbar" aria-label={t("listing.filters")} className="flex flex-wrap items-center gap-2">
-        <SortMenu<SortChoice> value={choice} sorts={sorts} onChange={(s) => set({ ...query, ...choiceQuery(s) })} />
+    <ContentKitUiRoot
+      appearance={p.appearance}
+      className={cn("grid gap-4 text-sm", p.className)}
+      data-ckui="content-listing"
+      data-toolbar-variant={toolbarVariant}
+    >
+      <div
+        role="toolbar"
+        aria-label={t("listing.filters")}
+        className={cn(
+          "flex flex-wrap items-center",
+          isGhost ? "gap-1.5 border-b border-border/65 pb-3" : "gap-2",
+        )}
+      >
+        <SortMenu<SortChoice>
+          value={choice}
+          sorts={sorts}
+          variant={toolbarVariant}
+          className={isGhost ? "sm:order-last sm:ms-auto" : undefined}
+          onChange={(s) => set({ ...query, ...choiceQuery(s) })}
+        />
         {languageFilter && (
           <Select value={query.language ?? ANY} onValueChange={(v) => set({ ...query, language: v === ANY ? undefined : (v as string) })}>
-            <SelectTrigger size="sm" aria-label={t("listing.language")} data-ckui="listing-language">
+            <SelectTrigger size="sm" variant={toolbarVariant} aria-label={t("listing.language")} data-ckui="listing-language">
               <SelectValue>{(v: string) => (v === ANY ? t("listing.anyLanguage") : languageName(v))}</SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -133,15 +176,24 @@ export function ContentListing({ kind, query: controlled, onQueryChange, sorts =
         )}
         {attributes.map(([name, a]) => {
           const value = attributeValue(name);
-          if (a.type === "bool")
+          if (a.type === "bool") {
+            const active = value === "true";
             return (
-              <Button key={name} size="sm" variant={value === "true" ? "default" : "outline"} aria-pressed={value === "true"} onClick={() => setAttribute(name, value === "true" ? undefined : "true")}>
+              <Button
+                key={name}
+                size="sm"
+                variant={isGhost ? "ghost" : active ? "default" : "outline"}
+                className={isGhost ? ghostToggleClass(active) : undefined}
+                aria-pressed={active}
+                onClick={() => setAttribute(name, active ? undefined : "true")}
+              >
                 {labelOf(p.labels, name)}
               </Button>
             );
+          }
           return (
             <Select key={name} value={value ?? ANY} onValueChange={(v) => setAttribute(name, v === ANY ? undefined : (v as string))}>
-              <SelectTrigger size="sm" aria-label={labelOf(p.labels, name)} data-ckui="listing-attribute" data-name={name}>
+              <SelectTrigger size="sm" variant={toolbarVariant} aria-label={labelOf(p.labels, name)} data-ckui="listing-attribute" data-name={name}>
                 <SelectValue>{(v: string) => (v === ANY ? labelOf(p.labels, name) : labelOf(p.labels, v))}</SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -158,7 +210,15 @@ export function ContentListing({ kind, query: controlled, onQueryChange, sorts =
         {traits.map((x) => {
           const on = !!query.traits?.includes(x);
           return (
-            <Button key={x} size="sm" variant={on ? "default" : "outline"} aria-pressed={on} onClick={() => toggleTrait(x)} data-ckui="listing-trait">
+            <Button
+              key={x}
+              size="sm"
+              variant={isGhost ? "ghost" : on ? "default" : "outline"}
+              className={isGhost ? ghostToggleClass(on) : undefined}
+              aria-pressed={on}
+              onClick={() => toggleTrait(x)}
+              data-ckui="listing-trait"
+            >
               {labelOf(p.labels, x)}
             </Button>
           );
@@ -167,6 +227,7 @@ export function ContentListing({ kind, query: controlled, onQueryChange, sorts =
           <Button
             size="sm"
             variant="ghost"
+            className={isGhost ? "rounded-lg px-2.5 text-[0.8125rem] font-medium text-muted-foreground hover:bg-card hover:text-foreground" : undefined}
             onClick={() => {
               const { language: _l, traits: _t, attribute: _a, ...rest } = query;
               set(rest);
