@@ -18,6 +18,12 @@ import { contentError } from "./parts.js";
 
 const compact = (n: number, language?: string) => new Intl.NumberFormat(language, { notation: "compact", maximumFractionDigits: 1 }).format(n);
 
+/** Visual style of ReactionButtons: flat ghost buttons (default) or a grouped pill with divider. */
+export type ReactionButtonsVariant = "default" | "pill";
+
+/** Visual style of FavoriteButton when unfavorited. */
+export type FavoriteButtonVariant = "outline" | "ghost";
+
 export interface ReactionButtonsProps {
   item: Target;
   /** Counts the host already has, used instead of reading them. */
@@ -27,6 +33,8 @@ export interface ReactionButtonsProps {
   /** Asks a signed-out visitor to sign in where the server takes no anonymous reactions (default the provider's). */
   onSignIn?: () => void;
   size?: "sm" | "default";
+  /** Visual variant: "default" (separate ghost buttons) or "pill" (grouped segmented pill). */
+  variant?: ReactionButtonsVariant;
   client?: ContentKitClient;
   onError?: ContentKitErrorHandler;
   className?: string;
@@ -39,7 +47,7 @@ export interface ReactionButtonsProps {
  * allows it (`Config.anonymous.reactions`) and ask to sign in elsewhere.
  * Nothing renders where the item's kind's locked view hides reactions.
  */
-export function ReactionButtons({ item, counts: initial, dislike = true, onSignIn, size = "default", client, onError, className, appearance }: ReactionButtonsProps) {
+export function ReactionButtons({ item, counts: initial, dislike = true, onSignIn, size = "default", variant = "default", client, onError, className, appearance }: ReactionButtonsProps) {
   const m = useMessages();
   const { t } = m;
   const r = useReaction(item, { initial, client });
@@ -61,17 +69,20 @@ export function ReactionButtons({ item, counts: initial, dislike = true, onSignI
   };
   if (r.counts.likes === undefined && !r.loading) return null;
   const btn = size === "sm" ? "sm" : "default";
+  const pill = variant === "pill";
+  const pillBtn = pill ? "h-auto min-h-7 rounded-full px-2.5 py-1 text-[0.8125rem] text-foreground hover:bg-secondary/85 aria-pressed:bg-secondary" : undefined;
   const hint = mustSignIn ? t("reactions.signIn") : undefined;
   const disabled = mustSignIn && !signIn;
   return (
-    <ContentKitUiRoot appearance={appearance} className={cn("inline-flex flex-wrap items-center gap-1 text-sm", className)} data-ckui="reaction-buttons">
-      <div className="inline-flex items-center gap-1">
-        <Button variant={r.counts.mine === 1 ? "secondary" : "ghost"} size={btn} aria-pressed={r.counts.mine === 1} aria-label={t("reactions.like")} title={hint} disabled={disabled} onClick={() => toggle(1)}>
+    <ContentKitUiRoot appearance={appearance} className={cn("inline-flex flex-wrap items-center gap-1 text-sm", className)} data-ckui="reaction-buttons" data-variant={pill ? "pill" : undefined}>
+      <div className={pill ? "inline-flex items-center rounded-full bg-card/75 p-0.5" : "inline-flex items-center gap-1"}>
+        <Button variant={r.counts.mine === 1 ? "secondary" : "ghost"} size={btn} className={pillBtn} aria-pressed={r.counts.mine === 1} aria-label={t("reactions.like")} title={hint} disabled={disabled} onClick={() => toggle(1)}>
           <HugeiconsIcon icon={ThumbsUpIcon} strokeWidth={2} />
           {r.counts.likes !== undefined && <span>{compact(r.counts.likes, m.language)}</span>}
         </Button>
+        {dislike && pill && <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-border/65" />}
         {dislike && (
-          <Button variant={r.counts.mine === -1 ? "secondary" : "ghost"} size={btn} aria-pressed={r.counts.mine === -1} aria-label={t("reactions.dislike")} title={hint} disabled={disabled} onClick={() => toggle(-1)}>
+          <Button variant={r.counts.mine === -1 ? "secondary" : "ghost"} size={btn} className={pillBtn} aria-pressed={r.counts.mine === -1} aria-label={t("reactions.dislike")} title={hint} disabled={disabled} onClick={() => toggle(-1)}>
             <HugeiconsIcon icon={ThumbsDownIcon} strokeWidth={2} />
             {r.counts.dislikes !== undefined && <span>{compact(r.counts.dislikes, m.language)}</span>}
           </Button>
@@ -100,6 +111,8 @@ export interface FavoriteButtonProps {
   /** After each saved change. */
   onChange?: (favorited: boolean) => void;
   size?: "sm" | "default";
+  /** Visual variant when unfavorited: "outline" (default) or "ghost". */
+  variant?: FavoriteButtonVariant;
   client?: ContentKitClient;
   onError?: ContentKitErrorHandler;
   className?: string;
@@ -107,7 +120,7 @@ export interface FavoriteButtonProps {
 }
 
 /** Adds the item to the signed-in visitor's favorites, or removes it, with the server's count; changes at once and rolls back if refused. */
-export function FavoriteButton({ item, favorited, count, showCount = true, label = true, onSignIn, onChange, size = "default", client, onError, className, appearance }: FavoriteButtonProps) {
+export function FavoriteButton({ item, favorited, count, showCount = true, label = true, onSignIn, onChange, size = "default", variant = "outline", client, onError, className, appearance }: FavoriteButtonProps) {
   const m = useMessages();
   const { t } = m;
   const ctx = useContext(ContentKitContext);
@@ -135,13 +148,16 @@ export function FavoriteButton({ item, favorited, count, showCount = true, label
     );
   };
   const text = t(ctx?.viewer === null && signIn ? "favorites.signIn" : f.favorited ? "favorites.remove" : "favorites.add");
+  const ghost = variant === "ghost";
   return (
-    <ContentKitUiRoot appearance={appearance} className={cn("inline-flex flex-wrap items-center gap-2 text-sm", className)} data-ckui="favorite-button">
+    <ContentKitUiRoot appearance={appearance} className={cn("inline-flex flex-wrap items-center gap-2 text-sm", className)} data-ckui="favorite-button" data-variant={ghost ? "ghost" : undefined}>
       <Button
-        variant={f.favorited ? "secondary" : "outline"}
+        variant={f.favorited ? "secondary" : variant}
         size={label ? (size === "sm" ? "sm" : "default") : size === "sm" ? "icon-sm" : "icon"}
+        className={cn(ghost && !f.favorited && "text-muted-foreground hover:bg-card hover:text-foreground")}
         aria-pressed={f.favorited}
         aria-label={label ? undefined : text}
+        title={label ? undefined : text}
         disabled={f.pending}
         onClick={click}
       >
