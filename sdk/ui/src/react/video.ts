@@ -6,7 +6,7 @@ import { samePath, type Progress } from "../client/media/client.js";
 import { classifyHlsError, hlsConfig, isHdrLevel, type PlaybackError } from "../client/playback.js";
 import { spriteCueAt, type SpriteCue } from "../client/player.js";
 import { useContentKitClient } from "./context.js";
-import { hlsLoading } from "./gallery.js";
+import { hlsLoading } from "./hls-player.js";
 import { useSprite } from "./player.js";
 import { useMediaRead } from "./read.js";
 import { withUpload } from "./store.js";

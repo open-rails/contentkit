@@ -6,7 +6,7 @@ import type { ContentKitUiAppearance } from "../appearance.js";
 import { JUMP_SEEK, PLAYER_VOLUME_KEY, playerKeyAction, writeVolume, type PlayerAction } from "../client/player.js";
 import { publicRenditions } from "../client/public.js";
 import { useMessages } from "../i18n/context.js";
-import { useHlsPlayer, type HlsPlayerOptions } from "../react/gallery.js";
+import { useHlsPlayer, type HlsPlayerOptions } from "../react/hls-player.js";
 import type { ReadingProgress } from "../react/use-reading.js";
 import { useActiveCues, useMediaState, useProgressReports, type PlaybackProgress } from "../react/player.js";
 import { ContentKitUiRoot } from "../scope.js";

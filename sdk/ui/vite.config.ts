@@ -47,6 +47,8 @@ export default defineConfig({
     lib: {
       entry: {
         index: src("index.ts"),
+        admin: src("admin.ts"),
+        player: src("player.ts"),
         client: src("client/index.ts"),
         react: src("react/index.ts"),
         urls: src("urls/index.ts"),

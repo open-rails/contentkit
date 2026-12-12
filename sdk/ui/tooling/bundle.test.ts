@@ -1,7 +1,7 @@
 // What a host's bundle carries of the built package (run after `pnpm build`):
 // the stylesheet only as dist/styles.css, and no admin English in public pages.
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -14,6 +14,7 @@ import { build } from "vite";
 import type { ContentKitClient } from "../src/client/client.ts";
 import type { Content } from "../src/client/generated/wire.ts";
 
+const pkgRoot = fileURLToPath(new URL("../", import.meta.url));
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const files = (dir: string): string[] => readdirSync(dir).flatMap((n) => {
   const p = path.join(dir, n);
@@ -614,4 +615,143 @@ test("Admin helpers: contentSubtitle, resolveAuthorTarget, AttributeFields hints
       root.unmount();
     });
   });
+});
+
+interface ConsumerBundleResult {
+  entry: { fileName: string; code: string; moduleIds: string[] };
+  dynamic: Array<{ fileName: string; code: string; moduleIds: string[] }>;
+}
+
+/** Realistic host Vite production build resolving `@openrails/contentkit-ui` via package.json exports and sideEffects, React externalized. */
+async function consumerBundle(source: string): Promise<ConsumerBundleResult> {
+  const dir = mkdtempSync(path.join(tmpdir(), "ckui-consumer-"));
+  try {
+    const nm = path.join(dir, "node_modules");
+    mkdirSync(path.join(nm, "@openrails"), { recursive: true });
+    for (const dep of readdirSync(path.join(pkgRoot, "node_modules"))) {
+      if (dep === "@openrails") continue;
+      symlinkSync(path.join(pkgRoot, "node_modules", dep), path.join(nm, dep));
+    }
+    symlinkSync(pkgRoot, path.join(nm, "@openrails", "contentkit-ui"));
+    const main = path.join(dir, "main.js");
+    writeFileSync(main, source);
+    const out = await build({
+      configFile: false,
+      logLevel: "silent",
+      root: dir,
+      build: {
+        write: false,
+        minify: true,
+        rollupOptions: {
+          input: main,
+          external: ["react", "react-dom", "react/jsx-runtime", "react-dom/client"],
+        },
+      },
+    });
+    const chunks = (Array.isArray(out) ? out : [out])
+      .flatMap((o) => ("output" in o ? o.output : []))
+      .filter((o) => o.type === "chunk");
+    const entry = chunks.find((c) => c.isEntry);
+    assert.ok(entry, "consumer build produced an entry chunk");
+    return {
+      entry: { fileName: entry.fileName, code: entry.code, moduleIds: entry.moduleIds },
+      dynamic: chunks.filter((c) => !c.isEntry).map((c) => ({ fileName: c.fileName, code: c.code, moduleIds: c.moduleIds })),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const hasModule = (moduleIds: readonly string[], needle: string) => moduleIds.some((id) => id.includes(needle));
+
+test("package exports ./admin and ./player cleanly with sideEffects limited to CSS", async () => {
+  const pkg = JSON.parse(readFileSync(path.join(pkgRoot, "package.json"), "utf8"));
+  assert.deepEqual(pkg.sideEffects, ["**/*.css"]);
+  assert.deepEqual(pkg.exports["./admin"], { types: "./dist/admin.d.ts", import: "./dist/admin.js" });
+  assert.deepEqual(pkg.exports["./player"], { types: "./dist/player.d.ts", import: "./dist/player.js" });
+
+  const player = await import(new URL("../dist/player.js", import.meta.url).href);
+  for (const name of ["VideoPlayer", "VideoMiniPlayer", "VideoPoster", "VideoPosterPicker", "SpriteFrame", "HoverPreview", "EncodeProgress", "playerButtonClass", "qualityLabel", "formatTime"]) {
+    assert.ok(name in player, `./player exports ${name}`);
+  }
+
+  const admin = await import(new URL("../dist/admin.js", import.meta.url).href);
+  for (const name of [
+    "ContentAdmin", "ContentManager", "ContentEditor", "EntityManager", "CommentModeration",
+    "LocationRuleManager", "AdminQuickSearch", "ContentUpload", "MediaItemPanel", "VideoMediaEditor",
+    "ReaderManifestEditor", "PageNotices", "UploadQueue", "MediaProcessingPanel", "MediaFolderEditor",
+    "ImageCropDialog", "SortableList", "UserCommentStanding", "NoAccess", "Pager", "useConfirm",
+  ]) {
+    assert.ok(name in admin, `./admin exports ${name}`);
+  }
+});
+
+test("tree-shaking: lightweight browse imports stay free of admin, player/hls, crop, dnd and calendar code", async () => {
+  const browse = await consumerBundle(`
+    import { RenditionImg, HoverPreview, SlotImage, LazyMount, ContentKitUiProvider } from "@openrails/contentkit-ui";
+    console.log(RenditionImg, HoverPreview, SlotImage, LazyMount, ContentKitUiProvider);
+  `);
+  for (const forbidden of ["hls.js", "react/hls-player", "@dnd-kit", "react-day-picker", "react-easy-crop", "dompurify", "@base-ui/react", "components/admin/"]) {
+    assert.equal(hasModule(browse.entry.moduleIds, forbidden), false, `browse entry must not include ${forbidden}`);
+  }
+  assert.equal(browse.entry.code.includes(ADMIN_TEXT), false, "browse entry must not include admin English");
+
+  const homepage = await consumerBundle(`
+    import { ContentCard, ContentGrid, ContentKitUiProvider } from "@openrails/contentkit-ui";
+    console.log(ContentCard, ContentGrid, ContentKitUiProvider);
+  `);
+  for (const forbidden of ["hls.js", "react/hls-player", "@base-ui/react/dialog", "@base-ui/react/switch", "@dnd-kit", "react-day-picker", "react-easy-crop", "dompurify", "components/admin/"]) {
+    assert.equal(hasModule(homepage.entry.moduleIds, forbidden), false, `homepage grid entry must not include ${forbidden}`);
+  }
+  assert.equal(homepage.entry.code.includes(ADMIN_TEXT), false, "homepage grid entry must not include admin English");
+  assert.ok(homepage.dynamic.some((c) => hasModule(c.moduleIds, "filter-dialog-panel")), "filter dialog panel is code-split");
+  assert.ok(homepage.dynamic.some((c) => hasModule(c.moduleIds, "hover-preview-player")), "hover preview HLS player is code-split");
+
+  const gallery = await consumerBundle(`
+    import { MediaGallery } from "@openrails/contentkit-ui";
+    console.log(MediaGallery);
+  `);
+  for (const forbidden of ["hls.js", "react/hls-player", "components/video-player", "@dnd-kit", "react-day-picker", "react-easy-crop", "components/admin/"]) {
+    assert.equal(hasModule(gallery.entry.moduleIds, forbidden), false, `MediaGallery entry must not include ${forbidden}`);
+  }
+  assert.ok(gallery.dynamic.some((c) => hasModule(c.moduleIds, "media-gallery-video")), "MediaGallery video slide/tile is code-split");
+});
+
+test("tree-shaking: ./player isolates hls.js dynamically and pulls no admin code; ./admin isolates crop/hls dynamically", async () => {
+  const player = await consumerBundle(`
+    import { VideoPlayer } from "@openrails/contentkit-ui/player";
+    console.log(VideoPlayer);
+  `);
+  for (const forbidden of ["hls.js", "@dnd-kit", "react-day-picker", "react-easy-crop", "components/admin/"]) {
+    assert.equal(hasModule(player.entry.moduleIds, forbidden), false, `./player entry must not eagerly include ${forbidden}`);
+  }
+  assert.equal(player.entry.code.includes(ADMIN_TEXT), false, "./player entry must not include admin English");
+  assert.ok(player.dynamic.some((c) => hasModule(c.moduleIds, "hls.js")), "./player loads hls.js lazily");
+
+  const admin = await consumerBundle(`
+    import { ContentAdmin } from "@openrails/contentkit-ui/admin";
+    console.log(ContentAdmin);
+  `);
+  assert.ok(admin.entry.code.includes(ADMIN_TEXT), "./admin brings admin English");
+  assert.equal(hasModule(admin.entry.moduleIds, "hls.js"), false, "./admin must not eagerly include hls.js");
+  assert.equal(hasModule(admin.entry.moduleIds, "react-easy-crop"), false, "./admin must not eagerly include react-easy-crop");
+});
+
+test("lazy wrappers: HoverPreview renders inert video before activation and ContentFilterDialog mounts only when opened", async () => {
+  const { HoverPreview } = await import(new URL("../dist/components/hover-preview.js", import.meta.url).href);
+  const { ContentFilterDialog } = await import(new URL("../dist/components/content/filter-dialog.js", import.meta.url).href);
+  const client = {
+    media: { hlsBase: () => "https://cdn.example.test/v/hls/", hls: undefined },
+    subscribe: () => () => {},
+    setReadScope: () => {},
+    preferences: { browser: { subscribe: () => () => {}, snapshot: () => ({ filters: [] }) }, configure: () => {}, identity: () => "", subscribeIdentity: () => () => {} },
+    kinds: async () => ({ languages: ["en"], tiers: [], kinds: {}, entity_kinds: {} }),
+  } as unknown as ContentKitClient;
+
+  const hoverHtml = renderToStaticMarkup(createElement(HoverPreview, { item: { kind: "video", id: "v1" }, duration: 120, client }));
+  assert.ok(hoverHtml.includes('data-ckui="hover-preview"'), "HoverPreview emits video element on initial render");
+  assert.ok(hoverHtml.includes('preload="none"'), "HoverPreview stays inert before hover");
+
+  const closedDialogHtml = renderToStaticMarkup(createElement(ContentFilterDialog, { open: false, onOpenChange: () => {}, client }));
+  assert.equal(closedDialogHtml, "", "closed ContentFilterDialog mounts nothing");
 });
