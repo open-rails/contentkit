@@ -30,7 +30,7 @@ import {
   type PlayerAction,
   type PlayerTrack,
 } from "../client/player.js";
-import { useHlsPlayer, type HlsPlayerOptions } from "../react/gallery.js";
+import { useHlsPlayer, type HlsPlayerOptions } from "../react/hls-player.js";
 import { useInlinePreview } from "../react/inline-preview.js";
 import { useActiveCues, useFullscreen, useMediaState, usePictureInPicture, useProgressReports, useSprite, type PlaybackProgress } from "../react/player.js";
 import { useLanguageName, useMessages } from "../i18n/context.js";

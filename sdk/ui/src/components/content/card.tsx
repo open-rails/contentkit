@@ -4,7 +4,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { ReleaseNotice } from "./release-notice.js";
 import { cn } from "cn";
 import { ChannelAvatar, ChannelLink, type ChannelLike } from "../channels/parts.js";
-import { Fragment, useCallback, useContext, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useCallback, useContext, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import type { Card, CardAccess, Chip as EntityChip } from "../../client/generated/wire.js";
 import type { ContentKitClient } from "../../client/client.js";
 import { ratio } from "../../client/aspect.js";
@@ -13,7 +13,7 @@ import type { Translator } from "../../i18n/messages.js";
 import { ContentKitContext } from "../../react/context.js";
 import { usePresets } from "../../react/public.js";
 import { Badge } from "#ckui/ui/badge";
-import { HoverPreview } from "../hover-preview.js";
+const HoverPreview = lazy(() => import("../hover-preview.js").then((m) => ({ default: m.HoverPreview })));
 import { RenditionImg } from "../rendition-img.js";
 import { RelativeTime } from "../social/parts.js";
 import { labelOf, type Labels } from "../entities/parts.js";
@@ -302,7 +302,11 @@ export function ContentCard({ card, client, href, onOpen, shape = "portrait", as
                 : <span className="grid size-full place-items-center text-2xl font-semibold text-muted-foreground">{title.charAt(0).toUpperCase()}</span>}
             /> : <span className="block size-full bg-muted" aria-hidden />}
           </div>
-          {loadMedia && v.hls && <HoverPreview item={{ kind: card.kind, id: v.id }} dir={v.hls} duration={v.duration_ms ? v.duration_ms / 1000 : undefined} available={card.access.allowed} target={article} client={client} />}
+          {loadMedia && v.hls && (
+            <Suspense fallback={null}>
+              <HoverPreview item={{ kind: card.kind, id: v.id }} dir={v.hls} duration={v.duration_ms ? v.duration_ms / 1000 : undefined} available={card.access.allowed} target={article} client={client} />
+            </Suspense>
+          )}
           {showCoverLock && lock && (
             <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-md bg-background/85 px-1.5 py-0.5 text-xs font-medium text-foreground shadow-sm" data-ckui="card-lock">
               <HugeiconsIcon icon={LockIcon} strokeWidth={2} className="size-3.5" aria-hidden />

@@ -13,6 +13,8 @@ pnpm add @openrails/contentkit-ui@X.Y.Z
 | Import | Contents | Needs |
 | --- | --- | --- |
 | `@openrails/contentkit-ui` | styled components, `ContentKitUiProvider`, i18n | `react`, `react-dom` |
+| `@openrails/contentkit-ui/admin` | admin managers, editors, moderation, upload queues, crop/sortable/folder editors | `react`, `react-dom` |
+| `@openrails/contentkit-ui/player` | `VideoPlayer`, `VideoMiniPlayer`, `VideoPoster`, `VideoPosterPicker`, `SpriteFrame`, `HoverPreview`, player helpers | `react`, `react-dom` |
 | `@openrails/contentkit-ui/react` | `ContentKitProvider` and every hook | `react` |
 | `@openrails/contentkit-ui/client` | `createContentKitClient`, `ContentKitError`, generated wire types, crop/aspect/rendition/ABR/gallery math | nothing |
 | `@openrails/contentkit-ui/urls` | content codes, `[/{lang}]/{route}/{CODE}[/{slug}]` paths, `canonical` | nothing |

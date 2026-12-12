@@ -29,6 +29,14 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./admin": {
+      "types": "./dist/admin.d.ts",
+      "import": "./dist/admin.js"
+    },
+    "./player": {
+      "types": "./dist/player.d.ts",
+      "import": "./dist/player.js"
+    },
     "./client": {
       "types": "./dist/client/index.d.ts",
       "import": "./dist/client.js"

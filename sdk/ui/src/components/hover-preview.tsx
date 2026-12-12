@@ -1,9 +1,12 @@
-import { useCallback, useState } from "react";
+import { lazy, Suspense, useCallback, useState } from "react";
 import type { ContentKitClient } from "../client/client.js";
 import type { RefBody } from "../client/generated/wire.js";
+import type { HlsPlayerOptions } from "../react/hls-player.js";
 import { useContentKitClient } from "../react/context.js";
-import { useHlsPlayer, type HlsPlayerOptions } from "../react/gallery.js";
 import { useInlinePreview } from "../react/inline-preview.js";
+
+// The HLS player hook (and hls.js) loads only when a preview actually starts.
+const HoverPreviewPlayer = lazy(() => import("./hover-preview-player.js").then((m) => ({ default: m.HoverPreviewPlayer })));
 
 export interface HoverPreviewProps extends Pick<HlsPlayerOptions, "abr"> {
   /** The video item. */
@@ -34,39 +37,51 @@ export interface HoverPreviewProps extends Pick<HlsPlayerOptions, "abr"> {
 export function HoverPreview({ item, dir = "hls/", duration, start, available = true, target, enabled, abr, className, client: own }: HoverPreviewProps) {
   const { media } = useContentKitClient(own);
   const [el, setEl] = useState<HTMLVideoElement | null>(null);
-  const player = useHlsPlayer({ src: `${media.hlsBase(item, dir)}master.m3u8`, loader: media.hls, abr, qualityKey: null });
+  const [active, setActive] = useState(false);
+  const [playing, setPlaying] = useState(false);
   const d = duration ?? 0;
   const at = Math.max(0, start ?? (d > 1 ? Math.min(d * 0.1, d - 1) : 0));
-  useInlinePreview({ setting: enabled, available, target: target ?? el?.parentElement ?? null, start: () => player.preview(at), stop: player.unload });
-  const attach = player.ref;
-  const ref = useCallback(
-    (v: HTMLVideoElement | null) => {
-      attach(v);
-      setEl(v);
-    },
-    [attach],
-  );
+  const begin = useCallback(() => setActive(true), []);
+  const end = useCallback(() => {
+    setActive(false);
+    setPlaying(false);
+  }, []);
+  useInlinePreview({ setting: enabled, available, target: target ?? el?.parentElement ?? null, start: begin, stop: end });
   return (
-    <video
-      ref={ref}
-      muted
-      playsInline
-      preload="none"
-      aria-hidden
-      tabIndex={-1}
-      className={className}
-      style={{
-        position: "absolute",
-        inset: 0,
-        width: "100%",
-        height: "100%",
-        objectFit: "cover",
-        pointerEvents: "none",
-        opacity: player.previewing && player.status === "playing" ? 1 : 0,
-        transition: "opacity 200ms",
-      }}
-      data-ckui="hover-preview"
-      data-playing={player.previewing && player.status === "playing" ? "" : undefined}
-    />
+    <>
+      <video
+        ref={setEl}
+        muted
+        playsInline
+        preload="none"
+        aria-hidden
+        tabIndex={-1}
+        className={className}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          objectFit: "cover",
+          pointerEvents: "none",
+          opacity: playing ? 1 : 0,
+          transition: "opacity 200ms",
+        }}
+        data-ckui="hover-preview"
+        data-playing={playing ? "" : undefined}
+      />
+      {active && el && (
+        <Suspense fallback={null}>
+          <HoverPreviewPlayer
+            video={el}
+            src={`${media.hlsBase(item, dir)}master.m3u8`}
+            loader={media.hls}
+            abr={abr}
+            at={at}
+            onPlayingChange={setPlaying}
+          />
+        </Suspense>
+      )}
+    </>
   );
 }

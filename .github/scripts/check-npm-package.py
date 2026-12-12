@@ -11,6 +11,11 @@ with tarfile.open(path, "r:gz") as archive:
     package = json.load(archive.extractfile("package/package.json"))
 if package["name"] != "@openrails/contentkit-ui" or package["version"] != expected:
     raise SystemExit("packed package identity does not match the release")
+if package.get("sideEffects") != ["**/*.css"]:
+    raise SystemExit(f"packed sideEffects must be ['**/*.css'] for tree-shaking, got: {package.get('sideEffects')!r}")
+for required_export in (".", "./admin", "./player", "./client", "./react", "./urls", "./editor", "./styles.css"):
+    if required_export not in package["exports"]:
+        raise SystemExit(f"packed exports is missing required subpath: {required_export}")
 
 def targets(value):
     if isinstance(value, str):
