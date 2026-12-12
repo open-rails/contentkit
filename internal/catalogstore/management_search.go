@@ -2,6 +2,7 @@ package catalogstore
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -142,9 +143,9 @@ func (s *Store) ManagementSearch(ctx context.Context, actor access.Actor, q cata
 				}
 			}
 			args["ms_title_kinds"] = titleKinds
-			rows, err := s.pool.Query(ctx, `SELECT c.id,c.kind,coalesce(vt.title,''),coalesce(vt.language,'') FROM `+s.t.items+` c
+			rows, err := s.pool.Query(ctx, `SELECT c.id,c.kind,c.code,coalesce(vt.title,''),coalesce(vt.language,''),coalesce(vt.label,''),CASE WHEN c.state='published' AND coalesce(vt.released,false) THEN c.published_at END,coalesce(c.attributes,'{}'::jsonb) FROM `+s.t.items+` c
  LEFT JOIN LATERAL (SELECT coalesce(nullif(t.title,''),CASE WHEN c.kind=ANY(@ms_title_kinds::text[]) THEN nullif(v.original_title,'') END,'') title,
- coalesce(t.language,v.languages[1],'') language FROM `+s.t.versions+` v LEFT JOIN `+s.t.versionText+` t ON t.tenant_id=v.tenant_id AND t.version_id=v.id
+ coalesce(t.language,v.languages[1],'') language,coalesce(v.label,'') label,v.released FROM `+s.t.versions+` v LEFT JOIN `+s.t.versionText+` t ON t.tenant_id=v.tenant_id AND t.version_id=v.id
  WHERE v.tenant_id=c.tenant_id AND v.content_id=c.id AND v.state<>'deleted'
  ORDER BY coalesce(@ms_language=ANY(v.languages),false) DESC,v.released DESC,v.position,t.language=@ms_language DESC,t.language LIMIT 1) vt ON true
  WHERE c.tenant_id=@ms_tenant AND c.id=ANY(@ms_ids::text[]) AND c.state<>'deleted' AND `+allowed+`
@@ -154,9 +155,13 @@ func (s *Store) ManagementSearch(ctx context.Context, actor access.Actor, q cata
 			}
 			for rows.Next() {
 				var name catalog.ManagementName
-				if err = rows.Scan(&name.ID, &name.Kind, &name.Title, &name.Language); err != nil {
+				var rawAttrs []byte
+				if err = rows.Scan(&name.ID, &name.Kind, &name.Code, &name.Title, &name.Language, &name.VersionLabel, &name.PublishedAt, &rawAttrs); err != nil {
 					rows.Close()
 					return out, err
+				}
+				if len(rawAttrs) > 0 {
+					_ = json.Unmarshal(rawAttrs, &name.Attributes)
 				}
 				out.Contents = append(out.Contents, name)
 			}

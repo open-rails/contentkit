@@ -57,6 +57,7 @@ export const content: typeof en = {
     addVersion: "Version hinzufügen",
     versionSettings: "Versionseinstellungen",
     versionSettingsHint: "Sprachen, Zeitplan und Zugriff dieser Version. „Speichern“ gilt nur hierfür.",
+    versionSettingsHintNoAccess: "Sprachen und Zeitplan dieser Version. „Speichern“ gilt nur hierfür.",
     addVersionHint: "Wählen Sie die Sprachen der neuen Version aus.",
     chooseLanguage: "Sprache",
     versionLanguage: "Sprache der Version",

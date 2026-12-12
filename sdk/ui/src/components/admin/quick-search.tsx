@@ -10,14 +10,19 @@ import type { Card, EntityCard } from "../../client/generated/wire.js";
 import { isSameOriginUrl, safeUrl } from "../../client/safe-url.js";
 import { useMessages } from "../../i18n/context.js";
 import { ContentKitContext, useEntityName } from "../../react/context.js";
+import { useKinds } from "../../react/entities.js";
 import { useTypeahead, type TypeaheadLookupQuery } from "../../react/discovery.js";
 import { useIsomorphicLayoutEffect as useLayoutEffect } from "../../react/use-isomorphic-layout-effect.js";
 import { useContentScope } from "../../react/use-resource.js";
 import { ContentKitUiRoot } from "../../scope.js";
+import { Badge } from "#ckui/ui/badge";
 import { Input } from "#ckui/ui/input";
 import { labelOf, type Labels } from "../entities/parts.js";
 import { RenditionImg } from "../rendition-img.js";
 import { contentSubtitle } from "./content-label.js";
+import { contentManager } from "../../locales/admin/en.js";
+
+const WORDS = { ...contentManager };
 
 export interface AdminQuickSearchProps {
   /** Content kinds for which the host offers an authorized editor. */
@@ -33,6 +38,8 @@ export interface AdminQuickSearchProps {
   disabled?: boolean;
   /** Called after a navigable suggestion is chosen. */
   onSelect?: () => void;
+  /** Optional host subtitle formatter for content suggestions. */
+  formatSubtitle?: (item: Card) => string | undefined;
   /** Header portals below the field; dialog keeps suggestions in the layout. */
   presentation?: "inline" | "header" | "dialog";
   client?: ContentKitClient;
@@ -107,9 +114,10 @@ export function AdminQuickSearch(p: AdminQuickSearchProps) {
   return <QuickSearch key={current.key} {...p} client={client} disabled={disabled} />;
 }
 
-function QuickSearch({ contentKinds, entityKinds, contentHref, entityHref, ...p }: AdminQuickSearchProps & { client: ContentKitClient }) {
+function QuickSearch({ contentKinds, entityKinds, contentHref, entityHref, formatSubtitle, ...p }: AdminQuickSearchProps & { client: ContentKitClient }) {
   const suggestionName = suggestionNamer(useEntityName());
-  const { t, error } = useMessages();
+  const { t, error } = useMessages(WORDS);
+  const { kinds: model } = useKinds({ client: p.client });
   const id = useId();
   const navigate = useContext(ContentKitContext)?.navigate;
   const [text, setText] = useState(p.defaultValue ?? "");
@@ -188,12 +196,27 @@ function QuickSearch({ contentKinds, entityKinds, contentHref, entityHref, ...p 
 
   const results = (
     <>
-      <ul id={`${id}-list`} role="listbox" aria-label={t("contents.suggestions")} className={cn("grid", header && "gap-0.5")}>
+      <ul id={`${id}-list`} role="listbox" aria-label={t("contents.suggestions")} className={cn("grid min-w-0 grid-cols-1", header && "gap-0.5")}>
         {visible.map((s, i) => {
-          const subtitle = s.type === "content" ? contentSubtitle(s.card, s.card.version, (n) => t("contents.episode", { n })) : undefined;
+          const kindSpec = s.type === "content" ? model?.kinds[s.card.kind] : undefined;
+          const presentation = kindSpec?.presentation;
+          const isLandscape = s.type === "content" && (presentation === "player" || s.card.kind === "video");
+          const formatNumber = (n: string) =>
+            presentation === "player" || s.type === "content" && s.card.kind === "video"
+              ? t("contents.episode", { n })
+              : presentation === "reader"
+                ? t("contents.chapter", { n })
+                : `#${n}`;
+          const subtitle = s.type === "content"
+            ? (formatSubtitle ? formatSubtitle(s.card) : contentSubtitle(s.card, s.card.version, formatNumber))
+            : undefined;
           const cover = s.type === "content" ? (s.card.cover?.length ? s.card.cover : s.card.fallback_cover) : undefined;
           const name = suggestionName(s);
           const fullName = subtitle ? `${name} · ${subtitle}` : name;
+          const statusLabel = s.type === "content"
+            ? (s.card.deleted ? t("contentManager.deleted") : s.card.published_at ? t("contentEditor.live") : t("contentManager.draft"))
+            : undefined;
+          const thumbBox = isLandscape ? "h-9 w-16" : "h-10 w-8";
           const thumbFallback = (
             <span className="grid size-full place-items-center" data-ckui="suggestion-fallback">
               <SearchTypeIcon kind={suggestionKind(s)} />
@@ -209,7 +232,7 @@ function QuickSearch({ contentKinds, entityKinds, contentHref, entityHref, ...p 
             data-ckui="suggestion"
             data-type={s.type}
             className={cn(
-              "relative flex cursor-pointer items-center",
+              "relative flex min-w-0 cursor-pointer items-center overflow-hidden",
               header
                 ? "gap-3 rounded-lg px-2 py-1.5 text-sm font-medium hover:bg-foreground/10"
                 : dialog
@@ -239,8 +262,8 @@ function QuickSearch({ contentKinds, entityKinds, contentHref, entityHref, ...p 
             {header ? (
               <>
                 {s.type === "content" ? (
-                  <span className="h-10 w-8 shrink-0 overflow-hidden rounded bg-muted">
-                    <RenditionImg outputs={cover} alt="" fit="cover" sizes="40px" className="size-full" fallback={thumbFallback} />
+                  <span className={cn(thumbBox, "shrink-0 overflow-hidden rounded bg-muted")} data-ckui="suggestion-thumb" data-landscape={isLandscape ? "true" : undefined}>
+                    <RenditionImg outputs={cover} alt="" fit="cover" sizes={isLandscape ? "64px" : "40px"} className="size-full" fallback={thumbFallback} />
                   </span>
                 ) : (
                   <span className="grid h-10 w-8 shrink-0 place-items-center">
@@ -251,24 +274,34 @@ function QuickSearch({ contentKinds, entityKinds, contentHref, entityHref, ...p 
                   <span>{name}</span>
                   {subtitle && <span className="font-normal text-muted-foreground" data-ckui="suggestion-subtitle"> · {subtitle}</span>}
                 </span>
-                <span className={cn("shrink-0 text-xs font-normal text-muted-foreground", s.type === "content" && "sr-only")}>
+                {statusLabel && (
+                  <Badge variant={s.type === "content" && s.card.deleted ? "destructive" : "outline"} className="shrink-0 text-[11px]" data-ckui="suggestion-status">
+                    {statusLabel}
+                  </Badge>
+                )}
+                <span className={cn("max-w-24 shrink-0 truncate text-xs font-normal text-muted-foreground", s.type === "content" && "sr-only")}>
                   {labelOf(p.labels, suggestionKind(s))}
                 </span>
               </>
             ) : s.type === "content" ? (
               <>
-                <span className="h-10 w-8 shrink-0 overflow-hidden rounded bg-muted">
-                  <RenditionImg outputs={cover} alt="" fit="cover" sizes="40px" className="size-full" fallback={thumbFallback} />
+                <span className={cn(thumbBox, "shrink-0 overflow-hidden rounded bg-muted")} data-ckui="suggestion-thumb" data-landscape={isLandscape ? "true" : undefined}>
+                  <RenditionImg outputs={cover} alt="" fit="cover" sizes={isLandscape ? "64px" : "40px"} className="size-full" fallback={thumbFallback} />
                 </span>
                 <span className="min-w-0 flex-1 truncate">
                   <span>{name}</span>
                   {subtitle && <span className="text-muted-foreground" data-ckui="suggestion-subtitle"> · {subtitle}</span>}
                 </span>
+                {statusLabel && (
+                  <Badge variant={s.card.deleted ? "destructive" : "outline"} className="shrink-0 text-[11px]" data-ckui="suggestion-status">
+                    {statusLabel}
+                  </Badge>
+                )}
               </>
             ) : (
               <>
                 <span className="min-w-0 flex-1 truncate">{name}</span>
-                <span className="text-xs text-muted-foreground">{labelOf(p.labels, suggestionKind(s))}</span>
+                <span className="max-w-24 shrink-0 truncate text-xs text-muted-foreground">{labelOf(p.labels, suggestionKind(s))}</span>
               </>
             )}
           </li>

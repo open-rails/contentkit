@@ -70,6 +70,7 @@ export const discovery: typeof en = {
     clearAllRecent: "すべて消去",
     removeRecent: "「{q}」を削除",
     episode: "第{n}話",
+    chapter: "第{n}章",
   },
   listing: {
     activityRange: "{from}から{until}までのアクティビティ（両日を含む、UTC）",

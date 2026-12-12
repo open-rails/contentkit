@@ -9,6 +9,7 @@ import { useMessages } from "../../i18n/context.js";
 import type { Translator } from "../../i18n/messages.js";
 import { useFlowClient, useStaffAccess, type FlowClientOptions, type StaffAccess } from "../../react/admin.js";
 import { useLocationRules } from "../../react/comments.js";
+import { Alert, AlertDescription } from "#ckui/ui/alert";
 import { Badge } from "#ckui/ui/badge";
 import { Button } from "#ckui/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "#ckui/ui/dialog";
@@ -180,6 +181,11 @@ function Rules({ client, onError }: { client: ContentKitClient; onError?: AdminF
           </Button>
         </div>
       </div>
+      {rules.lookupConfigured === false && (
+        <Alert data-ckui="geoip-unconfigured">
+          <AlertDescription>{t("locationRules.geoUnconfigured")}</AlertDescription>
+        </Alert>
+      )}
       <CheckAddress client={client} rules={rules.rules} onEdit={setEditing} />
       <ErrorLine error={save.error} />
       {rules.loading && !rules.rules.length ? (
@@ -326,7 +332,7 @@ function CheckAddress({ client, rules, onEdit }: { client: ContentKitClient; rul
       <ErrorLine error={error} />
       {result && (
         <div className="grid gap-1" role="status">
-          <p>{place ? t("locationRules.resolvesTo", { place }) : t("locationRules.unknownPlace")}</p>
+          <p>{place ? t("locationRules.resolvesTo", { place }) : t(result.lookup_configured === false ? "locationRules.geoUnconfigured" : "locationRules.unknownPlace")}</p>
           <ul className="grid gap-1.5 text-muted-foreground">
             {Object.entries(result.domains).map(([domain, matches]) => (
               <li key={domain} className="grid gap-1">

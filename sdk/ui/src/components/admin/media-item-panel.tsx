@@ -222,7 +222,15 @@ function PosterSection({ item, path, video, preset, client, onError }: { item: R
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <div className="w-40 overflow-hidden rounded-md border border-border">
-          <SlotImage image={image} aspect={aspect} fallback={<div className="aspect-video bg-muted" />} />
+          <SlotImage
+            image={image}
+            aspect={aspect}
+            fallback={
+              <div className="grid aspect-video place-items-center bg-muted text-xs text-muted-foreground">
+                {t("mediaPanel.noPoster")}
+              </div>
+            }
+          />
         </div>
         <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
           {t("mediaPanel.choosePoster")}

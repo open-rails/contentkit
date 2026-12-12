@@ -88,20 +88,20 @@ export function useEntitiesPage(f: EntityFilter, page: number, o: { client?: Con
 }
 
 /** Active entities with name, path, cover and count, a cursor page at a time. */
-export function useEntities(f: EntityFilter = {}, o: { client?: ContentKitClient; management?: boolean } = {}): UseList<EntityCard> {
+export function useEntities(f: EntityFilter = {}, o: { client?: ContentKitClient; management?: boolean } = {}): UseList<EntityCard, { total?: number }> {
   const { client, store, scope, language: provided } = useContentScope(o.client);
   const language = f.language ?? provided;
   const size = f.pageSize ?? 50;
-  return useList(
+  return useList<EntityCard, { total?: number }>(
     store,
     keyOf("entities", scope, o.management, f.kind, f.parent, f.scope, f.slug, f.letter, language, f.contentKind, f.sort, f.window, size, f.query, f.deleted),
     { type: "entities" },
     async (cursor, signal) => {
       const query = { kind: f.kind, parent: f.parent, scope: f.scope, slug: f.slug, letter: f.letter, language, content_kind: f.contentKind, sort: f.sort, window: f.window, cursor: cursor as string | undefined, limit: size };
       const page = await (o.management
-        ? client.entities.manage({ ...query, q: f.query?.trim() || undefined, state: f.deleted ? "deleted" : undefined }, signal)
+        ? client.entities.manage({ ...query, ...(cursor ? {} : { page: 1 }), q: f.query?.trim() || undefined, state: f.deleted ? "deleted" : undefined }, signal)
         : client.entities.list(query, signal));
-      return { items: page.entities, next: page.next_cursor ?? null };
+      return { items: page.entities, next: page.next_cursor ?? null, metadata: { total: page.total } };
     },
   );
 }

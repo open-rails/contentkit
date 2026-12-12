@@ -11,8 +11,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#
 import { Switch } from "#ckui/ui/switch";
 import { RuleFields, cleanRule, defaultAccessRule } from "../content/editors.js";
 import { AttributeFields } from "../entities/fields.js";
-import { EntityPicker, type Labels } from "../entities/parts.js";
-import { applyDraftDefaults, artistKindOf, createDraft, uploadTarget, type BulkDraftDefaults } from "./bulk-drafts.js";
+import { EntityPicker, labelOf, type Labels } from "../entities/parts.js";
+import { applyDraftDefaults, defaultBulkEntityKinds, createDraft, uploadTarget, type BulkDraftDefaults } from "./bulk-drafts.js";
 import { UploadQueueBody } from "./upload-queue.js";
 import { AdminRoot, LoadFailed, Rows, type AdminFlowProps } from "./shell.js";
 import { readerEditor, contentManager } from "../../locales/admin/en.js";
@@ -29,7 +29,9 @@ export interface ContentUploadProps extends AdminFlowProps {
   languages?: readonly Choice[];
   labels?: Labels;
   /** Initial host defaults, editable before dropping files. Nothing is published. */
-  defaults?: Omit<BulkDraftDefaults, "artists">;
+  defaults?: Omit<BulkDraftDefaults, "artists" | "entities">;
+  /** Entity kinds offered as default pickers; defaults to the kind's artist kind or primary model entity kinds. */
+  entityKinds?: readonly string[];
   /** Open the created draft in the host's gallery/content editor. */
   onOpen?: (content: Content) => void;
 }
@@ -56,25 +58,31 @@ interface ContentUploadBodyProps {
   model: ContentModel;
   languages?: readonly Choice[];
   labels?: Labels;
-  defaults?: Omit<BulkDraftDefaults, "artists">;
+  defaults?: Omit<BulkDraftDefaults, "artists" | "entities">;
+  entityKinds?: readonly string[];
   open?: (content: Content) => void;
   onError?: ContentKitErrorHandler;
 }
 
-export function ContentUploadBody({ client, kind, model, languages: offered, labels, defaults: initialDefaults, open, onError }: ContentUploadBodyProps) {
+export function ContentUploadBody({ client, kind, model, languages: offered, labels, defaults: initialDefaults, entityKinds, open, onError }: ContentUploadBodyProps) {
   const { t } = useMessages(WORDS);
   const languageName = useLanguageName();
   const languages = choices(offered ?? model.languages, languageName);
   const spec = model.kinds[kind]!;
-  const artistKind = artistKindOf(model, kind);
+  const pickerKinds = (entityKinds ?? defaultBulkEntityKinds(model, kind)).filter((ek) => spec.entities?.includes(ek));
   const [defaults, setDefaults] = useState<BulkDraftDefaults>(initialDefaults ?? {});
-  const [artists, setArtists] = useState<readonly EntityCard[]>([]);
+  const [pickedEntities, setPickedEntities] = useState<Readonly<Record<string, readonly EntityCard[]>>>({});
   const drafts = useRef(new Map<string, Content>()).current;
   // Queued entries keep this callback and its drafts through retries.
   const created = new WeakMap<File, Awaited<ReturnType<typeof createDraft>>>();
   const report = useErrorReporter(onError);
   const createItem = async (file: File) => {
-    const snapshot = { ...defaults, access: defaults.access ? cleanRule(defaults.access) : undefined, artists: artists.map((g) => g.id) };
+    const entities: Record<string, string[]> = {};
+    for (const ek of pickerKinds) {
+      const ids = (pickedEntities[ek] ?? []).map((g) => g.id);
+      if (ids.length) entities[ek] = ids;
+    }
+    const snapshot = { ...defaults, access: defaults.access ? cleanRule(defaults.access) : undefined, entities };
     let draft = created.get(file);
     if (!draft) {
       draft = await createDraft(client, kind, snapshot.language ?? languages[0]?.value ?? model.languages[0] ?? "", file, t("readerEditor.untitled"));
@@ -115,14 +123,37 @@ export function ContentUploadBody({ client, kind, model, languages: offered, lab
         {t("contentManager.bulkAccess")}
       </label>
       {defaults.access && <RuleFields value={defaults.access} onChange={(access) => setDefaults((d) => ({ ...d, access }))} model={model} kind={kind} labels={labels} client={client} />}
-      {artistKind && <div className="grid gap-1.5">
-        <Label>{t("contentManager.bulkArtists")}</Label>
-        {artists.map((g) => <div key={g.id} className="flex items-center gap-2 text-sm">
-          <span>{g.name || g.slug}</span>
-          <Button size="xs" variant="ghost" aria-label={t("memberships.remove", { name: g.name || g.slug })} onClick={() => setArtists((all) => all.filter((a) => a.id !== g.id))}>{t("common.remove")}</Button>
-        </div>)}
-        <EntityPicker management kind={artistKind} language={defaults.language} exclude={artists.map((g) => g.id)} label={t("contentManager.bulkArtists")} onPick={(g) => setArtists((all) => [...all, g])} client={client} />
-      </div>}
+      {pickerKinds.map((ek) => {
+        const picked = pickedEntities[ek] ?? [];
+        const ekLabel = labelOf(labels, ek, "other");
+        return (
+          <div key={ek} className="grid gap-1.5" data-ckui="bulk-entity-picker" data-kind={ek}>
+            <Label>{ekLabel}</Label>
+            {picked.map((g) => (
+              <div key={g.id} className="flex items-center gap-2 text-sm">
+                <span>{g.name || g.slug}</span>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  aria-label={t("memberships.remove", { name: g.name || g.slug })}
+                  onClick={() => setPickedEntities((all) => ({ ...all, [ek]: (all[ek] ?? []).filter((a) => a.id !== g.id) }))}
+                >
+                  {t("common.remove")}
+                </Button>
+              </div>
+            ))}
+            <EntityPicker
+              management
+              kind={ek}
+              language={defaults.language}
+              exclude={picked.map((g) => g.id)}
+              label={ekLabel}
+              onPick={(g) => setPickedEntities((all) => ({ ...all, [ek]: [...(all[ek] ?? []), g] }))}
+              client={client}
+            />
+          </div>
+        );
+      })}
     </fieldset>
     <UploadQueueBody client={client} createItem={createItem}
       target={(ref, file, signal) => uploadTarget(client, ref, file, signal)} accept={spec.presentation === "reader" ? ".zip,application/zip" : "video/*"}

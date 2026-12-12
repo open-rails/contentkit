@@ -17,6 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#
 import { Skeleton } from "#ckui/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#ckui/ui/tabs";
 import { AdminRoot, NoAccess, Pager, Rows, pageOf, useConfirm, useGuarded, type AdminFlowProps, type AdminRouteProps } from "../admin/shell.js";
+import { PageHeading } from "../page-heading.js";
 import { CommentBanDialog, CommentBans } from "./bans.js";
 import { BannedWords, IPBans } from "./rules.js";
 import { ContentTarget, contentError, ErrorLine, RelativeTime, useContentTitles, UserAvatar, UserName } from "./parts.js";
@@ -78,7 +79,7 @@ function Moderation({ sections, basePath, navigation, ...p }: Rest & { sections:
     words: t("moderationRules.words"),
     ips: t("moderationRules.ips"),
   };
-  const title = <h2 className="text-base font-semibold">{t("moderation.title")}</h2>;
+  const title = <PageHeading className="text-xl font-semibold tracking-tight">{t("moderation.title")}</PageHeading>;
   if (access.loading)
     return (
       <>
@@ -145,13 +146,34 @@ function status(c: AdminComment): "deleted" | "held" | "rejected" | "published" 
   return c.moderation === "held" ? "held" : c.moderation === "rejected" ? "rejected" : "published";
 }
 
-/** Resolves a typed username against visible comments when a moderator doesn't have the raw user id. */
-export function resolveAuthorFilter(input: string, items: readonly Pick<AdminComment, "user_id" | "author">[]): string {
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const USER_ID_RE = /^(?:u|usr|user)[_-][a-zA-Z0-9_-]+$/i;
+
+export type AuthorFilterMatch =
+  | { kind: "user"; value: string }
+  | { kind: "anon"; value: string }
+  | { kind: "unmatched"; value: string };
+
+/** Resolves a typed username, guest name, or user id against visible comments. */
+export function resolveAuthorTarget(
+  input: string,
+  items: readonly Pick<AdminComment, "user_id" | "anon_name" | "author">[],
+): AuthorFilterMatch | null {
   const trimmed = input.trim();
-  if (!trimmed) return "";
+  if (!trimmed) return null;
   const lower = trimmed.toLowerCase();
-  const matched = items.find((c) => c.user_id && c.author?.username?.toLowerCase() === lower);
-  return matched?.user_id ?? trimmed;
+  const byId = items.find((c) => c.user_id && c.user_id === trimmed);
+  if (byId?.user_id) return { kind: "user", value: byId.user_id };
+  const byUsername = items.find((c) => c.user_id && c.author?.username?.toLowerCase() === lower);
+  if (byUsername?.user_id) return { kind: "user", value: byUsername.user_id };
+  const byAnon = items.find((c) => !c.user_id && c.anon_name?.toLowerCase() === lower);
+  if (byAnon?.anon_name) return { kind: "anon", value: byAnon.anon_name };
+  if (UUID_RE.test(trimmed) || USER_ID_RE.test(trimmed)) return { kind: "user", value: trimmed };
+  return { kind: "unmatched", value: trimmed };
+}
+
+function formatUserId(id: string): string {
+  return id.length > 18 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id;
 }
 
 function CopyableUserId({ id }: { id: string }) {
@@ -166,17 +188,19 @@ function CopyableUserId({ id }: { id: string }) {
     <button
       type="button"
       data-ckui="author-id"
-      title={t("moderation.copyId")}
+      title={`${t("moderation.copyId")}: ${id}`}
       aria-label={`${t("moderation.copyId")}: ${id}`}
-      className="inline-flex max-w-44 items-center truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+      className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground transition-colors hover:text-foreground"
       onClick={() => {
         void navigator.clipboard?.writeText(id).then(() => setCopied(true), () => {});
       }}
     >
-      {copied ? t("moderation.copiedId") : id}
+      {copied ? t("moderation.copiedId") : formatUserId(id)}
     </button>
   );
 }
+
+const COMMENT_PAGE_SIZES = [25, 50, 100] as const;
 
 function AllComments({ loc, view, client, canBan = true, ...p }: SectionProps & { canBan?: boolean }) {
   const m = useMessages(WORDS);
@@ -185,14 +209,24 @@ function AllComments({ loc, view, client, canBan = true, ...p }: SectionProps & 
   const kinds = useMemo(() => (p.contentKinds ?? []).map((k) => (typeof k === "string" ? { value: k, label: k } : k)), [p.contentKinds]);
   const kind = loc.query.get("kind") ?? "";
   const author = loc.query.get("author") ?? "";
+  const anon = loc.query.get("anon") ?? "";
   const page = pageOf(loc.query);
-  const size = p.pageSize ?? 25;
-  const filter = (next: { kind?: string; author?: string }) => loc.go(view, { kind, author, ...next });
-  const [authorInput, setAuthorInput] = useState(author);
-  useEffect(() => setAuthorInput(author), [author]);
+  const defaultSize = p.pageSize ?? 25;
+  const sizeParam = Number(loc.query.get("size"));
+  const size = COMMENT_PAGE_SIZES.find((n) => n === sizeParam) ?? defaultSize;
+  const currentQuery = { kind, author, anon, size: size !== defaultSize ? size : undefined };
+  const filter = (next: { kind?: string; author?: string; anon?: string; size?: number; page?: number }) =>
+    loc.go(view, { ...currentQuery, ...next });
+  const activeFilterValue = author || anon;
+  const [authorInput, setAuthorInput] = useState(activeFilterValue);
+  const [authorUnmatched, setAuthorUnmatched] = useState<string | null>(null);
+  useEffect(() => {
+    setAuthorInput(activeFilterValue);
+    setAuthorUnmatched(null);
+  }, [activeFilterValue]);
   const { store, scope } = useContentScope(client);
-  const list = usePaged(store, keyOf("admin-comments-page", scope, kind, author, size), { type: "admin-comments" }, page, size, (q, signal) =>
-    client.comments.adminList({ ...q, contentKind: kind || undefined, author: author || undefined }, signal),
+  const list = usePaged(store, keyOf("admin-comments-page", scope, kind, author, anon, size), { type: "admin-comments" }, page, size, (q, signal) =>
+    client.comments.adminList({ ...q, contentKind: kind || undefined, author: author || undefined, anonName: anon || undefined }, signal),
   );
   const titles = useContentTitles(client, list.items.map((c) => c.content_id));
   const report = useErrorReporter(p.onError);
@@ -201,6 +235,8 @@ function AllComments({ loc, view, client, canBan = true, ...p }: SectionProps & 
   const [error, setError] = useState<ContentKitError | null>(null);
   const [bulkPending, setBulkPending] = useState(false);
   const [banning, setBanning] = useState<{ id: string; name: string } | null>(null);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => setSelected(new Set()), [kind, author, anon, page, size]);
   const act = (op: "comment.delete" | "comment.restore", fn: () => Promise<unknown>) => {
     setError(null);
     guarded(fn).catch((e) => {
@@ -209,24 +245,30 @@ function AllComments({ loc, view, client, canBan = true, ...p }: SectionProps & 
       report(err, op);
     });
   };
-  const byName = author ? (list.items.find((c) => c.user_id === author)?.author?.username ?? author) : "";
+  const byName = author ? (list.items.find((c) => c.user_id === author)?.author?.username ?? author) : anon;
   const visibleUndeleted = useMemo(() => list.items.filter((c) => !c.deleted), [list.items]);
-  const deleteVisible = async () => {
-    if (!visibleUndeleted.length) return;
-    const ok = await confirm({
-      title: m.plural("moderation.deleteVisibleTitle", visibleUndeleted.length),
-      description: t("moderation.deleteVisibleBody", { name: byName || author }),
-      confirm: t("moderation.delete"),
+  const chosenUndeleted = useMemo(() => visibleUndeleted.filter((c) => selected.has(c.id)), [visibleUndeleted, selected]);
+  const allSelectableChosen = visibleUndeleted.length > 0 && chosenUndeleted.length === visibleUndeleted.length;
+  const toggleSelected = (id: string, on: boolean) =>
+    setSelected((cur) => {
+      const next = new Set(cur);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
     });
+  const deleteBatch = async (targets: readonly AdminComment[], title: string, description: string) => {
+    if (!targets.length) return;
+    const ok = await confirm({ title, description, confirm: t("moderation.delete") });
     if (!ok) return;
     setError(null);
     setBulkPending(true);
     try {
       await guarded(async () => {
-        for (let i = 0; i < visibleUndeleted.length; i += 4) {
-          await Promise.all(visibleUndeleted.slice(i, i + 4).map((c) => client.comments.delete(c.id)));
+        for (let i = 0; i < targets.length; i += 4) {
+          await Promise.all(targets.slice(i, i + 4).map((c) => client.comments.delete(c.id)));
         }
       });
+      setSelected(new Set());
     } catch (e) {
       const err = toContentKitError(e);
       setError(err);
@@ -235,12 +277,24 @@ function AllComments({ loc, view, client, canBan = true, ...p }: SectionProps & 
       setBulkPending(false);
     }
   };
+  const deleteVisible = () =>
+    deleteBatch(
+      visibleUndeleted,
+      m.plural("moderation.deleteVisibleTitle", visibleUndeleted.length),
+      t("moderation.deleteVisibleBody", { name: byName || author || anon }),
+    );
+  const deleteSelected = () =>
+    deleteBatch(
+      chosenUndeleted,
+      m.plural("moderation.deleteSelectedTitle", chosenUndeleted.length),
+      t("moderation.deleteSelectedBody"),
+    );
   return (
     <div className="grid gap-3">
       <div className="grid gap-1.5">
         <div className="flex flex-wrap items-end gap-2">
           {kinds.length > 0 && (
-            <Select value={kind} onValueChange={(v) => filter({ kind: String(v ?? "") })}>
+            <Select value={kind} onValueChange={(v) => filter({ kind: String(v ?? ""), page: undefined })}>
               <SelectTrigger size="sm" aria-label={t("moderation.kind")}>
                 <SelectValue>{(v: string) => (v ? (kinds.find((k) => k.value === v)?.label ?? v) : t("moderation.allKinds"))}</SelectValue>
               </SelectTrigger>
@@ -258,7 +312,23 @@ function AllComments({ loc, view, client, canBan = true, ...p }: SectionProps & 
             className="flex min-w-56 flex-1 items-end gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              filter({ author: resolveAuthorFilter(authorInput, list.items) });
+              const resolved = resolveAuthorTarget(authorInput, list.items);
+              if (!resolved) {
+                setAuthorUnmatched(null);
+                filter({ author: "", anon: "", page: undefined });
+                return;
+              }
+              if (resolved.kind === "user") {
+                setAuthorUnmatched(null);
+                filter({ author: resolved.value, anon: "", page: undefined });
+                return;
+              }
+              if (resolved.kind === "anon") {
+                setAuthorUnmatched(null);
+                filter({ author: "", anon: resolved.value, page: undefined });
+                return;
+              }
+              setAuthorUnmatched(resolved.value);
             }}
           >
             <div className="grid flex-1 gap-1">
@@ -271,7 +341,10 @@ function AllComments({ loc, view, client, canBan = true, ...p }: SectionProps & 
                 aria-describedby={`${ids}-author-hint`}
                 value={authorInput}
                 placeholder={t("moderation.authorPlaceholder")}
-                onChange={(e) => setAuthorInput(e.target.value)}
+                onChange={(e) => {
+                  setAuthorInput(e.target.value);
+                  if (authorUnmatched) setAuthorUnmatched(null);
+                }}
               />
             </div>
             <Button type="submit" size="sm" variant="outline">
@@ -282,40 +355,99 @@ function AllComments({ loc, view, client, canBan = true, ...p }: SectionProps & 
         <p id={`${ids}-author-hint`} className="text-xs text-muted-foreground">
           {t("moderation.authorHint")}
         </p>
+        {authorUnmatched && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive" data-ckui="author-filter-error">
+            <span className="min-w-0 flex-1">{t("moderation.authorNotFound", { name: authorUnmatched })}</span>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={() => {
+                const name = authorUnmatched;
+                setAuthorUnmatched(null);
+                filter({ author: "", anon: name, page: undefined });
+              }}
+            >
+              {t("moderation.searchGuest", { name: authorUnmatched })}
+            </Button>
+          </div>
+        )}
       </div>
-      {author && (
+      {(author || anon) && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2" data-ckui="author-filter">
           <span className="font-medium">{t("moderation.byAuthor", { name: byName })}</span>
-          {byName !== author && <CopyableUserId id={author} />}
+          {anon && <Badge variant="secondary">{t("moderation.guest")}</Badge>}
+          {author && byName !== author && <CopyableUserId id={author} />}
           <div className="ms-auto flex flex-wrap items-center gap-1.5">
             {visibleUndeleted.length > 0 && (
               <Button size="sm" variant="destructive" disabled={bulkPending} onClick={() => void deleteVisible()} data-ckui="delete-visible">
                 {t("moderation.deleteVisible", { count: visibleUndeleted.length })}
               </Button>
             )}
-            {canBan && (
+            {canBan && author && (
               <Button size="sm" variant="outline" onClick={() => setBanning({ id: author, name: byName })}>
                 {t("comments.ban")}
               </Button>
             )}
-            <Button size="sm" variant="ghost" onClick={() => filter({ author: "" })}>
+            <Button size="sm" variant="ghost" onClick={() => filter({ author: "", anon: "", page: undefined })}>
               {t("moderation.clearAuthor")}
             </Button>
           </div>
         </div>
       )}
+      {visibleUndeleted.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-1.5 text-xs" data-ckui="comments-bulk-bar">
+          <label className="inline-flex items-center gap-2 text-muted-foreground">
+            <input
+              type="checkbox"
+              className="size-4 shrink-0 accent-primary"
+              checked={allSelectableChosen}
+              ref={(el) => {
+                if (el) el.indeterminate = chosenUndeleted.length > 0 && !allSelectableChosen;
+              }}
+              aria-label={t("moderation.selectPage")}
+              onChange={(e) => setSelected(e.target.checked ? new Set(visibleUndeleted.map((c) => c.id)) : new Set())}
+            />
+            <span>{chosenUndeleted.length > 0 ? t("moderation.selected", { count: chosenUndeleted.length }) : t("moderation.selectPage")}</span>
+          </label>
+          {chosenUndeleted.length > 0 && (
+            <div className="ms-auto flex flex-wrap items-center gap-1.5">
+              <Button size="xs" variant="destructive" disabled={bulkPending} onClick={() => void deleteSelected()} data-ckui="delete-selected">
+                {t("moderation.deleteSelected", { count: chosenUndeleted.length })}
+              </Button>
+              <Button size="xs" variant="ghost" disabled={bulkPending} onClick={() => setSelected(new Set())}>
+                {t("moderation.clearSelection")}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
       <ErrorLine error={error} />
       <Listing loading={list.loading} error={list.error} empty={t("moderation.empty")} count={list.items.length} reload={list.reload}>
         {list.items.map((c) => {
+          const isGuest = !c.user_id;
           const name = c.author?.username ?? c.anon_name ?? c.user_id ?? t("comments.anonymous");
           const s = status(c);
           const href = p.itemHref?.({ kind: c.content_kind, id: c.content_id });
           return (
-            <li key={c.id} className="grid gap-2 p-3" data-ckui="admin-comment" data-status={s}>
+            <li key={c.id} className="grid gap-2 p-3 has-checked:bg-muted/30" data-ckui="admin-comment" data-status={s}>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                {!c.deleted && (
+                  <input
+                    type="checkbox"
+                    className="size-4 shrink-0 accent-primary"
+                    checked={selected.has(c.id)}
+                    aria-label={t("moderation.selectComment", { name })}
+                    onChange={(e) => toggleSelected(c.id, e.target.checked)}
+                  />
+                )}
                 <UserAvatar user={c.author} name={name} size="sm" />
                 <UserName user={c.author} name={name} href={p.userHref} />
-                {c.user_id && c.user_id !== name && <CopyableUserId id={c.user_id} />}
+                {isGuest ? (
+                  <Badge variant="secondary" data-ckui="guest-badge">{t("moderation.guest")}</Badge>
+                ) : (
+                  c.user_id && c.user_id !== name && <CopyableUserId id={c.user_id} />
+                )}
                 <RelativeTime at={c.created_at} className="text-xs text-muted-foreground" />
                 <Badge variant={s === "published" ? "outline" : s === "held" ? "secondary" : "destructive"}>{t(`moderation.${s}`)}</Badge>
                 {c.reply_to_id && <Badge variant="outline">{t("moderation.reply")}</Badge>}
@@ -336,7 +468,12 @@ function AllComments({ loc, view, client, canBan = true, ...p }: SectionProps & 
                   </Button>
                 )}
                 {c.user_id && c.user_id !== author && (
-                  <Button size="sm" variant="ghost" onClick={() => filter({ author: c.user_id! })}>
+                  <Button size="sm" variant="ghost" onClick={() => filter({ author: c.user_id!, anon: "", page: undefined })}>
+                    {t("moderation.theirComments")}
+                  </Button>
+                )}
+                {isGuest && c.anon_name && c.anon_name.toLowerCase() !== anon.toLowerCase() && (
+                  <Button size="sm" variant="ghost" onClick={() => filter({ author: "", anon: c.anon_name!, page: undefined })}>
                     {t("moderation.theirComments")}
                   </Button>
                 )}
@@ -350,7 +487,15 @@ function AllComments({ loc, view, client, canBan = true, ...p }: SectionProps & 
           );
         })}
       </Listing>
-      <Pager page={page} hasNext={list.hasNext} disabled={list.loading} onPage={(n) => loc.go(view, { kind, author, page: n > 1 ? n : undefined })} />
+      <Pager
+        page={page}
+        hasNext={list.hasNext}
+        disabled={list.loading}
+        pageSize={size}
+        pageSizes={COMMENT_PAGE_SIZES}
+        onPageSize={(n) => filter({ size: n !== defaultSize ? n : undefined, page: undefined })}
+        onPage={(n) => filter({ page: n > 1 ? n : undefined })}
+      />
       {banning && <CommentBanDialog open onOpenChange={(o) => !o && setBanning(null)} user={banning} scopes={["global"]} client={client} onError={p.onError} />}
       {dialog}
     </div>
@@ -435,7 +580,11 @@ function HeldRow(p: {
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <UserAvatar user={it.author} name={name} size="sm" />
         <UserName user={it.author} name={name} href={p.userHref} />
-        {it.author_id && it.author_id !== name && <CopyableUserId id={it.author_id} />}
+        {!it.author_id ? (
+          <Badge variant="secondary" data-ckui="guest-badge">{t("moderation.guest")}</Badge>
+        ) : (
+          it.author_id !== name && <CopyableUserId id={it.author_id} />
+        )}
         <RelativeTime at={it.held_at} className="text-xs text-muted-foreground" />
         {href && (
           <a className="text-xs text-muted-foreground hover:underline" href={href}>

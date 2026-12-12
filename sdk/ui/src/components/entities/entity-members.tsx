@@ -7,7 +7,7 @@ import type { ContentKitClient } from "../../client/client.js";
 import { ratio } from "../../client/aspect.js";
 import { allowsEntityScope } from "../../client/entity-scopes.js";
 import type { Card, Content, EntityDetail, EntityKind, Membership } from "../../client/generated/wire.js";
-import { useMessages } from "../../i18n/context.js";
+import { useLanguageName, useMessages } from "../../i18n/context.js";
 import { useContentKitClient, type ContentKitErrorHandler } from "../../react/context.js";
 import { useTypeahead, type TypeaheadLookupQuery } from "../../react/discovery.js";
 import { useEntityMembers, useKinds, type Member } from "../../react/entities.js";
@@ -18,6 +18,8 @@ import { Button, buttonVariants } from "#ckui/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#ckui/ui/select";
 import { Skeleton } from "#ckui/ui/skeleton";
 import { accessLabel, contentStatus } from "../admin/content-manager.js";
+import { contentSubtitle } from "../admin/content-label.js";
+import { versionLabel } from "../content/editors.js";
 import { SortableList } from "../sortable-list.js";
 import { contentError, ErrorLine, useAction } from "../social/parts.js";
 import { RoleField } from "./entity-chips.js";
@@ -41,6 +43,8 @@ export interface EntityMembersProps {
   newContentHref?: (contentKind: string, entity: EntityMembersProps["entity"]) => string | undefined;
   /** Replaces a member's card body; default its cover and title. */
   renderContent?: (member: Membership, content?: Content) => ReactNode;
+  /** Optional host subtitle formatter for member cards/rows. */
+  formatSubtitle?: (content: Content) => string | undefined;
   /** Select a member's cover as the entity's. */
   onUseCover?: (contentId: string) => Promise<unknown>;
   pageSize?: number;
@@ -87,6 +91,7 @@ const coverOf = (c?: Content) => c?.cover?.url ?? c?.versions.find((v) => v.cove
 export function EntityMembers(p: EntityMembersProps) {
   const m = useMessages(WORDS);
   const { t } = m;
+  const languageName = useLanguageName();
   const client = useContentKitClient(p.client);
   const { kinds } = useKinds({ client: p.client });
   const { presets } = usePresets({ client: p.client });
@@ -109,17 +114,34 @@ export function EntityMembers(p: EntityMembersProps) {
   // Every role of one member shares its place: order unique content and version pairs.
   const order = (items: Member[]) => [...new Map(items.map((x) => [refKey(x), { content_id: x.content_id!, version_id: x.version_id }])).values()];
   const strip = ({ id: _id, ...x }: Member): Membership => x;
-  const badges = (x: Member, c?: Content) => (
-    <>
-      {c && c.access.level !== "public" && <Badge variant="secondary">{accessLabel(t, c.access, p.labels)}</Badge>}
-      {c && (c.state === "deleted" || contentStatus(c) !== "published") && (
-        <Badge variant={c.state === "deleted" ? "destructive" : "outline"}>{t(c.state === "deleted" ? "contentManager.deleted" : `contentManager.${contentStatus(c)}`)}</Badge>
-      )}
-      {x.version_id && <Badge variant="outline">{t("memberships.version")}</Badge>}
-      {x.role && <Badge variant="secondary">{roleLabel(spec, p.labels, x.role)}</Badge>}
-      {x.state === "proposed" && <Badge variant="secondary">{t("memberships.proposed")}</Badge>}
-    </>
-  );
+  const versionBadgeLabel = (x: Member, c?: Content) => {
+    if (!x.version_id) return undefined;
+    const version = c?.versions.find((v) => v.id === x.version_id);
+    return (version && versionLabel(version, languageName, p.labels)) || t("memberships.version");
+  };
+  const subtitleOf = (x: Member, c?: Content) => {
+    if (!c) return undefined;
+    if (p.formatSubtitle) return p.formatSubtitle(c);
+    const presentation = kinds?.kinds[c.kind]?.presentation;
+    const version = x.version_id ? c.versions.find((v) => v.id === x.version_id) : c.versions[0];
+    const formatNumber = (n: string) =>
+      presentation === "player" ? t("contents.episode", { n }) : presentation === "reader" ? t("contents.chapter", { n }) : `#${n}`;
+    return contentSubtitle(c, version, formatNumber);
+  };
+  const badges = (x: Member, c?: Content) => {
+    const versionText = versionBadgeLabel(x, c);
+    return (
+      <>
+        {c && c.access.level !== "public" && <Badge variant="secondary">{accessLabel(t, c.access, p.labels)}</Badge>}
+        {c && (c.state === "deleted" || contentStatus(c) !== "published") && (
+          <Badge variant={c.state === "deleted" ? "destructive" : "outline"}>{t(c.state === "deleted" ? "contentManager.deleted" : `contentManager.${contentStatus(c)}`)}</Badge>
+        )}
+        {versionText && <Badge variant="outline" data-ckui="member-version">{versionText}</Badge>}
+        {x.role && <Badge variant="secondary">{roleLabel(spec, p.labels, x.role)}</Badge>}
+        {x.state === "proposed" && <Badge variant="secondary">{t("memberships.proposed")}</Badge>}
+      </>
+    );
+  };
   const actions = (x: Member) => (
     <>
       {x.state === "proposed" && (
@@ -156,6 +178,7 @@ export function EntityMembers(p: EntityMembersProps) {
   };
   const card = (x: Member) => {
     const c = contents.get(x.content_id ?? "");
+    const subtitle = subtitleOf(x, c);
     return (
       <li key={x.id} className="group/member relative grid content-start gap-1.5" data-ckui="entity-member" data-content={x.content_id} data-state={x.state ?? "active"}>
         {p.renderContent ? (
@@ -164,6 +187,7 @@ export function EntityMembers(p: EntityMembersProps) {
           <>
             {linked(x, thumb(c, "w-full rounded-md"), "block")}
             {linked(x, title(x), cn("line-clamp-2 text-sm font-medium break-words", !c && "font-mono text-xs"))}
+            {subtitle && <span className="truncate text-xs text-muted-foreground" data-ckui="member-subtitle">{subtitle}</span>}
           </>
         )}
         <span className="flex flex-wrap gap-1">{badges(x, c)}</span>
@@ -174,6 +198,7 @@ export function EntityMembers(p: EntityMembersProps) {
   };
   const row = (x: Member, handle?: ReactNode) => {
     const c = contents.get(x.content_id ?? "");
+    const subtitle = subtitleOf(x, c);
     return (
       <div className="group/member flex flex-wrap items-center gap-2" data-ckui="entity-member" data-content={x.content_id} data-state={x.state ?? "active"}>
         {handle}
@@ -183,7 +208,10 @@ export function EntityMembers(p: EntityMembersProps) {
         ) : (
           <>
             {linked(x, thumb(c, cn("rounded-md", shapeOf(c?.kind) >= 1 ? "w-28" : "w-16")), "shrink-0")}
-            {linked(x, title(x), cn("min-w-0 flex-1 break-words", !c && "font-mono text-xs"))}
+            <div className="grid min-w-0 flex-1 gap-0.5">
+              {linked(x, title(x), cn("break-words", !c && "font-mono text-xs"))}
+              {subtitle && <span className="truncate text-xs text-muted-foreground" data-ckui="member-subtitle">{subtitle}</span>}
+            </div>
           </>
         )}
         {badges(x, c)}
@@ -214,7 +242,14 @@ export function EntityMembers(p: EntityMembersProps) {
   return (
     <ContentKitUiRoot appearance={p.appearance} className={cn("grid gap-4 rounded-lg border border-border bg-muted/30 p-4 text-sm", p.className)} data-ckui="entity-members">
       <div className="grid gap-0.5">
-        <h3 className="text-sm font-medium">{t("memberships.members")}</h3>
+        <h3 className="text-sm font-medium" data-ckui="entity-members-heading">
+          {t("memberships.members")}
+          {!members.loading && (
+            <span className="ms-1.5 font-normal text-muted-foreground tabular-nums">
+              ({new Intl.NumberFormat(m.language).format(members.items.length)}{members.hasMore ? "+" : ""})
+            </span>
+          )}
+        </h3>
         <p className="text-xs text-muted-foreground">{t("entityEditor.savesNow")}</p>
       </div>
       {starts.length > 0 && (

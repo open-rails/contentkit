@@ -57,9 +57,14 @@ func (s *Service) ManagementSuggestions(ctx context.Context, o discovery.Managem
 		}
 	}
 	for _, name := range names.Contents {
-		out.Contents = append(out.Contents, discovery.Card{ID: name.ID, Kind: name.Kind, Title: name.Title, Language: name.Language,
-			Cover: []media.PublicRendition{}, Version: discovery.CardVersion{Languages: []string{}, Traits: []string{}}, Entities: map[string][]discovery.Chip{},
-			Access: discovery.CardAccess{Allowed: true, Level: access.Public}, Attributes: map[string]any{}})
+		attrs := name.Attributes
+		if attrs == nil {
+			attrs = map[string]any{}
+		}
+		out.Contents = append(out.Contents, discovery.Card{ID: name.ID, Kind: name.Kind, Code: name.Code, Title: name.Title, Language: name.Language,
+			PublishedAt: name.PublishedAt,
+			Cover:       []media.PublicRendition{}, Version: discovery.CardVersion{Label: name.VersionLabel, Languages: []string{}, Traits: []string{}}, Entities: map[string][]discovery.Chip{},
+			Access: discovery.CardAccess{Allowed: true, Level: access.Public}, Attributes: attrs})
 	}
 	out.Entities = names.Entities
 	return out, nil

@@ -528,7 +528,7 @@ func (e *Engine) contentOptions(deps Deps) contentstore.Options {
 	}
 	l := in.Limits
 	o := contentstore.Options{
-		Locate: e.geo.Lookup, Pool: e.pool, ReadPool: e.readPool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Auth: e.auth, UserInfo: deps.Users, Resolver: interactionTargets{e}, Kinds: e.cfg.Content,
+		Locate: e.geo.Lookup, LocateConfigured: e.geo.Configured, Pool: e.pool, ReadPool: e.readPool, Schema: e.schema, Tenant: e.cfg.Scope.AppID.String(), Auth: e.auth, UserInfo: deps.Users, Resolver: interactionTargets{e}, Kinds: e.cfg.Content,
 		LocationPolicyCache:   e.locationCache,
 		TextProcessor:         deps.TextProcessor,
 		NotificationPublisher: deps.Notifications,
