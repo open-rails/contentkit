@@ -12,7 +12,7 @@ import { useNearViewport } from "../../react/viewport.js";
 import { ContentKitUiRoot } from "../../scope.js";
 import { Button } from "#ckui/ui/button";
 import { Skeleton } from "#ckui/ui/skeleton";
-import { contentError } from "../social/parts.js";
+import { contentError } from "../social/format.js";
 import { ContentSummaryTile } from "./summary-tile.js";
 import { ContentFilterDialog } from "./filter-dialog.js";
 import { useReleaseReveal } from "./release-reveal.js";

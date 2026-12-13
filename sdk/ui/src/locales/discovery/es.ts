@@ -59,6 +59,7 @@ export const discovery: typeof en = {
     closeSearch: "Cerrar búsqueda",
     suggestions: "Sugerencias",
     noDates: "No hay fechas de publicación.",
+    allDates: "Todas las fechas",
     items_one: "{count} elemento",
     items_other: "{count} elementos",
     free_one: "{count} gratis",

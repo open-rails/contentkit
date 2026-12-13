@@ -58,6 +58,7 @@ export const discovery = {
     closeSearch: "Close search",
     suggestions: "Suggestions",
     noDates: "No release dates.",
+    allDates: "All dates",
     items_one: "{count} item",
     items_other: "{count} items",
     free_one: "{count} free",

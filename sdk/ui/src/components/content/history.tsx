@@ -7,7 +7,8 @@ import { useHistory, useHistoryPage, type UseHistory } from "../../react/discove
 import { useKinds } from "../../react/entities.js";
 import { Button } from "#ckui/ui/button";
 import { ContentKitUiRoot } from "../../scope.js";
-import { formatDate, relativeTime, useAction } from "../social/parts.js";
+import { formatDate, relativeTime } from "../social/format.js";
+import { useAction } from "../social/feedback.js";
 import { ContentCard } from "./card.js";
 import { CardGrid, cardListMode, type CardListProps } from "./grid.js";
 import { NUMBERED_PAGE_SIZE, NumberedCards, usePage, useStepBack } from "./paged-grid.js";

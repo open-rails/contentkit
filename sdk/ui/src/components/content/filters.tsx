@@ -1,6 +1,8 @@
+import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { useEntityName } from "../../react/context.js";
 import { cn } from "cn";
-import { useId } from "react";
+import { useId, useState } from "react";
 import type { ContentKitUiAppearance } from "../../appearance.js";
 import type { ContentKitClient } from "../../client/client.js";
 import type { EntityCard } from "../../client/generated/wire.js";
@@ -13,7 +15,8 @@ import { Button } from "#ckui/ui/button";
 import { Label } from "#ckui/ui/label";
 import { Skeleton } from "#ckui/ui/skeleton";
 import { Switch } from "#ckui/ui/switch";
-import { contentError, ErrorLine, useAction } from "../social/parts.js";
+import { contentError } from "../social/format.js";
+import { ErrorLine, useAction } from "../social/feedback.js";
 
 /** Counts for one concrete listing selection, aggregated by entity.
  * Only rows offered by the current domain's filter inventory are displayed. */
@@ -92,54 +95,87 @@ export function ReleaseDateIndex({ query = {}, selected, onSelect, client, class
   const m = useMessages();
   const { t } = m;
   const dates = useReleaseDates(query, { client });
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
   const label = (date: string) => {
     const [y, mo, d] = date.split("-").map(Number);
     const at = new Date(Date.UTC(y!, (mo ?? 1) - 1, d ?? 1));
     return new Intl.DateTimeFormat(m.language, d ? { dateStyle: "medium", timeZone: "UTC" } : { year: "numeric", month: "long", timeZone: "UTC" }).format(at);
   };
+  const activeLabel = selected ? label(selected) : t("contents.allDates");
   return (
     <ContentKitUiRoot appearance={appearance} className={cn("grid gap-2 text-sm", className)} data-ckui="release-dates">
-      {dates.loading && !dates.items.length ? (
-        <Skeleton className="h-24 w-full" />
-      ) : dates.error && !dates.items.length ? (
-        <div role="alert" className="grid justify-items-start gap-2">
-          <p className="text-destructive">{contentError(m, dates.error)}</p>
-          <Button size="sm" variant="outline" onClick={dates.reload}>
-            {t("common.retry")}
-          </Button>
-        </div>
-      ) : !dates.items.length ? (
-        <p className="text-muted-foreground">{t("contents.noDates")}</p>
-      ) : (
-        <ul className="grid gap-1">
-          {dates.items.map((d) => (
-            <li key={d.date}>
-              <button
-                type="button"
-                aria-pressed={selected === d.date}
-                className={cn("flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-start hover:bg-muted", selected === d.date && "bg-muted font-medium")}
-                onClick={() => onSelect?.(d.date)}
-                data-ckui="release-date"
-                data-date={d.date}
-              >
-                <span>{label(d.date)}</span>
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  {m.plural("contents.items", d.count)}
-                  {d.free < d.count && ` · ${m.plural("contents.free", d.free)}`}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {dates.hasMore && (
-        <div className="grid justify-items-center gap-2">
-          {dates.error && <p role="alert" className="text-destructive">{contentError(m, dates.error)}</p>}
-          <Button variant="outline" size="sm" disabled={dates.loadingMore} onClick={() => void dates.loadMore()}>
-            {dates.loadingMore ? t("contents.loading") : dates.error ? t("common.retry") : t("contents.loadMore")}
-          </Button>
-        </div>
-      )}
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        className="flex h-10 w-full items-center justify-between gap-2 rounded-md border border-border bg-background px-3 text-start text-sm font-medium hover:bg-muted lg:hidden pointer-coarse:min-h-11"
+        onClick={() => setOpen((v) => !v)}
+        data-ckui="release-dates-toggle"
+      >
+        <span className="truncate">{activeLabel}</span>
+        <HugeiconsIcon icon={ArrowDown01Icon} strokeWidth={2} className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden />
+      </button>
+      <div
+        id={panelId}
+        data-ckui="release-dates-panel"
+        className={cn(
+          "gap-2 lg:max-h-[70vh] lg:overflow-y-auto",
+          open ? "grid max-h-[50vh] overflow-y-auto rounded-md border border-border p-1.5 lg:border-0 lg:p-0" : "hidden lg:grid",
+        )}
+      >
+        {dates.loading && !dates.items.length ? (
+          <div className="grid gap-1" aria-busy>
+            {Array.from({ length: 8 }, (_, i) => (
+              <Skeleton key={i} className="h-8 w-full" />
+            ))}
+          </div>
+        ) : dates.error && !dates.items.length ? (
+          <div role="alert" className="grid justify-items-start gap-2">
+            <p className="text-destructive">{contentError(m, dates.error)}</p>
+            <Button size="sm" variant="outline" onClick={dates.reload}>
+              {t("common.retry")}
+            </Button>
+          </div>
+        ) : !dates.items.length ? (
+          <p className="text-muted-foreground">{t("contents.noDates")}</p>
+        ) : (
+          <ul className="grid gap-1">
+            {dates.items.map((d) => (
+              <li key={d.date}>
+                <button
+                  type="button"
+                  aria-pressed={selected === d.date}
+                  className={cn(
+                    "flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-start hover:bg-muted pointer-coarse:min-h-11",
+                    selected === d.date && "bg-muted font-medium",
+                  )}
+                  onClick={() => {
+                    onSelect?.(d.date);
+                    setOpen(false);
+                  }}
+                  data-ckui="release-date"
+                  data-date={d.date}
+                >
+                  <span>{label(d.date)}</span>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {m.plural("contents.items", d.count)}
+                    {d.free < d.count && ` · ${m.plural("contents.free", d.free)}`}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {dates.hasMore && (
+          <div className="grid justify-items-center gap-2">
+            {dates.error && <p role="alert" className="text-destructive">{contentError(m, dates.error)}</p>}
+            <Button variant="outline" size="sm" disabled={dates.loadingMore} onClick={() => void dates.loadMore()}>
+              {dates.loadingMore ? t("contents.loading") : dates.error ? t("common.retry") : t("contents.loadMore")}
+            </Button>
+          </div>
+        )}
+      </div>
     </ContentKitUiRoot>
   );
 }

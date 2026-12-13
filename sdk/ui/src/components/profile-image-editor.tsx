@@ -6,7 +6,7 @@ import { useMessages } from "../i18n/context.js";
 import type { ContentKitErrorHandler, SocialOperation } from "../react/context.js";
 import { Button } from "#ckui/ui/button";
 import { ImageCropDialog } from "./image-crop-dialog.js";
-import { ErrorLine, useAction } from "./social/parts.js";
+import { ErrorLine, useAction } from "./social/feedback.js";
 import { ProfileImage, type ProfileImageValue } from "./profile-image.js";
 
 export interface ProfileImageEditorProps {

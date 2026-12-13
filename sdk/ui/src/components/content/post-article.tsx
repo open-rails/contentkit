@@ -2,7 +2,7 @@ import { cn } from "cn";
 import { useMemo, useSyncExternalStore, type ReactNode } from "react";
 import type { ContentKitUiAppearance } from "../../appearance.js";
 import type { ContentKitClient } from "../../client/client.js";
-import type { Card, Content } from "../../client/generated/wire.js";
+import type { Card, Content, PublicRendition } from "../../client/generated/wire.js";
 import { resolveInlineImageReferences } from "../../client/inline-images.js";
 import { useMessages } from "../../i18n/context.js";
 import { usePostReading } from "../../react/post-reads.js";
@@ -52,6 +52,12 @@ export function PostArticle({ content, backHref, backLabel, publication, body, r
   const readRef = usePostReading(content.id, { client });
   const hydrated = useSyncExternalStore(subscribeToHydration, clientSnapshot, serverSnapshot);
   const cover = content.cover?.url;
+  const coverRenditions = content.cover?.renditions;
+  const coverSized =
+    coverRenditions?.find((r) => r.url === cover && r.w > 0 && r.h > 0) ??
+    coverRenditions?.reduce<PublicRendition | undefined>((best, r) => (r.w > 0 && r.h > 0 && (!best || r.w > best.w) ? r : best), undefined);
+  const coverWidth = coverSized?.w;
+  const coverHeight = coverSized?.h;
   const day = (iso: string) => new Intl.DateTimeFormat(m.language, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(iso));
   const url = (card: Card) => (href ? href(card) : card.path);
   const html = content.body ?? "";
@@ -85,8 +91,22 @@ export function PostArticle({ content, backHref, backLabel, publication, body, r
           </div>
         </header>
         {cover && (
-          <figure className="my-7 sm:my-10">
-            <img src={cover} alt="" fetchPriority="high" className="block max-h-[36rem] w-full rounded-lg bg-muted object-contain" />
+          <figure
+            className={cn(
+              "relative my-7 max-h-[36rem] w-full overflow-hidden rounded-lg bg-muted sm:my-10",
+              !(coverWidth && coverHeight) && "aspect-video",
+            )}
+            style={coverWidth && coverHeight ? { aspectRatio: `${coverWidth} / ${coverHeight}` } : undefined}
+          >
+            <img
+              src={cover}
+              alt=""
+              width={coverWidth}
+              height={coverHeight}
+              fetchPriority="high"
+              decoding="async"
+              className="absolute inset-0 block size-full object-contain"
+            />
           </figure>
         )}
         <div ref={readRef} className="mx-auto mt-7 w-full max-w-[760px] sm:mt-10" data-ckui="post-body">

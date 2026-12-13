@@ -13,7 +13,7 @@ import { ContentKitContext, useErrorReporter, type ContentKitErrorHandler } from
 import { useFavorite, useReaction } from "../../react/engagement.js";
 import { ContentKitUiRoot } from "../../scope.js";
 import { Button } from "#ckui/ui/button";
-import { contentError } from "./parts.js";
+import { contentError } from "./format.js";
 
 
 const compact = (n: number, language?: string) => new Intl.NumberFormat(language, { notation: "compact", maximumFractionDigits: 1 }).format(n);
@@ -70,21 +70,28 @@ export function ReactionButtons({ item, counts: initial, dislike = true, onSignI
   if (r.counts.likes === undefined && !r.loading) return null;
   const btn = size === "sm" ? "sm" : "default";
   const pill = variant === "pill";
-  const pillBtn = pill ? "h-auto min-h-7 rounded-full px-2.5 py-1 text-[0.8125rem] text-foreground hover:bg-secondary/85 aria-pressed:bg-secondary" : undefined;
+  const btnClass = cn(
+    "pointer-coarse:min-h-11 pointer-coarse:min-w-11",
+    pill && "h-auto min-h-7 rounded-full px-2.5 py-1 text-[0.8125rem] text-foreground hover:bg-secondary/85 aria-pressed:bg-secondary",
+  );
   const hint = mustSignIn ? t("reactions.signIn") : undefined;
   const disabled = mustSignIn && !signIn;
   return (
     <ContentKitUiRoot appearance={appearance} className={cn("inline-flex flex-wrap items-center gap-1 text-sm", className)} data-ckui="reaction-buttons" data-variant={pill ? "pill" : undefined}>
       <div className={pill ? "inline-flex items-center rounded-full bg-card/75 p-0.5" : "inline-flex items-center gap-1"}>
-        <Button variant={r.counts.mine === 1 ? "secondary" : "ghost"} size={btn} className={pillBtn} aria-pressed={r.counts.mine === 1} aria-label={t("reactions.like")} title={hint} disabled={disabled} onClick={() => toggle(1)}>
+        <Button variant={r.counts.mine === 1 ? "secondary" : "ghost"} size={btn} className={btnClass} aria-pressed={r.counts.mine === 1} aria-label={t("reactions.like")} title={hint} disabled={disabled} onClick={() => toggle(1)}>
           <HugeiconsIcon icon={ThumbsUpIcon} strokeWidth={2} />
-          {r.counts.likes !== undefined && <span>{compact(r.counts.likes, m.language)}</span>}
+          <span className="inline-block min-w-[2ch] text-center tabular-nums" aria-hidden={r.counts.likes === undefined || undefined}>
+            {r.counts.likes !== undefined ? compact(r.counts.likes, m.language) : "\u00a0"}
+          </span>
         </Button>
         {dislike && pill && <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-border/65" />}
         {dislike && (
-          <Button variant={r.counts.mine === -1 ? "secondary" : "ghost"} size={btn} className={pillBtn} aria-pressed={r.counts.mine === -1} aria-label={t("reactions.dislike")} title={hint} disabled={disabled} onClick={() => toggle(-1)}>
+          <Button variant={r.counts.mine === -1 ? "secondary" : "ghost"} size={btn} className={btnClass} aria-pressed={r.counts.mine === -1} aria-label={t("reactions.dislike")} title={hint} disabled={disabled} onClick={() => toggle(-1)}>
             <HugeiconsIcon icon={ThumbsDownIcon} strokeWidth={2} />
-            {r.counts.dislikes !== undefined && <span>{compact(r.counts.dislikes, m.language)}</span>}
+            <span className="inline-block min-w-[2ch] text-center tabular-nums" aria-hidden={r.counts.dislikes === undefined || undefined}>
+              {r.counts.dislikes !== undefined ? compact(r.counts.dislikes, m.language) : "\u00a0"}
+            </span>
           </Button>
         )}
       </div>
@@ -129,7 +136,8 @@ export function FavoriteButton({ item, favorited, count, showCount = true, label
   const report = useErrorReporter(onError);
   const [error, setError] = useState<ContentKitError | null>(null);
   const [status, setStatus] = useState("");
-  const shown = showCount ? f.count : undefined;
+  const shown = showCount ? (f.count ?? count) : undefined;
+  const reserveCount = showCount && (shown !== undefined || f.loading);
   const click = () => {
     if (ctx?.viewer === null) return signIn?.();
     setError(null);
@@ -154,7 +162,7 @@ export function FavoriteButton({ item, favorited, count, showCount = true, label
       <Button
         variant={f.favorited ? "secondary" : variant}
         size={label ? (size === "sm" ? "sm" : "default") : size === "sm" ? "icon-sm" : "icon"}
-        className={cn(ghost && !f.favorited && "text-muted-foreground hover:bg-card hover:text-foreground")}
+        className={cn("pointer-coarse:min-h-11 pointer-coarse:min-w-11", ghost && !f.favorited && "text-muted-foreground hover:bg-card hover:text-foreground")}
         aria-pressed={f.favorited}
         aria-label={label ? undefined : text}
         title={label ? undefined : text}
@@ -163,7 +171,11 @@ export function FavoriteButton({ item, favorited, count, showCount = true, label
       >
         <HugeiconsIcon icon={FavouriteIcon} strokeWidth={2} className={cn(f.favorited && "fill-current text-destructive")} />
         {label && <span>{text}</span>}
-        {shown !== undefined && <span className="tabular-nums text-muted-foreground">{compact(Math.max(0, shown), m.language)}</span>}
+        {reserveCount && (
+          <span className="inline-block min-w-[2ch] text-center tabular-nums text-muted-foreground" aria-hidden={shown === undefined || undefined}>
+            {shown !== undefined ? compact(Math.max(0, shown), m.language) : "\u00a0"}
+          </span>
+        )}
       </Button>
       <span className="sr-only" role="status">
         {status}

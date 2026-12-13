@@ -6,6 +6,7 @@ import type { ContentKitClient } from "../../client/client.js";
 import { toContentKitError, type ContentKitError } from "../../client/errors.js";
 import { resolveEditorInlineImages } from "../../client/inline-images.js";
 import { selectedEdition } from "../../client/edition-access.js";
+import { contentStatus, type ContentStatus } from "../../client/content-status.js";
 import { allowsEntityScope } from "../../client/entity-scopes.js";
 import type { Content, EntityCard, EntityDetail, ManageCount, Rule, Version } from "../../client/generated/wire.js";
 import { useLanguageName, useMessages } from "../../i18n/context.js";
@@ -87,19 +88,7 @@ export function useContentManagerAccess(o: FlowClientOptions = {}): StaffAccess<
   return useStaffAccess(["contents"] as const, o);
 }
 
-export type ContentStatus = "draft" | "scheduled" | "publishing" | "published";
-
-/** An item's status as the manager names it. */
-export function contentStatus(c: Content): ContentStatus {
-  if (c.state === "draft") return "draft";
-  if (!c.live) {
-    // Unpublishing an item's only version leaves the item published with
-    // nothing to put live; it is a draft, not a publication in progress.
-    if (c.versions && !c.versions.some((v) => v.state === "published")) return "draft";
-    return c.publish_at && Date.parse(c.publish_at) > Date.now() ? "scheduled" : "publishing";
-  }
-  return "published";
-}
+export { contentStatus, type ContentStatus };
 
 const choices = (list?: readonly Choice[], name: (code: string) => string = (c) => c) => (list ?? []).map((c) => (typeof c === "string" ? { value: c, label: name(c) } : c));
 const states = ["draft", "scheduled", "published"] as const;

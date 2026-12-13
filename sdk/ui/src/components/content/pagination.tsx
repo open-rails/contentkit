@@ -51,7 +51,7 @@ export function Pagination(p: PaginationProps) {
   // One page has nothing to choose.
   if (last <= 1 && !atLeast) return null;
   const control = (target: number, label: ReactNode, o: { current?: boolean; disabled?: boolean; aria?: string } = {}) => {
-    const className = cn(buttonVariants({ variant: o.current ? "default" : "ghost", size: "sm" }), "min-w-8 tabular-nums", o.current && "text-white hover:text-white", o.disabled && "pointer-events-none opacity-50");
+    const className = cn(buttonVariants({ variant: o.current ? "default" : "ghost", size: "sm" }), "min-w-8 tabular-nums pointer-coarse:min-h-11 pointer-coarse:min-w-11", o.current && "text-white hover:text-white", o.disabled && "pointer-events-none opacity-50");
     const go = (event: MouseEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
       event.preventDefault();

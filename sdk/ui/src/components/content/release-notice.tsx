@@ -1,6 +1,6 @@
 import type { Release } from "../../client/generated/wire.js";
 import { useMessages } from "../../i18n/context.js";
-import { formatDate } from "../social/parts.js";
+import { formatDate } from "../social/format.js";
 
 /** Additional audiences and their release dates, independent of billing prices. */
 export function ReleaseNotice({ releases }: { releases?: Release[] }) {

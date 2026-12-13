@@ -59,6 +59,7 @@ export const discovery: typeof en = {
     closeSearch: "关闭搜索",
     suggestions: "建议",
     noDates: "没有发布日期。",
+    allDates: "所有日期",
     items_one: "{count} 项",
     items_other: "{count} 项",
     free_one: "{count} 项免费",

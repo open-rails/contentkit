@@ -25,7 +25,7 @@ import type { BodyEditorProps } from "../components/admin/content-manager.js";
 import { useMessages } from "../i18n/context.js";
 import { Button } from "#ckui/ui/button";
 import { Input } from "#ckui/ui/input";
-import { ErrorLine } from "../components/social/parts.js";
+import { ErrorLine } from "../components/social/feedback.js";
 import { editor } from "../locales/admin/en.js";
 
 // The admin namespaces this module shows, as English defaults.

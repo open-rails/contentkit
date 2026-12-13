@@ -1,12 +1,9 @@
 import { cn } from "cn";
-import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
-import { toContentKitError, type ContentKitError } from "../../client/errors.js";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import type { ContentKitClient } from "../../client/client.js";
 import { safeUrl } from "../../client/safe-url.js";
 import type { PublicUser } from "../../client/generated/wire.js";
 import { useMessages } from "../../i18n/context.js";
-import type { Translator } from "../../i18n/messages.js";
-import { useErrorReporter, type ContentKitErrorHandler, type SocialOperation } from "../../react/context.js";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,76 +17,9 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "#ckui/ui/avatar";
 import { Input } from "#ckui/ui/input";
 import { Label } from "#ckui/ui/label";
-import { useGuarded } from "../../react/context.js";
 
-const WORDED = ["forbidden", "unauthorized", "not_found", "conflict", "comments_locked", "not_joinable"] as const;
-const worded = (code: string): code is (typeof WORDED)[number] => (WORDED as readonly string[]).includes(code);
-
-/** A content refusal or fault in words: the content wording for shared codes, else the code's. */
-export function contentError(m: Translator, e: unknown): string {
-  const err = toContentKitError(e);
-  if (err.code === "rate_limited") return m.t("contentErrors.rate_limited", { seconds: err.retryAfter ?? 60 });
-  if (worded(err.code)) return m.t(`contentErrors.${err.code}`);
-  if (err.code === "moderation_rejected") return err.message ? m.t("comments.rejected", { reason: err.message }) : m.t("comments.rejectedNoReason");
-  return m.error(err);
-}
-
-/** Runs one async action at a time (through the flow's guard): its pending state and last error, reported once. */
-export function useAction(operation: SocialOperation, onError?: ContentKitErrorHandler) {
-  const report = useErrorReporter(onError);
-  const guarded = useGuarded();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<ContentKitError | null>(null);
-  const run = useCallback(
-    async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
-      setPending(true);
-      setError(null);
-      try {
-        return await guarded(fn);
-      } catch (e) {
-        const err = toContentKitError(e);
-        if (err.code !== "aborted") {
-          setError(err);
-          report(err, operation);
-        }
-        return undefined;
-      } finally {
-        setPending(false);
-      }
-    },
-    [operation, report, guarded],
-  );
-  return { run, pending, error, setError };
-}
-
-/** "3 minutes ago", in the UI's language. */
-export function relativeTime(m: Translator, iso: string, now = Date.now()): string {
-  const s = (Date.parse(iso) - now) / 1000;
-  const a = Math.abs(s);
-  if (a < 45) return m.t("time.justNow");
-  const f = new Intl.RelativeTimeFormat(m.language, { numeric: "auto" });
-  if (a < 2700) return f.format(Math.round(s / 60), "minute");
-  if (a < 79200) return f.format(Math.round(s / 3600), "hour");
-  if (a < 2246400) return f.format(Math.round(s / 86400), "day");
-  if (a < 28512000) return f.format(Math.round(s / 2592000), "month");
-  return f.format(Math.round(s / 31536000), "year");
-}
-
-export function formatDate(m: Translator, iso: string, time = true): string {
-  return new Intl.DateTimeFormat(m.language, time ? { dateStyle: "medium", timeStyle: "short" } : { dateStyle: "medium" }).format(new Date(iso));
-}
-
-/** A relative time with the full date as its title; nothing when the time is
- * unknown (an import that did not know it). */
-export function RelativeTime({ at, className }: { at?: string; className?: string }) {
-  const m = useMessages();
-  if (!at) return null;
-  return (
-    <time dateTime={at} title={formatDate(m, at)} className={className}>
-      {relativeTime(m, at)}
-    </time>
-  );
-}
+export { contentError, formatDate, relativeTime } from "./format.js";
+export { ErrorLine, RelativeTime, useAction } from "./feedback.js";
 
 /** A user's avatar, or their initial. */
 export function UserAvatar({ user, name, size = "default" }: { user?: PublicUser; name: string; size?: "default" | "sm" | "lg" }) {
@@ -161,17 +91,6 @@ export function ConfirmDialog(p: {
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-  );
-}
-
-/** A failure line, announced politely. */
-export function ErrorLine({ error, children, className }: { error?: ContentKitError | null; children?: ReactNode; className?: string }) {
-  const m = useMessages();
-  if (!error && !children) return null;
-  return (
-    <p role="alert" className={cn("text-sm text-destructive", className)}>
-      {children ?? contentError(m, error)}
-    </p>
   );
 }
 

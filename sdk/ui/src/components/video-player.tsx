@@ -131,9 +131,9 @@ export interface VideoPlayerProps extends Omit<HlsPlayerOptions, "src"> {
    * overlays either way.
    */
   controls?: "overlay" | "below";
-  /** Preview muted inline before play (hover, or in view on touch); default the provider's. */
+  /** Retained for prop compatibility; the full VideoPlayer waits for an explicit play action rather than auto-previewing. */
   inlinePreview?: boolean;
-  /** Where the preview starts, seconds; default 10% in. */
+  /** Retained for prop compatibility. */
   previewStart?: number;
   /** Shortcuts while focus is in the player (default), page-wide (a watch page: one such player per page), or none. */
   keyboard?: "focus" | "global" | false;
@@ -161,6 +161,8 @@ export interface VideoPlayerProps extends Omit<HlsPlayerOptions, "src"> {
   style?: CSSProperties;
   appearance?: ContentKitUiAppearance;
 }
+
+const NOOP = () => {};
 
 const CONTROLS_IDLE_MS = 2500;
 const DOUBLE_TAP_MS = 300;
@@ -213,8 +215,8 @@ export function VideoPlayer({
   layout = "frame",
   maxHeight = "80svh",
   controls = "overlay",
-  inlinePreview,
-  previewStart,
+  inlinePreview: _inlinePreview,
+  previewStart: _previewStart,
   keyboard = "focus",
   onProgress,
   reading,
@@ -251,13 +253,16 @@ export function VideoPlayer({
     },
     [attach],
   );
+  // Full Watch VideoPlayer never auto-previews: it keeps its poster and Play
+  // overlay until a real user click/tap, while still pausing page hover
+  // previews once real playback starts.
   useInlinePreview({
-    setting: inlinePreview,
-    available: playable && !started && !error && options.active !== false && !options.autoPlay,
-    target: root,
+    setting: false,
+    available: false,
+    target: null,
     playing: started && status === "playing",
-    start: () => player.preview(previewStartAt(previewStart, duration)),
-    stop: player.unload,
+    start: NOOP,
+    stop: NOOP,
   });
   const media = useMediaState(video);
   const fs = useFullscreen(root, video);

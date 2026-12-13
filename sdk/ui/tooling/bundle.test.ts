@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
-import { act, createElement } from "react";
+import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { build } from "vite";
@@ -700,7 +700,20 @@ test("tree-shaking: lightweight browse imports stay free of admin, player/hls, c
     import { ContentCard, ContentGrid, ContentKitUiProvider } from "@openrails/contentkit-ui";
     console.log(ContentCard, ContentGrid, ContentKitUiProvider);
   `);
-  for (const forbidden of ["hls.js", "react/hls-player", "@base-ui/react/dialog", "@base-ui/react/switch", "@dnd-kit", "react-day-picker", "react-easy-crop", "dompurify", "components/admin/"]) {
+  for (const forbidden of [
+    "hls.js",
+    "react/hls-player",
+    "@base-ui/react/alert-dialog",
+    "@base-ui/react/dialog",
+    "@base-ui/react/switch",
+    "floating-ui-react",
+    "@dnd-kit",
+    "react-day-picker",
+    "react-easy-crop",
+    "dompurify",
+    "components/admin/",
+    "components/social/parts",
+  ]) {
     assert.equal(hasModule(homepage.entry.moduleIds, forbidden), false, `homepage grid entry must not include ${forbidden}`);
   }
   assert.equal(homepage.entry.code.includes(ADMIN_TEXT), false, "homepage grid entry must not include admin English");
@@ -754,4 +767,237 @@ test("lazy wrappers: HoverPreview renders inert video before activation and Cont
 
   const closedDialogHtml = renderToStaticMarkup(createElement(ContentFilterDialog, { open: false, onOpenChange: () => {}, client }));
   assert.equal(closedDialogHtml, "", "closed ContentFilterDialog mounts nothing");
+});
+
+test("tree-shaking: contentStatus from ./client is tiny (< 2 KB) with zero React or admin modules", async () => {
+  const clientStatus = await consumerBundle(`
+    import { contentStatus } from "@openrails/contentkit-ui/client";
+    console.log(contentStatus);
+  `);
+  assert.ok(clientStatus.entry.code.length < 2048, `contentStatus from ./client should be < 2 KB raw JS, got ${clientStatus.entry.code.length} bytes`);
+  for (const forbidden of ["react", "components/admin/", "@base-ui/react", "hls.js"]) {
+    assert.equal(hasModule(clientStatus.entry.moduleIds, forbidden), false, `./client contentStatus must not pull ${forbidden}`);
+  }
+  assert.equal(clientStatus.entry.code.includes(ADMIN_TEXT), false, "./client contentStatus must not include admin English");
+
+  const rootStatus = await consumerBundle(`
+    import { contentStatus } from "@openrails/contentkit-ui";
+    console.log(contentStatus);
+  `);
+  assert.equal(hasModule(rootStatus.entry.moduleIds, "components/admin/"), false, "root contentStatus must not pull admin modules");
+  assert.equal(rootStatus.entry.code.includes(ADMIN_TEXT), false, "root contentStatus must not include admin English");
+
+  const clientMod = await import(new URL("../dist/client.js", import.meta.url).href);
+  const adminMod = await import(new URL("../dist/admin.js", import.meta.url).href);
+  assert.equal(clientMod.contentStatus, adminMod.contentStatus, "./client and ./admin export the same contentStatus");
+  const base = { state: "published", live: true, versions: [{ state: "published" }] } as unknown as Content;
+  assert.equal(clientMod.contentStatus(base), "published");
+  assert.equal(clientMod.contentStatus({ ...base, state: "draft", live: false }), "draft");
+  assert.equal(clientMod.contentStatus({ ...base, live: false, versions: [{ state: "draft" }] }), "draft");
+  assert.equal(clientMod.contentStatus({ ...base, live: false, publish_at: new Date(Date.now() + 3600_000).toISOString() }), "scheduled");
+  assert.equal(clientMod.contentStatus({ ...base, live: false, publish_at: new Date(Date.now() - 3600_000).toISOString() }), "publishing");
+});
+
+test("consumer UX v2: hover-only inline preview, preview HLS cap, VideoPlayer poster/play stability, CLS & touch targets", async () => {
+  const { PREVIEW_HLS_CONFIG } = await import(new URL("../dist/client.js", import.meta.url).href);
+  assert.equal(PREVIEW_HLS_CONFIG.startLevel, 0, "preview starts at lowest rendition");
+  assert.equal(PREVIEW_HLS_CONFIG.autoLevelCapping, 0, "preview caps ABR to lowest rendition");
+  assert.equal(PREVIEW_HLS_CONFIG.capLevelToPlayerSize, false, "preview disables capLevelToPlayerSize override");
+  assert.ok(PREVIEW_HLS_CONFIG.maxBufferLength <= 8, "preview caps maxBufferLength");
+  assert.ok(PREVIEW_HLS_CONFIG.maxMaxBufferLength <= 12, "preview caps maxMaxBufferLength");
+
+  const css = readFileSync(path.join(dist, "styles.css"), "utf8");
+  assert.match(css, /pointer:\s*coarse/, "dist/styles.css emits pointer-coarse media rules");
+
+  const { useInlinePreview } = await import(new URL("../dist/react/inline-preview.js", import.meta.url).href);
+  const { VideoPlayer } = await import(new URL("../dist/components/video-player.js", import.meta.url).href);
+  const { ReleaseDateIndex } = await import(new URL("../dist/components/content/filters.js", import.meta.url).href);
+  const { PostArticle } = await import(new URL("../dist/components/content/post-article.js", import.meta.url).href);
+  const { ReactionButtons, FavoriteButton } = await import(new URL("../dist/components/social/engagement.js", import.meta.url).href);
+  const { EntityDirectory } = await import(new URL("../dist/components/entities/directory.js", import.meta.url).href);
+  const { Pagination } = await import(new URL("../dist/components/content/pagination.js", import.meta.url).href);
+  const { SortMenu } = await import(new URL("../dist/components/content/listing.js", import.meta.url).href);
+
+  // 1. Touch / non-hover devices must NEVER auto-activate useInlinePreview via IntersectionObserver
+  await withJSDOM(async (_dom, container) => {
+    const prevMatchMedia = globalThis.matchMedia;
+    const prevIO = globalThis.IntersectionObserver;
+    let ioConstructed = 0;
+    let started = 0;
+    globalThis.matchMedia = ((q: string) => ({
+      matches: false,
+      media: q,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof globalThis.matchMedia;
+    globalThis.IntersectionObserver = class {
+      constructor() {
+        ioConstructed++;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+      takeRecords() { return []; }
+      readonly root = null;
+      readonly rootMargin = "";
+      readonly thresholds = [];
+    } as unknown as typeof IntersectionObserver;
+
+    function Probe() {
+      const [el, setEl] = useState<HTMLDivElement | null>(null);
+      useInlinePreview({ available: true, target: el, start: () => { started++; }, stop: () => {} });
+      return createElement("div", { ref: setEl, "data-probe": "1" });
+    }
+
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(createElement(Probe));
+        await new Promise((r) => setTimeout(r, 200));
+      });
+      assert.equal(ioConstructed, 0, "touch device must not construct IntersectionObserver for inline preview");
+      assert.equal(started, 0, "touch device must never auto-start inline preview");
+
+      // 2. Main Watch VideoPlayer never auto-previews even on fine-pointer hover and keeps Play button visible
+      globalThis.matchMedia = ((q: string) => ({
+        matches: q.includes("hover: hover") && q.includes("pointer: fine"),
+        media: q,
+        onchange: null,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+        dispatchEvent: () => false,
+      })) as typeof globalThis.matchMedia;
+      await act(async () => {
+        root.render(createElement(VideoPlayer, {
+          base: "https://cdn.example.test/v/hls/",
+          poster: "https://cdn.example.test/v/poster.webp",
+          duration: 120,
+          inlinePreview: true,
+        }));
+      });
+      const playerEl = container.querySelector<HTMLElement>('[data-ckui="video-player"]');
+      assert.ok(playerEl, "VideoPlayer mounted");
+      await act(async () => {
+        playerEl.dispatchEvent(new MouseEvent("pointerenter", { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 560));
+      });
+      assert.equal(playerEl.hasAttribute("data-previewing"), false, "VideoPlayer must not auto-preview on hover");
+      assert.ok(playerEl.querySelector('button[aria-label="Play video"]'), "VideoPlayer keeps Play button overlay visible");
+
+      // 3. ReleaseDateIndex renders compact collapsible toggle (<lg) and bounded desktop panel (lg+)
+      let selectedDate = "";
+      const dateClient = {
+        discovery: {
+          releaseDates: async () => ({
+            dates: [
+              { date: "2026-12", count: 14, free: 10 },
+              { date: "2026-11", count: 8, free: 8 },
+            ],
+            next_cursor: undefined,
+          }),
+        },
+        subscribe: () => () => {},
+        setReadScope: () => {},
+      } as unknown as ContentKitClient;
+      await act(async () => {
+        root.render(createElement(ReleaseDateIndex, {
+          client: dateClient,
+          onSelect: (d: string) => { selectedDate = d; },
+        }));
+      });
+      const toggle = container.querySelector<HTMLButtonElement>('[data-ckui="release-dates-toggle"]');
+      const panel = container.querySelector<HTMLElement>('[data-ckui="release-dates-panel"]');
+      assert.ok(toggle, "ReleaseDateIndex renders compact mobile toggle");
+      assert.equal(toggle.getAttribute("aria-expanded"), "false", "mobile toggle starts collapsed");
+      assert.ok(toggle.textContent?.includes("All dates"), "toggle shows All dates when nothing selected");
+      assert.ok(panel?.className.includes("hidden lg:grid"), "date list is hidden on <lg while collapsed");
+      assert.ok(panel?.className.includes("lg:max-h-[70vh]"), "desktop date list has bounded height");
+      await act(async () => {
+        toggle.click();
+      });
+      assert.equal(toggle.getAttribute("aria-expanded"), "true", "clicking toggle expands date list");
+      const firstDate = container.querySelector<HTMLButtonElement>('[data-ckui="release-date"][data-date="2026-12"]');
+      assert.ok(firstDate, "date row rendered");
+      await act(async () => {
+        firstDate.click();
+      });
+      assert.equal(selectedDate, "2026-12");
+      assert.equal(toggle.getAttribute("aria-expanded"), "false", "selecting a date collapses mobile drawer");
+
+      await act(async () => {
+        root.unmount();
+      });
+    } finally {
+      globalThis.matchMedia = prevMatchMedia;
+      globalThis.IntersectionObserver = prevIO;
+    }
+  });
+
+  // 4. PostArticle cover reserves aspect ratio & explicit width/height from renditions, or aspect-video fallback
+  const dummyClient = {
+    subscribe: () => () => {},
+    setReadScope: () => {},
+    reactions: { get: () => new Promise(() => {}) },
+    favorites: { get: () => new Promise(() => {}) },
+    entities: { list: () => new Promise(() => {}) },
+  } as unknown as ContentKitClient;
+
+  const sizedPost = renderToStaticMarkup(createElement(PostArticle, {
+    content: {
+      id: "p-sized",
+      kind: "blog",
+      title: "Cover With Renditions",
+      cover: {
+        url: "https://cdn.example.test/cover.webp",
+        renditions: [{ url: "https://cdn.example.test/cover.webp", w: 1200, h: 800 }],
+      },
+      body: "<p>Body</p>",
+    } as unknown as Content,
+    client: dummyClient,
+    engagement: false,
+    relatedSize: 0,
+  }));
+  assert.ok(sizedPost.includes("aspect-ratio:1200 / 800"), "PostArticle figure reserves exact cover aspect ratio");
+  assert.ok(sizedPost.includes('width="1200"') && sizedPost.includes('height="800"'), "PostArticle img includes explicit width and height");
+  assert.ok(sizedPost.includes("max-h-[36rem]"), "PostArticle figure caps cover max-height");
+
+  const fallbackPost = renderToStaticMarkup(createElement(PostArticle, {
+    content: {
+      id: "p-fallback",
+      kind: "blog",
+      title: "Cover Without Renditions",
+      cover: { url: "https://cdn.example.test/raw.webp" },
+      body: "<p>Body</p>",
+    } as unknown as Content,
+    client: dummyClient,
+    engagement: false,
+    relatedSize: 0,
+  }));
+  assert.ok(fallbackPost.includes("aspect-video"), "PostArticle figure falls back to aspect-video when dimensions are absent");
+
+  // 5. ReactionButtons & FavoriteButton reserve tabular count width during loading & include coarse touch targets
+  const reactionsHtml = renderToStaticMarkup(createElement(ReactionButtons, { item: { type: "contents", id: "c1" }, client: dummyClient }));
+  assert.ok(reactionsHtml.includes("min-w-[2ch]") && reactionsHtml.includes("tabular-nums"), "ReactionButtons reserves tabular count width before load");
+  assert.ok(reactionsHtml.includes("pointer-coarse:min-h-11") && reactionsHtml.includes("pointer-coarse:min-w-11"), "ReactionButtons has coarse-pointer touch targets");
+
+  const favHtml = renderToStaticMarkup(createElement(FavoriteButton, { item: { type: "contents", id: "c1" }, count: 42, client: dummyClient }));
+  assert.ok(favHtml.includes("42") && favHtml.includes("min-w-[2ch]") && favHtml.includes("tabular-nums"), "FavoriteButton displays initial count with reserved tabular width");
+  assert.ok(favHtml.includes("pointer-coarse:min-h-11") && favHtml.includes("pointer-coarse:min-w-11"), "FavoriteButton has coarse-pointer touch targets");
+
+  // 6. EntityDirectory A-Z fade cue & touch targets, Pagination & SortMenu touch targets
+  const dirHtml = renderToStaticMarkup(createElement(EntityDirectory, { kind: "tag", client: dummyClient }));
+  assert.ok(dirHtml.includes("max-sm:[mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)]"), "EntityDirectory A-Z bar includes right-edge scroll fade mask");
+  assert.ok(dirHtml.includes("pointer-coarse:min-h-11 pointer-coarse:min-w-11"), "EntityDirectory letter buttons include coarse-pointer touch targets");
+
+  const pagerHtml = renderToStaticMarkup(createElement(Pagination, { page: 2, total: 100, pageSize: 20, onPageChange: () => {} }));
+  assert.ok(pagerHtml.includes("pointer-coarse:min-h-11 pointer-coarse:min-w-11"), "Pagination buttons include coarse-pointer touch targets");
+
+  const sortHtml = renderToStaticMarkup(createElement(SortMenu, { value: "newest", sorts: ["newest", "oldest"], onChange: () => {} }));
+  assert.ok(sortHtml.includes("pointer-coarse:min-h-11 pointer-coarse:min-w-11"), "SortMenu trigger includes coarse-pointer touch targets");
 });
