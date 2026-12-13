@@ -59,6 +59,7 @@ export const discovery: typeof en = {
     closeSearch: "검색 닫기",
     suggestions: "추천 검색어",
     noDates: "공개일이 없습니다.",
+    allDates: "모든 공개일",
     items_one: "{count}개",
     items_other: "{count}개",
     free_one: "무료 {count}개",

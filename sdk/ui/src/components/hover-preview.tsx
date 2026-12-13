@@ -19,7 +19,7 @@ export interface HoverPreviewProps extends Pick<HlsPlayerOptions, "abr"> {
   start?: number;
   /** The viewer may play it (free, or entitled). Default true. */
   available?: boolean;
-  /** What is hovered (fine pointers) or watched for visibility (touch); default the preview's parent, the card. */
+  /** What is hovered on fine-pointer devices; default the preview's parent, the card. */
   target?: HTMLElement | null;
   /** Previews on; default the provider's `inlinePreview`. */
   enabled?: boolean;
@@ -29,9 +29,9 @@ export interface HoverPreviewProps extends Pick<HlsPlayerOptions, "abr"> {
 
 /**
  * A card's muted inline preview: the item's real HLS stream through the
- * client (its base and playlist auth) at the lowest rendition, fading in over
- * the card's thumbnail on hover, or while it is the most visible card on
- * touch screens. One plays page-wide; none with reduced motion or Save-Data.
+ * client (its base and playlist auth) pinned to the lowest rendition, fading
+ * in over the card's thumbnail on fine-pointer hover. Inactive on touch
+ * screens; one plays page-wide; none with reduced motion or Save-Data.
  * Place it inside the card, which must be positioned.
  */
 export function HoverPreview({ item, dir = "hls/", duration, start, available = true, target, enabled, abr, className, client: own }: HoverPreviewProps) {

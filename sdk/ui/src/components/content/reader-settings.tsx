@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Label } from "#ckui/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#ckui/ui/select";
 import { ContentFilterSettings, type ContentFilterSettingsProps } from "./filters.js";
-import { ErrorLine, useAction } from "../social/parts.js";
+import { ErrorLine, useAction } from "../social/feedback.js";
 import type { ReaderPreferenceState } from "../../client/reader-preferences.js";
 
 const EMPTY_PREFERENCES: ReaderPreferenceState = Object.freeze({ loading: false, saving: false, pending: false });

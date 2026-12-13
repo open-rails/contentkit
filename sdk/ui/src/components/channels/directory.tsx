@@ -10,7 +10,8 @@ import { ContentKitUiRoot } from "../../scope.js";
 import { Button } from "#ckui/ui/button";
 import { Input } from "#ckui/ui/input";
 import { Skeleton } from "#ckui/ui/skeleton";
-import { contentError, ErrorLine } from "../social/parts.js";
+import { contentError } from "../social/format.js";
+import { ErrorLine } from "../social/feedback.js";
 import { ChannelCover, ChannelLink, type ChannelLike } from "./parts.js";
 
 export interface ChannelDirectoryProps {

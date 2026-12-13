@@ -10,7 +10,7 @@ import { ContentKitContext } from "../../react/context.js";
 import { useTypeahead } from "../../react/discovery.js";
 import { Input } from "#ckui/ui/input";
 import { ProfileImage } from "../profile-image.js";
-import { ErrorLine } from "../social/parts.js";
+import { ErrorLine } from "../social/feedback.js";
 
 /** A entity as covers and links need it. */
 export type EntityLike = Pick<EntityCard, "id" | "kind" | "name" | "slug" | "path"> & { cover?: EntitiesCover; avatar?: Avatar };

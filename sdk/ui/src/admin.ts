@@ -6,15 +6,14 @@ export { ContentAdmin, type ContentAdminProps, type ContentAdminSection } from "
 export { AdminQuickSearch, type AdminQuickSearchProps } from "./components/admin/quick-search.js";
 export { UserCommentStanding, useUserCommentStandingAccess, type UserCommentStandingProps } from "./components/admin/user-comment-standing.js";
 export { LocationRuleManager, useLocationRuleManagerAccess, type LocationRuleManagerProps } from "./components/admin/location-rules.js";
+export { contentStatus, type ContentStatus } from "./client/content-status.js";
 export {
   ContentEditor,
   ContentManager,
-  contentStatus,
   useContentManagerAccess,
   type BodyEditorProps,
   type ContentEditorProps,
   type ContentManagerProps,
-  type ContentStatus,
 } from "./components/admin/content-manager.js";
 export { EntityManager, useEntityManagerAccess, type EntityManagerProps } from "./components/admin/entity-manager.js";
 export { MediaItemPanel, VideoMediaEditor, videoPaths, type MediaItemPanelProps, type VideoMediaEditorProps } from "./components/admin/media-item-panel.js";

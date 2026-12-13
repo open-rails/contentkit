@@ -11,7 +11,7 @@ import { useEntities, useEntitiesPage, type EntityFilter, type EntitySort } from
 import { ContentKitUiRoot } from "../../scope.js";
 import { Button } from "#ckui/ui/button";
 import { Skeleton } from "#ckui/ui/skeleton";
-import { contentError } from "../social/parts.js";
+import { contentError } from "../social/format.js";
 import { cardGridLayout, type CardGridLayout } from "../content/grid.js";
 import { SortMenu } from "../content/listing.js";
 import { Pagination } from "../content/pagination.js";
@@ -94,7 +94,12 @@ export function EntityDirectory(p: EntityDirectoryProps) {
           {p.letters !== false && (
             // One scrolling row on phones: wrapped, the 40px letters took four rows before the first entity.
             // The inset keeps focus rings inside the scroller.
-            <nav ref={lettersRef} aria-label={t("entities.byLetter")} className="flex gap-1 max-sm:-m-1 max-sm:w-[calc(100%+0.5rem)] max-sm:overflow-x-auto max-sm:p-1 sm:flex-wrap" data-ckui="letters">
+            <nav
+              ref={lettersRef}
+              aria-label={t("entities.byLetter")}
+              className="flex gap-1 max-sm:-m-1 max-sm:w-[calc(100%+0.5rem)] max-sm:overflow-x-auto max-sm:p-1 max-sm:pe-6 max-sm:[mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)] sm:flex-wrap"
+              data-ckui="letters"
+            >
               {[null, ...LETTERS].map((l) => (
                 <Button
                   key={l ?? "all"}
@@ -102,7 +107,7 @@ export function EntityDirectory(p: EntityDirectoryProps) {
                   variant={letter === l ? "default" : "ghost"}
                   aria-pressed={letter === l}
                   aria-label={l === null ? undefined : l === "#" ? t("entities.otherLetters") : l.toUpperCase()}
-                  className="min-w-7 max-sm:h-10 max-sm:min-w-10 comfortable:h-10 comfortable:min-w-10"
+                  className="min-w-7 shrink-0 max-sm:h-10 max-sm:min-w-10 comfortable:h-10 comfortable:min-w-10 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                   onClick={() => choose(l)}
                 >
                   {l === null ? t(p.popular ? "entities.directorySort_popular" : "entities.all") : l.toUpperCase()}

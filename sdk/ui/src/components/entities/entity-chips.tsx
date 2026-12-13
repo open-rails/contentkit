@@ -9,7 +9,7 @@ import type { EntityCard, EntityKind, Membership } from "../../client/generated/
 import { useMessages } from "../../i18n/context.js";
 import { useContentKitClient } from "../../react/context.js";
 import { useTypeahead } from "../../react/discovery.js";
-import { ErrorLine } from "../social/parts.js";
+import { ErrorLine } from "../social/feedback.js";
 import { Badge } from "#ckui/ui/badge";
 import { Button } from "#ckui/ui/button";
 import { Input } from "#ckui/ui/input";

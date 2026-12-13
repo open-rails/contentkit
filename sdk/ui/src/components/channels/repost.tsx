@@ -6,7 +6,8 @@ import { useMessages } from "../../i18n/context.js";
 import { Button } from "#ckui/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "#ckui/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#ckui/ui/select";
-import { contentError, ErrorLine, useAction } from "../social/parts.js";
+import { contentError } from "../social/format.js";
+import { ErrorLine, useAction } from "../social/feedback.js";
 
 export interface RepostButtonProps {
   contentId: string;

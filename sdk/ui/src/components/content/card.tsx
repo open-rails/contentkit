@@ -15,7 +15,7 @@ import { usePresets } from "../../react/public.js";
 import { Badge } from "#ckui/ui/badge";
 const HoverPreview = lazy(() => import("../hover-preview.js").then((m) => ({ default: m.HoverPreview })));
 import { RenditionImg } from "../rendition-img.js";
-import { RelativeTime } from "../social/parts.js";
+import { RelativeTime } from "../social/feedback.js";
 import { labelOf, type Labels } from "../entities/parts.js";
 
 export interface ContentCardProps {
