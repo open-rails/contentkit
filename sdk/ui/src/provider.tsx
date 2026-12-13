@@ -32,7 +32,7 @@ export interface ContentKitUiProviderProps {
   t?: ContentKitUiTranslate;
   /** Device-pixel density range images and covers are picked for. Default [1, 3]. */
   density?: DensityRange;
-  /** Playable videos preview muted inline (hover, or in view on touch). Default true. */
+  /** Playable video cards preview muted inline on fine-pointer hover. Default true. */
   inlinePreview?: boolean;
   children?: ReactNode;
 }

@@ -62,7 +62,7 @@ export function SortMenu<S extends string>({ value, sorts, onChange, label, vari
         variant={variant}
         aria-label={m.t("listing.sort")}
         className={cn(
-          "comfortable:data-[size=sm]:h-10",
+          "comfortable:data-[size=sm]:h-10 pointer-coarse:min-h-11 pointer-coarse:min-w-11",
           variant === "ghost" && "*:data-[slot=select-value]:font-semibold *:data-[slot=select-value]:text-foreground",
           className,
         )}
@@ -161,7 +161,7 @@ export function ContentListing({ kind, query: controlled, onQueryChange, sorts =
         />
         {languageFilter && (
           <Select value={query.language ?? ANY} onValueChange={(v) => set({ ...query, language: v === ANY ? undefined : (v as string) })}>
-            <SelectTrigger size="sm" variant={toolbarVariant} aria-label={t("listing.language")} data-ckui="listing-language">
+            <SelectTrigger size="sm" variant={toolbarVariant} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label={t("listing.language")} data-ckui="listing-language">
               <SelectValue>{(v: string) => (v === ANY ? t("listing.anyLanguage") : languageName(v))}</SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -183,7 +183,7 @@ export function ContentListing({ kind, query: controlled, onQueryChange, sorts =
                 key={name}
                 size="sm"
                 variant={isGhost ? "ghost" : active ? "default" : "outline"}
-                className={isGhost ? ghostToggleClass(active) : undefined}
+                className={cn("pointer-coarse:min-h-11 pointer-coarse:min-w-11", isGhost && ghostToggleClass(active))}
                 aria-pressed={active}
                 onClick={() => setAttribute(name, active ? undefined : "true")}
               >
@@ -193,7 +193,7 @@ export function ContentListing({ kind, query: controlled, onQueryChange, sorts =
           }
           return (
             <Select key={name} value={value ?? ANY} onValueChange={(v) => setAttribute(name, v === ANY ? undefined : (v as string))}>
-              <SelectTrigger size="sm" variant={toolbarVariant} aria-label={labelOf(p.labels, name)} data-ckui="listing-attribute" data-name={name}>
+              <SelectTrigger size="sm" variant={toolbarVariant} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label={labelOf(p.labels, name)} data-ckui="listing-attribute" data-name={name}>
                 <SelectValue>{(v: string) => (v === ANY ? labelOf(p.labels, name) : labelOf(p.labels, v))}</SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -214,7 +214,7 @@ export function ContentListing({ kind, query: controlled, onQueryChange, sorts =
               key={x}
               size="sm"
               variant={isGhost ? "ghost" : on ? "default" : "outline"}
-              className={isGhost ? ghostToggleClass(on) : undefined}
+              className={cn("pointer-coarse:min-h-11 pointer-coarse:min-w-11", isGhost && ghostToggleClass(on))}
               aria-pressed={on}
               onClick={() => toggleTrait(x)}
               data-ckui="listing-trait"
@@ -227,7 +227,7 @@ export function ContentListing({ kind, query: controlled, onQueryChange, sorts =
           <Button
             size="sm"
             variant="ghost"
-            className={isGhost ? "rounded-lg px-2.5 text-[0.8125rem] font-medium text-muted-foreground hover:bg-card hover:text-foreground" : undefined}
+            className={cn("pointer-coarse:min-h-11 pointer-coarse:min-w-11", isGhost && "rounded-lg px-2.5 text-[0.8125rem] font-medium text-muted-foreground hover:bg-card hover:text-foreground")}
             onClick={() => {
               const { language: _l, traits: _t, attribute: _a, ...rest } = query;
               set(rest);

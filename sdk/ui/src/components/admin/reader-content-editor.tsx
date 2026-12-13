@@ -47,7 +47,8 @@ import { ReaderManifestEditor } from "./reader-manifest.js";
 import { isAudioRule } from "./page-picker.js";
 import { PageNotices } from "./page-notices.js";
 import { LoadFailed, NoAccess, Rows, useConfirm } from "./shell.js";
-import { contentStatus, type ContentEditorProps } from "./content-manager.js";
+import { contentStatus } from "../../client/content-status.js";
+import type { ContentEditorProps } from "./content-manager.js";
 import { fileTitle } from "./bulk-drafts.js";
 import { readerEditor, editor, contentManager, readerManifest } from "../../locales/admin/en.js";
 

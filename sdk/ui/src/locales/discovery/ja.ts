@@ -59,6 +59,7 @@ export const discovery: typeof en = {
     closeSearch: "検索を閉じる",
     suggestions: "候補",
     noDates: "公開日はありません。",
+    allDates: "すべての公開日",
     items_one: "{count} 件",
     items_other: "{count} 件",
     free_one: "無料 {count} 件",

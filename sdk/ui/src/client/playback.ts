@@ -293,3 +293,13 @@ export function abrHlsConfig(policy: AbrPolicy | undefined, estimate: number) {
     backBufferLength: 30,
   };
 }
+
+/** Lightweight hls.js settings for muted desktop hover previews: pinned to the lowest rendition with a short buffer. */
+export const PREVIEW_HLS_CONFIG = {
+  startLevel: 0,
+  autoLevelCapping: 0,
+  capLevelToPlayerSize: false,
+  maxBufferLength: 6,
+  maxMaxBufferLength: 10,
+  backBufferLength: 6,
+} as const;

@@ -10,7 +10,7 @@ import { useEntity, useKinds } from "../../react/entities.js";
 import { ContentKitUiRoot } from "../../scope.js";
 import { Button } from "#ckui/ui/button";
 import { Skeleton } from "#ckui/ui/skeleton";
-import { contentError, formatDate } from "../social/parts.js";
+import { contentError, formatDate } from "../social/format.js";
 import { EntityCover, EntityLink, labelOf, type EntityLike, type Labels } from "./parts.js";
 import { ScopedEntities } from "./scoped.js";
 

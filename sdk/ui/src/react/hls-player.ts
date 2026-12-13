@@ -3,6 +3,7 @@ import type { HlsLoader } from "../client/http.js";
 import type { CapLevelController, Level, Loader, LoaderCallbacks, LoaderConfiguration, LoaderStats, PlaylistLoaderConstructor, PlaylistLoaderContext } from "hls.js";
 import {
   NETWORK_FAILURES_BEFORE_ERROR,
+  PREVIEW_HLS_CONFIG,
   abrHlsConfig,
   capRung,
   classifyHlsError,
@@ -106,7 +107,7 @@ export interface UseHlsPlayer {
   started: boolean;
   /** Plays unmuted with controls; during a preview, restarts it from 0. */
   play: () => void;
-  /** Loads and plays muted from `at` seconds at the lowest rendition (ABR then takes over); not after play. */
+  /** Loads and plays muted from `at` seconds pinned to the lowest rendition with a short buffer; not after play. */
   preview: (at: number) => void;
   /** Stops a preview and unloads the player; failures during one are silent. */
   unload: () => void;
@@ -451,10 +452,12 @@ export function useHlsPlayer({
           const conn = connection();
           const policy = conn?.saveData ? { ...opts.current.abr, preferHighRes: false } : opts.current.abr;
           const estimate = initialEstimate(policy, conn, measured);
+          const abrConfig = abrHlsConfig(policy, estimate);
+          const isPreview = previewAt.current !== null;
           const hls = new Hls({
             ...hlsConfig,
-            ...abrHlsConfig(policy, estimate),
-            capLevelController: capController(Hls.DefaultConfig.capLevelController, policy),
+            ...abrConfig,
+            ...(isPreview ? PREVIEW_HLS_CONFIG : { capLevelController: capController(Hls.DefaultConfig.capLevelController, policy) }),
             autoStartLoad: false,
             ...hlsLoading(() => opts.current.loader),
           });
@@ -532,6 +535,10 @@ export function useHlsPlayer({
           };
           commit.current = () => {
             applySubs();
+            hls.autoLevelCapping = -1;
+            hls.config.maxBufferLength = abrConfig.maxBufferLength;
+            hls.config.maxMaxBufferLength = abrConfig.maxMaxBufferLength;
+            hls.config.backBufferLength = abrConfig.backBufferLength;
             if (!loading) return;
             flush(locked);
             if (locked < 0) hls.nextAutoLevel = autoStart();
@@ -540,7 +547,7 @@ export function useHlsPlayer({
           hls.on(Hls.Events.FRAG_LOADED, () => {
             failures = 0;
             lastProgress.current = Date.now();
-            measured = hls.bandwidthEstimate;
+            if (previewAt.current === null) measured = hls.bandwidthEstimate;
           });
           // Media playlists are loaded once: their segment URLs keep the token they were signed with.
           const tokenInUrl = () => hls.levels.some((l) => /[?&]t=/.test(l.details?.fragments[0]?.url ?? ""));
@@ -555,6 +562,8 @@ export function useHlsPlayer({
               const at = previewAt.current;
               if (at !== null) {
                 hls.startLevel = 0;
+                hls.autoLevelCapping = 0;
+                hls.loadLevel = 0;
                 hls.startLoad(at);
               } else {
                 hls.startLevel = locked >= 0 ? locked : autoStart();
@@ -578,7 +587,7 @@ export function useHlsPlayer({
               // A remembered rung this video lacks (e.g. 2160p not yet encoded) plays Auto.
               const saved = storedQuality(opts.current.qualityKey);
               const match = typeof saved === "number" ? list.find((l) => l.height === saved) : undefined;
-              if (match) choose.current(match.index);
+              if (match && previewAt.current === null) choose.current(match.index);
               reloading.current = false;
               if (want.current) start.current?.();
             });

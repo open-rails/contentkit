@@ -7,7 +7,7 @@ import { useMyStats } from "../../react/stats.js";
 import { ContentKitUiRoot } from "../../scope.js";
 import { Skeleton } from "#ckui/ui/skeleton";
 import { labelOf, type Labels } from "../entities/parts.js";
-import { contentError } from "../social/parts.js";
+import { contentError } from "../social/format.js";
 
 export interface ReaderStatsProps {
   /** Display names of content kinds and access tiers by identifier. */
