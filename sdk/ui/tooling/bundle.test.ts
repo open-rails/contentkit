@@ -1001,3 +1001,72 @@ test("consumer UX v2: hover-only inline preview, preview HLS cap, VideoPlayer po
   const sortHtml = renderToStaticMarkup(createElement(SortMenu, { value: "newest", sorts: ["newest", "oldest"], onChange: () => {} }));
   assert.ok(sortHtml.includes("pointer-coarse:min-h-11 pointer-coarse:min-w-11"), "SortMenu trigger includes coarse-pointer touch targets");
 });
+
+test("PostArticle sidebar renders cover thumbnails for both newest and trending sections", async () => {
+  const { PostArticle } = await import(new URL("../dist/components/content/post-article.js", import.meta.url).href);
+  const card = (id: string, title: string, coverUrl: string) => ({
+    id,
+    kind: "blog",
+    code: id.toUpperCase(),
+    path: `/blog/${id}`,
+    title,
+    language: "en",
+    cover: [{ url: coverUrl, w: 640, h: 450 }],
+    version: { id: `v-${id}`, number: 1 },
+    entities: {},
+    counts: { likes: 0, dislikes: 0, comments: 0, favorites: 0 },
+    access: { allowed: true, level: "public" },
+    published_at: "2026-12-15T00:00:00Z",
+    attributes: {},
+  });
+  const newestCards = [
+    card("n1", "Newest Post One", "https://cdn.example.test/newest-1.webp"),
+    card("n2", "Newest Post Two", "https://cdn.example.test/newest-2.webp"),
+  ];
+  const trendingCards = [
+    card("t1", "Trending Post One", "https://cdn.example.test/trending-1.webp"),
+    card("t2", "Trending Post Two", "https://cdn.example.test/trending-2.webp"),
+  ];
+  const sidebarClient = {
+    subscribe: () => () => {},
+    setReadScope: () => {},
+    media: { presets: async () => [] },
+    discovery: {
+      list: async (query: { sort?: string }) => ({
+        contents: query.sort === "popular" ? trendingCards : newestCards,
+        next_cursor: "",
+      }),
+    },
+  } as unknown as ContentKitClient;
+
+  await withJSDOM(async (_dom, container) => {
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(createElement(PostArticle, {
+        content: {
+          id: "n1",
+          kind: "blog",
+          title: "Newest Post One",
+          body: "<p>Body</p>",
+        } as unknown as Content,
+        client: sidebarClient,
+        engagement: false,
+        relatedSize: 2,
+      }));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    const newestSection = container.querySelector('[data-ckui="post-related-newest"]');
+    const trendingSection = container.querySelector('[data-ckui="post-related-trending"]');
+    assert.ok(newestSection, "newest sidebar section rendered");
+    assert.ok(trendingSection, "trending sidebar section rendered");
+    const newestImgs = Array.from(newestSection.querySelectorAll("img")).map((img) => img.getAttribute("src"));
+    const trendingImgs = Array.from(trendingSection.querySelectorAll("img")).map((img) => img.getAttribute("src"));
+    assert.deepEqual(newestImgs, ["https://cdn.example.test/newest-1.webp", "https://cdn.example.test/newest-2.webp"]);
+    assert.deepEqual(trendingImgs, ["https://cdn.example.test/trending-1.webp", "https://cdn.example.test/trending-2.webp"]);
+    await act(async () => {
+      root.unmount();
+    });
+  });
+});

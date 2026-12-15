@@ -183,8 +183,8 @@ function PostListLayout({ kind, language, href, pageSize = 10, aspectRatio, tren
       </div>
       {sidebar && (
         <aside className="grid content-start gap-6" data-ckui="post-list-sidebar">
-          {showNewest && <SidebarSection title={t("postList.newest")} items={newestItems} loading={newestList.loading} size={sidebarSize} url={url} aspect={aspect} />}
-          {showTrending && <SidebarSection title={t("postList.trending")} items={trendingItems} loading={trendingList.loading} size={sidebarSize} url={url} aspect={aspect} />}
+          {showNewest && <PostSidebarSection title={t("postList.newest")} items={newestItems} loading={newestList.loading} size={sidebarSize} url={url} aspect={aspect} dataSection="post-sidebar-newest" />}
+          {showTrending && <PostSidebarSection title={t("postList.trending")} items={trendingItems} loading={trendingList.loading} size={sidebarSize} url={url} aspect={aspect} dataSection="post-sidebar-trending" />}
         </aside>
       )}
     </ContentKitUiRoot>
@@ -194,10 +194,11 @@ function PostListLayout({ kind, language, href, pageSize = 10, aspectRatio, tren
 function PostRow({ card, url, aspect, priority, unread, lock, excerptLength }: { card: Card; url: string; aspect: CSSProperties["aspectRatio"]; priority?: boolean; unread: boolean; lock: string | null; excerptLength: number }) {
   const { t } = useMessages();
   const text = excerpt(card.excerpt ?? "", excerptLength);
+  const cover = card.cover?.length ? card.cover : card.fallback_cover;
   return (
     <li className="grid gap-4 py-4 sm:grid-cols-[14rem_minmax(0,1fr)]" data-ckui="post-row" data-id={card.id} data-unread={unread || undefined} lang={card.language || undefined}>
       <InAppLink href={url} className="relative block overflow-hidden rounded-lg bg-muted" style={{ aspectRatio: aspect }} tabIndex={-1} aria-hidden>
-        {card.cover.length > 0 ? <RenditionImg outputs={card.cover} alt="" fit="cover" skeleton loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : undefined} sizes="(max-width: 639px) 100vw, 224px" className={cn("size-full", lock && "blur-md")} /> : <NoCover className="size-8" />}
+        {cover?.length ? <RenditionImg outputs={cover} alt="" fit="cover" skeleton loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : undefined} sizes="(max-width: 639px) 100vw, 224px" fallback={<NoCover className="size-8" />} className={cn("size-full", lock && "blur-md")} /> : <NoCover className="size-8" />}
       </InAppLink>
       <div className="grid min-w-0 content-start gap-1.5">
         <InAppLink href={url} className="flex items-start gap-2 text-lg leading-snug font-semibold break-words hover:underline">
@@ -232,27 +233,57 @@ function NoCover({ className }: { className: string }) {
   );
 }
 
-function SidebarSection({ title, items, loading, size, url, aspect }: { title: string; items: readonly Card[]; loading: boolean; size: number; url: (card: Card) => string; aspect: CSSProperties["aspectRatio"] }) {
+export function PostSidebarSection({ title, items, loading, size, url, aspect, currentId, dataSection }: { title: ReactNode; items: readonly Card[]; loading: boolean; size: number; url: (card: Card) => string; aspect: CSSProperties["aspectRatio"]; currentId?: string; dataSection?: string }) {
   if (!loading && items.length === 0) return null;
   return (
-    <section className="grid content-start gap-3" aria-label={title}>
+    <section className="grid content-start gap-3" aria-label={typeof title === "string" ? title : undefined} data-ckui={dataSection}>
       <h2 className="text-base font-semibold">{title}</h2>
       <ol className="grid gap-3">
         {loading
-          ? Array.from({ length: Math.min(size, 3) }, (_, i) => <Skeleton key={i} className="h-14 w-full" />)
-          : items.slice(0, size).map((card) => (
-              <li key={card.id}>
-                <InAppLink href={url(card)} className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-3 hover:underline">
-                  <span className="block overflow-hidden rounded-md bg-muted" style={{ aspectRatio: aspect }}>
-                    {card.cover.length > 0 ? <RenditionImg outputs={card.cover} alt="" fit="cover" skeleton loading="lazy" sizes="80px" className={cn("size-full", !card.access.allowed && "blur-sm")} /> : <NoCover className="size-5" />}
-                  </span>
-                  <span className="grid min-w-0 gap-0.5">
-                    <span className="line-clamp-2 font-medium break-words">{card.title || card.code}</span>
-                    {card.published_at && <PublishedDate at={card.published_at} className="text-xs text-muted-foreground" />}
-                  </span>
-                </InAppLink>
+          ? Array.from({ length: Math.min(size, 3) }, (_, i) => (
+              <li key={i} className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-3">
+                <Skeleton className="w-full rounded-md" style={{ aspectRatio: aspect }} />
+                <div className="grid gap-1.5">
+                  <Skeleton className="h-3.5 w-full" />
+                  <Skeleton className="h-3 w-1/2" />
+                </div>
               </li>
-            ))}
+            ))
+          : items.slice(0, size).map((card) => {
+              const cover = card.cover?.length ? card.cover : card.fallback_cover;
+              return (
+                <li key={card.id}>
+                  <InAppLink
+                    href={url(card)}
+                    aria-current={currentId && card.id === currentId ? "page" : undefined}
+                    className="group grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-3 text-sm leading-snug text-foreground [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+                  >
+                    <span className="block overflow-hidden rounded-md bg-muted" style={{ aspectRatio: aspect }}>
+                      {cover?.length ? (
+                        <RenditionImg
+                          outputs={cover}
+                          alt=""
+                          fit="cover"
+                          skeleton
+                          loading="lazy"
+                          sizes="80px"
+                          fallback={<NoCover className="size-5" />}
+                          className={cn("size-full transition-transform duration-200 group-hover:scale-[1.03]", !card.access.allowed && "blur-sm")}
+                        />
+                      ) : (
+                        <NoCover className="size-5" />
+                      )}
+                    </span>
+                    <span className="grid min-w-0 gap-1">
+                      <span className="line-clamp-2 font-medium break-words transition-colors group-hover:text-primary group-hover:underline">
+                        {card.title || card.code}
+                      </span>
+                      {card.published_at && <PublishedDate at={card.published_at} className="text-xs text-muted-foreground" />}
+                    </span>
+                  </InAppLink>
+                </li>
+              );
+            })}
       </ol>
     </section>
   );
