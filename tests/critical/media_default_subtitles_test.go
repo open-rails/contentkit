@@ -3,10 +3,12 @@ package critical_test
 import (
 	"bytes"
 	"context"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,7 +61,7 @@ func TestMediaDefaultSubtitles(t *testing.T) {
 	data, err := os.ReadFile(source)
 	must(t, err)
 	subtitles := regexp.MustCompile(`(?m)^#EXT-X-MEDIA:TYPE=SUBTITLES,.*$`)
-	master := func(t *testing.T, meta map[string]any) []string {
+	master := func(t *testing.T, meta map[string]any) ([]string, versionRef) {
 		t.Helper()
 		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "clip", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Subtitled"}}}}})
 		must(t, err)
@@ -79,16 +81,50 @@ func TestMediaDefaultSubtitles(t *testing.T) {
 		if playlist.Status != http.StatusOK {
 			t.Fatalf("master: %d %s", playlist.Status, playlist.Body)
 		}
-		return subtitles.FindAllString(string(playlist.Body), -1)
+		return subtitles.FindAllString(string(playlist.Body), -1), ref
 	}
 	t.Run("CK-J12-S12_an_upload_that_says_so_plays_its_first_subtitle_track_by_default", func(t *testing.T) {
-		tracks := master(t, map[string]any{media.MetaDefaultSubs: true})
+		tracks, ref := master(t, map[string]any{media.MetaDefaultSubs: true})
 		if len(tracks) != 1 || !regexp.MustCompile(`DEFAULT=YES,AUTOSELECT=YES`).MatchString(tracks[0]) {
 			t.Fatalf("subtitle tracks %q, want it on by default", tracks)
 		}
+		t.Run("editor_non_image_previews_download", func(t *testing.T) {
+			_, err := admin.PostContentPublish(t.Context(), ref.ID, catalog.PublishInput{})
+			must(t, err)
+			awaitEditionPublication(t, m.app, admin, ref.ID, ref.Version)
+			read := editorRead(t, admin, ref.Media())
+			var original, captions bool
+			for _, file := range read.Files {
+				switch {
+				case file.Upload && file.Type == "video/mp4":
+					original = true
+				case !file.Upload && file.Type == "text/vtt":
+					captions = true
+					if !strings.HasPrefix(file.URL, m.app.cfg.Media.BaseURL+"/") {
+						t.Fatal("published captions did not use the gateway")
+					}
+				default:
+					continue
+				}
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, file.URL, nil)
+				must(t, err)
+				res, err := http.DefaultClient.Do(req)
+				must(t, err)
+				res.Body.Close()
+				contentType, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
+				disposition, _, _ := mime.ParseMediaType(res.Header.Get("Content-Disposition"))
+				t.Logf("%s: status=%d Content-Type=%q Content-Disposition=%q", file.Path, res.StatusCode, res.Header.Get("Content-Type"), res.Header.Get("Content-Disposition"))
+				if res.StatusCode != http.StatusOK || contentType != file.Type || disposition != "attachment" {
+					t.Errorf("%s: want HTTP 200, Content-Type %s and attachment disposition", file.Path, file.Type)
+				}
+			}
+			if !original || !captions {
+				t.Fatal("expected both the editor source and the published WebVTT captions")
+			}
+		})
 	})
 	t.Run("CK-J12-S12_without_it_every_subtitle_track_is_off_by_default", func(t *testing.T) {
-		tracks := master(t, nil)
+		tracks, _ := master(t, nil)
 		if len(tracks) != 1 || !regexp.MustCompile(`DEFAULT=NO,`).MatchString(tracks[0]) {
 			t.Fatalf("subtitle tracks %q, want one off by default", tracks)
 		}

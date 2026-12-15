@@ -571,6 +571,8 @@ func (r *Reader) read(ctx context.Context, ref contentref.ContentRef, actor acce
 			switch {
 			case editor && f.IsUpload() && (f.Blob != "" || f.Staged != "") && !f.Gone:
 				fi.URL, err = g.editorSourceURL(f)
+			case editor && !strings.HasPrefix(f.Type, "image/") && g.Allowed(f):
+				fi.URL, err = g.url(f.Blob, cmpOr(f.Download, path.Base(f.Path)), true, g.cookie())
 			case g.Allowed(f):
 				fi.URL, err = g.URL(f, o.Download)
 			}

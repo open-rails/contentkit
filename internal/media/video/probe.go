@@ -210,6 +210,7 @@ func storageRead(err error) bool {
 	for _, message := range []string{
 		"Server returned", "Connection refused", "Connection reset", "timed out",
 		"Broken pipe", "Network is unreachable", "No route to host", "Failed to resolve hostname",
+		prematureReadMessage,
 	} {
 		if strings.Contains(err.Error(), message) {
 			return true
