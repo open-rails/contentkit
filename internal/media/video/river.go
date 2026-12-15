@@ -119,13 +119,15 @@ next:
 			if job.Args.Preset != "" && !strings.HasPrefix(run.Spec, job.Args.Preset+"@") {
 				continue
 			}
-			if _, ok, err := c.current(ctx, run); err != nil {
+			if work, ok, err := c.current(ctx, run); err != nil {
 				return err
 			} else if !ok {
 				if err := c.cancelRun(ctx, id); err != nil {
 					return err
 				}
 				continue
+			} else if work.f.Fail() != nil {
+				continue // regeneration clears the failure and resumes the checkpoints
 			}
 			chunk, pending, err := c.nextChunk(ctx, id)
 			if err != nil {
