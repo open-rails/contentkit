@@ -1,17 +1,18 @@
 import { cn } from "cn";
-import { useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { useMemo, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import type { ContentKitUiAppearance } from "../../appearance.js";
 import type { ContentKitClient } from "../../client/client.js";
+import type { FeaturedWindow } from "../../client/discovery.js";
 import type { Card, Content, PublicRendition } from "../../client/generated/wire.js";
 import { resolveInlineImageReferences } from "../../client/inline-images.js";
 import { useMessages } from "../../i18n/context.js";
+import { useContents } from "../../react/discovery.js";
 import { usePostReading } from "../../react/post-reads.js";
 import { ContentKitUiRoot } from "../../scope.js";
-import { Skeleton } from "#ckui/ui/skeleton";
 import { Comments } from "../social/comments.js";
 import { ReactionButtons } from "../social/engagement.js";
-import { ContentRail } from "./grid.js";
 import { InAppLink } from "./in-app-link.js";
+import { isRedundantSidebar, PostSidebarSection, usePostCoverAspect } from "./post-list.js";
 import { sanitizePostHtml } from "./sanitize-post-html.js";
 
 export interface PostArticleProps {
@@ -27,6 +28,14 @@ export interface PostArticleProps {
   /** Newest posts of the kind beside the article; default 6, 0 leaves them out. */
   relatedSize?: number;
   relatedTitle?: ReactNode;
+  /** Trending window for the sidebar, or false to leave it out; default the week. Shown while the site records signals. */
+  trending?: FeaturedWindow | false;
+  /** Heading for the trending sidebar section; default "Trending". */
+  trendingTitle?: ReactNode;
+  /** Trending posts beside the article; default relatedSize, 0 leaves them out. */
+  trendingSize?: number;
+  /** A CSS aspect ratio for sidebar covers; default the kind's cover preset, else 331 / 232. */
+  aspectRatio?: CSSProperties["aspectRatio"];
   /** Display language for the related posts; default the provider's. */
   language?: string;
   href?: (card: Card) => string;
@@ -43,10 +52,10 @@ const serverSnapshot = () => false;
 
 /**
  * One post to read: back link, title, summary, byline, cover, body, reactions
- * and comments, beside the kind's newest posts. Measured attention on the body
- * marks it read; an open alone does not.
+ * and comments, beside the kind's newest and trending posts. Measured attention
+ * on the body marks it read; an open alone does not.
  */
-export function PostArticle({ content, backHref, backLabel, publication, body, relatedSize = 6, relatedTitle, language, href, engagement = true, client, appearance, className }: PostArticleProps) {
+export function PostArticle({ content, backHref, backLabel, publication, body, relatedSize = 6, relatedTitle, trending = "week", trendingTitle, trendingSize, aspectRatio, language, href, engagement = true, client, appearance, className }: PostArticleProps) {
   const m = useMessages();
   const { t } = m;
   const readRef = usePostReading(content.id, { client });
@@ -60,6 +69,10 @@ export function PostArticle({ content, backHref, backLabel, publication, body, r
   const coverHeight = coverSized?.h;
   const day = (iso: string) => new Intl.DateTimeFormat(m.language, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(iso));
   const url = (card: Card) => (href ? href(card) : card.path);
+  const resolvedTrendingSize = trendingSize ?? relatedSize;
+  const wantNewest = relatedSize > 0;
+  const wantTrending = trending !== false && resolvedTrendingSize > 0;
+  const sidebarEnabled = wantNewest || wantTrending;
   const html = content.body ?? "";
   const sanitizedHtml = useMemo(
     () => (body != null || !hydrated ? "" : sanitizePostHtml(resolveInlineImageReferences(html, content.images ?? {}))),
@@ -68,7 +81,7 @@ export function PostArticle({ content, backHref, backLabel, publication, body, r
   return (
     <ContentKitUiRoot
       appearance={appearance}
-      className={cn("mx-auto grid w-full max-w-[1280px] py-[clamp(2rem,5vw,4rem)] xl:grid-cols-[minmax(0,1fr)_260px] xl:items-start xl:gap-12", (relatedSize <= 0) && "xl:grid-cols-1", "xl:[&:has([data-ckui=post-related]:empty)]:grid-cols-1", className)}
+      className={cn("mx-auto grid w-full max-w-[1280px] py-[clamp(2rem,5vw,4rem)] xl:grid-cols-[minmax(0,1fr)_18rem] xl:items-start xl:gap-12", !sidebarEnabled && "xl:grid-cols-1", "xl:[&:has([data-ckui=post-related]:empty)]:grid-cols-1", className)}
       data-ckui="post-article"
     >
       <article className="mx-auto w-full max-w-[960px] min-w-0 [overflow-wrap:anywhere]" lang={content.language || undefined}>
@@ -128,44 +141,66 @@ export function PostArticle({ content, backHref, backLabel, publication, body, r
           </>
         )}
       </article>
-      {relatedSize > 0 && (
-        <aside
-          className="mt-4 min-w-0 border-t border-border pt-8 empty:hidden xl:mt-14 xl:border-t-0 xl:border-s xl:ps-6 xl:pt-0"
-          aria-label={typeof relatedTitle === "string" ? relatedTitle : t("postArticle.related")}
-          data-ckui="post-related"
-        >
-          <ContentRail
-            title={relatedTitle ?? t("postArticle.related")}
-            list={{ kind: content.kind, sort: "newest", language, limit: relatedSize }}
-            grid={{ minCardWidth: 240, maxColumns: 1, mobileColumns: 1 }}
-            href={url}
-            client={client}
-            renderSkeleton={() => (
-              <ol aria-hidden className="grid gap-3">
-                {Array.from({ length: Math.min(relatedSize, 3) }, (_, i) => (
-                  <li key={i}>
-                    <Skeleton className="h-14 w-full" />
-                  </li>
-                ))}
-              </ol>
-            )}
-            renderCard={(card) => (
-              <InAppLink
-                href={url(card)}
-                className="grid gap-2 py-3 text-[0.9375rem] leading-normal text-foreground [overflow-wrap:anywhere] hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
-                aria-current={card.id === content.id ? "page" : undefined}
-              >
-                <span className="line-clamp-3 font-semibold">{card.title || card.code}</span>
-                {card.published_at && (
-                  <time dateTime={card.published_at} className="text-[0.8125rem] text-muted-foreground">
-                    {day(card.published_at)}
-                  </time>
-                )}
-              </InAppLink>
-            )}
-          />
-        </aside>
+      {sidebarEnabled && (
+        <PostArticleSidebar
+          kind={content.kind}
+          currentId={content.id}
+          relatedSize={relatedSize}
+          relatedTitle={relatedTitle}
+          trending={trending}
+          trendingTitle={trendingTitle}
+          trendingSize={resolvedTrendingSize}
+          aspectRatio={aspectRatio}
+          language={language}
+          url={url}
+          client={client}
+        />
       )}
     </ContentKitUiRoot>
+  );
+}
+
+function PostArticleSidebar({ kind, currentId, relatedSize, relatedTitle, trending, trendingTitle, trendingSize, aspectRatio, language, url, client }: { kind: string; currentId: string; relatedSize: number; relatedTitle?: ReactNode; trending: FeaturedWindow | false; trendingTitle?: ReactNode; trendingSize: number; aspectRatio?: CSSProperties["aspectRatio"]; language?: string; url: (card: Card) => string; client?: ContentKitClient }) {
+  const { t } = useMessages();
+  const aspect = usePostCoverAspect(kind, aspectRatio, client);
+  const wantNewest = relatedSize > 0;
+  const wantTrending = trending !== false && trendingSize > 0;
+  const newestList = useContents(useMemo(() => (wantNewest ? { kind, sort: "newest" as const, limit: relatedSize, display_language: language } : null), [wantNewest, kind, relatedSize, language]), { client });
+  const trendingList = useContents(useMemo(() => (wantTrending ? { kind, sort: "popular" as const, window: trending as FeaturedWindow, limit: trendingSize, display_language: language } : null), [wantTrending, kind, trending, trendingSize, language]), { client });
+  const newestItems = newestList.items.slice(0, relatedSize);
+  const trendingItems = trendingList.items.slice(0, trendingSize);
+  const showNewest = wantNewest && (newestList.loading || newestItems.length > 0);
+  const showTrending = wantTrending && !trendingList.loading && trendingItems.length > 0 && (!showNewest || !isRedundantSidebar(trendingItems, newestItems));
+  return (
+    <aside
+      className="mt-4 grid min-w-0 content-start gap-8 border-t border-border pt-8 empty:hidden xl:mt-14 xl:border-t-0 xl:border-s xl:ps-6 xl:pt-0"
+      aria-label={typeof relatedTitle === "string" ? relatedTitle : t("postArticle.related")}
+      data-ckui="post-related"
+    >
+      {showNewest && (
+        <PostSidebarSection
+          title={relatedTitle ?? t("postArticle.related")}
+          items={newestItems}
+          loading={newestList.loading}
+          size={relatedSize}
+          url={url}
+          aspect={aspect}
+          currentId={currentId}
+          dataSection="post-related-newest"
+        />
+      )}
+      {showTrending && (
+        <PostSidebarSection
+          title={trendingTitle ?? t("postList.trending")}
+          items={trendingItems}
+          loading={trendingList.loading}
+          size={trendingSize}
+          url={url}
+          aspect={aspect}
+          currentId={currentId}
+          dataSection="post-related-trending"
+        />
+      )}
+    </aside>
   );
 }
