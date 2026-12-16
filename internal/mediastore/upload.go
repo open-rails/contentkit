@@ -355,9 +355,16 @@ func (u *Uploads) Commit(ctx context.Context, actor access.Actor, ref contentref
 	if !trusted {
 		ops = clientUploadOps(ops)
 	}
+	var forceRegen, takedown bool
 	for _, op := range ops {
 		if err := validateOp(op); err != nil {
 			return nil, err
+		}
+		if op.Op == media.OpRegenerate && op.Force {
+			forceRegen = true
+		}
+		if op.Takedown {
+			takedown = true
 		}
 	}
 	grant, err := u.authorizeOps(ctx, actor, item, ops)
@@ -368,7 +375,7 @@ func (u *Uploads) Commit(ctx context.Context, actor access.Actor, ref contentref
 		return nil, err
 	}
 	if !grant.Exempt {
-		if slices.ContainsFunc(ops, func(op media.Op) bool { return op.Op == media.OpRegenerate && op.Force }) {
+		if forceRegen {
 			return nil, uploadErr(media.CodeForbidden, "forced regeneration needs an exempt grant")
 		}
 		if u.commits != nil {
@@ -385,7 +392,6 @@ func (u *Uploads) Commit(ctx context.Context, actor access.Actor, ref contentref
 	if err != nil {
 		return nil, err
 	}
-	takedown := slices.ContainsFunc(ops, func(op media.Op) bool { return op.Takedown })
 	sum, err := opsDigest(ops)
 	if err != nil {
 		return nil, err
@@ -397,64 +403,34 @@ func (u *Uploads) Commit(ctx context.Context, actor access.Actor, ref contentref
 	if takedown {
 		edit.Grace = -1
 	}
+	attempt := 0
 	man, err := u.o.Manifests.EditWith(ctx, ref, edit, func(m *Manifest) error {
-		// Authority may change while the commit retries.
-		current, err := u.authorizeOps(ctx, actor, item, ops)
-		if err != nil {
-			return err
+		// Authority may change while the commit retries; the first attempt
+		// already ran authorizeOps immediately before EditWith.
+		if attempt > 0 {
+			current, err := u.authorizeOps(ctx, actor, item, ops)
+			if err != nil {
+				return err
+			}
+			if current.Exempt != grant.Exempt {
+				return uploadErr(media.CodeConflict, "the upload grant changed during the commit: try again")
+			}
 		}
-		if current.Exempt != grant.Exempt {
-			return uploadErr(media.CodeConflict, "the upload grant changed during the commit: try again")
-		}
+		attempt++
 		prior := m.Clone()
-		o := &opRun{k: item.Kind(), m: m, ref: ref, copies: copies, frames: frames, exempt: grant.Exempt, trusted: trusted}
-		o.renames = map[string]string{}
-		for _, file := range prior.Files {
-			if file.IsUpload() {
-				o.renames[file.Path] = file.Path
-			}
+		o := u.newOpRun(ctx, item.Kind(), m, prior, ref, actor, operationID, grant.Exempt, trusted, copies, frames)
+		type createCheck struct {
+			done bool
+			err  error
 		}
-		o.archiveAllowed = func(source, destination string) error {
-			stem, _ := splitExt(source)
-			delegated, err := u.authorize(ctx, actor, media.UploadTarget{Ref: ref, Path: stem})
-			if err != nil {
-				return err
-			}
-			if delegated.ArchiveTo != destination || delegated.Exempt != grant.Exempt {
-				return uploadErr(media.CodeForbidden, "ZIP expansion requires an explicitly approved destination")
-			}
-			return nil
-		}
-		admissions := map[string]*media.SourceAdmission{}
-		o.admission = func(source, destination string) (*media.SourceAdmission, error) {
-			key := source + "\x00" + destination
-			if prior := admissions[key]; prior != nil {
-				return prior, nil
-			}
-			if err := o.archiveAllowed(source, destination); err != nil {
-				return nil, err
-			}
-			admission := &media.SourceAdmission{Generation: operationID, Target: destination}
-			admissions[key] = admission
-			return admission, nil
-		}
-		o.authorizePath = func(path string) error {
-			stem, _ := splitExt(path)
-			allocated, err := u.authorize(ctx, actor, media.UploadTarget{Ref: ref, Path: stem})
-			if err != nil {
-				return err
-			}
-			if allocated.Exempt != grant.Exempt {
-				return uploadErr(media.CodeForbidden, "the page has a different upload grant")
-			}
-			return nil
-		}
+		checked := make([]createCheck, len(ops))
 		var names []string
-		for _, op := range ops {
+		for n, op := range ops {
 			if op.Op != media.OpPut {
 				continue
 			}
 			created, conflict := o.created(op)
+			checked[n] = createCheck{done: created, err: conflict}
 			// Defer retries and conflicts to the ordered ops below. Their
 			// staged object may already be gone, or an earlier op may remove them.
 			if !created && conflict == nil && !slices.Contains(names, op.Blob) {
@@ -467,9 +443,13 @@ func (u *Uploads) Commit(ctx context.Context, actor access.Actor, ref contentref
 		}
 		o.objects = objects
 		uploads := m.uploads()
+		dirty := false
 		for n, op := range ops {
 			if op.Op == media.OpPut {
-				created, err := o.created(op)
+				created, err := checked[n].done, checked[n].err
+				if dirty {
+					created, err = o.created(op)
+				}
 				if err != nil {
 					return err
 				}
@@ -490,6 +470,7 @@ func (u *Uploads) Commit(ctx context.Context, actor access.Actor, ref contentref
 			if err := o.apply(n, op); err != nil {
 				return err
 			}
+			dirty = true
 		}
 		*paths = PathChanges{Renames: map[string]string{}, Removed: o.removed}
 		for before, after := range o.renames {
@@ -551,6 +532,51 @@ func (u *Uploads) Commit(ctx context.Context, actor access.Actor, ref contentref
 		}
 	}
 	return man, nil
+}
+
+func (u *Uploads) newOpRun(ctx context.Context, k *RegisteredKind, m, prior *Manifest, ref contentref.ContentRef, actor access.Actor, operationID string, exempt, trusted bool, copies map[int][]media.File, frames map[int]media.File) *opRun {
+	o := &opRun{k: k, m: m, ref: ref, copies: copies, frames: frames, exempt: exempt, trusted: trusted, renames: map[string]string{}}
+	for _, file := range prior.Files {
+		if file.IsUpload() {
+			o.renames[file.Path] = file.Path
+		}
+	}
+	o.archiveAllowed = func(source, destination string) error {
+		stem, _ := splitExt(source)
+		delegated, err := u.authorize(ctx, actor, media.UploadTarget{Ref: ref, Path: stem})
+		if err != nil {
+			return err
+		}
+		if delegated.ArchiveTo != destination || delegated.Exempt != exempt {
+			return uploadErr(media.CodeForbidden, "ZIP expansion requires an explicitly approved destination")
+		}
+		return nil
+	}
+	admissions := map[string]*media.SourceAdmission{}
+	o.admission = func(source, destination string) (*media.SourceAdmission, error) {
+		key := source + "\x00" + destination
+		if cached := admissions[key]; cached != nil {
+			return cached, nil
+		}
+		if err := o.archiveAllowed(source, destination); err != nil {
+			return nil, err
+		}
+		admission := &media.SourceAdmission{Generation: operationID, Target: destination}
+		admissions[key] = admission
+		return admission, nil
+	}
+	o.authorizePath = func(path string) error {
+		stem, _ := splitExt(path)
+		allocated, err := u.authorize(ctx, actor, media.UploadTarget{Ref: ref, Path: stem})
+		if err != nil {
+			return err
+		}
+		if allocated.Exempt != exempt {
+			return uploadErr(media.CodeForbidden, "the page has a different upload grant")
+		}
+		return nil
+	}
+	return o
 }
 
 // missing are the names in before that are not in after.

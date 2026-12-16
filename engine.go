@@ -568,10 +568,14 @@ func (e *Engine) mount(deps Deps) error {
 	var err error
 	e.modules = map[httpapi.Module]http.Handler{httpapi.Content: e.content.Handler()}
 	if m := e.media; m != nil {
-		e.modules[httpapi.Upload] = mediastore.UploadHandler(m.uploads, mediastore.UploadHandlerOptions{Auth: e.auth, Logger: e.log})
+		uploadOpts := mediastore.UploadHandlerOptions{Auth: e.auth, Logger: e.log}
+		if a := e.avatars; a != nil && a.forward != nil {
+			uploadOpts.ForwardPresign = a.forward.forwardPresign
+			uploadOpts.ForwardCommit = a.forward.forwardCommit
+		}
+		e.modules[httpapi.Upload] = mediastore.UploadHandler(m.uploads, uploadOpts)
 		e.modules[httpapi.Media] = m.reader.Handler(mediastore.HandlerOptions{Auth: e.auth, Logger: e.log, Limit: m.limit, Events: e.mediaEvents})
 		if a := e.avatars; a != nil && a.forward != nil {
-			e.modules[httpapi.Upload] = a.forward.wrap(httpapi.Upload, e.modules[httpapi.Upload])
 			e.modules[httpapi.Media] = a.forward.wrap(httpapi.Media, e.modules[httpapi.Media])
 		}
 		if e.modules[httpapi.Versions], err = m.versions.Handler(e.auth, e.log); err != nil {

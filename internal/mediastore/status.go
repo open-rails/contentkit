@@ -29,6 +29,12 @@ func (r *Reader) Status(ctx context.Context, ref contentref.ContentRef, actor ac
 	if !res.Visible || !res.Editor {
 		return nil, ErrNotVisible
 	}
+	return r.statusForItem(ctx, item, ref)
+}
+
+// statusForItem loads ref's manifest and computes its MediaStatus after the
+// caller has already verified editor access.
+func (r *Reader) statusForItem(ctx context.Context, item Item, ref contentref.ContentRef) (*media.MediaStatus, error) {
 	m, _, err := r.o.Manifests.Get(ctx, ref)
 	if errors.Is(err, ErrNotFound) {
 		m = &Manifest{V: media.ManifestVersion}
@@ -50,115 +56,53 @@ func (r *Reader) statusProgress(ctx context.Context, ref contentref.ContentRef, 
 }
 
 func statusOf(k *RegisteredKind, m *Manifest, progress media.EncodeStatus) *media.MediaStatus {
-	readiness := k.Readiness(m)
-	out := &media.MediaStatus{State: readiness.State, Presets: []media.PresetStatus{}, Failures: []media.ProcessingFailure{}}
-	if slices.ContainsFunc(m.Files, func(f media.File) bool {
-		return f.IsUpload() && statusHasPending(k, m, f) && isVideoType(f.Type)
-	}) {
-		out.Encoding = progress.Current()
-	}
+	out := &media.MediaStatus{Presets: []media.PresetStatus{}, Failures: []media.ProcessingFailure{}}
 	readyOutputs := map[[2]string]bool{}
 	imported := map[[2]string]map[string]struct{}{}
-	for _, f := range m.Files {
+	uploads := make([]int, 0, len(m.Files))
+	videoPending := false
+	for i, f := range m.Files {
 		if f.Preset != "" && f.Blob != "" {
 			readyOutputs[[2]string{f.From, f.Preset}] = true
+			continue
 		}
-		if f.IsUpload() {
-			i, _, _, _, known := k.upload(f.Path)
-			page, err := pageMetadata(f.Meta)
-			if known && err == nil {
-				if sum, ok := page["archive_sha256"].(string); ok {
-					key := [2]string{sum, k.Uploads[i].Path}
-					if imported[key] == nil {
-						imported[key] = map[string]struct{}{}
-					}
-					identity := f.Path
-					if index := statusCount(page["source_index"]); index > 0 {
-						identity = "index:" + strconv.Itoa(index)
-					}
-					imported[key][identity] = struct{}{}
-				}
-			}
-		}
-	}
-	presets := map[string]*media.ProcessingCount{}
-	processing := out.State == media.StateProcessing
-	failures := out.State == media.StateFailed
-	for _, f := range m.Files {
 		if !f.IsUpload() {
 			continue
 		}
+		uploads = append(uploads, i)
+		if !videoPending && isVideoType(f.Type) && statusHasPending(k, f) {
+			videoPending = true
+		}
+		indexImportedPage(k, f, imported)
+	}
+	if videoPending {
+		out.Encoding = progress.Current()
+	}
+	presets := map[string]*media.ProcessingCount{}
+	processing, failures := false, false
+	for _, idx := range uploads {
+		f := m.Files[idx]
 		failed := f.Fail()
 		if failed != nil {
 			failures = true
-		} else if f.Blob == "" || statusHasPending(k, m, f) {
-			processing = true
-		}
-		out.Uploads.Total++
-		if failed != nil {
 			out.Uploads.Failed++
 			out.FailureCount++
 			if len(out.Failures) < 32 {
 				out.Failures = append(out.Failures, statusFailure(f.Path, failed.Code))
 			}
-		} else if f.Blob != "" {
-			out.Uploads.Completed++
-		}
-		if isArchiveUpload(k, f) {
-			out.Archives.Total++
-			if total := statusCount(f.Meta["archive_pages_total"]); total > 0 {
-				if out.Archives.Pages == nil {
-					out.Archives.Pages = &media.ProcessingCount{}
-				}
-				digest, _ := layout.BlobDigest(f.Blob)
-				sum := hex.EncodeToString(digest)
-				if len(digest) == 0 {
-					sum, _ = f.Meta["sha256"].(string)
-				}
-				done := min(total, len(imported[[2]string{sum, k.ArchiveDestination(f.Path)}]))
-				// A completed extraction cannot regress when QA excludes or
-				// removes pages later; completion is bound to this exact ZIP.
-				if completed, _ := f.Meta["archive_completed_sha256"].(string); sum != "" && completed == sum {
-					done = total
-				}
-				out.Archives.Pages.Total += total
-				out.Archives.Pages.Completed += done
-				if failed != nil {
-					out.Archives.Pages.Failed += total - done
-				}
+		} else {
+			if f.Blob != "" {
+				out.Uploads.Completed++
 			}
-			switch {
-			case failed != nil:
-				out.Archives.Failed++
-			case statusArchivePending(k, f):
+			if f.Blob == "" || statusHasPending(k, f) || (!f.Unattached && k.MasterPending(f)) {
 				processing = true
-			default:
-				out.Archives.Completed++
 			}
 		}
-		for _, name := range k.Presets(f.Path, f.Unattached) {
-			count := presets[name]
-			if count == nil {
-				count = &media.ProcessingCount{}
-				presets[name] = count
-			}
-			count.Total++
-			if failed != nil {
-				count.Failed++
-				continue
-			}
-			if f.Blob == "" || slices.Contains(f.Pending, name) {
-				continue
-			}
-			if public := k.public(name); public != nil {
-				if len(k.PublicOutputs(m, f, public)) == 0 {
-					continue
-				}
-			} else if !readyOutputs[[2]string{f.Path, name}] {
-				continue
-			}
-			count.Completed++
+		out.Uploads.Total++
+		if isArchiveUpload(k, f) && recordArchiveStatus(k, f, failed, imported, out) {
+			processing = true
 		}
+		recordPresetStatus(k, f, failed, readyOutputs, presets)
 	}
 	for name, count := range presets {
 		out.Presets = append(out.Presets, media.PresetStatus{Name: name, ProcessingCount: *count})
@@ -169,7 +113,7 @@ func statusOf(k *RegisteredKind, m *Manifest, progress media.EncodeStatus) *medi
 		out.State = media.StateProcessing
 	case failures:
 		out.State = media.StateFailed
-	case len(readiness.Missing) > 0:
+	case len(k.Missing(m)) > 0:
 		out.State = media.StateMissing
 	default:
 		out.State = media.StateReady
@@ -177,7 +121,91 @@ func statusOf(k *RegisteredKind, m *Manifest, progress media.EncodeStatus) *medi
 	return out
 }
 
-func statusHasPending(k *RegisteredKind, m *Manifest, f media.File) bool {
+func indexImportedPage(k *RegisteredKind, f media.File, imported map[[2]string]map[string]struct{}) {
+	i, _, _, _, known := k.upload(f.Path)
+	if !known {
+		return
+	}
+	page, err := pageMetadata(f.Meta)
+	if err != nil {
+		return
+	}
+	sum, ok := page["archive_sha256"].(string)
+	if !ok {
+		return
+	}
+	key := [2]string{sum, k.Uploads[i].Path}
+	if imported[key] == nil {
+		imported[key] = map[string]struct{}{}
+	}
+	identity := f.Path
+	if index := statusCount(page["source_index"]); index > 0 {
+		identity = "index:" + strconv.Itoa(index)
+	}
+	imported[key][identity] = struct{}{}
+}
+
+func recordArchiveStatus(k *RegisteredKind, f media.File, failed *media.Failure, imported map[[2]string]map[string]struct{}, out *media.MediaStatus) bool {
+	out.Archives.Total++
+	if total := statusCount(f.Meta["archive_pages_total"]); total > 0 {
+		if out.Archives.Pages == nil {
+			out.Archives.Pages = &media.ProcessingCount{}
+		}
+		digest, _ := layout.BlobDigest(f.Blob)
+		sum := hex.EncodeToString(digest)
+		if len(digest) == 0 {
+			sum, _ = f.Meta["sha256"].(string)
+		}
+		done := min(total, len(imported[[2]string{sum, k.ArchiveDestination(f.Path)}]))
+		// A completed extraction cannot regress when QA excludes or
+		// removes pages later; completion is bound to this exact ZIP.
+		if completed, _ := f.Meta["archive_completed_sha256"].(string); sum != "" && completed == sum {
+			done = total
+		}
+		out.Archives.Pages.Total += total
+		out.Archives.Pages.Completed += done
+		if failed != nil {
+			out.Archives.Pages.Failed += total - done
+		}
+	}
+	switch {
+	case failed != nil:
+		out.Archives.Failed++
+		return false
+	case statusArchivePending(k, f):
+		return true
+	default:
+		out.Archives.Completed++
+		return false
+	}
+}
+
+func recordPresetStatus(k *RegisteredKind, f media.File, failed *media.Failure, readyOutputs map[[2]string]bool, presets map[string]*media.ProcessingCount) {
+	for _, name := range k.Presets(f.Path, f.Unattached) {
+		count := presets[name]
+		if count == nil {
+			count = &media.ProcessingCount{}
+			presets[name] = count
+		}
+		count.Total++
+		if failed != nil {
+			count.Failed++
+			continue
+		}
+		if f.Blob == "" || slices.Contains(f.Pending, name) {
+			continue
+		}
+		if k.public(name) != nil && f.Gone {
+			continue
+		}
+		if !readyOutputs[[2]string{f.Path, name}] {
+			continue
+		}
+		count.Completed++
+	}
+}
+
+func statusHasPending(k *RegisteredKind, f media.File) bool {
 	return slices.ContainsFunc(f.Pending, func(name string) bool {
 		return k.private(name) != nil || !f.Unattached && k.public(name) != nil
 	})

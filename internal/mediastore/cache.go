@@ -124,6 +124,17 @@ func (c *PGCache) Record(ctx context.Context, item Item, m *Manifest, etag strin
 		return nil
 	}
 	c = c.forTenant(item.Ref().TenantID)
+	ref := item.Ref()
+	// Most writes find the row current (an unchanged edit, a retry): check
+	// rev before computing status, public images, or marshaling JSON.
+	var rev int64
+	err := c.pool.QueryRow(ctx, `SELECT rev FROM `+c.table+` WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3`,
+		ref.TenantID, ref.ContentKind, ref.ContentID).Scan(&rev)
+	if err == nil && rev >= m.Rev {
+		return nil
+	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
 	status := statusOf(k, m, media.EncodeStatus{})
 	cached := k.publicImages(m)
 	if defaults {
@@ -131,17 +142,6 @@ func (c *PGCache) Record(ctx context.Context, item Item, m *Manifest, etag strin
 	}
 	images, err := json.Marshal(cached)
 	if err != nil {
-		return err
-	}
-	ref := item.Ref()
-	// Most writes find the row current (an unchanged edit, a retry): no
-	// transaction and no lock then.
-	var rev int64
-	err = c.pool.QueryRow(ctx, `SELECT rev FROM `+c.table+` WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3`,
-		ref.TenantID, ref.ContentKind, ref.ContentID).Scan(&rev)
-	if err == nil && rev >= m.Rev {
-		return nil
-	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
 	fact := media.ProcessingEvent{Kind: ref.ContentKind, ContentID: ref.ContentID, State: status.State,
@@ -329,8 +329,12 @@ func (c *PGCache) ETag(ctx context.Context, item Item) (string, error) {
 		return "", nil
 	}
 	q := c.forTenant(ref.TenantID)
+	p := q.readPool
+	if p == nil || resolve.EditorRead(ctx) {
+		p = q.pool
+	}
 	var etag string
-	err := q.pool.QueryRow(ctx, `SELECT etag FROM `+q.table+` WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3`,
+	err := p.QueryRow(ctx, `SELECT etag FROM `+q.table+` WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3`,
 		ref.TenantID, ref.ContentKind, ref.ContentID).Scan(&etag)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
