@@ -36,9 +36,10 @@ func (s *Store) staffWrite(ctx context.Context, actor access.Actor) (bool, error
 
 // ownAuthorSQL returns the SQL predicate matching content items authored by
 // userParam with own-content authority (app-level appParam or channel-level
-// channelsParam).
+// channelsParam). Every branch guards nullable columns so it is always a
+// non-NULL boolean in both WHERE and SELECT lists.
 func ownAuthorSQL(alias, userParam, appParam, channelsParam string) string {
-	return "(" + alias + ".created_by=" + userParam + " AND " + userParam + "<>'' AND ((" + alias + ".owner_entity_id IS NULL AND " + appParam + "::boolean) OR " + alias + ".owner_entity_id=ANY(" + channelsParam + "::text[])))"
+	return "(" + alias + ".created_by IS NOT NULL AND " + alias + ".created_by=" + userParam + " AND " + userParam + "<>'' AND ((" + alias + ".owner_entity_id IS NULL AND " + appParam + "::boolean) OR (" + alias + ".owner_entity_id IS NOT NULL AND " + alias + ".owner_entity_id=ANY(" + channelsParam + "::text[]))))"
 }
 
 // ownOrEditorSQL returns the SQL predicate matching content items editable by
