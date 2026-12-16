@@ -2,7 +2,6 @@ package discoverystore
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"github.com/open-rails/contentkit/contenturl"
 	discovery "github.com/open-rails/contentkit/discovery"
 	"github.com/open-rails/contentkit/entities"
+	catalogstore "github.com/open-rails/contentkit/internal/catalogstore"
 	"github.com/open-rails/contentkit/internal/edition"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	entitystore "github.com/open-rails/contentkit/internal/entitystore"
@@ -124,13 +124,15 @@ func (s *Service) cardRows(ctx context.Context, q *sel, picks []pick, withStatus
 	// The page opens the version its language does by default among those
 	// the reader may see; another one needs ?v=.
 	listed, largs := q.viewer.Shown("g")
+	ownApp, ownChannels := q.viewer.OwnRead()
 	titleKinds := []string{}
 	for kind, spec := range s.o.Kinds.Kinds {
 		if spec.TitlePolicy == kinds.TitleOriginalAndVersion {
 			titleKinds = append(titleKinds, kind)
 		}
 	}
-	args := pgx.NamedArgs{"d_title_kinds": titleKinds, "d_vids": vids, "d_tenant": s.o.Tenant, "d_display": q.display, "d_langs": s.languages(), "d_user": person(q.reader.Actor)}
+	args := pgx.NamedArgs{"d_title_kinds": titleKinds, "d_vids": vids, "d_tenant": s.o.Tenant, "d_display": q.display, "d_langs": s.languages(), "d_user": person(q.reader.Actor),
+		"d_own_app": ownApp, "d_own_channels": ownChannels}
 	for k, v := range largs {
 		args[k] = v
 	}
@@ -141,12 +143,13 @@ func (s *Service) cardRows(ctx context.Context, q *sel, picks []pick, withStatus
   AND o.state = 'published' AND o.published_at > coalesce(v.published_at, f.published_at)),
  CASE WHEN v.pages_added_at > coalesce(v.published_at, f.published_at) THEN v.pages_added_at END)`, s.t.versions)
 	}
+	ownPred := q.viewer.OwnAuthorSQL("c", "@d_user", "@d_own_app", "@d_own_channels")
 	rows, err := s.readPool().Query(ctx, fmt.Sprintf(`SELECT c.id, c.kind, c.access, CASE WHEN v.released THEN v.released_access ELSE v.access END, f.languages, f.traits, f.entity_ids, coalesce(counts.likes, 0), coalesce(counts.dislikes, 0), coalesce(counts.favorites, 0),
  f.published_at, f.attributes, v.id, v.code, v.label, v.pages, v.duration_ms, v.has_audio, coalesce(v.cover->>'image', ''),
  coalesce(cd.code, ''), coalesce(cd.slugs->>@d_display, cd.slug, ''), coalesce(nullif(vt.title, ''), CASE WHEN c.kind=ANY(@d_title_kinds::text[]) THEN nullif(v.original_title,'') END, ''),
  coalesce(vt.language,v.languages[1],''),
  coalesce(vt.description,''),coalesce(vt.body_excerpt,''),
- coalesce(f.owner_entity_id, ''), @d_user <> '' AND EXISTS (SELECT 1 FROM %[7]s cc WHERE cc.tenant_id = c.tenant_id AND cc.content_id = c.id AND cc.user_id = @d_user),
+ coalesce(f.owner_entity_id, ''), %[7]s,
  coalesce((SELECT g.version_id FROM %[1]s g WHERE g.tenant_id = f.tenant_id AND g.content_id = f.content_id AND %[8]s
   ORDER BY %[9]s LIMIT 1) = f.version_id, true),
  %[11]s
@@ -159,7 +162,7 @@ LEFT JOIN %[4]s cd ON cd.tenant_id = c.tenant_id AND cd.content_kind = c.kind AN
 LEFT JOIN LATERAL (SELECT x.title,left(x.description,600) description,x.language,x.body_excerpt FROM %[5]s x
  WHERE x.tenant_id=v.tenant_id AND x.version_id=v.id
  ORDER BY x.language=@d_display DESC,array_position(v.languages,x.language),x.language LIMIT 1) vt ON true
-ORDER BY p.ord`, s.t.facets, s.t.items, s.t.versions, s.t.codes, s.t.versionText, s.t.versionText, s.t.creators, listed, edition.Order("g", "@d_display::text"), s.t.counts, statusCols),
+ORDER BY p.ord`, s.t.facets, s.t.items, s.t.versions, s.t.codes, s.t.versionText, s.t.versionText, ownPred, listed, edition.Order("g", "@d_display::text"), s.t.counts, statusCols),
 		args)
 	if err != nil {
 		return nil, err
@@ -245,58 +248,32 @@ func (s *Service) cards(ctx context.Context, q *sel, picks []pick, o cardOptions
 	return out, nil
 }
 
-// settle asks the Gate for every card's version in one call. Editors open
-// what they edit (staff, its creators, its owner entity's editors):
-// owner-entity editorship is asked only of cards the rule leaves locked, once
-// per owner entity.
+// settle delegates access evaluation, staff/author/editor override, and
+// internal-entity redaction to catalogstore.Viewer.Settle.
 func (s *Service) settle(ctx context.Context, q *sel, rows []cardRow) error {
-	items := make([]access.Item, len(rows))
+	items := make([]catalogstore.SettledItem, len(rows))
 	for i, c := range rows {
-		items[i] = access.Item{Version: c.Version.ID, Rule: entitlement.Effective(c.contentRule, c.override).Previewed(s.o.Kinds.Kinds[c.Kind])}
+		items[i] = catalogstore.SettledItem{
+			VersionID:   c.Version.ID,
+			Rule:        entitlement.Effective(c.contentRule, c.override).Previewed(s.o.Kinds.Kinds[c.Kind]),
+			OwnerEntity: c.owner,
+			OwnRead:     c.creator,
+		}
 	}
-	ds, err := s.o.Gate.Decide(ctx, q.reader.Actor, items)
-	if err != nil && (ds == nil || !errors.Is(err, entitlement.ErrUnavailable)) {
-		return err
-	}
-	internal, err := s.internalAccessEntities(ctx, items, ds)
+	settled, err := q.viewer.Settle(ctx, items)
 	if err != nil {
 		return err
 	}
-	now := s.o.Now()
-	for i, d := range ds {
-		a := discovery.CardAccess{Allowed: d.Allowed, Unknown: d.Unknown, Preview: d.Preview, Releases: d.Releases, Level: access.Public}
-		a.Releases = slices.DeleteFunc(slices.Clone(a.Releases), func(r access.Release) bool { return internal[r.ChannelID] })
-		if r := items[i].Rule; !r.Free(now) {
-			a.Level, a.Tiers = r.Level, r.AudienceTiers(now)
-		}
-		for _, k := range d.Sell {
-			if k.Kind() != access.KeyChannel || !internal[k.Channel()] {
-				a.Sell = append(a.Sell, k.String())
-			}
-		}
-		if d.Requires != nil {
-			if d.Requires.Kind() == access.KeyChannel && internal[d.Requires.Channel()] {
-				a.Sell = nil
-			} else {
-				a.Requires = d.Requires.String()
-			}
-		}
-		if internal[items[i].Rule.ChannelID] && (a.Level == access.ChannelLevel || a.Level == access.ChannelPPV) {
-			a.Level = access.PPV
-		}
-		rows[i].Access = a
-	}
-	var locked []string
-	for _, c := range rows {
-		if !c.Access.Allowed && !c.creator && c.owner != "" {
-			locked = append(locked, c.owner)
-		}
-	}
-	editors := q.viewer.Editors(ctx, locked)
-	for i := range rows {
-		c := &rows[i]
-		if !c.Access.Allowed && (q.viewer.Staff() || c.creator || editors[c.owner]) {
-			c.Access = discovery.CardAccess{Allowed: true, Level: c.Access.Level, Tiers: c.Access.Tiers}
+	for i, sa := range settled {
+		rows[i].Access = discovery.CardAccess{
+			Allowed:  sa.Decision.Allowed,
+			Unknown:  sa.Decision.Unknown,
+			Level:    sa.Level,
+			Tiers:    sa.Tiers,
+			Sell:     sa.Decision.Sell,
+			Requires: sa.Decision.Requires,
+			Preview:  sa.Decision.Preview,
+			Releases: sa.Decision.Releases,
 		}
 	}
 	return nil

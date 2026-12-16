@@ -186,8 +186,11 @@ func (s *Service) sqlListingSummary(ctx context.Context, visible, relaxed *sel, 
 	slices.Sort(showEntitiesKinds)
 
 	knownEditors := visible.viewer.KnownEditors()
+	ownApp, ownChannels := visible.viewer.OwnRead()
 	args["summary_tenant"] = s.o.Tenant
 	args["summary_user"] = person(visible.reader.Actor)
+	args["summary_own_app"] = ownApp
+	args["summary_own_channels"] = ownChannels
 	args["summary_staff"] = visible.viewer.Staff()
 	args["summary_hide"] = visible.reader.Mode == access.Hide
 	args["summary_now"] = s.o.Now()
@@ -215,6 +218,7 @@ func (s *Service) sqlListingSummary(ctx context.Context, visible, relaxed *sel, 
 		args["summary_hidden_entities"] = hiddenEntities
 	}
 
+	ownAuthored := visible.viewer.OwnAuthorSQL("authored", "@summary_user", "@summary_own_app", "@summary_own_channels")
 	allowedSQL := fmt.Sprintf(`(@summary_staff::boolean
  OR p.access_level = 'public'
  OR EXISTS (SELECT 1 FROM jsonb_array_elements(p.access_releases) release
@@ -225,8 +229,8 @@ func (s *Service) sqlListingSummary(ctx context.Context, visible, relaxed *sel, 
  OR (p.access_level = 'tier' AND p.access_tiers && @summary_tiers::text[])
  OR (p.access_level = 'group' AND p.access_entity_id = ANY(@summary_groups::text[]))
  OR p.version_id = ANY(@summary_versions::text[])
- OR (@summary_user <> '' AND EXISTS (SELECT 1 FROM %s cc WHERE cc.tenant_id = @summary_tenant AND cc.content_id = p.content_id AND cc.user_id = @summary_user))
- OR (p.owner_entity_id IS NOT NULL AND p.owner_entity_id = ANY(@summary_editors::text[])))`, s.t.creators)
+ OR (@summary_user <> '' AND EXISTS (SELECT 1 FROM %s authored WHERE authored.tenant_id = @summary_tenant AND authored.id = p.content_id AND %s))
+ OR (p.owner_entity_id IS NOT NULL AND p.owner_entity_id = ANY(@summary_editors::text[])))`, s.t.items, ownAuthored)
 
 	var querySQL string
 	if relaxed == nil {
@@ -385,7 +389,9 @@ func (s *Service) summaryRows(ctx context.Context, q *sel, sort order, counted [
 		args["summary_limit"] = limit + 1
 	}
 	// One read of the selection; access is then settled a batch at a time.
+	ownApp, ownChannels := q.viewer.OwnRead()
 	args["summary_tenant"], args["summary_user"] = s.o.Tenant, person(q.reader.Actor)
+	args["summary_own_app"], args["summary_own_channels"] = ownApp, ownChannels
 	// Descriptive associations only support filter counts; they never open content.
 	args["summary_entities"] = counted
 	entityIDs := "ARRAY(SELECT e FROM unnest(f.entity_ids) e WHERE e = ANY(@summary_entities::text[]))"
@@ -406,13 +412,14 @@ func (s *Service) summaryRows(ctx context.Context, q *sel, sort order, counted [
 		}
 		query = tx.Query
 	}
+	ownPred := q.viewer.OwnAuthorSQL("c", "@summary_user", "@summary_own_app", "@summary_own_channels")
 	rows, err := query(queryCtx, fmt.Sprintf(`SELECT c.id, c.kind, c.access, CASE WHEN v.released THEN v.released_access ELSE v.access END, v.id, %[6]s, coalesce(f.owner_entity_id, ''), f.published_at,
- @summary_user <> '' AND EXISTS (SELECT 1 FROM %[4]s cc WHERE cc.tenant_id = c.tenant_id AND cc.content_id = c.id AND cc.user_id = @summary_user)
+ %[4]s
  FROM (%[5]s) p
  JOIN %[3]s v ON v.tenant_id = @summary_tenant AND v.id = p.version_id
  JOIN %[1]s f ON f.tenant_id = v.tenant_id AND f.version_id = v.id
  JOIN %[2]s c ON c.tenant_id = f.tenant_id AND c.id = f.content_id
- ORDER BY p.content_id`, s.t.facets, s.t.items, s.t.versions, s.t.creators, pickSQL, entityIDs), args)
+ ORDER BY p.content_id`, s.t.facets, s.t.items, s.t.versions, ownPred, pickSQL, entityIDs), args)
 	if err != nil {
 		if timeout {
 			err = search.Timeout(ctx, queryCtx, err)

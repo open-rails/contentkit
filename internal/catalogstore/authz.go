@@ -23,18 +23,29 @@ type viewerRootRights struct {
 	ownCreate bool
 }
 
-func (s *Store) staffRights(ctx context.Context, actor access.Actor) (staffRights, error) {
+func (s *Store) staffWrite(ctx context.Context, actor access.Actor) (bool, error) {
 	if actor.Anonymous || actor.ID == "" {
-		return staffRights{}, nil
+		return false, nil
 	}
-	res, err := gate.CanBatch(ctx, s.guard.Auth, actor, []gate.ScopedCheck{
-		{Permission: string(access.ContentWrite)},
-		{Permission: string(access.ContentViewRestricted)},
-	})
+	ok, err := gate.Can(ctx, s.guard.Auth, actor, string(access.ContentWrite))
 	if err != nil {
-		return staffRights{}, &catalog.AuthError{Err: err}
+		return false, &catalog.AuthError{Err: err}
 	}
-	return staffRights{write: res[0], view: res[1]}, nil
+	return ok, nil
+}
+
+// ownAuthorSQL returns the SQL predicate matching content items authored by
+// userParam with own-content authority (app-level appParam or channel-level
+// channelsParam). Every branch guards nullable columns so it is always a
+// non-NULL boolean in both WHERE and SELECT lists.
+func ownAuthorSQL(alias, userParam, appParam, channelsParam string) string {
+	return "(" + alias + ".created_by IS NOT NULL AND " + alias + ".created_by=" + userParam + " AND " + userParam + "<>'' AND ((" + alias + ".owner_entity_id IS NULL AND " + appParam + "::boolean) OR (" + alias + ".owner_entity_id IS NOT NULL AND " + alias + ".owner_entity_id=ANY(" + channelsParam + "::text[]))))"
+}
+
+// ownOrEditorSQL returns the SQL predicate matching content items editable by
+// editorsParam or authored by userParam with own-content authority.
+func ownOrEditorSQL(alias, userParam, appParam, channelsParam, editorsParam string) string {
+	return "(" + alias + ".owner_entity_id=ANY(" + editorsParam + "::text[]) OR " + ownAuthorSQL(alias, userParam, appParam, channelsParam) + ")"
 }
 
 func (s *Store) viewerRootRights(ctx context.Context, actor access.Actor) (viewerRootRights, error) {
@@ -331,6 +342,22 @@ func (a ownAccess) allows(channel string) bool {
 	return slices.Contains(a.entities, channel)
 }
 
+// ownAppAccess checks only app-level own-content authority (unowned posts).
+func (s *Store) ownAppAccess(ctx context.Context, actor access.Actor, editing bool) (bool, error) {
+	if !actor.Member() {
+		return false, nil
+	}
+	checks := []gate.ScopedCheck{{Permission: string(access.ContentEditOwn)}}
+	if !editing {
+		checks = append(checks, gate.ScopedCheck{Permission: string(access.ContentCreate)})
+	}
+	res, err := gate.CanBatch(ctx, s.guard.Auth, actor, checks)
+	if err != nil {
+		return false, &catalog.AuthError{Err: err}
+	}
+	return res[0] || (!editing && len(res) > 1 && res[1]), nil
+}
+
 // ownAccess enumerates channels where actor holds own-content authority.
 // Reserved for user-first listing queries (/manage, discovery Listed); direct
 // item reads and writes use target-first checks on the fetched items' channels.
@@ -339,15 +366,11 @@ func (s *Store) ownAccess(ctx context.Context, actor access.Actor, editing bool)
 	if !actor.Member() {
 		return out, nil
 	}
-	checks := []gate.ScopedCheck{{Permission: string(access.ContentEditOwn)}}
-	if !editing {
-		checks = append(checks, gate.ScopedCheck{Permission: string(access.ContentCreate)})
-	}
-	res, err := gate.CanBatch(ctx, s.guard.Auth, actor, checks)
+	app, err := s.ownAppAccess(ctx, actor, editing)
 	if err != nil {
-		return out, &catalog.AuthError{Err: err}
+		return out, err
 	}
-	out.app = res[0] || (!editing && len(res) > 1 && res[1])
+	out.app = app
 	if source, ok := s.entities.(interface {
 		ContentAuthorEntities(context.Context, auth.Authenticator, access.Actor, bool) ([]entities.EntityID, error)
 	}); ok {

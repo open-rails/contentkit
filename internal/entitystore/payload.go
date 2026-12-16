@@ -125,16 +125,31 @@ func (s *Store) contentEditors(ctx context.Context, ids []string) map[string]boo
 		return rows.Err()
 	})
 	if err == nil && len(scoped) > 0 && s.scopes != nil && v.Member() {
+		scopeIDs := make([]string, 0, len(scoped))
+		var kinds []string
+		for _, g := range scoped {
+			if !slices.Contains(scopeIDs, g.scope) {
+				scopeIDs = append(scopeIDs, g.scope)
+			}
+			if !slices.Contains(kinds, g.kind) {
+				kinds = append(kinds, g.kind)
+			}
+		}
 		var held map[string][]string
-		if held, err = s.heldScopes(ctx, v, ""); err == nil {
+		if held, err = s.heldScopesFor(ctx, v, kinds, scopeIDs, access.ChannelContentWrite); err == nil {
 			for _, g := range scoped {
 				out[g.id] = slices.Contains(held[g.scope], access.ChannelContentWrite)
 			}
 		}
-	} else if err == nil {
-		for _, g := range scoped {
-			if out[g.id], err = gate.ChannelEditor(ctx, s.as.auth, v, g.scope, access.ChannelContentWrite); err != nil {
-				break
+	} else if err == nil && len(scoped) > 0 {
+		checks := make([]gate.ScopedCheck, len(scoped))
+		for i, g := range scoped {
+			checks[i] = gate.ScopedCheck{Channel: g.scope, Permission: access.ChannelContentWrite}
+		}
+		var res []bool
+		if res, err = gate.CanBatch(ctx, s.as.auth, v, checks); err == nil {
+			for i, g := range scoped {
+				out[g.id] = res[i]
 			}
 		}
 	}

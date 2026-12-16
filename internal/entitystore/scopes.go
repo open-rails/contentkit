@@ -355,8 +355,9 @@ func (s *Store) checkMediaRestorable(ctx context.Context, tx pgx.Tx, ref entitie
 
 // heldScopes is, per live scope of user-owned auth_scope kinds (of kind,
 // when set), the entity permissions the actor can exercise: directory grants
-// narrowed to its credential's ceilings.
-func (s *Store) heldScopes(ctx context.Context, actor access.Actor, kind string) (map[string][]string, error) {
+// narrowed to its credential's ceilings. When filterPerms is non-empty, only
+// those permissions are checked against the credential.
+func (s *Store) heldScopes(ctx context.Context, actor access.Actor, kind string, filterPerms ...string) (map[string][]string, error) {
 	if s.scopes == nil || s.as == nil {
 		return nil, nil
 	}
@@ -389,9 +390,29 @@ func (s *Store) heldScopes(ctx context.Context, actor access.Actor, kind string)
 	if err != nil {
 		return nil, err
 	}
+	return s.heldScopesFor(ctx, actor, kinds, scopeIDs, filterPerms...)
+}
+
+// heldScopesFor narrows directory grants on scopeIDs to filterPerms (when
+// non-empty) and then to the request credential's ceilings in one CanBatch.
+func (s *Store) heldScopesFor(ctx context.Context, actor access.Actor, kinds, scopeIDs []string, filterPerms ...string) (map[string][]string, error) {
+	if s.scopes == nil || s.as == nil || len(scopeIDs) == 0 {
+		return map[string][]string{}, nil
+	}
 	held, err := s.scopes.HoldingScopes(ctx, actor.AccountID, kinds, scopeIDs)
 	if err != nil {
 		return nil, err
+	}
+	if len(filterPerms) > 0 && len(held) > 0 {
+		filtered := make(map[string][]string, len(held))
+		for scope, perms := range held {
+			for _, perm := range perms {
+				if slices.Contains(filterPerms, perm) {
+					filtered[scope] = append(filtered[scope], perm)
+				}
+			}
+		}
+		held = filtered
 	}
 	return s.credentialScopes(ctx, actor, held)
 }

@@ -113,16 +113,21 @@ type interactionTargets struct{ e *Engine }
 
 func (t interactionTargets) Resolve(ctx context.Context, refs []contentref.ContentRef, actor access.Actor) (map[contentref.ContentKey]resolve.Resolution, error) {
 	cfg := t.e.cfg.Content
-	var items []contentref.ContentRef
+	appID := t.e.cfg.Scope.AppID.String()
+	var items, entityRefs []contentref.ContentRef
 	var ids []entities.EntityID
 	var channelIDs []string
 	for _, ref := range refs {
 		if _, ok := cfg.Kinds[ref.ContentKind]; ok {
 			items = append(items, ref)
-		} else if ref.ContentKind == "channel" && cfg.Channels != nil && ref.ContentVersionID == nil && ref.TenantID == t.e.cfg.Scope.AppID.String() {
-			channelIDs = append(channelIDs, ref.ContentID)
-		} else if _, ok := cfg.EntityKinds[ref.ContentKind]; ok && ref.ContentVersionID == nil && ref.TenantID == t.e.cfg.Scope.AppID.String() {
-			ids = append(ids, entities.EntityID(ref.ContentID))
+		} else if ref.ContentVersionID == nil && ref.TenantID == appID {
+			if ref.ContentKind == "channel" && cfg.Channels != nil {
+				channelIDs = append(channelIDs, ref.ContentID)
+				entityRefs = append(entityRefs, ref)
+			} else if _, ok := cfg.EntityKinds[ref.ContentKind]; ok {
+				ids = append(ids, entities.EntityID(ref.ContentID))
+				entityRefs = append(entityRefs, ref)
+			}
 		}
 	}
 	out := map[contentref.ContentKey]resolve.Resolution{}
@@ -132,20 +137,23 @@ func (t interactionTargets) Resolve(ctx context.Context, refs []contentref.Conte
 			return nil, err
 		}
 	}
-	if len(ids) == 0 && len(channelIDs) == 0 {
+	if len(entityRefs) == 0 {
 		return out, nil
 	}
 	domain, _ := cfg.DomainFor(gate.Domain(ctx))
-	block, err := t.e.locationCache.Resolve(ctx, t.e.readerPool(), t.e.schema, t.e.cfg.Scope.AppID.String(), locationpolicy.DomainName(domain.Name), actor.IP)
+	block, err := t.e.locationCache.Resolve(ctx, t.e.readerPool(), t.e.schema, appID, locationpolicy.DomainName(domain.Name), actor.IP)
 	if err != nil {
 		return nil, err
 	}
 	if block.Site {
 		return out, nil
 	}
-	found, err := t.e.entities.Entities(ctx, ids)
-	if err != nil {
-		return nil, err
+	var found []entities.Entity
+	if len(ids) > 0 {
+		found, err = t.e.entities.Entities(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if len(channelIDs) > 0 {
 		channelRows, err := t.e.channels.RawMany(ctx, channelIDs)
@@ -154,7 +162,7 @@ func (t interactionTargets) Resolve(ctx context.Context, refs []contentref.Conte
 		}
 		found = append(found, channelRows...)
 	}
-	byID := map[entities.EntityID]entities.Entity{}
+	byID := make(map[entities.EntityID]entities.Entity, len(found))
 	var survivors []entities.EntityID
 	for _, g := range found {
 		byID[g.ID] = g
@@ -171,9 +179,9 @@ func (t interactionTargets) Resolve(ctx context.Context, refs []contentref.Conte
 			byID[g.ID] = g
 		}
 	}
-	for _, ref := range refs {
+	for _, ref := range entityRefs {
 		g, ok := byID[entities.EntityID(ref.ContentID)]
-		if !ok || g.Internal || g.Kind != ref.ContentKind || ref.ContentVersionID != nil {
+		if !ok || g.Internal || g.Kind != ref.ContentKind {
 			continue
 		}
 		if g.State == entities.StateMerged {
@@ -187,12 +195,10 @@ func (t interactionTargets) Resolve(ctx context.Context, refs []contentref.Conte
 		if slices.Contains(block.EntityIDs, ref.ContentID) || slices.Contains(block.EntityIDs, string(g.ID)) {
 			continue
 		}
-		res := resolve.Resolution{Ref: contentref.New(t.e.cfg.Scope.AppID.String(), g.Kind, string(g.ID)), Visible: true, Accessible: true, Owner: g.OwnerUserID}
+		res := resolve.Resolution{Ref: contentref.New(appID, g.Kind, string(g.ID)), Visible: true, Accessible: true, Owner: g.OwnerUserID}
 		if g.Kind == "channel" {
 			// Scoped channel threads use group moderation, not personal account blocks.
 			res.Owner = ""
-		}
-		if g.Kind == "channel" {
 			res.Channel = &resolve.Channel{Kind: g.Kind, ID: string(g.ID), Owner: g.OwnerUserID, Scope: g.AuthScope}
 			if g.AuthScope == "" {
 				res.Channel.Owner = ""
