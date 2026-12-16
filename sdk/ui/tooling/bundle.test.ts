@@ -1170,3 +1170,92 @@ test("rawVersionParam, isVersionFallback, useContentDetail versionFallback, and 
     });
   });
 });
+
+test("PostList renders localized error with retry on failed fetch instead of empty state", async () => {
+  const { PostList } = await import(new URL("../dist/index.js", import.meta.url).href);
+
+  let mode: "fail" | "loaded" | "empty" = "fail";
+  let listCalls = 0;
+  const postCard = {
+    id: "post-1",
+    code: "POST00001",
+    kind: "blog",
+    title: "Release Notes",
+    excerpt: "Summary of updates.",
+    path: "/blog/release-notes",
+    published_at: "2026-01-01T00:00:00Z",
+    access: { allowed: true },
+  };
+  const client = {
+    subscribe: () => () => {},
+    setReadScope: () => {},
+    public: {
+      config: async () => ({ presets: [], kinds: [], languages: ["en"] }),
+    },
+    discovery: {
+      list: async () => {
+        listCalls++;
+        if (mode === "fail") throw new Error("upstream unavailable");
+        if (mode === "empty") return { contents: [], summary: { total: 0 } };
+        return { contents: [postCard], summary: { total: 1 } };
+      },
+    },
+  } as unknown as ContentKitClient;
+
+  await withJSDOM(async (_dom, container) => {
+    const root = createRoot(container);
+
+    // Paged mode: failure shows error + retry, never the empty message.
+    await act(async () => {
+      root.render(createElement(PostList, { kind: "blog", pagination: "pages", sidebarSize: 0, empty: "No blog posts yet.", client }));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    const errorEl = container.querySelector('[data-ckui="post-list-error"]');
+    assert.ok(errorEl, "renders error container on failed paged fetch");
+    assert.equal(errorEl.getAttribute("role"), "alert");
+    assert.equal(container.textContent?.includes("No blog posts yet."), false, "does not render empty message on failure");
+    const retryBtn = errorEl.querySelector("button");
+    assert.ok(retryBtn, "renders Retry button on failure");
+
+    // Clicking Retry succeeds and renders the loaded post.
+    mode = "loaded";
+    const callsBeforeRetry = listCalls;
+    await act(async () => {
+      retryBtn.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    assert.ok(listCalls > callsBeforeRetry, "clicking Retry refetches the page");
+    assert.equal(container.querySelector('[data-ckui="post-list-error"]'), null);
+    assert.ok(container.textContent?.includes("Release Notes"), "renders recovered post after retry");
+
+    // Cursor mode: failure shows error + retry; successful zero-result shows empty state.
+    mode = "fail";
+    await act(async () => {
+      root.render(createElement(PostList, { kind: "blog", sidebarSize: 0, empty: "No blog posts yet.", client }));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    const cursorErr = container.querySelector('[data-ckui="post-list-error"]');
+    assert.ok(cursorErr, "renders error container on failed cursor fetch");
+    assert.equal(container.textContent?.includes("No blog posts yet."), false);
+
+    mode = "empty";
+    await act(async () => {
+      cursorErr.querySelector("button")!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    assert.equal(container.querySelector('[data-ckui="post-list-error"]'), null);
+    assert.ok(container.textContent?.includes("No blog posts yet."), "renders empty message on successful empty response");
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+});

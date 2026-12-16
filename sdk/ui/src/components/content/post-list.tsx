@@ -6,6 +6,7 @@ import type { ContentKitUiAppearance } from "../../appearance.js";
 import { ratio } from "../../client/aspect.js";
 import type { ContentKitClient } from "../../client/client.js";
 import type { ContentQuery, FeaturedWindow } from "../../client/discovery.js";
+import type { ContentKitError } from "../../client/errors.js";
 import type { Card } from "../../client/generated/wire.js";
 import { useMessages } from "../../i18n/context.js";
 import { useContents, useContentsPage } from "../../react/discovery.js";
@@ -15,6 +16,7 @@ import { ContentKitUiRoot } from "../../scope.js";
 import { Button } from "#ckui/ui/button";
 import { Skeleton } from "#ckui/ui/skeleton";
 import { RenditionImg } from "../rendition-img.js";
+import { contentError } from "../social/format.js";
 import { lockLabel, type PostCardProps } from "./card.js";
 import { usePage } from "./paged-grid.js";
 import { InAppLink } from "./in-app-link.js";
@@ -88,7 +90,7 @@ function CursorPosts(p: PostListProps) {
   const { kind, language, pageSize = 10, client } = p;
   const list = useContents(useMemo(() => ({ kind, sort: "newest" as const, limit: pageSize, display_language: language }), [kind, pageSize, language]), { client });
   return (
-    <PostListLayout {...p} page={1} items={list.items} loading={list.loading}>
+    <PostListLayout {...p} page={1} items={list.items} loading={list.loading} error={list.error} reload={list.reload}>
       {list.hasMore && (
         <Button variant="outline" className="justify-self-center" disabled={list.loadingMore} onClick={() => void list.loadMore()}>
           {list.loadingMore ? t("contents.loading") : t("contents.loadMore")}
@@ -120,13 +122,13 @@ function PagedPosts(p: PostListProps) {
       />
     ) : null;
   return (
-    <PostListLayout {...p} page={page} items={result.items} loading={result.loading} listRef={top} header={controls(false)}>
+    <PostListLayout {...p} page={page} items={result.items} loading={result.loading} error={result.error} reload={result.reload} listRef={top} header={controls(false)}>
       {result.items.length > 0 && controls(true)}
     </PostListLayout>
   );
 }
 
-function PostListLayout({ kind, language, href, pageSize = 10, aspectRatio, trending = "week", sidebarSize = 5, excerptLength = 220, unreadDays = 30, tiers, labels, empty, client, appearance, className, page = 1, items, loading, listRef, header, children }: PostListProps & { page?: number; items: Card[]; loading: boolean; listRef?: Ref<HTMLDivElement>; header?: ReactNode; children?: ReactNode }) {
+function PostListLayout({ kind, language, href, pageSize = 10, aspectRatio, trending = "week", sidebarSize = 5, excerptLength = 220, unreadDays = 30, tiers, labels, empty, client, appearance, className, page = 1, items, loading, error, reload, listRef, header, children }: PostListProps & { page?: number; items: Card[]; loading: boolean; error?: ContentKitError; reload?: () => void; listRef?: Ref<HTMLDivElement>; header?: ReactNode; children?: ReactNode }) {
   const m = useMessages();
   const { t } = m;
   const reads = usePostReads(unreadDays);
@@ -161,6 +163,15 @@ function PostListLayout({ kind, language, href, pageSize = 10, aspectRatio, tren
               </li>
             ))}
           </ol>
+        ) : error && items.length === 0 ? (
+          <div role="alert" className="grid justify-items-start gap-2" data-ckui="post-list-error">
+            <p className="text-destructive">{contentError(m, error)}</p>
+            {reload && (
+              <Button size="sm" variant="outline" onClick={reload}>
+                {t("common.retry")}
+              </Button>
+            )}
+          </div>
         ) : items.length === 0 ? (
           <p className="text-muted-foreground">{empty ?? t("contents.empty")}</p>
         ) : (
