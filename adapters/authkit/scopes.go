@@ -128,14 +128,27 @@ func (s scopes) Retire(ctx context.Context, ids []string) error {
 	return nil
 }
 
-// Holding is refused: an app's lookups name its verified local scopes
-// (HoldingScopes).
-func (s scopes) Holding(context.Context, string, []string) (map[string][]string, error) {
-	return nil, errors.New("contentkit/authkit: app scope lookups require verified local group IDs")
-}
-
 func (s scopes) HoldingScopes(ctx context.Context, user string, kinds, ids []string) (map[string][]string, error) {
 	out := map[string][]string{}
+	if len(ids) == 0 || !slices.Contains(kinds, "channel") {
+		return out, nil
+	}
+	// Pre-resolve the 6 channel permissions once instead of re-parsing inside each group loop.
+	type channelPerm struct {
+		name string
+		perm iam.Perm
+	}
+	rawNames := access.ChannelPermissions()
+	channelPerms := make([]channelPerm, len(rawNames))
+	for i, name := range rawNames {
+		perm, err := s.c.Permission(name)
+		if err != nil {
+			return nil, err
+		}
+		channelPerms[i] = channelPerm{name: name, perm: perm}
+	}
+
+	tenantStr := s.app.TenantID.String()
 	// Query current effective grants in bounded batches. Visiting every local
 	// channel with Can once per capability makes an ordinary member's reads
 	// proportional to every channel in the app, even when they hold no grants.
@@ -161,28 +174,28 @@ func (s scopes) HoldingScopes(ctx context.Context, user string, kinds, ids []str
 		if err != nil {
 			return nil, err
 		}
+		matchedIDs := make([]string, 0, len(grants))
 		for providerID, permissions := range grants {
-			id, asked := localIDs[providerID]
-			if !asked || len(permissions) == 0 {
-				continue
+			if _, asked := localIDs[providerID]; asked && len(permissions) > 0 {
+				matchedIDs = append(matchedIDs, providerID)
 			}
-			group, err := s.c.Groups().Get(ctx, iam.GroupByID(providerID))
-			if errors.Is(err, iam.ErrGroupNotFound) {
-				continue
-			}
+		}
+		if len(matchedIDs) > 0 {
+			groups, err := s.c.Groups().GetMany(ctx, matchedIDs)
 			if err != nil {
 				return nil, err
 			}
-			if group.DeletedAt != nil || group.Persona.String() != "channel" || !slices.Contains(kinds, "channel") || group.TenantID.String() != s.app.TenantID.String() {
-				continue
-			}
-			for _, name := range access.ChannelPermissions() {
-				perm, err := s.c.Permission(name)
-				if err != nil {
-					return nil, err
+			for _, providerID := range matchedIDs {
+				group, ok := groups[providerID]
+				if !ok || group.DeletedAt != nil || group.Persona.String() != "channel" || group.TenantID.String() != tenantStr {
+					continue
 				}
-				if slices.ContainsFunc(permissions, func(g iam.Perm) bool { return g.Covers(perm) }) {
-					out[id] = append(out[id], name)
+				id := localIDs[providerID]
+				permissions := grants[providerID]
+				for _, cp := range channelPerms {
+					if slices.ContainsFunc(permissions, func(g iam.Perm) bool { return g.Covers(cp.perm) }) {
+						out[id] = append(out[id], cp.name)
+					}
 				}
 			}
 		}

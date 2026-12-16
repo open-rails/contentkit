@@ -25,6 +25,7 @@ import (
 	catalogstore "github.com/open-rails/contentkit/internal/catalogstore"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	entitystore "github.com/open-rails/contentkit/internal/entitystore"
+	"github.com/open-rails/contentkit/internal/gate"
 	"github.com/open-rails/contentkit/internal/migrations"
 	"github.com/open-rails/contentkit/internal/search"
 	"github.com/open-rails/contentkit/kinds"
@@ -38,11 +39,12 @@ type pgSummaryAuth struct {
 func (a pgSummaryAuth) Authenticate(*http.Request) (auth.Verified, error) {
 	return nil, auth.ErrUnauthenticated
 }
-func (a pgSummaryAuth) ResolveActor(_ context.Context, v auth.Verified) (string, error) {
+func (a pgSummaryAuth) ResolveScopedActor(_ context.Context, v auth.Verified) (gate.ScopedActor, error) {
 	if v == nil {
-		return "", nil
+		return gate.ScopedActor{}, nil
 	}
-	return v.Identity().Subject, nil
+	sub := v.Identity().Subject
+	return gate.ScopedActor{ActorID: sub, AccountID: sub}, nil
 }
 func (a pgSummaryAuth) Authorize(_ context.Context, v auth.Verified, scope, perm string) (bool, error) {
 	if v == nil {
@@ -515,11 +517,11 @@ SELECT c.content_id FROM (
 			actor access.Actor
 		}{
 			{"anon", access.Actor{Anonymous: true}},
-			{"gold", access.Actor{ID: "user-gold", Verified: pgSummaryVerified{id: "user-gold"}}},
-			{"buyer", access.Actor{ID: "user-buyer", Verified: pgSummaryVerified{id: "user-buyer"}}},
-			{"creator", access.Actor{ID: "user-creator", Verified: pgSummaryVerified{id: "user-creator"}}},
-			{"editor", access.Actor{ID: "user-editor", Verified: pgSummaryVerified{id: "user-editor"}}},
-			{"staff", access.Actor{ID: "user-staff", Verified: pgSummaryVerified{id: "user-staff"}}},
+			{"gold", access.Actor{ID: "user-gold", AccountID: "user-gold", Verified: pgSummaryVerified{id: "user-gold"}}},
+			{"buyer", access.Actor{ID: "user-buyer", AccountID: "user-buyer", Verified: pgSummaryVerified{id: "user-buyer"}}},
+			{"creator", access.Actor{ID: "user-creator", AccountID: "user-creator", Verified: pgSummaryVerified{id: "user-creator"}}},
+			{"editor", access.Actor{ID: "user-editor", AccountID: "user-editor", Verified: pgSummaryVerified{id: "user-editor"}}},
+			{"staff", access.Actor{ID: "user-staff", AccountID: "user-staff", Verified: pgSummaryVerified{id: "user-staff"}}},
 		}
 		for _, a := range actors {
 			for _, mode := range []access.Mode{access.Lock, access.Hide} {

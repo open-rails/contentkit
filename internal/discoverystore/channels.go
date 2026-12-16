@@ -77,7 +77,7 @@ func (s *Service) repostContext(ctx context.Context, q *sel, channel string, car
 	}
 	for i := range cards {
 		if rp, ok := refs[cards[i].ID]; ok {
-			rp.CanRemove = writer || canPost && rp.ActorID != "" && rp.ActorID == q.reader.Actor.AccountID()
+			rp.CanRemove = writer || canPost && rp.ActorID != "" && rp.ActorID == q.reader.Actor.AccountID
 			cards[i].Repost = &rp
 		}
 	}

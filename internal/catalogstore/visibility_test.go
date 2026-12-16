@@ -66,7 +66,7 @@ func TestViewerListedOmitsPrivilegedAndDuplicatesForPublicViewer(t *testing.T) {
 }
 
 func TestViewerListedKeepsPrivilegedForEditorsAndOwnRead(t *testing.T) {
-	v := testViewer(access.Actor{ID: "u-1"}, []string{"ch-1"}, ownAccess{}, "en")
+	v := testViewer(access.Actor{ID: "u-1", AccountID: "u-1"}, []string{"ch-1"}, ownAccess{}, "en")
 	sql, _ := v.Listed("f")
 	if !strings.Contains(sql, "@cv_editors") {
 		t.Fatalf("expected editor viewer Listed to retain privileged branch; got %q", sql)
@@ -78,7 +78,7 @@ func TestViewerListedKeepsPrivilegedForEditorsAndOwnRead(t *testing.T) {
 		t.Fatalf("expected direct language predicate in %q", sql)
 	}
 
-	vOwn := testViewer(access.Actor{ID: "u-2"}, nil, ownAccess{app: true}, "")
+	vOwn := testViewer(access.Actor{ID: "u-2", AccountID: "u-2"}, nil, ownAccess{app: true}, "")
 	sqlOwn, _ := vOwn.Listed("f")
 	if !strings.Contains(sqlOwn, "authored") {
 		t.Fatalf("expected own-read viewer Listed to retain privileged branch; got %q", sqlOwn)

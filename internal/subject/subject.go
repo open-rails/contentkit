@@ -60,7 +60,7 @@ func IsAnonymous(subject uuid.UUID) bool { return subject.Version() == 8 }
 // anonymous id it sent. False for an application or a request without either.
 func Of(app uuid.UUID, actor access.Actor, browser string) (uuid.UUID, bool) {
 	if actor.Member() {
-		return Account(actor.AccountID())
+		return Account(actor.AccountID)
 	}
 	if !actor.Anonymous {
 		return uuid.Nil, false

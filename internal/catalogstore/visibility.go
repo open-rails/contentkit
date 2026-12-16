@@ -40,6 +40,7 @@ type Viewer struct {
 	staff          bool
 	staffWrite     bool
 	ownRead        ownAccess
+	ownReadScoped  bool // true when ownRead.entities was populated via user-first enumeration
 	ownWrite       ownAccess
 	ownWriteLoaded bool
 	management     bool
@@ -82,18 +83,26 @@ func (s *Store) newViewer(ctx context.Context, o catalog.ViewerOptions, loadFilt
 		}
 	}
 	v.domain, _ = s.cfg.DomainFor(o.Host)
-	rights, err := s.staffRights(ctx, o.Actor)
+	root, err := s.viewerRootRights(ctx, o.Actor)
 	if err != nil {
 		// A read shows what the rule shows anyone; staff extras wait.
 		s.log.WarnContext(ctx, "catalog: staff check failed; reading as a non-staff viewer", "err", err)
 	}
-	v.staff = rights.view || rights.write
-	v.staffWrite = rights.write
+	v.staff = root.staff.view || root.staff.write
+	v.staffWrite = root.staff.write
 	if !v.staffWrite {
-		v.ownRead, err = s.ownAccess(ctx, o.Actor, false)
-		if err != nil {
-			s.log.WarnContext(ctx, "catalog: own-read authority unavailable", "err", err)
-			v.ownRead = ownAccess{}
+		if loadFilters {
+			v.ownRead, err = s.ownAccess(ctx, o.Actor, false)
+			if err != nil {
+				s.log.WarnContext(ctx, "catalog: own-read authority unavailable", "err", err)
+				v.ownRead = ownAccess{}
+			}
+			v.ownReadScoped = true
+		} else {
+			// Direct reads use target-first channel checks in decide() instead of
+			// enumerating every channel in the tenant up front.
+			v.ownRead = ownAccess{app: root.ownEdit || root.ownCreate}
+			v.ownWrite = ownAccess{app: root.ownEdit}
 		}
 	}
 	f, err := s.accessG.Filter(ctx, o.Actor)
@@ -160,7 +169,7 @@ func (s *Store) hiddenFilters(ctx context.Context, actor access.Actor, policies 
 	if actor.Member() {
 		if len(allowed) > 0 {
 			var raw []byte
-			err := s.reader(ctx).QueryRow(ctx, `SELECT overrides FROM `+s.t.prefs+` WHERE tenant_id=$1 AND user_id=$2`, s.tenant, actor.AccountID()).Scan(&raw)
+			err := s.reader(ctx).QueryRow(ctx, `SELECT overrides FROM `+s.t.prefs+` WHERE tenant_id=$1 AND user_id=$2`, s.tenant, actor.AccountID).Scan(&raw)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return nil, err
 			}
@@ -570,15 +579,51 @@ func (v *Viewer) decide(ctx context.Context, ids []string, every bool) (map[stri
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	// Target-first own-content channel checks for direct reads: only check
+	// channels of items the viewer actually authored instead of scanning every
+	// channel in the tenant.
+	var ownReadCh, ownWriteCh map[string]bool
+	if !v.staffWrite && !v.ownReadScoped && v.actor.Member() {
+		var authoredChannels []string
+		for id, rs := range byID {
+			if creator[id] && rs[0].ownerEntity != "" && !slices.Contains(authoredChannels, rs[0].ownerEntity) {
+				authoredChannels = append(authoredChannels, rs[0].ownerEntity)
+			}
+		}
+		if len(authoredChannels) > 0 {
+			var err error
+			if ownReadCh, err = s.entityOwnAllowed(ctx, s.pool, v.actor, authoredChannels, false); err != nil {
+				s.log.WarnContext(ctx, "catalog: own-read channel authority unavailable", "err", err)
+				ownReadCh = nil
+			}
+			if ownWriteCh, err = s.entityOwnAllowed(ctx, s.pool, v.actor, authoredChannels, true); err != nil {
+				s.log.WarnContext(ctx, "catalog: own-edit channel authority unavailable", "err", err)
+				ownWriteCh = nil
+			}
+		}
+	}
 	// Live versions are decided by their rule.
 	personal := func(id string, write bool) bool {
 		if !creator[id] {
 			return false
 		}
-		if write {
-			return v.loadOwnWrite(ctx).allows(byID[id][0].ownerEntity)
+		ch := byID[id][0].ownerEntity
+		if !v.ownReadScoped {
+			if ch == "" {
+				if write {
+					return v.ownWrite.app
+				}
+				return v.ownRead.app
+			}
+			if write {
+				return ownWriteCh[ch]
+			}
+			return ownReadCh[ch]
 		}
-		return v.ownRead.allows(byID[id][0].ownerEntity)
+		if write {
+			return v.loadOwnWrite(ctx).allows(ch)
+		}
+		return v.ownRead.allows(ch)
 	}
 	known := func(id string) bool { return v.staff || personal(id, false) || v.editable(byID[id][0].ownerEntity) }
 	var live []facetRow

@@ -82,7 +82,7 @@ func (rt *Runtime) banCommenter(ctx context.Context, actor access.Actor, scope, 
 	if strings.HasPrefix(scope, ownerScope) && !canonicalUUID(userID) {
 		return content.CommentBan{}, badRequest("invalid user id")
 	}
-	if self := actor.AccountID(); self != "" && userID == self {
+	if self := actor.AccountID; self != "" && userID == self {
 		return content.CommentBan{}, badRequest("you cannot ban yourself")
 	}
 	by := actor.ID
@@ -267,7 +267,7 @@ func (rt *Runtime) banScope(ctx context.Context, global bool) (access.Actor, str
 		if err != nil {
 			return access.Actor{}, "", err
 		}
-		return actor, OwnerScope(actor.AccountID()), nil
+		return actor, OwnerScope(actor.AccountID), nil
 	}
 	actor := rt.actor(ctx)
 	if err := rt.requirePerm(ctx, actor, access.CommentsBan); err != nil {

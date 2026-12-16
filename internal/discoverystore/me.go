@@ -65,7 +65,7 @@ func (s *Service) mine(ctx context.Context, o discovery.MineOptions, table, valu
 	if err != nil {
 		return out, err
 	}
-	account := o.Actor.AccountID()
+	account := o.Actor.AccountID
 	if !isUUID(account) {
 		return out, nil // an account with another id holds none
 	}

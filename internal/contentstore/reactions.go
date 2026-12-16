@@ -54,7 +54,7 @@ func (w reactor) conflict() string {
 // reactor is the signed-in account actor reacts as; zero when anonymous.
 func (rt *Runtime) reactor(_ context.Context, actor access.Actor) reactor {
 	if actor.Member() {
-		return reactor{user: actor.AccountID()}
+		return reactor{user: actor.AccountID}
 	}
 	return reactor{}
 }

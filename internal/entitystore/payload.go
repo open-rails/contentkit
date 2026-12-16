@@ -107,7 +107,7 @@ func (s *Store) contentEditors(ctx context.Context, ids []string) map[string]boo
 	var scoped []entity
 	err := s.read(ctx, func(q Querier) error {
 		rows, err := q.Query(ctx, fmt.Sprintf(`SELECT id, kind, coalesce(owner_user_id, '') = $3, coalesce(auth_scope, '') FROM %s
- WHERE tenant_id = $1 AND id = ANY($2::text[]) AND state = 'active'`, s.table("content_entities")), s.tenant, ids, v.AccountID())
+ WHERE tenant_id = $1 AND id = ANY($2::text[]) AND state = 'active'`, s.table("content_entities")), s.tenant, ids, v.AccountID)
 		if err != nil {
 			return err
 		}

@@ -20,6 +20,7 @@ import (
 	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/content"
 	"github.com/open-rails/contentkit/entities"
+	"github.com/open-rails/contentkit/internal/gate"
 	"github.com/open-rails/contentkit/kinds"
 )
 
@@ -28,11 +29,12 @@ type exportTestAuth struct{}
 func (exportTestAuth) Authenticate(*http.Request) (auth.Verified, error) {
 	return nil, auth.ErrUnauthenticated
 }
-func (exportTestAuth) ResolveActor(_ context.Context, v auth.Verified) (string, error) {
+func (exportTestAuth) ResolveScopedActor(_ context.Context, v auth.Verified) (gate.ScopedActor, error) {
 	if v == nil {
-		return "", nil
+		return gate.ScopedActor{}, nil
 	}
-	return v.Identity().Subject, nil
+	sub := v.Identity().Subject
+	return gate.ScopedActor{ActorID: sub, AccountID: sub}, nil
 }
 func (exportTestAuth) Authorize(_ context.Context, _ auth.Verified, _, _ string) (bool, error) {
 	return false, nil

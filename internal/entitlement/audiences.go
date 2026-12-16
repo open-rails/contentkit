@@ -17,7 +17,7 @@ func AudiencesSQL(alias string, tiers []string) (string, map[string]any, error) 
 		return "", nil, fmt.Errorf("access: AudiencesSQL alias %q must match %s", alias, aliasRe)
 	}
 	for i, t := range tiers {
-		if !validTier(t) || slices.Contains(tiers[:i], t) {
+		if !access.ValidTier(t) || slices.Contains(tiers[:i], t) {
 			return "", nil, fmt.Errorf("access: tier %q is invalid or repeated", t)
 		}
 	}

@@ -121,7 +121,7 @@ func (s *Store) ManagementSearch(ctx context.Context, actor access.Actor, q cata
 		if err != nil {
 			return out, err
 		}
-		args := pgx.NamedArgs{"ms_staff": rights.write, "ms_account": actor.AccountID(), "ms_groups": editorEntities, "ms_own_app": own.app, "ms_own_channels": own.entities}
+		args := pgx.NamedArgs{"ms_staff": rights.write, "ms_account": actor.AccountID, "ms_groups": editorEntities, "ms_own_app": own.app, "ms_own_channels": own.entities}
 		allowed := `(@ms_staff OR (c.created_by=@ms_account AND @ms_account<>'' AND ((c.owner_entity_id IS NULL AND @ms_own_app::boolean) OR c.owner_entity_id=ANY(@ms_own_channels::text[])))
  OR c.owner_entity_id=ANY(@ms_groups::text[]))`
 		eligible := &search.Eligibility{SQL: `SELECT 0 AS priority WHERE EXISTS (SELECT 1 FROM ` + s.t.items + ` c

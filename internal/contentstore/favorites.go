@@ -47,13 +47,13 @@ func (f *favorites) add(ctx context.Context, actor access.Actor, target contentr
 // no longer visible, removing succeeds only when the caller already has a
 // favorite row; otherwise 404 prevents existence probing.
 func (f *favorites) remove(ctx context.Context, actor access.Actor, target contentref.ContentRef) (contentref.ContentRef, resolve.Resolution, error) {
-	if !actor.Member() || !isUUID(actor.AccountID()) {
+	if !actor.Member() || !isUUID(actor.AccountID) {
 		return contentref.ContentRef{}, resolve.Resolution{}, errForbidden
 	}
 	ref, res, err := f.rt.resolveTarget(ctx, target, actor, false)
 	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrNotVisible) {
 		ref, res = f.rt.canonical(ctx, target, actor)
-		exists, checkErr := f.hasRow(ctx, actor.AccountID(), ref.Key())
+		exists, checkErr := f.hasRow(ctx, actor.AccountID, ref.Key())
 		if checkErr != nil {
 			return ref, res, checkErr
 		}
@@ -79,10 +79,10 @@ func (f *favorites) hasRow(ctx context.Context, userID string, key contentref.Co
 }
 
 func (f *favorites) set(ctx context.Context, actor access.Actor, ref contentref.ContentRef, value int16) error {
-	if !actor.Member() || !isUUID(actor.AccountID()) {
+	if !actor.Member() || !isUUID(actor.AccountID) {
 		return errForbidden
 	}
-	if _, ok := favoriteArgs(ref.Key(), actor.AccountID()); !ok {
+	if _, ok := favoriteArgs(ref.Key(), actor.AccountID); !ok {
 		if value == 1 {
 			return ErrNotFound
 		}
@@ -96,7 +96,7 @@ func (f *favorites) set(ctx context.Context, actor access.Actor, ref contentref.
 	if err := f.rt.guardErasedSubject(ctx, tx, viewerID(actor)); err != nil {
 		return err
 	}
-	changed, err := f.setTx(ctx, tx, actor.AccountID(), ref.Key(), value, true)
+	changed, err := f.setTx(ctx, tx, actor.AccountID, ref.Key(), value, true)
 	if err != nil {
 		return err
 	}
@@ -225,7 +225,7 @@ func (f *favorites) handleSet(typ content.TargetType, on bool) http.HandlerFunc 
 		} else if err == nil {
 			ref, res, err = f.remove(req.Context(), actor, ref)
 		}
-		f.writeState(w, req, f.s.pool, actor.AccountID(), ref, res, err)
+		f.writeState(w, req, f.s.pool, actor.AccountID, ref, res, err)
 	}
 }
 

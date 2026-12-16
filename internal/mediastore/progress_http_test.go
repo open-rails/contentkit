@@ -11,6 +11,7 @@ import (
 
 	"github.com/open-rails/authkit/auth"
 	"github.com/open-rails/contentkit/access"
+	"github.com/open-rails/contentkit/internal/gate"
 	"github.com/open-rails/contentkit/media"
 )
 
@@ -85,8 +86,13 @@ func (a readLimitAuth) Identity() auth.Identity {
 	return auth.Identity{Issuer: "https://auth.example", Subject: "viewer", SubjectKind: a.kind, Credential: auth.Credential{Kind: a.credential}}
 }
 
-func (a readLimitAuth) ResolveActor(_ context.Context, v auth.Verified) (string, error) {
-	return v.Identity().Subject, nil
+func (a readLimitAuth) ResolveScopedActor(_ context.Context, v auth.Verified) (gate.ScopedActor, error) {
+	sub := v.Identity().Subject
+	var acct string
+	if v.Identity().SubjectKind == auth.SubjectUser {
+		acct = sub
+	}
+	return gate.ScopedActor{ActorID: sub, AccountID: acct}, nil
 }
 
 func (a readLimitAuth) Authorize(_ context.Context, _ auth.Verified, _, perm string) (bool, error) {

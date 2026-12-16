@@ -174,13 +174,13 @@ func (f *avatarForward) match(module httpapi.Module, r *http.Request) (forwarded
 func (f *avatarForward) serve(w http.ResponseWriter, r *http.Request) {
 	fw := r.Context().Value(forwardKey{}).(forwarded)
 	actor := gate.Actor(r.Context())
-	if !actor.Member() || fw.person == "" || actor.AccountID() != fw.person {
+	if !actor.Member() || fw.person == "" || actor.AccountID != fw.person {
 		httpapi.WriteError(w, http.StatusForbidden, httpapi.CodeForbidden, "a person edits only their own avatar")
 		return
 	}
 	switch {
 	case r.Method == http.MethodGet && f.reads != nil:
-		if ok, wait := f.reads.Allow(r.Context(), "a:"+actor.AccountID()); !ok {
+		if ok, wait := f.reads.Allow(r.Context(), "a:"+actor.AccountID); !ok {
 			httpapi.WriteErrorRetry(w, http.StatusTooManyRequests, httpapi.CodeRateLimited, httpapi.Message(httpapi.CodeRateLimited), wait)
 			return
 		}
@@ -191,7 +191,7 @@ func (f *avatarForward) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		fw.body = sanitized
-		if ok, wait := f.commits.Allow(r.Context(), actor.AccountID()); !ok {
+		if ok, wait := f.commits.Allow(r.Context(), actor.AccountID); !ok {
 			httpapi.WriteErrorRetry(w, http.StatusTooManyRequests, httpapi.CodeRateLimited, httpapi.Message(httpapi.CodeRateLimited), wait)
 			return
 		}
