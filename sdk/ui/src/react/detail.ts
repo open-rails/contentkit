@@ -3,7 +3,7 @@ import type { ContentKitClient } from "../client/client.js";
 import type { ContentKitError } from "../client/errors.js";
 import type { Content, Decision, Version } from "../client/generated/wire.js";
 import { parseVersionCode } from "../urls/index.js";
-import { useVersionParam } from "./location.js";
+import { useRawVersionParam, useVersionParam } from "./location.js";
 import { keyOf, useContentScope, useResource } from "./use-resource.js";
 
 /** A content's live versions, first first. */
@@ -35,12 +35,26 @@ export function findVersion(versions: readonly Version[], selected: string | nul
   return versions.find((v) => v.id === selected) ?? (code ? versions.find((v) => v.code === code) : undefined);
 }
 
+/**
+ * Reports whether an explicitly requested version (code or id) failed to match
+ * the resolved version once content has loaded.
+ */
+export function isVersionFallback(content: Content | null | undefined, version: Version | null, requested: string | null | undefined): boolean {
+  const wanted = requested?.trim();
+  if (!content || !wanted) return false;
+  return !version || !findVersion([version], wanted);
+}
+
 export interface UseContentDetail {
   content: Content | null;
   /** Live versions, first first. */
   versions: Version[];
   /** The version shown: the one asked for (?v=) when the reader sees it live or edits it, else the language's default. */
   version: Version | null;
+  /** The version explicitly requested via options.version or raw ?v= (even if invalid); null when omitted. */
+  requestedVersion: string | null;
+  /** True once content has loaded when an explicit requestedVersion did not match the shown version. */
+  versionFallback: boolean;
   /** The shown version's access decision: allowed, what is sold, previews. */
   decision: Decision | null;
   /** Every language a live version serves, in version order. */
@@ -68,7 +82,9 @@ export function useContentDetail(id: string | null | undefined, o: ContentDetail
   const { client, store, scope, language: provided } = useContentScope(o.client);
   const language = o.language ?? provided;
   const [param] = useVersionParam({ location: o.location });
-  const selected = (o.version === undefined ? param : o.version) || null;
+  const rawParam = useRawVersionParam({ location: o.location });
+  const requestedVersion = (o.version === undefined ? rawParam : o.version?.trim() || null) || null;
+  const selected = (o.version === undefined ? param : requestedVersion) || null;
   const key = id ? keyOf("content-detail", scope, id, language, selected) : null;
   const r = useResource<Content>(store, key, { type: "content-detail", id: id ?? undefined }, (s) => client.contents.get(id!, { language, version: selected }, s));
   const content = r.data ?? null;
@@ -80,11 +96,13 @@ export function useContentDetail(id: string | null | undefined, o: ContentDetail
       content,
       versions,
       version,
+      requestedVersion,
+      versionFallback: isVersionFallback(content, version, requestedVersion),
       decision: version?.decision ?? content?.decision ?? null,
       languages: [...new Set(versions.flatMap((v) => v.languages))],
       loading: !!key && (loading || !loaded),
       error,
       reload,
     };
-  }, [content, versions, language, key, loading, loaded, error, reload]);
+  }, [content, versions, language, requestedVersion, key, loading, loaded, error, reload]);
 }

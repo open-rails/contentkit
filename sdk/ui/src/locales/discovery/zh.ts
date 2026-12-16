@@ -53,6 +53,8 @@ export const discovery: typeof en = {
     pageProgress_one: "{progress} / {count} 页",
     pageProgress_other: "{progress} / {count} 页",
     notInLanguage: "没有{language}版本，正在显示{shown}版本。",
+    versionUnavailable: "请求的版本已不可用。",
+    openAvailableVersion: "打开{shown}",
     search: "搜索",
     searchPlaceholder: "搜索…",
     clearSearch: "清除搜索",
