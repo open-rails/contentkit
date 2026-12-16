@@ -67,13 +67,6 @@ func eventSubject(e catalog.Event) string {
 	return e.ContentID
 }
 
-func (p eventPayload) subject() string {
-	if p.EntityID != "" {
-		return p.EntityID
-	}
-	return p.ContentID
-}
-
 // EntitiesChanged is entities.Options.EntitiesChanged: it appends the
 // entities' events to the log in the writing transaction.
 func (s *Store) EntitiesChanged(ctx context.Context, q entitystore.Querier, changes []entities.Change) error {

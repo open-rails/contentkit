@@ -36,26 +36,27 @@ func (s *Store) repostGrant(ctx context.Context, actor access.Actor, id string) 
 	if err != nil {
 		return out, err
 	}
-	rights, err := s.staffRights(ctx, actor)
+	writeStaff, err := s.staffWrite(ctx, actor)
 	if err != nil {
 		return out, err
 	}
-	if rights.write {
+	if writeStaff {
 		out.create, out.write = true, true
 		return out, nil
 	}
-	writers, err := s.entityEditor(ctx, s.pool, actor, []string{id})
-	if err != nil {
-		return out, err
-	}
-	out.write = writers[id]
-	if out.write {
-		out.create = true
+	if actor.Anonymous || actor.ID == "" {
 		return out, nil
 	}
-	creators, err := s.entityAllowed(ctx, s.pool, actor, []string{id}, true)
-	out.create = creators[id]
-	return out, err
+	res, err := gate.CanBatch(ctx, s.guard.Auth, actor, []gate.ScopedCheck{
+		{Channel: out.scope, Permission: access.ChannelContentWrite},
+		{Channel: out.scope, Permission: access.ChannelContentCreate},
+	})
+	if err != nil {
+		return out, &catalog.AuthError{Err: err}
+	}
+	out.write = res[0]
+	out.create = res[0] || res[1]
+	return out, nil
 }
 
 func (s *Store) lockRepostDestination(ctx context.Context, tx pgx.Tx, id string, g repostGrant) error {
@@ -150,15 +151,26 @@ func (s *Store) PutRepost(ctx context.Context, actor access.Actor, destination, 
 		if !readable {
 			return ErrNotFound
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO `+s.qs+`.content_channel_reposts(tenant_id,channel_id,content_id,actor_id) VALUES($1,$2,$3,nullif($4,'')) ON CONFLICT DO NOTHING`, s.tenant, destination, contentID, viewerID(actor))
+		var inserted bool
+		err = tx.QueryRow(ctx, `WITH ins AS (
+ INSERT INTO `+s.qs+`.content_channel_reposts(tenant_id,channel_id,content_id,actor_id)
+ VALUES($1,$2,$3,nullif($4,'')) ON CONFLICT DO NOTHING
+ RETURNING coalesce(actor_id,'') AS actor_id, created_at
+)
+SELECT actor_id, created_at, true FROM ins
+UNION ALL
+SELECT coalesce(actor_id,''), created_at, false FROM `+s.qs+`.content_channel_reposts
+WHERE tenant_id=$1 AND channel_id=$2 AND content_id=$3 AND NOT EXISTS (SELECT 1 FROM ins)`,
+			s.tenant, destination, contentID, viewerID(actor)).Scan(&out.ActorID, &out.CreatedAt, &inserted)
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Concurrent insert committed during ON CONFLICT wait; read committed row.
+			err = tx.QueryRow(ctx, `SELECT coalesce(actor_id,''),created_at FROM `+s.qs+`.content_channel_reposts WHERE tenant_id=$1 AND channel_id=$2 AND content_id=$3`, s.tenant, destination, contentID).Scan(&out.ActorID, &out.CreatedAt)
+		}
 		if err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `SELECT coalesce(actor_id,''),created_at FROM `+s.qs+`.content_channel_reposts WHERE tenant_id=$1 AND channel_id=$2 AND content_id=$3`, s.tenant, destination, contentID).Scan(&out.ActorID, &out.CreatedAt); err != nil {
-			return err
-		}
 		out.CanRemove = grant.write || grant.create && out.ActorID != "" && out.ActorID == viewerID(actor)
-		if tag.RowsAffected() > 0 {
+		if inserted {
 			return s.emit(ctx, tx, catalog.Event{Type: "content.reposted", Kind: kind, ContentID: contentID, ChannelID: destination})
 		}
 		return nil

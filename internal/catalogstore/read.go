@@ -74,15 +74,16 @@ func (s *Store) contents(ctx context.Context, v *Viewer, ids []string, vid strin
 	if err != nil {
 		return nil, err
 	}
-	anyEditor := false
+	anyEditor, anyReader := false, false
 	for _, id := range visible {
 		if views[id].editor {
 			anyEditor = true
-			break
+		} else {
+			anyReader = true
 		}
 	}
 	reader := map[string][]catalog.Segment{}
-	versions, err := s.readVersions(ctx, visible, vid, reader, anyEditor)
+	versions, err := s.readVersions(ctx, visible, vid, reader, anyEditor, anyReader)
 	if err != nil {
 		return nil, err
 	}
@@ -433,15 +434,23 @@ func (s *Store) readCreators(ctx context.Context, ids []string) (map[string][]ca
 // reader receives each released version's released chapters, independent
 // of the author's pending chapter markers; it never leaves the store
 // directly. Their page spans are the reader plan's.
-func (s *Store) readVersions(ctx context.Context, ids []string, vid string, reader map[string][]catalog.Segment, includeSegments bool) (map[string]*catalog.Version, error) {
+func (s *Store) readVersions(ctx context.Context, ids []string, vid string, reader map[string][]catalog.Segment, includeEditor, includeReader bool) (map[string]*catalog.Version, error) {
+	pubCol := "NULL::jsonb"
+	if includeEditor {
+		pubCol = `CASE WHEN v.released THEN jsonb_build_object('id','','state','completed','scheduled_at',v.published_at,'completed_at',v.published_at)
+      WHEN v.state='published' THEN jsonb_build_object('id','','state','pending','scheduled_at',
+        greatest(coalesce(v.publish_at,v.updated_at),coalesce((SELECT c.publish_at FROM ` + s.t.items + ` c WHERE c.tenant_id=v.tenant_id AND c.id=v.content_id),v.updated_at))) END`
+	}
+	readerSegCol := "NULL::jsonb"
+	if includeReader {
+		readerSegCol = `(SELECT jsonb_agg(jsonb_build_object('id',g.id,'position',g.position,'title',g.title,'start',coalesce(g.start_index,0),'end',coalesce(g.end_index,0),
+   'release_at',g.release_at,'released_at',g.released_at) ORDER BY g.position)
+  FROM ` + s.t.segments + ` g WHERE g.tenant_id=v.tenant_id AND g.version_id=v.id AND g.released_at IS NOT NULL AND v.released)`
+	}
 	q := `SELECT id, code, revision, position, languages, traits, label, state, publish_at, published_at, access, attributes,
  pages, duration_ms, width, height, has_audio, ordinal, coalesce(cover->>'image', ''),coalesce(original_title,''),coalesce(original_language,''),
- CASE WHEN v.released THEN jsonb_build_object('id','','state','completed','scheduled_at',v.published_at,'completed_at',v.published_at)
-      WHEN v.state='published' THEN jsonb_build_object('id','','state','pending','scheduled_at',
-        greatest(coalesce(v.publish_at,v.updated_at),coalesce((SELECT c.publish_at FROM ` + s.t.items + ` c WHERE c.tenant_id=v.tenant_id AND c.id=v.content_id),v.updated_at))) END,
- (SELECT jsonb_agg(jsonb_build_object('id',g.id,'position',g.position,'title',g.title,'start',coalesce(g.start_index,0),'end',coalesce(g.end_index,0),
-   'release_at',g.release_at,'released_at',g.released_at) ORDER BY g.position)
-  FROM ` + s.t.segments + ` g WHERE g.tenant_id=v.tenant_id AND g.version_id=v.id AND g.released_at IS NOT NULL AND v.released)
+ ` + pubCol + `,
+ ` + readerSegCol + `
  FROM ` + s.t.versions + ` v WHERE tenant_id = $1 AND content_id = ANY($2)`
 	args := []any{s.tenant, ids}
 	if vid != "" {
@@ -515,7 +524,7 @@ func (s *Store) readVersions(ctx context.Context, ids []string, vid string, read
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if !includeSegments {
+	if !includeEditor {
 		return out, nil
 	}
 	rows, err = s.reader(ctx).Query(ctx, `SELECT version_id, id, position, title, coalesce(start_index, 0), coalesce(end_index, 0), release_at, coalesce(start_page, ''), released_at FROM `+s.t.segments+`
