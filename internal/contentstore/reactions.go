@@ -30,80 +30,44 @@ func newReactions(rt *Runtime) *reactions {
 	return &reactions{rt: rt, s: rt.store}
 }
 
-// reactor is the authenticated account writing or reading its own reaction.
-type reactor struct {
-	user string
-}
-
-func (w reactor) ok() bool { return w.user != "" }
-
-// pred selects the reactor's row; n is the placeholder of arg.
-func (w reactor) pred(n int) string {
-	return "user_id = $" + strconv.Itoa(n)
-}
-
-func (w reactor) arg() any {
-	return w.user
-}
-
-// conflict targets the reactor's unique index.
-func (w reactor) conflict() string {
-	return ` ON CONFLICT (` + keyCols + `, user_id) WHERE user_id IS NOT NULL DO NOTHING`
-}
-
-// reactor is the signed-in account actor reacts as; zero when anonymous.
-func (rt *Runtime) reactor(_ context.Context, actor access.Actor) reactor {
+// reactorUser returns the signed-in account ID actor reacts as, or "".
+func reactorUser(actor access.Actor) string {
 	if actor.Member() {
-		return reactor{user: actor.AccountID}
+		return actor.AccountID
 	}
-	return reactor{}
+	return ""
 }
 
-// applyTx performs the 3-state upsert for (key, who) inside tx and returns
+// applyTx performs the 3-state upsert for (key, userID) inside tx and returns
 // the count deltas (each -1/0/+1) so the caller can denormalize a split counter
 // in the same transaction. Neutral (0) is a stored state, not a delete (neutral
 // with no row is a no-op).
 //
 // Concurrency: SELECT ... FOR UPDATE locks the existing row; a lost insert race
 // re-selects and updates. Exact under concurrent double-like and switches.
-func (r *reactions) applyTx(ctx context.Context, tx pgx.Tx, who reactor, key contentref.ContentKey, value int16) (dLikes, dDislikes int, err error) {
-	return r.apply(ctx, tx, who, key, value)
-}
-
-func (r *reactions) apply(ctx context.Context, tx pgx.Tx, who reactor, key contentref.ContentKey, value int16) (dLikes, dDislikes int, err error) {
-	if !who.ok() {
+func (r *reactions) applyTx(ctx context.Context, tx pgx.Tx, userID string, key contentref.ContentKey, value int16) (dLikes, dDislikes int, err error) {
+	if userID == "" {
 		return 0, 0, errUnauthorized
 	}
-	prev, hidden, found, err := r.lockExisting(ctx, tx, who, key)
+	prev, hidden, found, err := r.lockExisting(ctx, tx, userID, key)
 	if err != nil {
 		return 0, 0, err
 	}
 	if found {
-		if prev == value {
-			where, args, next := keyWhere(key, 1)
-			_, err := tx.Exec(ctx, `UPDATE `+r.s.t.reactions+` SET import_source = '' WHERE `+where+` AND `+who.pred(next)+` AND import_source IS DISTINCT FROM ''`, append(args, who.arg())...)
-			return 0, 0, err
-		}
-		if err := r.update(ctx, tx, who, key, value); err != nil {
-			return 0, 0, err
-		}
-		if hidden {
-			return 0, 0, nil
-		}
-		dLikes, dDislikes = delta(prev, value)
-		return r.bumpAndReturn(ctx, tx, key, dLikes, dDislikes)
+		return r.applyLocked(ctx, tx, userID, key, prev, value, hidden)
 	}
 	if value == 0 {
 		return 0, 0, nil
 	}
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+r.rt.hiddenAuthorsTable()+` WHERE tenant_id=$1 AND actor_id=$2)`, r.s.tenant, who.user).Scan(&hidden); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+r.rt.hiddenAuthorsTable()+` WHERE tenant_id=$1 AND actor_id=$2)`, r.s.tenant, userID).Scan(&hidden); err != nil {
 		return 0, 0, err
 	}
 	// ON CONFLICT DO NOTHING makes the losing racer block on the other tx then
 	// no-op; a bare INSERT would abort the whole transaction.
 	tag, err := tx.Exec(ctx, `INSERT INTO `+r.s.t.reactions+`
-		(`+keyCols+`, user_id, value, author_hidden, import_source) VALUES ($1, $2, $3, $4, $5, $6, $7, '')`+who.conflict(),
-		append(keyArgs(key), who.user, value, hidden)...)
+		(`+keyCols+`, user_id, value, author_hidden, import_source) VALUES ($1, $2, $3, $4, $5, $6, $7, '')
+		ON CONFLICT (`+keyCols+`, user_id) WHERE user_id IS NOT NULL DO NOTHING`,
+		append(keyArgs(key), userID, value, hidden)...)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -115,33 +79,37 @@ func (r *reactions) apply(ctx context.Context, tx pgx.Tx, who reactor, key conte
 		return r.bumpAndReturn(ctx, tx, key, dLikes, dDislikes)
 	}
 	// Lost the insert race: the row now exists (committed); lock + update it.
-	prev, hidden, found, err = r.lockExisting(ctx, tx, who, key)
+	prev, hidden, found, err = r.lockExisting(ctx, tx, userID, key)
 	if err != nil || !found {
 		return 0, 0, err
 	}
+	return r.applyLocked(ctx, tx, userID, key, prev, value, hidden)
+}
+
+func (r *reactions) applyLocked(ctx context.Context, tx pgx.Tx, userID string, key contentref.ContentKey, prev, value int16, hidden bool) (int, int, error) {
 	if prev == value {
 		where, args, next := keyWhere(key, 1)
-		_, err := tx.Exec(ctx, `UPDATE `+r.s.t.reactions+` SET import_source = '' WHERE `+where+` AND `+who.pred(next)+` AND import_source IS DISTINCT FROM ''`, append(args, who.arg())...)
+		_, err := tx.Exec(ctx, `UPDATE `+r.s.t.reactions+` SET import_source = '' WHERE `+where+` AND user_id = $`+strconv.Itoa(next)+` AND import_source IS DISTINCT FROM ''`, append(args, userID)...)
 		return 0, 0, err
 	}
-	if err := r.update(ctx, tx, who, key, value); err != nil {
+	if err := r.update(ctx, tx, userID, key, value); err != nil {
 		return 0, 0, err
 	}
 	if hidden {
 		return 0, 0, nil
 	}
-	dLikes, dDislikes = delta(prev, value)
+	dLikes, dDislikes := delta(prev, value)
 	return r.bumpAndReturn(ctx, tx, key, dLikes, dDislikes)
 }
 
-func (r *reactions) update(ctx context.Context, tx pgx.Tx, who reactor, key contentref.ContentKey, value int16) error {
+func (r *reactions) update(ctx context.Context, tx pgx.Tx, userID string, key contentref.ContentKey, value int16) error {
 	where, kargs, next := keyWhere(key, 2)
 	args := make([]any, 0, 2+len(kargs))
 	args = append(args, value)
 	args = append(args, kargs...)
-	args = append(args, who.arg())
+	args = append(args, userID)
 	_, err := tx.Exec(ctx, `UPDATE `+r.s.t.reactions+` SET import_source = '', value = $1, updated_at = now()
-		WHERE `+where+` AND `+who.pred(next), args...)
+		WHERE `+where+` AND user_id = $`+strconv.Itoa(next), args...)
 	return err
 }
 
@@ -154,11 +122,11 @@ func (r *reactions) bumpAndReturn(ctx context.Context, tx pgx.Tx, key contentref
 }
 
 // lockExisting selects+locks the caller's current reaction row, if any.
-func (r *reactions) lockExisting(ctx context.Context, tx pgx.Tx, who reactor, key contentref.ContentKey) (value int16, hidden, found bool, err error) {
+func (r *reactions) lockExisting(ctx context.Context, tx pgx.Tx, userID string, key contentref.ContentKey) (value int16, hidden, found bool, err error) {
 	where, args, next := keyWhere(key, 1)
 	err = tx.QueryRow(ctx, `SELECT value,author_hidden FROM `+r.s.t.reactions+`
-		WHERE `+where+` AND `+who.pred(next)+` FOR UPDATE`,
-		append(args, who.arg())...).Scan(&value, &hidden)
+		WHERE `+where+` AND user_id = $`+strconv.Itoa(next)+` FOR UPDATE`,
+		append(args, userID)...).Scan(&value, &hidden)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, false, false, nil
 	}
@@ -168,15 +136,15 @@ func (r *reactions) lockExisting(ctx context.Context, tx pgx.Tx, who reactor, ke
 	return value, hidden, true, nil
 }
 
-// hasRow reports whether who already has a reaction row for key.
-func (r *reactions) hasRow(ctx context.Context, who reactor, key contentref.ContentKey) (bool, error) {
-	if !who.ok() {
+// hasRow reports whether userID already has a reaction row for key.
+func (r *reactions) hasRow(ctx context.Context, userID string, key contentref.ContentKey) (bool, error) {
+	if userID == "" {
 		return false, nil
 	}
 	where, args, next := keyWhere(key, 1)
 	var exists bool
-	err := r.s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+r.s.t.reactions+` WHERE `+where+` AND `+who.pred(next)+`)`,
-		append(args, who.arg())...).Scan(&exists)
+	err := r.s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+r.s.t.reactions+` WHERE `+where+` AND user_id = $`+strconv.Itoa(next)+`)`,
+		append(args, userID)...).Scan(&exists)
 	return exists, err
 }
 
@@ -184,7 +152,7 @@ func (r *reactions) hasRow(ctx context.Context, who reactor, key contentref.Cont
 // returns. The actor must see the target's reactions: content they open, or
 // whose kind's locked view shows reactions. A clear on an invisible target
 // succeeds only when the caller already has a reaction row.
-func (r *reactions) react(ctx context.Context, actor access.Actor, who reactor, target contentref.ContentRef, value int16) (contentref.ContentRef, resolve.Resolution, error) {
+func (r *reactions) react(ctx context.Context, actor access.Actor, userID string, target contentref.ContentRef, value int16) (contentref.ContentRef, resolve.Resolution, error) {
 	if !actor.Member() {
 		return contentref.ContentRef{}, resolve.Resolution{}, errForbidden
 	}
@@ -195,7 +163,7 @@ func (r *reactions) react(ctx context.Context, actor access.Actor, who reactor, 
 		ref, res, err = r.rt.resolveTarget(ctx, target, actor, false)
 		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrNotVisible) {
 			ref, res = r.rt.canonical(ctx, target, actor)
-			exists, checkErr := r.hasRow(ctx, who, ref.Key())
+			exists, checkErr := r.hasRow(ctx, userID, ref.Key())
 			if checkErr != nil {
 				err = checkErr
 			} else if exists {
@@ -221,7 +189,7 @@ func (r *reactions) react(ctx context.Context, actor access.Actor, who reactor, 
 	if err := r.rt.guardErasedSubject(ctx, tx, viewerID(actor)); err != nil {
 		return contentref.ContentRef{}, res, err
 	}
-	if _, _, err := r.applyTx(ctx, tx, who, ref.Key(), value); err != nil {
+	if _, _, err := r.applyTx(ctx, tx, userID, ref.Key(), value); err != nil {
 		return contentref.ContentRef{}, res, err
 	}
 	return ref, res, tx.Commit(ctx)
@@ -229,7 +197,7 @@ func (r *reactions) react(ctx context.Context, actor access.Actor, who reactor, 
 
 // counts returns the caller's own reaction and, when tally, the split tally:
 // an O(1) read of the rollup applyTx maintains in-tx.
-func (r *reactions) counts(ctx context.Context, q querier, who reactor, key contentref.ContentKey, tally bool) (content.ReactionCounts, error) {
+func (r *reactions) counts(ctx context.Context, q querier, userID string, key contentref.ContentKey, tally bool) (content.ReactionCounts, error) {
 	var out content.ReactionCounts
 	where, args, next := keyWhere(key, 1)
 	if tally {
@@ -239,10 +207,10 @@ func (r *reactions) counts(ctx context.Context, q querier, who reactor, key cont
 		}
 		out.Likes, out.Dislikes = &likes, &dislikes
 	}
-	if who.ok() {
+	if userID != "" {
 		var mine int16
-		err := q.QueryRow(ctx, `SELECT value FROM `+r.s.t.reactions+` WHERE `+where+` AND `+who.pred(next),
-			append(args[:len(args):len(args)], who.arg())...).Scan(&mine)
+		err := q.QueryRow(ctx, `SELECT value FROM `+r.s.t.reactions+` WHERE `+where+` AND user_id = $`+strconv.Itoa(next),
+			append(args[:len(args):len(args)], userID)...).Scan(&mine)
 		if err == nil {
 			out.Mine = mine
 		} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -261,8 +229,8 @@ func reactionRoutes() []httpapi.Route[*reactions] {
 			reaction(typ, httpapi.POST, "dislike", "Dislikes "+noun+".", -1),
 			reaction(typ, httpapi.DELETE, "reaction", "Clears the caller's reaction to "+noun+".", 0),
 			httpapi.Route[*reactions]{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/" + string(typ) + "/{id}/reaction", Resource: "reactions", Auth: httpapi.Public,
-				Doc: "The like and dislike counts of " + noun + lockedNote(typ, "them") + " and the caller's own reaction.", Query: targetQuery(typ),
-				Responses: []httpapi.Reply{httpapi.OK(content.ReactionCounts{})}, Errors: targetErrors(typ, content.CodeNotFound)},
+				Doc:       "The like and dislike counts of " + noun + lockedNote(typ, "them") + " and the caller's own reaction.",
+				Responses: []httpapi.Reply{httpapi.OK(content.ReactionCounts{})}, Errors: []string{content.CodeNotFound}},
 				Serve: func(r *reactions) http.HandlerFunc { return r.rt.targetHandler(typ, r.handleGet) }})
 	}
 	return out
@@ -270,7 +238,7 @@ func reactionRoutes() []httpapi.Route[*reactions] {
 
 func reaction(typ content.TargetType, method, verb, doc string, value int16) httpapi.Route[*reactions] {
 	return httpapi.Route[*reactions]{Spec: httpapi.Spec{Method: method, Path: "/" + string(typ) + "/{id}/" + verb, Resource: "reactions", Auth: httpapi.User,
-		Doc: doc, Query: targetQuery(typ), Responses: []httpapi.Reply{httpapi.OK(content.ReactionCounts{})},
+		Doc: doc, Responses: []httpapi.Reply{httpapi.OK(content.ReactionCounts{})},
 		Errors: []string{content.CodeForbidden, content.CodeInvalidRequest, content.CodeNotFound, content.CodeRateLimited}},
 		Serve: func(r *reactions) http.HandlerFunc { return r.handleSet(typ, value) }}
 }
@@ -299,11 +267,9 @@ func targetNoun(typ content.TargetType) string {
 
 func (r *reactions) handleSet(typ content.TargetType, value int16) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		actor, err := r.rt.requireActor(req.Context())
-		who := r.rt.reactor(req.Context(), actor)
-		if err == nil {
-			err = r.rt.limit(req.Context(), content.ActionReaction, actor)
-		}
+		actor := r.rt.actor(req.Context())
+		userID := reactorUser(actor)
+		err := r.rt.limit(req.Context(), content.ActionReaction, actor)
 		var target contentref.ContentRef
 		if err == nil {
 			target, err = r.rt.target(req, typ)
@@ -311,11 +277,11 @@ func (r *reactions) handleSet(typ content.TargetType, value int16) http.HandlerF
 		var ref contentref.ContentRef
 		var res resolve.Resolution
 		if err == nil {
-			ref, res, err = r.react(req.Context(), actor, who, target, value)
+			ref, res, err = r.react(req.Context(), actor, userID, target, value)
 		}
 		var cnt content.ReactionCounts
 		if err == nil {
-			cnt, err = r.counts(req.Context(), r.s.pool, who, ref.Key(), r.rt.shows(ref, res, kinds.ShowReactions))
+			cnt, err = r.counts(req.Context(), r.s.pool, userID, ref.Key(), r.rt.shows(ref, res, kinds.ShowReactions))
 		}
 		if err != nil {
 			writeErr(w, err)
@@ -330,7 +296,7 @@ func (r *reactions) handleGet(w http.ResponseWriter, req *http.Request, target c
 	ref, res, err := r.rt.resolveTarget(req.Context(), target, actor, false)
 	var cnt content.ReactionCounts
 	if err == nil {
-		cnt, err = r.counts(req.Context(), r.s.readPool, r.rt.reactor(req.Context(), actor), ref.Key(), r.rt.shows(ref, res, kinds.ShowReactions))
+		cnt, err = r.counts(req.Context(), r.s.readPool, reactorUser(actor), ref.Key(), r.rt.shows(ref, res, kinds.ShowReactions))
 	}
 	if err != nil {
 		writeErr(w, err)

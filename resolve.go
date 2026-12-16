@@ -199,10 +199,7 @@ func (t interactionTargets) Resolve(ctx context.Context, refs []contentref.Conte
 		if g.Kind == "channel" {
 			// Scoped channel threads use group moderation, not personal account blocks.
 			res.Owner = ""
-			res.Channel = &resolve.Channel{Kind: g.Kind, ID: string(g.ID), Owner: g.OwnerUserID, Scope: g.AuthScope}
-			if g.AuthScope == "" {
-				res.Channel.Owner = ""
-			}
+			res.Channel = &resolve.Channel{Kind: g.Kind, ID: string(g.ID), Scope: g.AuthScope}
 		}
 		out[ref.Key()] = res
 	}

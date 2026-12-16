@@ -248,10 +248,6 @@ func (s *Store) respond(w http.ResponseWriter, r *http.Request, status int, id s
 
 func (s *Store) handleEvents(w http.ResponseWriter, r *http.Request) {
 	values := r.URL.Query()
-	if values.Has("types") {
-		writeErr(w, invalid("types was removed: use type, once per event type"))
-		return
-	}
 	if len(values["after"]) > 1 || len(values["limit"]) > 1 {
 		writeErr(w, ErrEventCursorInvalid)
 		return
@@ -534,10 +530,7 @@ func (s *Store) handleManage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	kind := r.PathValue("kind")
 	var err error
-	if q.Has("kind") {
-		err = invalid("select the content kind in the path")
-	}
-	if kind != "" && err == nil {
+	if kind != "" {
 		if _, ok := s.cfg.Kinds[kind]; !ok {
 			err = ErrNotFound
 		}

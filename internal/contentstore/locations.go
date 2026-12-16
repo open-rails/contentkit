@@ -106,20 +106,19 @@ func (rt *Runtime) validateLocationRule(ctx context.Context, tx pgx.Tx, in *cont
 	default:
 		return badRequest("target must be site, content or entities")
 	}
-	for _, target := range []struct {
-		table string
-		ids   []string
-	}{{"content_items", in.ContentIDs}, {"content_entities", in.EntityIDs}} {
-		if len(target.ids) == 0 {
-			continue
+	for _, id := range in.ContentIDs {
+		if !textValue(id) {
+			return badRequest("target ids must be valid UTF-8 without NUL")
 		}
-		for _, id := range target.ids {
-			if !textValue(id) {
-				return badRequest("target ids must be valid UTF-8 without NUL")
-			}
+	}
+	for _, id := range in.EntityIDs {
+		if !textValue(id) {
+			return badRequest("target ids must be valid UTF-8 without NUL")
 		}
+	}
+	if len(in.ContentIDs) > 0 {
 		var exists bool
-		err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM unnest($2::text[]) wanted(id) WHERE NOT EXISTS (SELECT 1 FROM `+pgx.Identifier{rt.schema, target.table}.Sanitize()+` t WHERE t.tenant_id=$1 AND t.id=wanted.id))`, rt.tenant, target.ids).Scan(&exists)
+		err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM unnest($2::text[]) wanted(id) WHERE NOT EXISTS (SELECT 1 FROM `+pgx.Identifier{rt.schema, "content_items"}.Sanitize()+` t WHERE t.tenant_id=$1 AND t.id=wanted.id))`, rt.tenant, in.ContentIDs).Scan(&exists)
 		if err != nil {
 			return err
 		}
@@ -127,15 +126,22 @@ func (rt *Runtime) validateLocationRule(ctx context.Context, tx pgx.Tx, in *cont
 			return badRequest("target ids must exist in this tenant")
 		}
 	}
-	// A merged entity's content is its survivor's: target that.
+	// A merged entity's content is its survivor's: verify every id exists and
+	// resolve merged targets to their survivors in one query.
 	if len(in.EntityIDs) > 0 {
-		rows, err := tx.Query(ctx, `SELECT coalesce(merged_into,id) FROM `+pgx.Identifier{rt.schema, "content_entities"}.Sanitize()+` WHERE tenant_id=$1 AND id=ANY($2::text[])`, rt.tenant, in.EntityIDs)
+		unique := dedup(in.EntityIDs)
+		rows, err := tx.Query(ctx, `SELECT coalesce(merged_into,id) FROM `+pgx.Identifier{rt.schema, "content_entities"}.Sanitize()+` WHERE tenant_id=$1 AND id=ANY($2::text[])`, rt.tenant, unique)
 		if err != nil {
 			return err
 		}
-		if in.EntityIDs, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+		survivors, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
 			return err
 		}
+		if len(survivors) != len(unique) {
+			return badRequest("target ids must exist in this tenant")
+		}
+		in.EntityIDs = survivors
 	}
 	in.Note = strings.TrimSpace(in.Note)
 	if !textValue(in.Note) {
@@ -554,12 +560,7 @@ func (rt *Runtime) checkLocation(ctx context.Context, ip netip.Addr) (content.Lo
 func locationRoute(method, path, doc string, request any, reply httpapi.Reply, query []httpapi.Param, serve func(*Runtime, access.Actor, *http.Request) (any, error)) httpapi.Route[*Runtime] {
 	return httpapi.Route[*Runtime]{Spec: httpapi.Spec{Method: method, Path: path, Resource: "locations", Auth: httpapi.Staff, Perm: string(access.LocationsWrite), Doc: doc, Request: request, Responses: []httpapi.Reply{reply}, Query: query, Errors: []string{httpapi.CodeNotFound}}, Serve: func(rt *Runtime) http.HandlerFunc {
 		return func(w http.ResponseWriter, req *http.Request) {
-			actor := rt.actor(req.Context())
-			if err := rt.requirePerm(req.Context(), actor, access.LocationsWrite); err != nil {
-				writeErr(w, err)
-				return
-			}
-			out, err := serve(rt, actor, req)
+			out, err := serve(rt, rt.actor(req.Context()), req)
 			if err != nil {
 				writeErr(w, err)
 				return

@@ -44,7 +44,7 @@ type Resolution struct {
 
 // Channel is the stored primary channel identity and its permission scope.
 type Channel struct {
-	Kind, ID, Owner, Scope string
+	Kind, ID, Scope string
 }
 
 // Full reports access to the item: everything private is served.

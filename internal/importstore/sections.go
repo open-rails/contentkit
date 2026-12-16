@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/netip"
 	"strings"
 	"unicode"
 
@@ -16,7 +15,6 @@ import (
 	"github.com/open-rails/contentkit/discovery"
 	"github.com/open-rails/contentkit/entities"
 	importer "github.com/open-rails/contentkit/importer"
-	"github.com/open-rails/contentkit/internal/clientaddr"
 	"github.com/open-rails/contentkit/internal/codes"
 	contentstore "github.com/open-rails/contentkit/internal/contentstore"
 )
@@ -382,27 +380,4 @@ func account(id string) (string, error) {
 		return "", fmt.Errorf("%w: %q is not an account id", errInvalid, id)
 	}
 	return id, nil
-}
-
-// address is an anonymous record's address keyed as a live anonymous write
-// keys it (clientaddr.Key), so imported and live rows dedupe.
-func address(ip string) (string, error) {
-	ip = strings.TrimSpace(ip)
-	if ip == "" {
-		return "", nil
-	}
-	if a, err := netip.ParseAddr(ip); err != nil || a.Zone() != "" {
-		return "", fmt.Errorf("%w: %q is not an IP address", errInvalid, ip)
-	}
-	return clientaddr.Key(ip), nil
-}
-
-// subject is a record's canonical user id, or its address when it has none.
-func subject(user, ip string) (string, string, error) {
-	user, err := account(user)
-	if err != nil || user != "" {
-		return user, "", err
-	}
-	ip, err = address(ip)
-	return "", ip, err
 }

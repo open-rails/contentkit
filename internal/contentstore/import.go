@@ -179,54 +179,119 @@ const replyHops = 16
 // stored ones whose import changed (a moderator's decision stays), then
 // recounts their references' comment counts and their threads' replies, or
 // leaves that to later.
+type importCommentRow struct {
+	ID        string     `json:"id"`
+	Kind      string     `json:"kind"`
+	ContentID string     `json:"content_id"`
+	Version   string     `json:"version,omitempty"`
+	Language  string     `json:"language"`
+	ReplyTo   *string    `json:"reply_to"`
+	UserID    *string    `json:"user_id"`
+	AnonName  *string    `json:"anon_name"`
+	Body      string     `json:"body"`
+	DeletedAt *time.Time `json:"deleted_at"`
+	CreatedAt *time.Time `json:"created_at"`
+	UpdatedAt *time.Time `json:"updated_at"`
+}
+
+type storedImportComment struct {
+	tenant, replyTo string
+	key             keyRow
+}
+
+// ImportComments writes comments in tx, flattening nested replies onto their
+// thread root (a parent imported earlier or in the same call), then
+// recounts their references' comment counts and their threads' replies, or
+// leaves that to later.
 func (rt *Runtime) ImportComments(ctx context.Context, tx pgx.Tx, in []content.ImportComment, later *Recounts) error {
 	if len(in) == 0 {
 		return nil
 	}
-	type row struct {
-		ID        string     `json:"id"`
-		Kind      string     `json:"kind"`
-		ContentID string     `json:"content_id"`
-		Version   string     `json:"version,omitempty"`
-		Language  string     `json:"language"`
-		ReplyTo   *string    `json:"reply_to"`
-		UserID    *string    `json:"user_id"`
-		AnonName  *string    `json:"anon_name"`
-		Body      string     `json:"body"`
-		DeletedAt *time.Time `json:"deleted_at"`
-		CreatedAt *time.Time `json:"created_at"`
-		UpdatedAt *time.Time `json:"updated_at"`
+	rows, byID, users, parents, err := rt.prepareImportComments(ctx, in)
+	if err != nil {
+		return err
 	}
-	rows := make([]row, 0, len(in))
-	byID := map[string]int{}
+	if err := rt.fenceSubjects(ctx, tx, users); err != nil {
+		return err
+	}
+	ids := make([]string, len(rows))
+	for i, r := range rows {
+		ids[i] = r.ID
+	}
+	selectStored := `SELECT id::text, tenant_id, coalesce(reply_to_id::text, ''), content_kind, content_id, content_version_id FROM ` + rt.store.t.comments + `
+ WHERE id = ANY($1::uuid[])`
+	known, observedIDs, err := loadImportCommentAncestors(ctx, tx, selectStored, ids, parents, byID)
+	if err != nil {
+		return err
+	}
+	keys, threads, err := rt.resolveImportThreads(rows, byID, known)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(rows)
+	if err != nil {
+		return err
+	}
+	for id := range threads {
+		ids = append(ids, id)
+	}
+	if err := rt.comments.lockThread(ctx, tx, ids...); err != nil {
+		return err
+	}
+	if err := verifyImportCommentSnapshot(ctx, tx, selectStored, observedIDs, known); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO `+rt.store.t.comments+` AS c (id, tenant_id, content_kind, content_id, content_version_id, language, reply_to_id,
+ user_id, anon_name, body, deleted_at, created_at, updated_at, author_hidden)
+ SELECT r.id::uuid, $1, r.kind, r.content_id, r.version, r.language, r.reply_to::uuid, r.user_id, r.anon_name, r.body, r.deleted_at,
+  r.created_at, r.updated_at, EXISTS (SELECT 1 FROM `+rt.hiddenAuthorsTable()+` h WHERE h.tenant_id=$1 AND h.actor_id=r.user_id)
+ FROM jsonb_to_recordset($2::jsonb) AS r(id text, kind text, content_id text, version text, language text, reply_to text, user_id text,
+  anon_name text, body text, deleted_at timestamptz, created_at timestamptz, updated_at timestamptz)
+ ON CONFLICT (tenant_id, id) DO UPDATE SET content_kind = EXCLUDED.content_kind, content_id = EXCLUDED.content_id, content_version_id = EXCLUDED.content_version_id,
+  author_hidden = EXCLUDED.author_hidden, language = EXCLUDED.language, reply_to_id = EXCLUDED.reply_to_id, user_id = EXCLUDED.user_id, anon_name = EXCLUDED.anon_name, body = EXCLUDED.body,
+  deleted_at = EXCLUDED.deleted_at, created_at = EXCLUDED.created_at, updated_at = EXCLUDED.updated_at
+ WHERE c.tenant_id = $1 AND (c.content_kind, c.content_id, c.content_version_id, c.language, c.reply_to_id, c.user_id, c.anon_name, c.body, c.deleted_at, c.created_at, c.author_hidden)
+  IS DISTINCT FROM (EXCLUDED.content_kind, EXCLUDED.content_id, EXCLUDED.content_version_id, EXCLUDED.language, EXCLUDED.reply_to_id, EXCLUDED.user_id,
+  EXCLUDED.anon_name, EXCLUDED.body, EXCLUDED.deleted_at, EXCLUDED.created_at, EXCLUDED.author_hidden)`, rt.tenant, string(data)); err != nil {
+		return err
+	}
+	return rt.settle(ctx, tx, later, Recounts{keys: keys, threads: threads})
+}
+
+func (rt *Runtime) prepareImportComments(ctx context.Context, in []content.ImportComment) ([]importCommentRow, map[string]int, []string, []string, error) {
+	rows := make([]importCommentRow, 0, len(in))
+	byID := make(map[string]int, len(in))
 	var users, parents []string
 	for _, c := range in {
 		k, err := rt.checkComment(c)
 		if err != nil {
-			return err
+			return nil, nil, nil, nil, err
 		}
 		if _, dup := byID[c.ID]; dup {
-			return invalidImport("comment %s is imported twice", c.ID)
+			return nil, nil, nil, nil, invalidImport("comment %s is imported twice", c.ID)
 		}
-		r := row{ID: c.ID, Kind: k.Kind, ContentID: k.ID, Version: k.Version, Language: strings.TrimSpace(c.Language), DeletedAt: c.DeletedAt,
-			CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt}
+		r := importCommentRow{
+			ID: c.ID, Kind: k.Kind, ContentID: k.ID, Version: k.Version,
+			Language: strings.TrimSpace(c.Language), DeletedAt: c.DeletedAt,
+			CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
+		}
 		if user := strings.TrimSpace(c.UserID); user != "" {
 			r.UserID = &user
 			users = append(users, user)
 		} else {
 			anon, err := rt.rules.maskOnly(ctx, strings.TrimSpace(c.AnonName))
 			if err != nil {
-				return err
+				return nil, nil, nil, nil, err
 			}
 			r.AnonName = &anon
 		}
 		if r.Body, err = rt.processor.ProcessText(ctx, strings.TrimSpace(c.Body)); err != nil {
-			return err
+			return nil, nil, nil, nil, err
 		}
 		if r.Body = strings.TrimSpace(r.Body); r.Body == "" {
 			r.Body = commentTombstone
 		} else if r.Body, err = rt.rules.maskOnly(ctx, r.Body); err != nil {
-			return err
+			return nil, nil, nil, nil, err
 		}
 		if c.ReplyToID != "" {
 			parent := c.ReplyToID
@@ -236,25 +301,15 @@ func (rt *Runtime) ImportComments(ctx context.Context, tx pgx.Tx, in []content.I
 		byID[c.ID] = len(rows)
 		rows = append(rows, r)
 	}
-	if err := rt.fenceSubjects(ctx, tx, users); err != nil {
-		return err
-	}
-	ids := make([]string, len(rows))
-	for i, r := range rows {
-		ids[i] = r.ID
-	}
-	s := rt.store
-	// The stored comments themselves, their parents and the parents' ancestors
-	// up to the thread root (another tenant's id is a conflict; a moved
-	// comment recounts its old reference too).
-	type stored struct {
-		tenant, replyTo string
-		key             keyRow
-	}
-	known := map[string]stored{}
+	return rows, byID, users, parents, nil
+}
+
+// loadImportCommentAncestors loads the stored comments themselves, their
+// parents, and those parents' ancestors up to the thread root (another
+// tenant's id is a conflict; a moved comment recounts its old reference too).
+func loadImportCommentAncestors(ctx context.Context, tx pgx.Tx, selectStored string, ids, parents []string, byID map[string]int) (map[string]storedImportComment, []string, error) {
+	known := map[string]storedImportComment{}
 	var observedIDs []string
-	selectStored := `SELECT id::text, tenant_id, coalesce(reply_to_id::text, ''), content_kind, content_id, content_version_id FROM ` + s.t.comments + `
- WHERE id = ANY($1::uuid[])`
 	load := func(want []string) error {
 		observedIDs = append(observedIDs, want...)
 		res, err := tx.Query(ctx, selectStored, want)
@@ -264,7 +319,7 @@ func (rt *Runtime) ImportComments(ctx context.Context, tx pgx.Tx, in []content.I
 		defer res.Close()
 		for res.Next() {
 			var id string
-			var c stored
+			var c storedImportComment
 			if err := res.Scan(&id, &c.tenant, &c.replyTo, &c.key.Kind, &c.key.ID, versionid.Into(&c.key.Version)); err != nil {
 				return err
 			}
@@ -273,7 +328,7 @@ func (rt *Runtime) ImportComments(ctx context.Context, tx pgx.Tx, in []content.I
 		return res.Err()
 	}
 	if err := load(append(slices.Clone(ids), parents...)); err != nil {
-		return err
+		return nil, nil, err
 	}
 	// An earlier write may have stored a parent whose thread root is in
 	// neither this write nor the rows loaded so far.
@@ -297,18 +352,22 @@ func (rt *Runtime) ImportComments(ctx context.Context, tx pgx.Tx, in []content.I
 		}
 		if len(want) > 0 {
 			if err := load(want); err != nil {
-				return err
+				return nil, nil, err
 			}
 		}
 		next = up
 	}
+	return known, observedIDs, nil
+}
+
+func (rt *Runtime) resolveImportThreads(rows []importCommentRow, byID map[string]int, known map[string]storedImportComment) (map[keyRow]bool, map[string]bool, error) {
 	keys := map[keyRow]bool{}
 	threads := map[string]bool{}
 	for i := range rows {
 		r := &rows[i]
 		if c, ok := known[r.ID]; ok {
 			if c.tenant != rt.tenant {
-				return fmt.Errorf("%w: comment %s belongs to another tenant", ErrConflict, r.ID)
+				return nil, nil, fmt.Errorf("%w: comment %s belongs to another tenant", ErrConflict, r.ID)
 			}
 			keys[c.key] = true
 			if c.replyTo != "" {
@@ -320,87 +379,72 @@ func (rt *Runtime) ImportComments(ctx context.Context, tx pgx.Tx, in []content.I
 			keys[key] = true
 			continue
 		}
-		// The thread's root: the parent, or the comment the parent replies to.
-		root, parent := *r.ReplyTo, keyRow{}
-		for hops := 0; ; hops++ {
-			var up string
-			if j, ok := byID[root]; ok {
-				parent = keyRow{rows[j].Kind, rows[j].ContentID, rows[j].Version}
-				if rows[j].ReplyTo != nil {
-					up = *rows[j].ReplyTo
-				}
-			} else if c, ok := known[root]; ok && c.tenant == rt.tenant {
-				parent, up = c.key, c.replyTo
-			} else {
-				return fmt.Errorf("%w: comment %s replies to %s, which is not imported", ErrNotFound, r.ID, root)
-			}
-			if up == "" {
-				break
-			}
-			if hops > replyHops || up == r.ID {
-				return invalidImport("comment %s replies in a loop", r.ID)
-			}
-			root = up
-		}
-		if parent != key {
-			return invalidImport("comment %s replies to a comment on another reference", r.ID)
+		root, err := rt.findImportThreadRoot(r.ID, *r.ReplyTo, key, rows, byID, known)
+		if err != nil {
+			return nil, nil, err
 		}
 		r.ReplyTo = &root
 		threads[root] = true
 	}
-	data, err := json.Marshal(rows)
-	if err != nil {
-		return err
+	return keys, threads, nil
+}
+
+func (rt *Runtime) findImportThreadRoot(id, root string, key keyRow, rows []importCommentRow, byID map[string]int, known map[string]storedImportComment) (string, error) {
+	var parent keyRow
+	for hops := 0; ; hops++ {
+		var up string
+		if j, ok := byID[root]; ok {
+			parent = keyRow{rows[j].Kind, rows[j].ContentID, rows[j].Version}
+			if rows[j].ReplyTo != nil {
+				up = *rows[j].ReplyTo
+			}
+		} else if c, ok := known[root]; ok && c.tenant == rt.tenant {
+			parent, up = c.key, c.replyTo
+		} else {
+			return "", fmt.Errorf("%w: comment %s replies to %s, which is not imported", ErrNotFound, id, root)
+		}
+		if up == "" {
+			break
+		}
+		if hops > replyHops || up == id {
+			return "", invalidImport("comment %s replies in a loop", id)
+		}
+		root = up
 	}
-	for id := range threads {
-		ids = append(ids, id)
+	if parent != key {
+		return "", invalidImport("comment %s replies to a comment on another reference", id)
 	}
-	if err := rt.comments.lockThread(ctx, tx, ids...); err != nil {
-		return err
-	}
-	// A concurrent import may have moved a reply while these locks waited.
-	// Retry through the importer's savepoint fallback instead of locking its
-	// newly discovered parent out of order or missing that parent's recount.
+	return root, nil
+}
+
+// verifyImportCommentSnapshot confirms no concurrent import moved a reply
+// while the thread locks waited; a mismatch retries through the importer's
+// savepoint fallback instead of missing a recount.
+func verifyImportCommentSnapshot(ctx context.Context, tx pgx.Tx, selectStored string, observedIDs []string, known map[string]storedImportComment) error {
 	res, err := tx.Query(ctx, selectStored, observedIDs)
 	if err != nil {
 		return err
 	}
+	defer res.Close()
 	seen := 0
 	for res.Next() {
 		var id string
-		var c stored
+		var c storedImportComment
 		if err := res.Scan(&id, &c.tenant, &c.replyTo, &c.key.Kind, &c.key.ID, versionid.Into(&c.key.Version)); err != nil {
-			res.Close()
 			return err
 		}
 		if before, ok := known[id]; !ok || before != c {
-			res.Close()
 			return fmt.Errorf("%w: comment %s moved during import; retry", ErrConflict, id)
 		}
 		seen++
 	}
-	res.Close()
 	if err := res.Err(); err != nil {
 		return err
 	}
 	if seen != len(known) {
 		return fmt.Errorf("%w: comment dependencies changed during import; retry", ErrConflict)
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO `+s.t.comments+` AS c (id, tenant_id, content_kind, content_id, content_version_id, language, reply_to_id,
- user_id, anon_name, body, deleted_at, created_at, updated_at, author_hidden)
- SELECT r.id::uuid, $1, r.kind, r.content_id, r.version, r.language, r.reply_to::uuid, r.user_id, r.anon_name, r.body, r.deleted_at,
-  r.created_at, r.updated_at, EXISTS (SELECT 1 FROM `+rt.hiddenAuthorsTable()+` h WHERE h.tenant_id=$1 AND h.actor_id=r.user_id)
- FROM jsonb_to_recordset($2::jsonb) AS r(id text, kind text, content_id text, version text, language text, reply_to text, user_id text,
-  anon_name text, body text, deleted_at timestamptz, created_at timestamptz, updated_at timestamptz)
- ON CONFLICT (tenant_id, id) DO UPDATE SET content_kind = EXCLUDED.content_kind, content_id = EXCLUDED.content_id, content_version_id = EXCLUDED.content_version_id,
-  author_hidden = EXCLUDED.author_hidden, language = EXCLUDED.language, reply_to_id = EXCLUDED.reply_to_id, user_id = EXCLUDED.user_id, anon_name = EXCLUDED.anon_name, body = EXCLUDED.body,
-  deleted_at = EXCLUDED.deleted_at, created_at = EXCLUDED.created_at, updated_at = EXCLUDED.updated_at
- WHERE c.tenant_id = $1 AND (c.content_kind, c.content_id, c.content_version_id, c.language, c.reply_to_id, c.user_id, c.anon_name, c.body, c.deleted_at, c.created_at, c.author_hidden)
-  IS DISTINCT FROM (EXCLUDED.content_kind, EXCLUDED.content_id, EXCLUDED.content_version_id, EXCLUDED.language, EXCLUDED.reply_to_id, EXCLUDED.user_id,
-  EXCLUDED.anon_name, EXCLUDED.body, EXCLUDED.deleted_at, EXCLUDED.created_at, EXCLUDED.author_hidden)`, rt.tenant, string(data)); err != nil {
-		return err
-	}
-	return rt.settle(ctx, tx, later, Recounts{keys: keys, threads: threads})
+	return nil
 }
 
 // ImportReactions writes reactions in tx. Counts follow, or later recounts
