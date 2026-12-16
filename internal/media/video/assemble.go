@@ -19,14 +19,10 @@ import (
 // first stage also the source's audio and text tracks and the sprite, and
 // the MP4s at its rung remuxed from H.264), or an MP4. Then it grabs the
 // frames the new renditions serve and releases the next stage.
-func (c WorkerConfig) assemble(ctx context.Context, run encodeRun, jobID int64) error {
+func (c WorkerConfig) assemble(ctx context.Context, run encodeRun, w runWork, jobID int64) error {
 	e := c.Encoder
-	w, ok, err := c.current(ctx, run)
-	if err != nil {
-		return err
-	}
 	k := slices.IndexFunc(w.stages, func(r rung) bool { return r.n == run.Rung })
-	if !ok || k < 0 {
+	if k < 0 {
 		return c.cancelRun(ctx, run.ID)
 	}
 	progress := newProgress(ctx, c.report(jobID), e.c.ProgressInterval, time.Now, nil)
@@ -67,7 +63,7 @@ func (c WorkerConfig) assemble(ctx context.Context, run encodeRun, jobID int64) 
 		return snoozeOnShutdown(ctx, err)
 	}
 	done := progress.item(media.PhaseImages)
-	err = e.grabFrames(ctx, w.item)
+	err := e.grabFrames(ctx, w.item)
 	done()
 	if err != nil {
 		return err

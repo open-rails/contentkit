@@ -19,38 +19,6 @@ import (
 	"github.com/open-rails/contentkit/internal/pglock"
 )
 
-// completionHook ends each processing attempt: it snoozes through storage
-// outages and retries transient failures. Progress, completion facts and
-// release wakeups follow each manifest write (the item cache's hook).
-type completionHook struct {
-	river.HookDefaults
-	manifests *mediastore.Manifests
-}
-
-func (h *completionHook) WorkEnd(ctx context.Context, job *rivertype.JobRow, err error) (result error) {
-	workErr := err
-	var snooze *river.JobSnoozeError
-	var cancel *rivertype.JobCancelError
-	checkpoint := errors.As(err, &snooze) && snooze.Duration == 0 && ctx.Err() == nil
-	timedOut := errors.Is(ctx.Err(), context.DeadlineExceeded)
-	settled := errors.As(err, &cancel) && (ctx.Err() == nil || timedOut)
-	if err != nil && !checkpoint && !settled || job.Kind != (workqueue.IngestArgs{}).Kind() && job.Kind != (workqueue.DerivativeArgs{}).Kind() {
-		return err
-	}
-	if settled && timedOut {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		defer cancel()
-	}
-	defer func() {
-		result = mediastore.SnoozeUnavailable(ctx, h.manifests.Store(), job, result)
-		if transientError(result) {
-			result = retryTransientAttempt(ctx, job, result)
-		}
-	}()
-	return workErr
-}
-
 func (c Config) checkAttemptBudget(ctx context.Context, job *rivertype.JobRow, fail func(context.Context, error) error) error {
 	attempt := job.Attempt - transientAttempts(job)
 	if attempt <= workqueue.MaxAttempts {

@@ -49,35 +49,33 @@ func Recorded(pool *pgxpool.Pool, locks *pglock.Locks, riverSchema, contentSchem
 		return s, t, err == nil, err
 	}
 	return mediastore.CatalogHook{
-		Lock: func(ctx context.Context, tx pgx.Tx, item mediastore.Item, m *mediastore.Manifest) error {
+		Prepare: func(ctx context.Context, tx pgx.Tx, item mediastore.Item, m *mediastore.Manifest) (func(context.Context, pgx.Tx) error, error) {
 			s, t, ok, err := service(ctx, tx, item, m)
 			if !ok || err != nil {
-				return err
+				return nil, err
 			}
-			return s.lockTarget(ctx, tx, t)
-		},
-		Recorded: func(ctx context.Context, tx pgx.Tx, item mediastore.Item, m *mediastore.Manifest) error {
-			s, t, ok, err := service(ctx, tx, item, m)
-			if !ok || err != nil {
-				return err
+			if err := s.lockTarget(ctx, tx, t); err != nil {
+				return nil, err
 			}
-			var live bool
-			err = tx.QueryRow(ctx, `SELECT (v.state='published' AND c.state='published') OR v.released FROM `+s.t.versions+` v
+			return func(ctx context.Context, tx pgx.Tx) error {
+				var live bool
+				err := tx.QueryRow(ctx, `SELECT (v.state='published' AND c.state='published') OR v.released FROM `+s.t.versions+` v
  JOIN `+s.t.items+` c ON c.tenant_id=v.tenant_id AND c.id=v.content_id WHERE v.tenant_id=$1 AND v.id=$2`,
-				s.o.Tenant, t.Version).Scan(&live)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return nil // the catalog no longer has it
-			} else if err != nil {
-				return err
-			}
-			if err := s.recordFacts(ctx, tx, item.Kind(), t, m); err != nil {
-				return err
-			}
-			if !live {
-				return nil
-			}
-			return mediastore.Wake(ctx, client, tx, releaseArgs{Version: t.Version},
-				river.InsertOpts{Queue: QueueFor(s.o.Tenant), MaxAttempts: 25}, s.o.Now())
+					s.o.Tenant, t.Version).Scan(&live)
+				if errors.Is(err, pgx.ErrNoRows) {
+					return nil // the catalog no longer has it
+				} else if err != nil {
+					return err
+				}
+				if err := s.recordFacts(ctx, tx, item.Kind(), t, m); err != nil {
+					return err
+				}
+				if !live {
+					return nil
+				}
+				return mediastore.Wake(ctx, client, tx, releaseArgs{Version: t.Version},
+					river.InsertOpts{Queue: QueueFor(s.o.Tenant), MaxAttempts: 25}, s.o.Now())
+			}, nil
 		},
 	}, nil
 }
@@ -91,34 +89,37 @@ func publicationService(pool *pgxpool.Pool, locks *pglock.Locks, schema, tenant 
 }
 
 // PrepareDerivatives prepares page order and automatic cover inputs inside the
-// existing derivative attempt. Drafts get the same preparation without publishing.
-func PrepareDerivatives(pool *pgxpool.Pool, locks *pglock.Locks, schema string, manifests *mediastore.Manifests, uploads *mediastore.Uploads) func(context.Context, contentref.ContentRef) error {
-	return func(ctx context.Context, ref contentref.ContentRef) error {
+// existing derivative attempt, reporting whether either step mutated the
+// manifest. Drafts get the same preparation without publishing.
+func PrepareDerivatives(pool *pgxpool.Pool, locks *pglock.Locks, schema string, manifests *mediastore.Manifests, uploads *mediastore.Uploads) func(context.Context, contentref.ContentRef) (bool, error) {
+	return func(ctx context.Context, ref contentref.ContentRef) (bool, error) {
 		reg := manifests.Registry()
 		k, err := reg.Kind(ref.ContentKind)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if !k.Versions || k.Publish == nil {
-			return nil
+			return false, nil
 		}
 		var tenant string
 		scope := reg.Scope()
 		if err := pool.QueryRow(ctx, `SELECT app_id::text FROM `+pgxIdent(schema, "content_app_bindings")+` WHERE tenant_id=$1::uuid AND app_id=$2::uuid`, scope.TenantID, scope.AppID).Scan(&tenant); err != nil {
-			return err
+			return false, err
 		}
 		s := publicationService(pool, locks, schema, tenant, reg)
 		s.o.Logger = slog.Default()
 		s.m = Media{Manifests: manifests, Uploads: uploads}
 		t, err := s.targetOf(ctx, pool, ref.ContentID)
 		if errors.Is(err, ErrNotFound) {
-			return nil
+			return false, nil
 		} else if err != nil {
-			return err
+			return false, err
 		}
-		if err := s.preparePageSelection(ctx, k, t); err != nil && !errors.Is(err, mediastore.ErrNotFound) {
-			return err
+		selChanged, err := s.preparePageSelection(ctx, k, t)
+		if err != nil && !errors.Is(err, mediastore.ErrNotFound) {
+			return selChanged, err
 		}
-		return s.applyCover(ctx, k, t)
+		coverChanged, err := s.applyCover(ctx, k, t)
+		return selChanged || coverChanged, err
 	}
 }

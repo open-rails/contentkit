@@ -39,6 +39,12 @@ const (
 // file list. Limits cover every entry, including ignored files and directories.
 // Directory offsets must describe one contiguous single-disk directory ending
 // at its end record; ambiguous offsets and trailing data are refused.
+type archiveDirectoryBounds struct {
+	count  uint64
+	offset uint64
+	endAt  uint64
+}
+
 func validateArchiveDirectory(filename string) error {
 	file, err := os.Open(filename)
 	if err != nil {
@@ -52,10 +58,21 @@ func validateArchiveDirectory(filename string) error {
 	if info.Size() < 22 {
 		return badArchiveDirectory("missing end record")
 	}
-	size := uint64(info.Size())
+	bounds, err := readEOCD(file, uint64(info.Size()))
+	if err != nil {
+		return err
+	}
+	spans, err := scanCentralDirectory(file, bounds)
+	if err != nil {
+		return err
+	}
+	return checkDisjointSpans(spans)
+}
+
+func readEOCD(file *os.File, size uint64) (archiveDirectoryBounds, error) {
 	tail := make([]byte, min(size, uint64(22+65535)))
 	if err := archiveDirectoryRead(file, tail, size-uint64(len(tail)), size); err != nil {
-		return err
+		return archiveDirectoryBounds{}, err
 	}
 	end := -1
 	for i := len(tail) - 22; i >= 0; i-- {
@@ -63,13 +80,13 @@ func validateArchiveDirectory(filename string) error {
 			continue
 		}
 		if int(binary.LittleEndian.Uint16(tail[i+20:])) != len(tail)-i-22 {
-			return badArchiveDirectory("truncated comment or trailing data")
+			return archiveDirectoryBounds{}, badArchiveDirectory("truncated comment or trailing data")
 		}
 		end = i
 		break
 	}
 	if end < 0 {
-		return badArchiveDirectory("missing end record")
+		return archiveDirectoryBounds{}, badArchiveDirectory("missing end record")
 	}
 	b := tail[end:]
 	endAt := size - uint64(len(tail)) + uint64(end)
@@ -84,114 +101,129 @@ func validateArchiveDirectory(filename string) error {
 	// cannot make the downstream reader choose different, unbounded counts.
 	if needs64 || length == 0xffff {
 		if endAt < 20 {
-			return badArchiveDirectory("missing ZIP64 locator")
+			return archiveDirectoryBounds{}, badArchiveDirectory("missing ZIP64 locator")
 		}
 		if err := archiveDirectoryRead(file, locator[:], endAt-20, size); err != nil {
-			return err
+			return archiveDirectoryBounds{}, err
 		}
 		use64 = binary.LittleEndian.Uint32(locator[:]) == zip64LocatorSignature
 		if needs64 && !use64 {
-			return badArchiveDirectory("missing ZIP64 locator")
+			return archiveDirectoryBounds{}, badArchiveDirectory("missing ZIP64 locator")
 		}
 	}
 	if use64 {
-		if binary.LittleEndian.Uint32(locator[4:]) != 0 || binary.LittleEndian.Uint32(locator[16:]) != 1 {
-			return badArchiveDirectory("multi-disk ZIP64 archive")
+		var err error
+		onDisk, count, length, offset, endAt, err = readZIP64EOCD(file, locator, endAt, disk, startDisk, onDisk, count, length, offset)
+		if err != nil {
+			return archiveDirectoryBounds{}, err
 		}
-		recordAt := binary.LittleEndian.Uint64(locator[8:])
-		var record [56]byte
-		if err := archiveDirectoryRead(file, record[:], recordAt, endAt-20); err != nil {
-			return err
-		}
-		if binary.LittleEndian.Uint32(record[:]) != zip64EndSignature {
-			return badArchiveDirectory("invalid ZIP64 end record")
-		}
-		recordSize := binary.LittleEndian.Uint64(record[4:])
-		// Subtraction after the checked fixed read avoids offset+size overflow.
-		if recordSize < 44 || recordSize != endAt-20-recordAt-12 {
-			return badArchiveDirectory("invalid ZIP64 end-record bounds")
-		}
-		if binary.LittleEndian.Uint32(record[16:]) != 0 || binary.LittleEndian.Uint32(record[20:]) != 0 ||
-			(disk != 0 && disk != 0xffff) || (startDisk != 0 && startDisk != 0xffff) {
-			return badArchiveDirectory("multi-disk ZIP64 archive")
-		}
-		a, n := binary.LittleEndian.Uint64(record[24:]), binary.LittleEndian.Uint64(record[32:])
-		l, o := binary.LittleEndian.Uint64(record[40:]), binary.LittleEndian.Uint64(record[48:])
-		if onDisk != 0xffff && onDisk != a || count != 0xffff && count != n ||
-			length != 0xffffffff && length != l || offset != 0xffffffff && offset != o {
-			return badArchiveDirectory("inconsistent ZIP64 end records")
-		}
-		onDisk, count, length, offset, endAt = a, n, l, o, recordAt
 	} else if disk != 0 || startDisk != 0 {
-		return badArchiveDirectory("multi-disk archive")
+		return archiveDirectoryBounds{}, badArchiveDirectory("multi-disk archive")
 	}
 	if onDisk != count {
-		return badArchiveDirectory("entry counts span multiple disks")
+		return archiveDirectoryBounds{}, badArchiveDirectory("entry counts span multiple disks")
 	}
 	if count > archiveDirectoryEntries || length > archiveDirectoryBytes {
-		return uploadErr(media.CodeTooLarge, "ZIP directory exceeds %d entries or %d metadata bytes", archiveDirectoryEntries, archiveDirectoryBytes)
+		return archiveDirectoryBounds{}, uploadErr(media.CodeTooLarge, "ZIP directory exceeds %d entries or %d metadata bytes", archiveDirectoryEntries, archiveDirectoryBytes)
 	}
 	if !archiveDirectoryWithin(offset, length, endAt) || length != endAt-offset {
-		return badArchiveDirectory("directory offset or length is outside its end record")
+		return archiveDirectoryBounds{}, badArchiveDirectory("directory offset or length is outside its end record")
 	}
 	if count > length/46 {
-		return badArchiveDirectory("entry count exceeds directory bounds")
+		return archiveDirectoryBounds{}, badArchiveDirectory("entry count exceeds directory bounds")
 	}
-	pos := offset
+	return archiveDirectoryBounds{count: count, offset: offset, endAt: endAt}, nil
+}
+
+func readZIP64EOCD(file *os.File, locator [20]byte, endAt, disk, startDisk, onDisk, count, length, offset uint64) (a, n, l, o, recAt uint64, err error) {
+	if binary.LittleEndian.Uint32(locator[4:]) != 0 || binary.LittleEndian.Uint32(locator[16:]) != 1 {
+		return 0, 0, 0, 0, 0, badArchiveDirectory("multi-disk ZIP64 archive")
+	}
+	recordAt := binary.LittleEndian.Uint64(locator[8:])
+	var record [56]byte
+	if err := archiveDirectoryRead(file, record[:], recordAt, endAt-20); err != nil {
+		return 0, 0, 0, 0, 0, err
+	}
+	if binary.LittleEndian.Uint32(record[:]) != zip64EndSignature {
+		return 0, 0, 0, 0, 0, badArchiveDirectory("invalid ZIP64 end record")
+	}
+	recordSize := binary.LittleEndian.Uint64(record[4:])
+	// Subtraction after the checked fixed read avoids offset+size overflow.
+	if recordSize < 44 || recordSize != endAt-20-recordAt-12 {
+		return 0, 0, 0, 0, 0, badArchiveDirectory("invalid ZIP64 end-record bounds")
+	}
+	if binary.LittleEndian.Uint32(record[16:]) != 0 || binary.LittleEndian.Uint32(record[20:]) != 0 ||
+		(disk != 0 && disk != 0xffff) || (startDisk != 0 && startDisk != 0xffff) {
+		return 0, 0, 0, 0, 0, badArchiveDirectory("multi-disk ZIP64 archive")
+	}
+	a, n = binary.LittleEndian.Uint64(record[24:]), binary.LittleEndian.Uint64(record[32:])
+	l, o = binary.LittleEndian.Uint64(record[40:]), binary.LittleEndian.Uint64(record[48:])
+	if onDisk != 0xffff && onDisk != a || count != 0xffff && count != n ||
+		length != 0xffffffff && length != l || offset != 0xffffffff && offset != o {
+		return 0, 0, 0, 0, 0, badArchiveDirectory("inconsistent ZIP64 end records")
+	}
+	return a, n, l, o, recordAt, nil
+}
+
+func scanCentralDirectory(file *os.File, b archiveDirectoryBounds) ([]archiveSpan, error) {
+	pos := b.offset
 	var actual uint64
-	spans := make([]archiveSpan, 0, min(count, archiveDirectoryEntries))
-	for pos < endAt {
+	spans := make([]archiveSpan, 0, min(b.count, archiveDirectoryEntries))
+	for pos < b.endAt {
 		var header [46]byte
-		if err := archiveDirectoryRead(file, header[:4], pos, endAt); err != nil {
-			return err
+		if err := archiveDirectoryRead(file, header[:4], pos, b.endAt); err != nil {
+			return nil, err
 		}
 		// The optional central-directory digital signature follows its entries.
 		if binary.LittleEndian.Uint32(header[:]) == 0x05054b50 {
-			if err := archiveDirectoryRead(file, header[:6], pos, endAt); err != nil {
-				return err
+			if err := archiveDirectoryRead(file, header[:6], pos, b.endAt); err != nil {
+				return nil, err
 			}
-			if uint64(binary.LittleEndian.Uint16(header[4:]))+6 != endAt-pos {
-				return badArchiveDirectory("invalid directory signature bounds")
+			if uint64(binary.LittleEndian.Uint16(header[4:]))+6 != b.endAt-pos {
+				return nil, badArchiveDirectory("invalid directory signature bounds")
 			}
-			pos = endAt
 			break
 		}
 		if binary.LittleEndian.Uint32(header[:]) != zipDirectorySignature {
-			return badArchiveDirectory("invalid directory entry")
+			return nil, badArchiveDirectory("invalid directory entry")
 		}
-		if err := archiveDirectoryRead(file, header[:], pos, endAt); err != nil {
-			return err
+		if err := archiveDirectoryRead(file, header[:], pos, b.endAt); err != nil {
+			return nil, err
 		}
 		actual++
 		if actual > archiveDirectoryEntries {
-			return uploadErr(media.CodeTooLarge, "ZIP directory exceeds %d entries", archiveDirectoryEntries)
+			return nil, uploadErr(media.CodeTooLarge, "ZIP directory exceeds %d entries", archiveDirectoryEntries)
 		}
 		nameLen := uint64(binary.LittleEndian.Uint16(header[28:]))
 		extraLen := uint64(binary.LittleEndian.Uint16(header[30:]))
 		commentLen := uint64(binary.LittleEndian.Uint16(header[32:]))
 		entrySize := uint64(46) + nameLen + extraLen + commentLen
-		if !archiveDirectoryWithin(pos, entrySize, endAt) {
-			return badArchiveDirectory("truncated directory entry")
+		if !archiveDirectoryWithin(pos, entrySize, b.endAt) {
+			return nil, badArchiveDirectory("truncated directory entry")
 		}
 		extra := make([]byte, extraLen)
-		if err := archiveDirectoryRead(file, extra, pos+46+nameLen, endAt); err != nil {
-			return err
+		if err := archiveDirectoryRead(file, extra, pos+46+nameLen, b.endAt); err != nil {
+			return nil, err
 		}
-		span, err := archiveDirectoryEntry(file, header[:], extra, offset)
+		span, err := archiveDirectoryEntry(file, header[:], extra, b.offset)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		spans = append(spans, span)
 		pos += entrySize
 	}
-	if actual != count {
-		return badArchiveDirectory("declared and actual entry counts differ")
+	if actual != b.count {
+		return nil, badArchiveDirectory("declared and actual entry counts differ")
 	}
+	return spans, nil
+}
+
+func checkDisjointSpans(spans []archiveSpan) error {
 	slices.SortFunc(spans, func(a, b archiveSpan) int {
-		if a.start < b.start {
-			return -1
-		}
-		if a.start > b.start {
+		if a.start != b.start {
+			if a.start < b.start {
+				return -1
+			}
 			return 1
 		}
 		if a.end < b.end {

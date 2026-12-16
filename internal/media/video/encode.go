@@ -276,24 +276,6 @@ func sprite(ctx context.Context, dir string) error {
 	return err
 }
 
-// mux stream-copies a rendition and an audio track ("" for none) into a
-// faststart MP4. Output is byte-identical on retry.
-func mux(ctx context.Context, video, audio, out string) error {
-	own := inputOptions([]string{"mov"}) // our own renditions
-	args := append(append([]string{"-v", "error", "-nostdin"}, own...), "-i", video)
-	if audio != "" {
-		args = append(append(args, own...), "-i", audio)
-	}
-	args = append(args, "-map", "0:v:0")
-	if audio != "" {
-		args = append(args, "-map", "1:a:0", "-disposition:a:0", "default")
-	}
-	args = append(args, "-c", "copy", "-map_metadata", "-1", "-map_chapters", "-1",
-		"-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact", "-movflags", "+faststart", "-f", "mp4", "-y", out)
-	_, err := command(ctx, "ffmpeg", args...)
-	return err
-}
-
 // playlist is a parsed single-file fMP4 media playlist.
 type playlist struct {
 	init     int64 // init segment length at offset 0

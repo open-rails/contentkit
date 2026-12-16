@@ -124,22 +124,14 @@ func (p *Processor) Process(ctx context.Context, job mediastore.ProcessJob) erro
 		} else if err != nil {
 			return err
 		}
-		todo, err := p.todo(ctx, item, m, job)
-		if err != nil {
-			return err
-		}
+		todo := p.todo(item, m, job)
 		if len(todo) == 0 {
 			if job.Editor {
 				return p.editorViews(ctx, item, m)
 			}
 			return nil
 		}
-		if p.c.GroupSize > 1 {
-			err = p.renderInGroups(ctx, item, m, todo, job.Retry)
-		} else {
-			err = p.renderEach(ctx, item, m, todo)
-		}
-		if err != nil {
+		if err := p.renderInGroups(ctx, item, m, todo, job.Retry); err != nil {
 			return err
 		}
 		job.Force = false // forced once
@@ -155,11 +147,7 @@ func (p *Processor) FailPending(ctx context.Context, job mediastore.ProcessJob, 
 	}
 	job.Force = false
 	_, err = p.c.Manifests.EditExisting(ctx, job.Ref, func(cur *mediastore.Manifest) error {
-		todo, err := p.todo(ctx, item, cur, job)
-		if err != nil {
-			return err
-		}
-		for _, w := range todo {
+		for _, w := range p.todo(item, cur, job) {
 			cur.SetFailed(w.src.Path, cause)
 		}
 		if job.Editor {
@@ -198,7 +186,7 @@ type done struct {
 }
 
 // todo lists the uploads with stale, pending or forced image outputs.
-func (p *Processor) todo(ctx context.Context, item mediastore.Item, m *mediastore.Manifest, job mediastore.ProcessJob) ([]work, error) {
+func (p *Processor) todo(item mediastore.Item, m *mediastore.Manifest, job mediastore.ProcessJob) []work {
 	k := item.Kind()
 	analysisCapacity := k.PageAnalysisCapacity(m)
 	var out []work
@@ -222,14 +210,7 @@ func (p *Processor) todo(ctx context.Context, item mediastore.Item, m *mediastor
 				if job.Preset != "" && pu.Name != job.Preset {
 					continue
 				}
-				stale := job.Force || slices.Contains(f.Pending, pu.Name)
-				if !stale {
-					var err error
-					if stale, err = p.publicStale(ctx, item, f, pu); err != nil {
-						return nil, err
-					}
-				}
-				if stale {
+				if job.Force || slices.Contains(f.Pending, pu.Name) || publicStale(item, m, f, pu) {
 					w.public = append(w.public, pu)
 				}
 			}
@@ -244,67 +225,39 @@ func (p *Processor) todo(ctx context.Context, item mediastore.Item, m *mediastor
 			out = append(out, w)
 		}
 	}
-	return out, nil
+	return out
 }
 
 // publicStale reports a public preset whose outputs are missing, named
-// otherwise or of another fingerprint.
-func (p *Processor) publicStale(ctx context.Context, item mediastore.Item, f media.File, pu *media.Public) (bool, error) {
+// otherwise or of another fingerprint, inspecting m directly with zero S3 calls.
+func publicStale(item mediastore.Item, m *mediastore.Manifest, f media.File, pu *media.Public) bool {
 	fp := publicFP(mediastore.Input(f), pu)
 	names := item.Kind().PublicNames(pu, f.Path)
-	m, _, err := p.c.Manifests.Get(ctx, item.Ref())
-	if err != nil {
-		return false, err
-	}
 	outs := m.Outputs(f.Path, pu.Name)
 	if len(outs) != len(names) {
-		return true, nil
+		return true
 	}
 	for i, o := range outs {
 		if o.Path != names[i] || o.FP != fp {
-			return true, nil
+			return true
 		}
 	}
-	return false, nil
-}
-
-// renderEach renders todo, Workers sources at a time, and records and reports
-// each as it finishes. A rendered source is recorded even when another failed
-// or the job ended meanwhile, so an exhausted job's FailPending finds only
-// sources that were not rendered or could not be recorded.
-func (p *Processor) renderEach(ctx context.Context, item mediastore.Item, m *mediastore.Manifest, todo []work) error {
-	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(p.c.Workers)
-	for _, w := range todo {
-		g.Go(func() error {
-			if err := gctx.Err(); err != nil {
-				return err
-			}
-			d, err := p.render(gctx, item, m, w)
-			if err != nil {
-				return err // written outputs nobody names are GC's orphans
-			}
-			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-			defer cancel()
-			return p.record(ctx, item, []done{d})
-		})
-	}
-	return g.Wait()
+	return false
 }
 
 // renderInGroups renders todo, Workers sources at a time, and records the
-// finished sources in groups: GroupSize of them, or those finished within
-// GroupWait of the group's first, and the rest at the end. Each recorded
-// group is reported, so progress still shows while a large gallery costs a
-// few dozen manifest edits rather than one per page. A source that failed to
-// render, or finished after a group failed, is left for the job's retry.
-// On a retry, completed sources are recorded even after cancellation or another
-// group's failure, just as renderEach preserves them for FailPending.
+// finished sources in groups: GroupSize of them (1 records each source on its
+// own), or those finished within GroupWait of the group's first, and the rest
+// at the end. On a retry or when GroupSize == 1, completed sources are
+// recorded even after cancellation or another group's failure so FailPending
+// finds only unfinished sources.
 func (p *Processor) renderInGroups(ctx context.Context, item mediastore.Item, m *mediastore.Manifest, todo []work, retry bool) error {
 	type rendered struct {
 		done
 		err error
 	}
+	groupSize := max(1, p.c.GroupSize)
+	keepCompleted := retry || groupSize == 1
 	renderCtx, stop := context.WithCancel(ctx)
 	defer stop()
 	g, gctx := errgroup.WithContext(renderCtx)
@@ -334,7 +287,7 @@ func (p *Processor) renderInGroups(ctx context.Context, item mediastore.Item, m 
 		if len(group) > 0 {
 			recordCtx := ctx
 			cancel := func() {}
-			if retry {
+			if keepCompleted {
 				recordCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			}
 			groupErr := p.record(recordCtx, item, group)
@@ -350,13 +303,13 @@ func (p *Processor) renderInGroups(ctx context.Context, item mediastore.Item, m 
 			case !ok:
 				open = false
 				flush()
-			case r.err != nil || err != nil && !retry:
+			case r.err != nil || err != nil && !keepCompleted:
 			default:
 				group = append(group, r.done)
-				if len(group) == 1 {
+				if len(group) == 1 && groupSize > 1 {
 					due = time.After(p.c.GroupWait)
 				}
-				if len(group) == p.c.GroupSize {
+				if len(group) >= groupSize {
 					flush()
 				}
 			}
@@ -494,10 +447,31 @@ func (p *Processor) render(ctx context.Context, item mediastore.Item, m *mediast
 	}
 	k := item.Kind()
 	u, _ := k.UploadOf(w.src.Path) // read refused an undeclared path
+	// Probe src once for all public/private presets and source dimensions.
+	anim := media.AnimationAllow
+	for _, pu := range w.public {
+		if pu.Image.Animation == media.AnimationReject {
+			anim = media.AnimationReject
+			break
+		}
+	}
+	if anim == media.AnimationAllow {
+		for _, pr := range w.private {
+			if pr.Image.Animation == media.AnimationReject {
+				anim = media.AnimationReject
+				break
+			}
+		}
+	}
+	info, err := probe(src, in.Type, p.rules(u, anim))
+	if err != nil {
+		return p.permanent(d, err)
+	}
+	d.dims = info.dims()
 	d.public = map[string][]media.File{}
 	for _, pu := range w.public {
 		names := k.PublicNames(pu, w.src.Path)
-		outs, dims, err := encodePublic(src, in.Type, pu, names, in.Edit, p.rules(u, pu.Image.Animation))
+		outs, dims, err := encodePublicInfo(src, in.Type, info, pu, names, in.Edit, p.rules(u, pu.Image.Animation))
 		if d.dims = dims; err != nil {
 			return p.permanent(d, err)
 		}
@@ -516,10 +490,6 @@ func (p *Processor) render(ctx context.Context, item mediastore.Item, m *mediast
 		// The probed size picks the shape, so an unmeasured upload renders
 		// its own on the first pass; shapes keep the preset's animation.
 		r := p.rules(u, pr.Image.Animation)
-		info, err := probe(src, in.Type, r)
-		if err != nil {
-			return p.permanent(d, err)
-		}
 		s := pr.ImageFor(info.dims())
 		out, dims, err := encode(src, in.Type, info, s, in.Edit, r)
 		if err != nil {
@@ -558,12 +528,6 @@ func (p *Processor) render(ctx context.Context, item mediastore.Item, m *mediast
 			}
 			d.dims = s.dims()
 		}
-	} else if d.dims.W == 0 {
-		s, err := probe(src, in.Type, p.rules(u, media.AnimationAllow))
-		if err != nil {
-			return p.permanent(d, err)
-		}
-		d.dims = s.dims()
 	}
 	return d, nil
 }

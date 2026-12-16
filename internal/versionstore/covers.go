@@ -14,18 +14,18 @@ import (
 
 // applyCover brings version t's automatic cover to its source page, removing
 // it when the source page is removed. Release dates do not alter public files.
-func (s *Service) applyCover(ctx context.Context, k *mediastore.RegisteredKind, t versions.Target) error {
+func (s *Service) applyCover(ctx context.Context, k *mediastore.RegisteredKind, t versions.Target) (bool, error) {
 	cover := public(k, media.CoverPreset)
 	if cover == nil {
-		return nil
+		return false, nil
 	}
 	ref, err := s.ref(k.Name, t)
 	if err != nil {
-		return err
+		return false, err
 	}
 	m, _, err := s.m.Manifests.Get(ctx, ref)
 	if err != nil && !errors.Is(err, mediastore.ErrNotFound) {
-		return err
+		return false, err
 	}
 	var auto *media.File
 	if m != nil {
@@ -34,23 +34,20 @@ func (s *Service) applyCover(ctx context.Context, k *mediastore.RegisteredKind, 
 				continue
 			}
 			if f.Meta[media.MetaAutoCover] != true {
-				return nil // the editor's
+				return false, nil // the editor's
 			}
 			auto = &f
 		}
 	}
-	page, err := s.coverSource(ctx, t, m)
-	if err != nil {
-		return err
-	}
+	page := coverSource(k, m)
 	var ops []media.Op
 	switch {
 	case page == nil && auto == nil:
-		return nil
+		return false, nil
 	case page == nil:
 		ops = []media.Op{{Op: media.OpRemove, Path: auto.Path, Meta: map[string]any{media.MetaAutoCover: true}}}
 	case auto != nil && sameBlob(auto.Blob, page.Blob):
-		return nil
+		return false, nil
 	default:
 		ops = []media.Op{{Op: media.OpCopy, From: &media.CopyFrom{ID: t.Version, Path: page.Path}, To: coverTo(k, cover.From, auto),
 			Meta: map[string]any{media.MetaAutoCover: true}}}
@@ -60,31 +57,23 @@ func (s *Service) applyCover(ctx context.Context, k *mediastore.RegisteredKind, 
 		// A page the cover upload cannot take (its type, its size, a dropped
 		// original) leaves the version on its kind's default cover.
 		s.o.Logger.WarnContext(ctx, "versions: no automatic cover", "version", t.Version, "error", err)
-		return nil
+		return false, nil
 	}
-	return err
+	return err == nil, err
 }
 
 // coverSource uses the prepared authoring page order, so generating the cover
 // never depends on an already-published reader snapshot.
-func (s *Service) coverSource(ctx context.Context, t versions.Target, m *mediastore.Manifest) (*media.File, error) {
+func coverSource(k *mediastore.RegisteredKind, m *mediastore.Manifest) *media.File {
 	if m == nil {
-		return nil, nil
-	}
-	v, err := s.one(ctx, t)
-	if err != nil {
-		return nil, err
-	}
-	k, err := s.reg.Kind(v.Kind)
-	if err != nil {
-		return nil, err
+		return nil
 	}
 	for _, f := range sourcePages(k, m) {
 		if media.PageIncluded(f) && f.Blob != "" && f.Fail() == nil {
-			return &f, nil
+			return &f
 		}
 	}
-	return nil, nil
+	return nil
 }
 
 // coverPath reports path an upload of the cover upload pattern.

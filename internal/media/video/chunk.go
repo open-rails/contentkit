@@ -26,17 +26,10 @@ import (
 )
 
 // encodeChunk checkpoints one bounded range; its owning video job resumes it.
-func (c WorkerConfig) encodeChunk(ctx context.Context, run encodeRun, ch encodeChunk, jobID int64) error {
+func (c WorkerConfig) encodeChunk(ctx context.Context, run encodeRun, w runWork, ch encodeChunk, jobID int64) error {
 	e := c.Encoder
 	if ch.Output != nil {
 		return nil
-	}
-	w, ok, err := c.current(ctx, run)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return c.cancelRun(ctx, run.ID)
 	}
 	r := slices.IndexFunc(w.stages, func(r rung) bool { return r.n == run.Rung })
 	if r < 0 {
