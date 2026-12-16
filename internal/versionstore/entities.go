@@ -163,7 +163,7 @@ func (s *Service) Covers(ctx context.Context, covers []versions.CoverOf) ([][]me
 			contents[i], vers[i], languages[i] = a.content, a.version, a.language
 			entityCovers[i] = a.entityCover
 		}
-		rows, err := s.o.Pool.Query(ctx, `SELECT t.n, f.kind, f.version_id, coalesce(v.cover->>'image', '')
+		rows, err := s.readPool().Query(ctx, `SELECT t.n, f.kind, f.version_id, coalesce(v.cover->>'image', '')
 FROM unnest($2::text[], $3::text[], $4::text[], $5::bool[]) WITH ORDINALITY AS t(content, version, language, entity_cover, n)
 CROSS JOIN LATERAL (SELECT f.kind, f.version_id FROM `+s.t.facets+` f WHERE f.tenant_id = $1
  AND (f.version_id = t.version OR t.version = '' AND f.content_id = t.content)

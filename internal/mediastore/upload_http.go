@@ -196,12 +196,8 @@ func uploadInfo(f media.File, k *RegisteredKind) media.FileInfo {
 	if statusArchivePending(k, f) {
 		pending = append(pending, "extract")
 	}
-	failed := f.Fail()
-	if k.audioOriginal(f) {
-		failed = nil
-	}
 	return media.FileInfo{Path: f.Path, Type: f.Type, Size: f.Size, W: f.W, H: f.H, Dur: f.Dur, Upload: true,
-		PageID: k.PageID(f), CreateID: f.CreateID, Staged: f.Staged != "", Edit: f.Edit, Frame: f.Frame, Meta: f.Meta, Unattached: f.Unattached, Dir: f.Dir, Pending: pending, Failed: failed}
+		PageID: k.PageID(f), CreateID: f.CreateID, Staged: f.Staged != "", Edit: f.Edit, Frame: f.Frame, Meta: f.Meta, Unattached: f.Unattached, Dir: f.Dir, Pending: pending, Failed: f.Fail()}
 }
 
 func (h uploadHandler) read(w http.ResponseWriter, r *http.Request, v any) (access.Actor, bool) {

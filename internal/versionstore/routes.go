@@ -15,7 +15,9 @@ import (
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	"github.com/open-rails/contentkit/internal/gate"
 	"github.com/open-rails/contentkit/internal/httpapi"
+	mediastore "github.com/open-rails/contentkit/internal/mediastore"
 	"github.com/open-rails/contentkit/internal/pglock"
+	"github.com/open-rails/contentkit/internal/resolve"
 	"github.com/open-rails/contentkit/media/layout"
 	versions "github.com/open-rails/contentkit/media/versions"
 )
@@ -85,7 +87,11 @@ type handler struct {
 
 // target is the version the route's id names, with its parent.
 func (h handler) target(r *http.Request) (versions.Target, error) {
-	return h.s.targetOf(r.Context(), h.s.o.Pool, r.PathValue("id"))
+	q := querier(h.s.o.Pool)
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		q = h.s.readPool()
+	}
+	return h.s.targetOf(r.Context(), q, r.PathValue("id"))
 }
 
 func (h handler) plan(w http.ResponseWriter, r *http.Request) {
@@ -104,14 +110,16 @@ func (h handler) versionPlan(w http.ResponseWriter, r *http.Request) {
 func (h handler) servePlan(w http.ResponseWriter, r *http.Request, t versions.Target, err error) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	var plan *versions.ReaderPlan
+	var verdict resolve.Resolution
+	var manifest *mediastore.Manifest
 	if err == nil {
-		plan, err = h.s.Plan(r.Context(), gate.Actor(r.Context()), t)
+		plan, verdict, manifest, err = h.s.plan(r.Context(), gate.Actor(r.Context()), t)
 	}
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	h.s.signFirstWindow(r, h.log, plan)
+	h.s.signFirstWindow(r, h.log, plan, verdict, manifest)
 	if plan.Read != nil && plan.Read.Cookie != nil {
 		http.SetCookie(w, plan.Read.Cookie)
 	}

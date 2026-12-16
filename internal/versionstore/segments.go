@@ -2,15 +2,12 @@ package versionstore
 
 import (
 	"context"
-	"encoding/hex"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/open-rails/contentkit/media"
-	"github.com/open-rails/contentkit/media/layout"
 	versions "github.com/open-rails/contentkit/media/versions"
 )
 
@@ -27,14 +24,10 @@ type segment struct {
 	ReleasedAt *time.Time `json:"released_at,omitempty"`
 }
 
-func legacyPageRanges(segs []segment) bool {
-	return slices.ContainsFunc(segs, func(g segment) bool { return g.StartPage == "" })
-}
-
-// segments loads each version's segments in page order.
+// segments loads each version's segments in authored position order.
 func (s *Service) segments(ctx context.Context, q querier, vers []string) (map[string][]segment, error) {
-	rows, err := q.Query(ctx, `SELECT version_id, position, title, coalesce(start_index, 0), coalesce(end_index, 0), release_at, coalesce(start_page, ''),id,released_at FROM `+s.t.segments+`
-WHERE tenant_id = $1 AND version_id = ANY($2) ORDER BY version_id, coalesce(start_index, position), position`, s.o.Tenant, vers)
+	rows, err := q.Query(ctx, `SELECT version_id, position, title, release_at, coalesce(start_page, ''), id, released_at FROM `+s.t.segments+`
+WHERE tenant_id = $1 AND version_id = ANY($2) ORDER BY version_id, position`, s.o.Tenant, vers)
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +36,7 @@ WHERE tenant_id = $1 AND version_id = ANY($2) ORDER BY version_id, coalesce(star
 	for rows.Next() {
 		var v string
 		var g segment
-		if err := rows.Scan(&v, &g.Position, &g.Title, &g.Start, &g.End, &g.ReleaseAt, &g.StartPage, &g.ID, &g.ReleasedAt); err != nil {
+		if err := rows.Scan(&v, &g.Position, &g.Title, &g.ReleaseAt, &g.StartPage, &g.ID, &g.ReleasedAt); err != nil {
 			return nil, err
 		}
 		out[v] = append(out[v], g)
@@ -54,8 +47,8 @@ WHERE tenant_id = $1 AND version_id = ANY($2) ORDER BY version_id, coalesce(star
 // resolveChapterStarts derives ranges from current source-file order. Chapter
 // titles, schedules and IDs travel with their markers when files are reordered.
 func resolveChapterStarts(segs []segment, pages []page) ([]segment, error) {
-	if !slices.ContainsFunc(segs, func(s segment) bool { return s.StartPage != "" }) {
-		return segs, nil
+	if len(segs) == 0 {
+		return nil, nil
 	}
 	positions := make(map[string][]int, len(pages))
 	for i, page := range pages {
@@ -193,19 +186,6 @@ func standIns(segs []segment, source []media.File) map[string][]segment {
 		}
 	}
 	return holds
-}
-
-func sourcePageHash(p page) string {
-	if p.SourceHash != "" {
-		return p.SourceHash
-	}
-	// Older snapshots already record the original blob and edit. Never use
-	// their filename or any derived rendition as a replacement identity.
-	blob, _, _ := strings.Cut(p.Source, ".")
-	if digest, ok := layout.BlobDigest(blob); ok {
-		return hex.EncodeToString(digest)
-	}
-	return ""
 }
 
 // ValidateChapterStartsTx checks authored starts against the current source

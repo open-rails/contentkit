@@ -61,7 +61,7 @@ func (k *RegisteredKind) readiness(m *Manifest, includeUnattached bool) media.Re
 		public := !f.Unattached
 		measure := includeUnattached && isImageType(f.Type) && (f.W <= 0 || f.H <= 0) && len(k.Presets(f.Path, false)) != 0
 		switch {
-		case f.Fail() != nil && !k.audioOriginal(f):
+		case f.Fail() != nil:
 			r.Failed = append(r.Failed, f.Path)
 		case f.Blob == "" || measure || k.MasterPending(f) || slices.ContainsFunc(f.Pending, func(p string) bool { return k.private(p) != nil || public && k.public(p) != nil }):
 			r.Processing = append(r.Processing, f.Path)
