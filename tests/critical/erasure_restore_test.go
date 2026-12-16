@@ -7,11 +7,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/open-rails/authkit/authtest"
 	"github.com/open-rails/authkit/iam"
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/catalog"
+	"github.com/open-rails/contentkit/importer"
 )
 
 func TestRestoredAccountAnonymization(t *testing.T) {
@@ -237,6 +239,67 @@ CREATE TRIGGER critical_pause_favorite BEFORE INSERT ON %s.content_favorites FOR
 		must(t, err)
 		if !state.Favorited || state.Count == nil || *state.Count != 2 {
 			t.Fatalf("fence blocked an unrelated reader: %+v", state)
+		}
+	})
+	t.Run("legacy reading import cannot resurrect erased reading", func(t *testing.T) {
+		reader, _ := w.person(t, 0)
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+		_, err := holder.Exec(ctx, "SELECT pg_advisory_lock($1)", barrier)
+		must(t, err)
+		_, err = w.pool.Exec(ctx, fmt.Sprintf(`CREATE FUNCTION %s.critical_pause_reading() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN IF NEW.subject::text=TG_ARGV[0] THEN PERFORM pg_advisory_xact_lock(%d); END IF; RETURN NEW; END$$;
+CREATE TRIGGER critical_pause_reading BEFORE INSERT ON %s.reading_state FOR EACH ROW EXECUTE FUNCTION %s.critical_pause_reading('%s')`, qs, barrier, qs, qs, reader.ID))
+		must(t, err)
+		row := importer.LegacyReadingRecord{Target: importer.TargetRef{Version: &importer.Ref{ID: item.Versions[0].ID}},
+			UserID: reader.ID, LastReadAt: w.clock.now(), Progress: 4, ProgressMax: 10}
+		batch := importer.Batch{Source: "paused-legacy-reading", LegacyReading: []importer.LegacyReadingRecord{row}}
+		written, erased := make(chan error, 1), make(chan struct{})
+		go func() {
+			result, err := a.engine.Client().PostImport(ctx, batch)
+			if err == nil && (len(result.Failed) != 0 || result.Written[importer.SectionLegacyReading] != 1) {
+				err = fmt.Errorf("legacy reading import: %+v", result)
+			}
+			written <- err
+		}()
+		var writerPID int
+		waitFor(t, func() bool {
+			must(t, w.pool.QueryRow(ctx, "SELECT coalesce(min(pid),0) FROM pg_locks WHERE locktype='advisory' AND objid=$1 AND NOT granted", barrier).Scan(&writerPID))
+			return writerPID != 0
+		})
+		var eraseErr error
+		go func() {
+			eraseErr = a.engine.AnonymizeAccount(ctx, reader.ID)
+			close(erased)
+		}()
+		waitFor(t, func() bool {
+			select {
+			case <-erased:
+				return true
+			default:
+			}
+			var waiting bool
+			must(t, w.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)))", writerPID).Scan(&waiting))
+			return waiting
+		})
+		_, err = holder.Exec(ctx, "SELECT pg_advisory_unlock($1)", barrier)
+		must(t, err)
+		must(t, <-written)
+		<-erased
+		must(t, eraseErr)
+		count := func(id string) int {
+			var n int
+			must(t, w.pool.QueryRow(ctx, "SELECT count(*) FROM "+qs+".reading_state WHERE app_id=$1 AND subject=$2", a.cfg.Scope.AppID.String(), id).Scan(&n))
+			return n
+		}
+		if n := count(reader.ID); n != 0 {
+			t.Fatalf("paused import resurrected %d reading rows", n)
+		}
+		row.UserID = uuid.NewString()
+		batch.LegacyReading = append(batch.LegacyReading, row)
+		result, err := a.engine.Client().PostImport(ctx, batch)
+		must(t, err)
+		if len(result.Failed) != 0 || count(reader.ID) != 0 || count(row.UserID) != 1 {
+			t.Fatalf("legacy reading import did not silently skip only the erased subject: %+v", result)
 		}
 	})
 }

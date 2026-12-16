@@ -43,6 +43,12 @@ var (
 	commitLimit = RateLimit{PerSecond: 1, Burst: 30, KeyPrefix: "contentkit:media:commit:"}
 )
 
+// NewReadLimiter uses the media viewer defaults for l's zero fields.
+// It returns nil when limiting is disabled.
+func NewReadLimiter(l RateLimit, log *slog.Logger) *ratelimit.Limiter {
+	return newRateLimiter(l, viewerLimit, "read", time.Now, log)
+}
+
 // newRateLimiter is l with def's values for its zero fields: at most Burst
 // requests per key in any Burst/PerSecond. name is the use in logs.
 func newRateLimiter(l, def RateLimit, name string, now func() time.Time, log *slog.Logger) *ratelimit.Limiter {
