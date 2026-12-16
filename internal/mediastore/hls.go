@@ -41,7 +41,7 @@ func playlistURI(dir, filePath string) string {
 
 func (g *Grant) playlistURI(dir, filePath string) string {
 	uri := playlistURI(dir, filePath)
-	if g.inspectionRead || g.editorRead {
+	if g.mode != readViewer {
 		uri += "?editor"
 	}
 	return uri
@@ -284,11 +284,12 @@ func (g *Grant) SpriteVTT(ctx context.Context, dir string) ([]byte, error) {
 // delivery projection. A prepared index must never bypass publication merely
 // because it is read by the application instead of the gateway.
 func (g *Grant) trackIndex(ctx context.Context, blob string) (*media.TrackIndex, error) {
-	if g.inspectionRead {
+	switch g.mode {
+	case readInspection:
 		if !slices.ContainsFunc(g.Manifest.Files, func(file media.File) bool { return file.Track != nil && file.Track.Index == blob && g.Allowed(file) }) {
 			return nil, ErrNotAllowed
 		}
-	} else if !g.editorRead {
+	case readViewer:
 		var err error
 		blob, err = g.deliveredBlob(blob)
 		if err != nil {

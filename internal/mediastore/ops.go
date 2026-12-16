@@ -18,72 +18,125 @@ import (
 // NewName is a fresh Named upload name: "i-{uuid}".
 func NewName() string { return media.NamedPrefix + uuidv7.NewString() }
 
+type opRule struct {
+	pathOptional bool
+	directory    bool
+	allowDir     bool
+	allowEdit    bool
+	allowUnatt   bool
+	allowTake    bool
+	allowCreate  bool
+	allowReplace bool
+	check        func(media.Op, func(string, ...any) error) error
+}
+
+var opRules = map[string]opRule{
+	media.OpPut: {
+		allowDir: true, allowEdit: true, allowUnatt: true, allowCreate: true, allowReplace: true,
+		check: func(op media.Op, bad func(string, ...any) error) error {
+			if !layout.ValidBlobRef(op.Blob) && !layout.ValidStagedName(op.Blob) {
+				return bad("blob must be a blob reference or a staged u-{uuid}")
+			}
+			return nil
+		},
+	},
+	media.OpMove: {
+		allowDir: true,
+		check: func(op media.Op, bad func(string, ...any) error) error {
+			if op.Index == nil {
+				return bad("an index is required")
+			}
+			return nil
+		},
+	},
+	media.OpRename: {
+		check: func(op media.Op, bad func(string, ...any) error) error {
+			if op.To == "" {
+				return bad("to is required")
+			}
+			return nil
+		},
+	},
+	media.OpCopy: {
+		pathOptional: true, allowDir: true, allowEdit: true,
+		check: func(op media.Op, bad func(string, ...any) error) error {
+			if op.From == nil || op.From.ID == "" || op.From.Path == "" || op.From.Kind != "" {
+				return bad("from {id, path} is required; kind is for frame")
+			}
+			return nil
+		},
+	},
+	media.OpFrame: {
+		allowEdit: true,
+		check: func(op media.Op, bad func(string, ...any) error) error {
+			if (op.T == nil) == !op.Auto || op.T != nil && *op.T < 0 {
+				return bad("give t (seconds) or auto")
+			}
+			if op.From != nil && (op.From.ID == "" || op.From.Path == "") {
+				return bad("from {id, path} names the video")
+			}
+			return nil
+		},
+	},
+	media.OpEdit:       {allowEdit: true},
+	media.OpRemove:     {allowTake: true},
+	media.OpAttach:     {allowDir: true},
+	media.OpMeta:       {pathOptional: true},
+	media.OpRegenerate: {pathOptional: true},
+	media.OpDirectory:  {pathOptional: true, directory: true},
+	media.OpRemoveDirectory: {
+		pathOptional: true, directory: true,
+		check: func(op media.Op, bad func(string, ...any) error) error {
+			if op.Index != nil {
+				return bad("remove_directory takes no index")
+			}
+			return nil
+		},
+	},
+}
+
 func validateOp(op media.Op) error {
 	bad := func(format string, a ...any) error {
 		return uploadErr(media.CodeInvalid, "%s %q: "+format, append([]any{op.Op, op.Path}, a...)...)
 	}
-	directoryOp := op.Op == media.OpDirectory || op.Op == media.OpRemoveDirectory
-	if op.Path == "" && op.Op != media.OpMeta && op.Op != media.OpRegenerate && op.Op != media.OpCopy && !directoryOp {
+	rule, ok := opRules[op.Op]
+	if !ok {
+		return uploadErr(media.CodeInvalid, "unknown op %q", op.Op)
+	}
+	if op.Path == "" && !rule.pathOptional {
 		return bad("a path is required")
 	}
-	if directoryOp != (op.Directory != nil) || directoryOp && (op.Path != "" || !canonicalID(op.Directory.ID)) {
+	if rule.directory != (op.Directory != nil) || rule.directory && (op.Path != "" || !canonicalID(op.Directory.ID)) {
 		return bad("directory {id} (a canonical UUID), and no path, is for directory and remove_directory")
 	}
-	if op.Dir != nil && op.Op != media.OpPut && op.Op != media.OpAttach && op.Op != media.OpCopy && op.Op != media.OpMove {
+	if op.Dir != nil && !rule.allowDir {
 		return bad("only put, attach, copy and move take a dir")
 	}
 	if op.Dir != nil && *op.Dir != "" && !canonicalID(*op.Dir) {
 		return bad("dir is a directory id or empty")
 	}
-	switch op.Op {
-	case media.OpPut:
-		if !layout.ValidBlobRef(op.Blob) && !layout.ValidStagedName(op.Blob) {
-			return bad("blob must be a blob reference or a staged u-{uuid}")
-		}
-	case media.OpMove:
-		if op.Index == nil {
-			return bad("an index is required")
-		}
-	case media.OpRename:
-		if op.To == "" {
-			return bad("to is required")
-		}
-	case media.OpCopy:
-		if op.From == nil || op.From.ID == "" || op.From.Path == "" || op.From.Kind != "" {
-			return bad("from {id, path} is required; kind is for frame")
-		}
-	case media.OpFrame:
-		if (op.T == nil) == !op.Auto || op.T != nil && *op.T < 0 {
-			return bad("give t (seconds) or auto")
-		}
-		if op.From != nil && (op.From.ID == "" || op.From.Path == "") {
-			return bad("from {id, path} names the video")
-		}
-	case media.OpRemoveDirectory:
-		if op.Index != nil {
-			return bad("remove_directory takes no index")
-		}
-	case media.OpEdit, media.OpRemove, media.OpAttach, media.OpMeta, media.OpRegenerate, media.OpDirectory:
-	default:
-		return uploadErr(media.CodeInvalid, "unknown op %q", op.Op)
-	}
-	if op.Edit != nil && op.Op != media.OpPut && op.Op != media.OpEdit && op.Op != media.OpCopy && op.Op != media.OpFrame {
+	if op.Edit != nil && !rule.allowEdit {
 		return bad("only put, edit, copy and frame take an edit")
 	}
-	if op.Unattached && op.Op != media.OpPut {
+	if op.Unattached && !rule.allowUnatt {
 		return bad("only put takes unattached")
 	}
-	if op.Takedown && op.Op != media.OpRemove {
+	if op.Takedown && !rule.allowTake {
 		return bad("only remove takes takedown")
 	}
 	if op.CreateID != "" {
 		id, err := uuid.Parse(op.CreateID)
-		if op.Op != media.OpPut || err != nil || id == uuid.Nil || id.String() != op.CreateID {
+		if !rule.allowCreate || err != nil || id == uuid.Nil || id.String() != op.CreateID {
 			return bad("create_id requires a put and a canonical nonzero UUID")
 		}
 	}
-	if op.Replace && (op.Op != media.OpPut || op.CreateID != "") {
+	if op.Replace && (!rule.allowReplace || op.CreateID != "") {
 		return bad("replace requires a put without create_id")
+	}
+	if rule.check != nil {
+		if err := rule.check(op, bad); err != nil {
+			return err
+		}
 	}
 	if limit := metaLimit(op); metaBytes(op.Meta) > limit {
 		return uploadErr(media.CodeTooLarge, "%s %q: meta is at most %d bytes of JSON", op.Op, op.Path, limit)
@@ -127,31 +180,12 @@ type opRun struct {
 }
 
 func (o *opRun) apply(n int, op media.Op) error {
-	k, m := o.k, o.m
 	switch op.Op {
 	case media.OpMeta:
-		next := maps.Clone(op.Meta)
-
-		m.Meta = next
+		o.m.Meta = maps.Clone(op.Meta)
 		return nil
 	case media.OpRegenerate:
-		if op.Preset != "" && k.private(op.Preset) == nil && k.public(op.Preset) == nil {
-			return uploadErr(media.CodeNotFound, "kind %q has no preset %q", k.Name, op.Preset)
-		}
-		// Retry failures for the current source and edit, including staged uploads
-		// awaiting placement and generated frames awaiting their first blob.
-		for i, f := range m.Files {
-			if !f.IsUpload() || f.Gone || f.Blob == "" && f.Staged == "" && f.Frame == nil || f.Fail() == nil {
-				continue
-			}
-			presets := k.Presets(f.Path, false)
-			if op.Preset != "" && !slices.Contains(presets, op.Preset) {
-				continue
-			}
-			f.Failed, f.Pending = nil, presets
-			m.Files[i] = f
-		}
-		return nil
+		return o.regenerate(op)
 	case media.OpDirectory:
 		return o.directory(op)
 	case media.OpRemoveDirectory:
@@ -163,94 +197,165 @@ func (o *opRun) apply(n int, op media.Op) error {
 	case media.OpCopy:
 		src := o.copies[n]
 		if op.From.ID == o.ref.ContentID {
-			src = copyFiles(m, op.From.Path)
+			src = copyFiles(o.m, op.From.Path)
 		}
 		return o.copy(op, src)
+	case media.OpEdit:
+		return o.applyEdit(op)
+	case media.OpMove:
+		return o.applyMove(op)
+	case media.OpAttach:
+		return o.applyAttach(op)
+	case media.OpRemove:
+		return o.applyRemove(op)
+	case media.OpRename:
+		return o.applyRename(op)
 	}
-	i := m.Find(op.Path)
-	publicRemoval := op.Op == media.OpRemove && (op.Takedown && o.exempt || len(k.PublicFor(op.Path)) > 0)
-	if i < 0 && publicRemoval {
-		return nil // retry after the manifest changed but the cleanup failed
+	return nil
+}
+
+func (o *opRun) regenerate(op media.Op) error {
+	k, m := o.k, o.m
+	if op.Preset != "" && k.private(op.Preset) == nil && k.public(op.Preset) == nil {
+		return uploadErr(media.CodeNotFound, "kind %q has no preset %q", k.Name, op.Preset)
 	}
-	if i < 0 || !m.Files[i].IsUpload() {
-		return uploadErr(media.CodeNotFound, "no upload %q", op.Path)
+	// Retry failures for the current source and edit, including staged uploads
+	// awaiting placement and generated frames awaiting their first blob.
+	for i, f := range m.Files {
+		if !f.IsUpload() || f.Gone || f.Blob == "" && f.Staged == "" && f.Frame == nil || f.Fail() == nil {
+			continue
+		}
+		presets := k.Presets(f.Path, false)
+		if op.Preset != "" && !slices.Contains(presets, op.Preset) {
+			continue
+		}
+		f.Failed, f.Pending = nil, presets
+		m.Files[i] = f
 	}
-	f := m.Files[i]
-	if op.Op == media.OpRemove && op.Meta[media.MetaAutoCover] == true && f.Meta[media.MetaAutoCover] != true {
+	return nil
+}
+
+// existingUpload locates op.Path as an upload; when allowMissing is true,
+// returns (-1, false, nil) if already absent.
+func (o *opRun) existingUpload(op media.Op, allowMissing bool) (int, bool, error) {
+	i := o.m.Find(op.Path)
+	if i < 0 && allowMissing {
+		return -1, false, nil
+	}
+	if i < 0 || !o.m.Files[i].IsUpload() {
+		return -1, false, uploadErr(media.CodeNotFound, "no upload %q", op.Path)
+	}
+	return i, true, nil
+}
+
+func (o *opRun) applyEdit(op media.Op) error {
+	i, _, err := o.existingUpload(op, false)
+	if err != nil {
+		return err
+	}
+	f := o.m.Files[i]
+	e, err := resolveImageEdit(o.k, f, op.Edit)
+	if err != nil {
+		return err
+	}
+	if reflect.DeepEqual(e, f.Edit) {
+		return nil
+	}
+	f.Edit = e
+	f.Pending = o.k.Presets(f.Path, false)
+	o.m.Files[i] = f
+	o.m.index = nil
+	return nil
+}
+
+func (o *opRun) applyMove(op media.Op) error {
+	i, _, err := o.existingUpload(op, false)
+	if err != nil {
+		return err
+	}
+	f := o.m.Files[i]
+	g, _, _, _, _ := o.k.upload(f.Path)
+	o.m.Files = slices.Delete(o.m.Files, i, i+1)
+	if op.Dir != nil {
+		if err := o.fileIn(&f, *op.Dir); err != nil {
+			return err
+		}
+		o.freeName(&f)
+	}
+	o.insert(g, f, op.Index, !f.Unattached)
+	o.m.index = nil
+	return nil
+}
+
+func (o *opRun) applyAttach(op media.Op) error {
+	i, _, err := o.existingUpload(op, false)
+	if err != nil {
+		return err
+	}
+	f := o.m.Files[i]
+	if !f.Unattached {
+		return nil // attached already: a retry
+	}
+	if o.k.ArchiveDestination(f.Path) != "" {
+		if err := o.attachArchiveBatch(f); err != nil {
+			return err
+		}
+		i = o.m.Find(f.Path)
+	}
+	f.Unattached = false
+	if len(op.Meta) > 0 {
+		f.Meta = maps.Clone(f.Meta)
+		if f.Meta == nil {
+			f.Meta = map[string]any{}
+		}
+		maps.Copy(f.Meta, op.Meta)
+		if metaBytes(f.Meta) > media.MaxMetaBytes {
+			return uploadErr(media.CodeTooLarge, "attach %q: meta is at most %d bytes of JSON", f.Path, media.MaxMetaBytes)
+		}
+	}
+	g, _, _, _, _ := o.k.upload(f.Path)
+	o.m.Files = slices.Delete(o.m.Files, i, i+1)
+	if op.Dir != nil {
+		if err := o.fileIn(&f, *op.Dir); err != nil {
+			return err
+		}
+		o.freeName(&f)
+	}
+	o.insert(g, f, op.Index, true)
+	o.m.index = nil
+	return nil
+}
+
+func (o *opRun) applyRemove(op media.Op) error {
+	publicRemoval := op.Takedown && o.exempt || len(o.k.PublicFor(op.Path)) > 0
+	i, found, err := o.existingUpload(op, publicRemoval)
+	if err != nil || !found {
+		return err
+	}
+	f := o.m.Files[i]
+	if op.Meta[media.MetaAutoCover] == true && f.Meta[media.MetaAutoCover] != true {
 		return uploadErr(media.CodeConflict, "an editor owns cover %q", f.Path)
 	}
-	switch op.Op {
-	case media.OpEdit:
-		if !isImageType(f.Type) {
-			return uploadErr(media.CodeInvalid, "upload %q: only images take an edit", f.Path)
-		}
-		e, err := fitEdit(k.EditBounds(f.Path), op.Edit, f.W, f.H)
-		if err != nil {
-			return editErr(err, "upload %q: %v", f.Path)
-		}
-		if reflect.DeepEqual(e, f.Edit) {
-			return nil
-		}
-		f.Edit = e
-		f.Pending = k.Presets(f.Path, false)
-		m.Files[i] = f
-	case media.OpMove:
-		g, _, _, _, _ := k.upload(f.Path)
-		m.Files = slices.Delete(m.Files, i, i+1)
-		if op.Dir != nil {
-			if err := o.fileIn(&f, *op.Dir); err != nil {
-				return err
-			}
-			o.freeName(&f)
-		}
-		o.insert(g, f, op.Index, !f.Unattached)
-	case media.OpAttach:
-		if !f.Unattached {
-			return nil // attached already: a retry
-		}
-		if k.ArchiveDestination(f.Path) != "" {
-			if err := o.attachArchiveBatch(f); err != nil {
-				return err
-			}
-			i = m.Find(f.Path)
-		}
-		f.Unattached = false
-		if len(op.Meta) > 0 {
-			f.Meta = maps.Clone(f.Meta)
-			if f.Meta == nil {
-				f.Meta = map[string]any{}
-			}
-			maps.Copy(f.Meta, op.Meta)
-			if metaBytes(f.Meta) > media.MaxMetaBytes {
-				return uploadErr(media.CodeTooLarge, "attach %q: meta is at most %d bytes of JSON", f.Path, media.MaxMetaBytes)
+	gone := append([]string{f.Path}, o.cancelledArchivePages(f)...)
+	if op.Takedown {
+		// The frames grabbed from it show it too.
+		stem, _ := splitExt(f.Path)
+		for _, x := range o.m.Files {
+			if g, _, _, _, ok := o.k.upload(x.Path); ok && x.IsUpload() && x.Frame != nil && x.Frame.From == nil && o.k.Uploads[g].Frames == stem {
+				gone = append(gone, x.Path)
 			}
 		}
-		g, _, _, _, _ := k.upload(f.Path)
-		m.Files = slices.Delete(m.Files, i, i+1)
-		if op.Dir != nil {
-			if err := o.fileIn(&f, *op.Dir); err != nil {
-				return err
-			}
-			o.freeName(&f)
-		}
-		o.insert(g, f, op.Index, true)
-	case media.OpRemove:
-		gone := append([]string{f.Path}, o.cancelledArchivePages(f)...)
-		if op.Takedown {
-			// The frames grabbed from it show it too.
-			stem, _ := splitExt(f.Path)
-			for _, x := range m.Files {
-				if g, _, _, _, ok := k.upload(x.Path); ok && x.IsUpload() && x.Frame != nil && x.Frame.From == nil && k.Uploads[g].Frames == stem {
-					gone = append(gone, x.Path)
-				}
-			}
-		}
-		o.dropUploads(gone)
-	case media.OpRename:
-		return o.rename(f, op.To)
 	}
-	m.index = nil
+	o.dropUploads(gone)
 	return nil
+}
+
+func (o *opRun) applyRename(op media.Op) error {
+	i, _, err := o.existingUpload(op, false)
+	if err != nil {
+		return err
+	}
+	return o.rename(o.m.Files[i], op.To)
 }
 
 func (o *opRun) dropUploads(paths []string) {
@@ -264,17 +369,44 @@ func (o *opRun) dropUploads(paths []string) {
 	o.m.index = nil
 }
 
-// put adds or replaces an upload.
-func (o *opRun) put(op media.Op) error {
+// resolveImageEdit validates and fits edit against upload f's kind bounds.
+func resolveImageEdit(k *RegisteredKind, f media.File, edit *media.Edit) (*media.Edit, error) {
+	if !isImageType(f.Type) {
+		return nil, uploadErr(media.CodeInvalid, "upload %q: only images take an edit", f.Path)
+	}
+	e, err := fitEdit(k.EditBounds(f.Path), edit, f.W, f.H)
+	if err != nil {
+		return nil, editErr(err, "upload %q: %v", f.Path)
+	}
+	return e, nil
+}
+
+// validateUploadTarget matches targetPath against kind k's upload rules and
+// verifies Named constraints, content type, and size bounds.
+func validateUploadTarget(k *RegisteredKind, targetPath, contentType string, size int64, missingMsg func(string) error) (g int, stem, ext string, err error) {
+	var name string
+	var ok bool
+	g, stem, name, ext, ok = k.upload(targetPath)
+	if !ok {
+		return 0, "", "", missingMsg(targetPath)
+	}
+	u := k.Uploads[g]
+	if u.Named && !media.ValidNamed(name) {
+		return 0, "", "", uploadErr(media.CodeInvalid, "upload %q: the server names %s uploads (presign)", targetPath, u.Path)
+	}
+	if err := allows(u, contentType, size); err != nil {
+		return 0, "", "", err
+	}
+	return g, stem, ext, nil
+}
+
+// resolvePutPath resolves collision-safe path, directory, source name and
+// page-naming flags for a put op.
+func (o *opRun) resolvePutPath(op *media.Op) (dir, wanted, source string, collision, elsewhere bool, err error) {
 	k, m := o.k, o.m
 	requested := op.Path
-	source := op.SourceName
-	if source == "" {
-		source = requested
-	}
-	collision, elsewhere := false, false
-	// A put with dir names the page by directory and name; without, by path.
-	dir, wanted := "", k.NameOf(op.Path)
+	source = cmpOr(op.SourceName, requested)
+	wanted = k.NameOf(op.Path)
 	if op.Dir != nil {
 		dir = *op.Dir
 	}
@@ -316,22 +448,90 @@ func (o *opRun) put(op media.Op) error {
 	}
 	if op.Path != requested && o.authorizePath != nil {
 		if err := o.authorizePath(op.Path); err != nil {
-			return err
+			return "", "", "", false, false, err
 		}
 	}
-	g, stem, name, ext, ok := k.upload(op.Path)
-	if !ok {
-		return uploadErr(media.CodeNotFound, "kind %q has no upload path %q", k.Name, op.Path)
+	return dir, wanted, source, collision, elsewhere, nil
+}
+
+// mergePutMeta builds upload f's final metadata in a single clone pass,
+// merging prior upload state, page provenance, and source_name.
+func (o *opRun) mergePutMeta(f *media.File, op media.Op, i int, wanted, source string, collision, elsewhere bool) error {
+	k, m := o.k, o.m
+	base := f.Meta
+	if i >= 0 {
+		old := m.Files[i]
+		if old.Source() == f.Source() {
+			f.W, f.H, f.Dur, f.Range = old.W, old.H, old.Dur, old.Range
+		}
+		if base == nil {
+			base = old.Meta
+		}
+		if !o.trusted {
+			base = preservePageMeta(base, old.Meta)
+		}
+		if o.trusted && op.CreateID == "" && old.Source() == f.Source() {
+			f.CreateID = old.CreateID
+		}
+		f.Unattached = old.Unattached && op.Unattached
 	}
-	u := k.Uploads[g]
-	if u.Named && !media.ValidNamed(name) {
-		return uploadErr(media.CodeInvalid, "upload %q: the server names %s uploads (presign)", op.Path, u.Path)
+	meta := maps.Clone(base)
+	if meta == nil {
+		meta = map[string]any{}
+	}
+	if i >= 0 {
+		old := m.Files[i]
+		if old.Source() != f.Source() {
+			for _, key := range archiveStateKeys {
+				delete(meta, key)
+			}
+		} else if k.ArchiveDestination(f.Path) != "" {
+			for _, key := range archiveStateKeys {
+				if value, ok := old.Meta[key]; ok {
+					meta[key] = value
+				}
+			}
+		}
+	}
+	if k.IsPageUpload(*f) {
+		named := k.NameOf(f.Path)
+		if elsewhere {
+			named = wanted // its name in its directory; only its path differs
+		}
+		meta = withPageSource(meta, named, source)
+		if collision {
+			meta = pageCollisionMeta(meta, k.NameOf(f.Path))
+		}
+	}
+	// Keep the supplied source basename for every upload, including ZIP,
+	// audio and video. The virtual path is cleaned independently and physical
+	// object names never use this metadata. A rename retains this value.
+	if op.SourceName != "" || meta["source_name"] == nil {
+		meta["source_name"] = path.Base(strings.ReplaceAll(source, "\\", "/"))
+	}
+	delete(meta, media.MetaAutoCover)
+	if metaBytes(meta) > media.MaxMetaBytes {
+		return uploadErr(media.CodeTooLarge, "page source metadata exceeds %d bytes", media.MaxMetaBytes)
+	}
+	f.Meta = meta
+	return nil
+}
+
+// put adds or replaces an upload.
+func (o *opRun) put(op media.Op) error {
+	k, m := o.k, o.m
+	dir, wanted, source, collision, elsewhere, err := o.resolvePutPath(&op)
+	if err != nil {
+		return err
 	}
 	obj, ok := o.objects[op.Blob]
 	if !ok {
 		return uploadErr(media.CodeNotUploaded, "%s has not been uploaded", op.Blob)
 	}
-	if err := allows(u, obj.ContentType, obj.Size); err != nil {
+	g, stem, ext, err := validateUploadTarget(k, op.Path, obj.ContentType, obj.Size, func(p string) error {
+		return uploadErr(media.CodeNotFound, "kind %q has no upload path %q", k.Name, p)
+	})
+	if err != nil {
 		return err
 	}
 	if ext == "" {
@@ -352,69 +552,13 @@ func (o *opRun) put(op media.Op) error {
 	if err := o.fileIn(&f, dir); err != nil {
 		return err
 	}
-	if i >= 0 {
-		old := m.Files[i]
-		if old.Source() == f.Source() {
-			f.W, f.H, f.Dur, f.Range = old.W, old.H, old.Dur, old.Range
-		}
-		if f.Meta == nil {
-			f.Meta = old.Meta
-		}
-		if !o.trusted {
-			f.Meta = preservePageMeta(f.Meta, old.Meta)
-		}
-		if o.trusted && op.CreateID == "" && old.Source() == f.Source() {
-			f.CreateID = old.CreateID
-		}
-		if old.Source() != f.Source() {
-			f.Meta = clearArchiveState(f.Meta)
-		} else if k.ArchiveDestination(f.Path) != "" {
-			f.Meta = maps.Clone(f.Meta)
-			if f.Meta == nil {
-				f.Meta = map[string]any{}
-			}
-			for _, key := range archiveStateKeys {
-				if value, ok := old.Meta[key]; ok {
-					f.Meta[key] = value
-				}
-			}
-		}
-		f.Unattached = old.Unattached && op.Unattached
-	}
-	if k.IsPageUpload(f) {
-		named := k.NameOf(f.Path)
-		if elsewhere {
-			named = wanted // its name in its directory; only its path differs
-		}
-		f.Meta = withPageSource(f.Meta, named, source)
-		if collision {
-			f.Meta = pageCollisionMeta(f.Meta, k.NameOf(f.Path))
-		}
-	}
-	// Keep the supplied source basename for every upload, including ZIP,
-	// audio and video. The virtual path is cleaned independently and physical
-	// object names never use this metadata. A rename retains this value.
-	f.Meta = maps.Clone(f.Meta)
-	if f.Meta == nil {
-		f.Meta = map[string]any{}
-	}
-	if op.SourceName != "" || f.Meta["source_name"] == nil {
-		f.Meta["source_name"] = path.Base(strings.ReplaceAll(source, "\\", "/"))
-	}
-	if f.Meta[media.MetaAutoCover] != nil {
-		f.Meta = maps.Clone(f.Meta)
-		delete(f.Meta, media.MetaAutoCover)
-	}
-	if metaBytes(f.Meta) > media.MaxMetaBytes {
-		return uploadErr(media.CodeTooLarge, "page source metadata exceeds %d bytes", media.MaxMetaBytes)
+	if err := o.mergePutMeta(&f, op, i, wanted, source, collision, elsewhere); err != nil {
+		return err
 	}
 	if op.Edit != nil {
-		if !isImageType(f.Type) {
-			return uploadErr(media.CodeInvalid, "upload %q: only images take an edit", f.Path)
-		}
-		e, err := fitEdit(k.EditBounds(f.Path), op.Edit, f.W, f.H)
+		e, err := resolveImageEdit(k, f, op.Edit)
 		if err != nil {
-			return editErr(err, "upload %q: %v", f.Path)
+			return err
 		}
 		f.Edit = e
 	}
@@ -473,9 +617,6 @@ func (o *opRun) place(g, i int, f media.File, index *int) error {
 	if u := o.k.Uploads[g]; i < 0 && u.Max > 0 && o.count(g) >= u.Max {
 		return tooManyFiles(u.Max, "kind %q allows at most %d uploads at %s", o.k.Name, u.Max, u.Path)
 	}
-	if err := o.admitSource(&f, i); err != nil {
-		return err
-	}
 	m := o.m
 	if i < 0 {
 		o.insert(g, f, index, !f.Unattached)
@@ -492,12 +633,6 @@ func (o *opRun) place(g, i int, f media.File, index *int) error {
 	m.index = nil
 	if old.Source() != f.Source() {
 		o.regrab(old.Path)
-		// Retired producers cannot refresh retained legacy outputs. Keep them
-		// only while the original source bytes stay unchanged.
-		m.Files = slices.DeleteFunc(m.Files, func(out media.File) bool {
-			return !out.IsUpload() && out.From == f.Path && o.k.private(out.Preset) == nil
-		})
-		m.index = nil
 	}
 	return nil
 }
@@ -632,10 +767,7 @@ func (o *opRun) copy(op media.Op, src []media.File) error {
 		f.Meta = maps.Clone(f.Meta)
 		delete(f.Meta, media.MetaAutoCover)
 	}
-	to := op.To
-	if to == "" {
-		to = f.Path
-	}
+	to := cmpOr(op.To, f.Path)
 	dir := "" // a page copied within the item stays in its directory unless dir moves it
 	if op.Dir != nil {
 		dir = *op.Dir
@@ -653,14 +785,10 @@ func (o *opRun) copy(op media.Op, src []media.File) error {
 			return err
 		}
 	}
-	g, stem, name, ext, ok := k.upload(to)
-	if !ok {
-		return uploadErr(media.CodeInvalid, "copy to %q: not an upload path", to)
-	}
-	if k.Uploads[g].Named && !media.ValidNamed(name) {
-		return uploadErr(media.CodeInvalid, "upload %q: the server names %s uploads (presign)", to, k.Uploads[g].Path)
-	}
-	if err := allows(k.Uploads[g], f.Type, f.Size); err != nil {
+	g, stem, ext, err := validateUploadTarget(k, to, f.Type, f.Size, func(p string) error {
+		return uploadErr(media.CodeInvalid, "copy to %q: not an upload path", p)
+	})
+	if err != nil {
 		return err
 	}
 	if ext == "" {
@@ -703,12 +831,9 @@ func (o *opRun) copy(op media.Op, src []media.File) error {
 		}
 		f.Edit, f.Frame, f.Failed = nil, nil, nil
 		if op.Edit != nil {
-			if !isImageType(f.Type) {
-				return uploadErr(media.CodeInvalid, "upload %q: only images take an edit", f.Path)
-			}
-			e, err := fitEdit(k.EditBounds(f.Path), op.Edit, f.W, f.H)
+			e, err := resolveImageEdit(k, f, op.Edit)
 			if err != nil {
-				return editErr(err, "upload %q: %v", f.Path)
+				return err
 			}
 			f.Edit = e
 		}
@@ -754,7 +879,7 @@ func (o *opRun) copy(op media.Op, src []media.File) error {
 
 // rename renames upload f and re-paths its outputs.
 func (o *opRun) rename(f media.File, to string) error {
-	k, m := o.k, o.m
+	k := o.k
 	g, stem, _, ext, ok := k.upload(to)
 	if gf, _, _, _, _ := k.upload(f.Path); !ok || g != gf {
 		return uploadErr(media.CodeInvalid, "rename %q to %q: not a path of the same upload", f.Path, to)
@@ -766,71 +891,93 @@ func (o *opRun) rename(f media.File, to string) error {
 	if to == f.Path {
 		return nil
 	}
+	if err := o.checkRenameConflict(f, g, stem, to); err != nil {
+		return err
+	}
+	o.recordRename(f.Path, to)
+	o.rewriteRenamedFiles(f.Path, to)
+	return nil
+}
+
+func (o *opRun) checkRenameConflict(f media.File, g int, stem, to string) error {
 	if o.stem(stem) >= 0 {
 		return uploadErr(media.CodeConflict, "upload %q exists", to)
 	}
-	if k.IsPageUpload(f) {
-		name := k.NameOf(to)
-		for _, other := range m.Files {
-			if other.Path == f.Path || !k.IsPageUpload(other) {
-				continue
-			}
-			if strings.EqualFold(k.NameOf(other.Path), name) {
-				return uploadErr(media.CodeConflict, "upload %q exists", to)
-			}
-			if other.Dir != f.Dir {
-				continue // names are unique within a directory
-			}
-			if page, err := pageMetadata(other.Meta); err == nil {
-				if prior, ok := page["name"].(string); ok && strings.EqualFold(prior, name) {
-					return uploadErr(media.CodeConflict, "upload %q exists", to)
-				}
-			}
-		}
-	}
-	if k.Uploads[g].Named {
+	if o.k.Uploads[g].Named {
 		return uploadErr(media.CodeInvalid, "named uploads keep their name")
 	}
+	if !o.k.IsPageUpload(f) {
+		return nil
+	}
+	name := o.k.NameOf(to)
+	for _, other := range o.m.Files {
+		if other.Path == f.Path || !o.k.IsPageUpload(other) {
+			continue
+		}
+		if strings.EqualFold(o.k.NameOf(other.Path), name) {
+			return uploadErr(media.CodeConflict, "upload %q exists", to)
+		}
+		if other.Dir != f.Dir {
+			continue // names are unique within a directory
+		}
+		page, err := pageMetadata(other.Meta)
+		if err != nil {
+			continue
+		}
+		if prior, ok := page["name"].(string); ok && strings.EqualFold(prior, name) {
+			return uploadErr(media.CodeConflict, "upload %q exists", to)
+		}
+	}
+	return nil
+}
+
+func (o *opRun) recordRename(oldPath, to string) {
 	if o.renames == nil {
 		o.renames = map[string]string{}
-		for _, file := range m.Files {
+		for _, file := range o.m.Files {
 			if file.IsUpload() {
 				o.renames[file.Path] = file.Path
 			}
 		}
 	}
 	for before, after := range o.renames {
-		if after == f.Path {
+		if after == oldPath {
 			o.renames[before] = to
 		}
 	}
+}
+
+func (o *opRun) rewriteRenamedFiles(oldPath, to string) {
+	k, m := o.k, o.m
 	for j := range m.Files {
 		x := &m.Files[j]
 		switch {
-		case x.Path == f.Path:
+		case x.Path == oldPath:
 			x.Path = to
-			if k.IsPageUpload(*x) {
-				if page, err := pageMetadata(x.Meta); err == nil {
-					page["name"] = k.NameOf(to)
-					x.Meta = maps.Clone(x.Meta)
-					if x.Meta == nil {
-						x.Meta = map[string]any{}
-					}
-					x.Meta["page"] = page
-				}
+			if !k.IsPageUpload(*x) {
+				continue
 			}
-		case !x.IsUpload() && x.From == f.Path:
+			page, err := pageMetadata(x.Meta)
+			if err != nil {
+				continue
+			}
+			page["name"] = k.NameOf(to)
+			x.Meta = maps.Clone(x.Meta)
+			if x.Meta == nil {
+				x.Meta = map[string]any{}
+			}
+			x.Meta["page"] = page
+		case !x.IsUpload() && x.From == oldPath:
 			x.From = to
 			if p := k.private(x.Preset); p != nil {
-				x.Path = rebase(x.Path, k.OutputPath(p, f.Path), k.OutputPath(p, to))
+				x.Path = rebase(x.Path, k.OutputPath(p, oldPath), k.OutputPath(p, to))
 			}
-		case x.IsUpload() && x.Meta[media.MetaFor] == f.Path:
+		case x.IsUpload() && x.Meta[media.MetaFor] == oldPath:
 			x.Meta = maps.Clone(x.Meta)
 			x.Meta[media.MetaFor] = to
 		}
 	}
 	m.index = nil
-	return nil
 }
 
 // rebase moves p from template output old to new: a file renamed, or a

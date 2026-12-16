@@ -241,7 +241,7 @@ func (g *Grant) logIssued(req *http.Request, log *slog.Logger) {
 	access := media.AccessNone
 	if g.Full() {
 		access = media.AccessFull
-	} else if g.inspectionRead {
+	} else if g.mode == readInspection {
 		access = media.AccessPartial
 	}
 	if access == media.AccessNone {

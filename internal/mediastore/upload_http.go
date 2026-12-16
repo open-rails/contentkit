@@ -25,6 +25,11 @@ type UploadHandlerOptions struct {
 	// ak.Authenticator()): every route takes a signed-in person. Required.
 	Auth   auth.Authenticator
 	Logger *slog.Logger // 5xx causes; default slog.Default()
+	// ForwardPresign and ForwardCommit intercept already-decoded requests for
+	// forwarded kinds (such as secondary-site avatars) after authentication
+	// and single-pass JSON decoding. Returning true means the hook handled it.
+	ForwardPresign func(w http.ResponseWriter, r *http.Request, actor access.Actor, b media.PresignBody) bool
+	ForwardCommit  func(w http.ResponseWriter, r *http.Request, actor access.Actor, b media.CommitBody) bool
 }
 
 // UploadHandler serves the upload API the browser SDK calls (uploadRoutes).
@@ -52,6 +57,9 @@ func (h uploadHandler) presign(w http.ResponseWriter, r *http.Request) {
 	var b media.PresignBody
 	actor, ok := h.read(w, r, &b)
 	if !ok {
+		return
+	}
+	if h.o.ForwardPresign != nil && h.o.ForwardPresign(w, r, actor, b) {
 		return
 	}
 	sum, ok := h.digest(w, b.SHA256)
@@ -169,6 +177,9 @@ func (h uploadHandler) commit(w http.ResponseWriter, r *http.Request) {
 	var b media.CommitBody
 	actor, ok := h.read(w, r, &b)
 	if !ok {
+		return
+	}
+	if h.o.ForwardCommit != nil && h.o.ForwardCommit(w, r, actor, b) {
 		return
 	}
 	ref, err := h.ref(b.Ref)

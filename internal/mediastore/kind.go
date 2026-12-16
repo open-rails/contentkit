@@ -642,7 +642,7 @@ func (k *RegisteredKind) Unwritten(m *Manifest) int64 {
 			if f.Unattached {
 				continue
 			}
-			if len(m.Outputs(f.Path, p.Name)) == 0 {
+			if written[[2]string{f.Path, p.Name}] == 0 {
 				// One output entry per width: its name, hash and dimensions.
 				for _, name := range k.PublicNames(p, f.Path) {
 					out += int64(2*jsonLen(name) + outputEntryBytes + retiredBytes)
