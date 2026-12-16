@@ -53,6 +53,8 @@ export const discovery: typeof en = {
     pageProgress_one: "{progress} / {count}페이지",
     pageProgress_other: "{progress} / {count}페이지",
     notInLanguage: "{language}로는 제공되지 않아 {shown}(으)로 표시합니다.",
+    versionUnavailable: "요청한 에디션은 더 이상 이용할 수 없습니다.",
+    openAvailableVersion: "{shown} 열기",
     search: "검색",
     searchPlaceholder: "검색…",
     clearSearch: "검색 지우기",

@@ -1,5 +1,5 @@
 import { useCallback, useContext, useSyncExternalStore } from "react";
-import { versionParam, withVersion } from "../urls/index.js";
+import { rawVersionParam, versionParam, withVersion } from "../urls/index.js";
 import { ContentKitContext } from "./context.js";
 
 /** Dispatched after a history write, so location readers look again. */
@@ -35,4 +35,13 @@ export function useVersionParam(o: { location?: string } = {}): [string | null, 
     [navigate, o.location],
   );
   return [versionParam(at), set];
+}
+
+/**
+ * The raw non-empty ?v= parameter value (even if not a valid version code),
+ * or null when omitted/blank. location overrides window.location.
+ */
+export function useRawVersionParam(o: { location?: string } = {}): string | null {
+  const current = useSyncExternalStore(subscribeHistory, here, () => "");
+  return rawVersionParam(o.location ?? current);
 }

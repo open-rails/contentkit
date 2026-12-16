@@ -67,8 +67,8 @@ export { useContentConfig, type UseContentConfig } from "./config.js";
 export { useFavorite, useReaction, type UseFavorite, type UseReaction } from "./engagement.js";
 export { useContent, useManagedContents, type ManageFilter, type UseContent } from "./contents.js";
 export { useMyStats, type UseStats } from "./stats.js";
-export { defaultVersion, editionOf, findVersion, liveVersions, useContentDetail, type ContentDetailOptions, type UseContentDetail } from "./detail.js";
-export { useVersionParam } from "./location.js";
+export { defaultVersion, editionOf, findVersion, isVersionFallback, liveVersions, useContentDetail, type ContentDetailOptions, type UseContentDetail } from "./detail.js";
+export { useRawVersionParam, useVersionParam } from "./location.js";
 export {
   memberId,
   useContentEntities,
