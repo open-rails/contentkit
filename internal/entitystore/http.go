@@ -485,12 +485,12 @@ func (s *Store) contentMemberships(ctx context.Context, contentID, language stri
 		})
 	}
 	cardOpts := ListOptions{Language: language, Limit: 200, IncludeInternal: true}
-	c, err := s.compile(cardOpts, ids, readScope{}, false)
+	validated, err := s.validateListOptions(cardOpts, ids, readScope{}, false)
 	if err != nil {
 		return out, err
 	}
 	err = s.read(ctx, func(q Querier) error {
-		qCompiled, err := s.resolveCompiled(ctx, q, cardOpts, ids, readScope{}, c)
+		qCompiled, err := s.compileForRead(ctx, q, validated)
 		if err != nil {
 			return err
 		}

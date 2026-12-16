@@ -75,15 +75,17 @@ func (f Filter) selective() bool {
 // sel is one compiled request: the reader's predicate over content_facets
 // row f, with its args.
 type sel struct {
-	where       []string
-	args        pgx.NamedArgs
-	reader      discovery.Reader
-	viewer      *catalogstore.Viewer
-	display     string // the language of cards' text and paths
-	loc         *time.Location
-	selective   bool // entities, channel, creators, ids or keyword match
-	hiddenKnown bool
-	hasHidden   bool
+	where         []string
+	args          pgx.NamedArgs
+	listedIdx     int
+	listedArgKeys []string
+	reader        discovery.Reader
+	viewer        *catalogstore.Viewer
+	display       string // the language of cards' text and paths
+	loc           *time.Location
+	selective     bool // entities, channel, creators, ids or keyword match
+	hiddenKnown   bool
+	hasHidden     bool
 }
 
 func (q *sel) and(pred string, args pgx.NamedArgs) {
@@ -99,7 +101,28 @@ func (q *sel) predicate() string { return strings.Join(q.where, " AND ") }
 func (q *sel) with(pred string, args pgx.NamedArgs) *sel {
 	c := *q
 	c.where, c.args = slices.Clone(q.where), maps.Clone(q.args)
+	c.listedArgKeys = slices.Clone(q.listedArgKeys)
 	c.and(pred, args)
+	return &c
+}
+
+// withViewer returns a copy of q with its catalog visibility predicate
+// swapped to v, avoiding filter re-validation and redundant DB checks.
+func (q *sel) withViewer(v *catalogstore.Viewer) *sel {
+	c := *q
+	c.where = slices.Clone(q.where)
+	c.args = maps.Clone(q.args)
+	for _, k := range q.listedArgKeys {
+		delete(c.args, k)
+	}
+	listed, largs := v.Listed("f")
+	c.where[c.listedIdx] = "(" + listed + ")"
+	c.listedArgKeys = make([]string, 0, len(largs))
+	for k, val := range largs {
+		c.args[k] = val
+		c.listedArgKeys = append(c.listedArgKeys, k)
+	}
+	c.viewer = v
 	return &c
 }
 
@@ -184,7 +207,9 @@ func (s *Service) compileWithViewerHidden(ctx context.Context, r discovery.Reade
 	q.viewer = v
 	listed, args := v.Listed("f")
 	q.and("f.tenant_id = @d_tenant", nil)
+	q.listedIdx = len(q.where)
 	q.and("("+listed+")", args)
+	q.listedArgKeys = slices.Collect(maps.Keys(args))
 	if internalFilter {
 		// Treat internal entities like unknown IDs so public filters cannot probe them.
 		q.and("false", nil)

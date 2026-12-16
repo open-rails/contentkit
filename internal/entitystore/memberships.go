@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -92,6 +91,10 @@ func (s *Store) facts(ctx context.Context, q Querier, entityIDs, contentIDs, ver
 // entities, contents and versions, and resolves omitted positions: an existing
 // membership keeps its own, a new one in an ordered entity is appended.
 func (s *Store) prepare(ctx context.Context, q Querier, ms []entities.Membership) ([]memberRow, facts, error) {
+	return s.prepareWithContents(ctx, q, ms, nil)
+}
+
+func (s *Store) prepareWithContents(ctx context.Context, q Querier, ms []entities.Membership, knownContents map[string]string) ([]memberRow, facts, error) {
 	ms, err := s.versionMembers(ctx, q, ms, false)
 	if err != nil {
 		return nil, facts{}, err
@@ -105,7 +108,9 @@ func (s *Store) prepare(ctx context.Context, q Querier, ms []entities.Membership
 			return nil, facts{}, fmt.Errorf("%w: content id: %w", entities.ErrInvalid, err)
 		}
 		entityIDs = append(entityIDs, string(m.EntityID))
-		contentIDs = append(contentIDs, m.ContentID)
+		if knownContents == nil {
+			contentIDs = append(contentIDs, m.ContentID)
+		}
 		if m.VersionID != "" {
 			versionIDs = append(versionIDs, m.VersionID)
 		}
@@ -113,6 +118,9 @@ func (s *Store) prepare(ctx context.Context, q Querier, ms []entities.Membership
 	f, err := s.facts(ctx, q, entityIDs, contentIDs, versionIDs)
 	if err != nil {
 		return nil, f, err
+	}
+	if knownContents != nil {
+		f.contents = knownContents
 	}
 	rows := make([]memberRow, 0, len(ms))
 	index := map[memberKey]int{}
@@ -361,58 +369,64 @@ func (s *Store) RemoveMemberships(ctx context.Context, id entities.EntityID, ms 
 	return removed, nil
 }
 
+func validateContentEntitySets(sets []entities.ContentEntities) ([]entities.ContentEntities, []string, error) {
+	cloned := slices.Clone(sets)
+	contentIDs := make([]string, 0, len(cloned))
+	for i, set := range cloned {
+		if len(set.Create) > maxLinkedNames {
+			return nil, nil, fmt.Errorf("%w: create: at most %d names per request", entities.ErrInvalid, maxLinkedNames)
+		}
+		if len(set.Memberships) > maxMemberships {
+			return nil, nil, fmt.Errorf("%w: memberships: at most %d per request", entities.ErrInvalid, maxMemberships)
+		}
+		if err := contentref.ValidateID(set.ContentID); err != nil {
+			return nil, nil, fmt.Errorf("%w: content id: %w", entities.ErrInvalid, err)
+		}
+		if slices.Contains(contentIDs, set.ContentID) {
+			return nil, nil, fmt.Errorf("%w: content %s is set twice", entities.ErrInvalid, set.ContentID)
+		}
+		contentIDs = append(contentIDs, set.ContentID)
+		if set.VersionScope != nil {
+			version := *set.VersionScope
+			cloned[i].VersionScope = &version
+			if version != "" {
+				if err := contentref.ValidateID(version); err != nil {
+					return nil, nil, fmt.Errorf("%w: version id: %w", entities.ErrInvalid, err)
+				}
+			}
+		}
+		cloned[i].Memberships = slices.Clone(set.Memberships)
+		for j, m := range cloned[i].Memberships {
+			if m.ContentID != "" && m.ContentID != set.ContentID {
+				return nil, nil, fmt.Errorf("%w: a membership of %s names content %s", entities.ErrInvalid, set.ContentID, m.ContentID)
+			}
+			cloned[i].Memberships[j].ContentID = set.ContentID
+			if set.VersionScope != nil {
+				if m.VersionID != "" && m.VersionID != *set.VersionScope {
+					return nil, nil, fmt.Errorf("%w: membership version is outside the replacement scope", entities.ErrInvalid)
+				}
+				cloned[i].Memberships[j].VersionID = *set.VersionScope
+			}
+		}
+	}
+	return cloned, contentIDs, nil
+}
+
 // SetContentEntities replaces, per content, its content- and version-level
 // memberships in the entity kinds the set names; memberships in other kinds
 // are untouched. Positions omitted for existing memberships are kept.
 func (s *Store) SetContentEntities(ctx context.Context, sets []entities.ContentEntities) error {
-	for _, set := range sets {
-		if len(set.Create) > maxLinkedNames {
-			return fmt.Errorf("%w: create: at most %d names per request", entities.ErrInvalid, maxLinkedNames)
-		}
-		if len(set.Memberships) > maxMemberships {
-			return fmt.Errorf("%w: memberships: at most %d per request", entities.ErrInvalid, maxMemberships)
-		}
-	}
 	if len(sets) == 0 {
 		return nil
+	}
+	sets, contentIDs, err := validateContentEntitySets(sets)
+	if err != nil {
+		return err
 	}
 	type scope struct {
 		ContentID    string  `json:"content_id"`
 		Kind         string  `json:"kind"`
 		VersionScope *string `json:"version_scope"`
-	}
-	sets = slices.Clone(sets)
-	var contentIDs []string
-	for i, set := range sets {
-		if err := contentref.ValidateID(set.ContentID); err != nil {
-			return fmt.Errorf("%w: content id: %w", entities.ErrInvalid, err)
-		}
-		if slices.Contains(contentIDs, set.ContentID) {
-			return fmt.Errorf("%w: content %s is set twice", entities.ErrInvalid, set.ContentID)
-		}
-		contentIDs = append(contentIDs, set.ContentID)
-		if set.VersionScope != nil {
-			version := *set.VersionScope
-			sets[i].VersionScope = &version
-			if version != "" {
-				if err := contentref.ValidateID(version); err != nil {
-					return fmt.Errorf("%w: version id: %w", entities.ErrInvalid, err)
-				}
-			}
-		}
-		sets[i].Memberships = slices.Clone(set.Memberships)
-		for j, m := range sets[i].Memberships {
-			if m.ContentID != "" && m.ContentID != set.ContentID {
-				return fmt.Errorf("%w: a membership of %s names content %s", entities.ErrInvalid, set.ContentID, m.ContentID)
-			}
-			sets[i].Memberships[j].ContentID = set.ContentID
-			if set.VersionScope != nil {
-				if m.VersionID != "" && m.VersionID != *set.VersionScope {
-					return fmt.Errorf("%w: membership version is outside the replacement scope", entities.ErrInvalid)
-				}
-				sets[i].Memberships[j].VersionID = *set.VersionScope
-			}
-		}
 	}
 	return s.run(ctx, func(q Querier) error {
 		if err := s.LockHierarchyShared(ctx, q); err != nil {
@@ -423,40 +437,34 @@ func (s *Store) SetContentEntities(ctx context.Context, sets []entities.ContentE
 			s.tenant, contentIDs); err != nil {
 			return err
 		}
+		// Load every target content item's kind once for the entire transaction.
+		known, err := s.facts(ctx, q, nil, contentIDs, nil)
+		if err != nil {
+			return err
+		}
 		var all []entities.Membership
 		for i := range sets {
-			if err := s.scopeContentEntities(ctx, q, &sets[i]); err != nil {
+			contentKind, ok := known.contents[sets[i].ContentID]
+			if !ok {
+				return fmt.Errorf("%w: content %s", ErrNotFound, sets[i].ContentID)
+			}
+			if err := s.scopeContentEntities(ctx, q, contentKind, &sets[i]); err != nil {
 				return err
 			}
 			if len(sets[i].Create) > 0 {
-				known, err := s.facts(ctx, q, nil, []string{sets[i].ContentID}, nil)
-				if err != nil {
-					return err
-				}
-				contentKind, ok := known.contents[sets[i].ContentID]
-				if !ok {
-					return fmt.Errorf("%w: content %s", ErrNotFound, sets[i].ContentID)
-				}
 				if err := s.linkNames(ctx, q.(pgx.Tx), contentKind, &sets[i]); err != nil {
 					return err
 				}
 			}
 			all = append(all, sets[i].Memberships...)
 		}
-		rows, f, err := s.prepare(ctx, q, all)
-		if err != nil {
-			return err
-		}
-		known, err := s.facts(ctx, q, nil, contentIDs, nil)
+		rows, f, err := s.prepareWithContents(ctx, q, all, known.contents)
 		if err != nil {
 			return err
 		}
 		scopes := []scope{}
 		for _, set := range sets {
-			contentKind, ok := known.contents[set.ContentID]
-			if !ok {
-				return fmt.Errorf("%w: content %s", ErrNotFound, set.ContentID)
-			}
+			contentKind := known.contents[set.ContentID]
 			declared := s.cfg.Kinds[contentKind].Entities
 			kinds := set.Kinds
 			if len(kinds) == 0 && set.VersionScope == nil {
@@ -499,16 +507,9 @@ func (s *Store) SetContentEntities(ctx context.Context, sets []entities.ContentE
 
 // scopeContentEntities validates a scoped replacement even when it clears every
 // membership. Its caller holds the same content advisory lock as legacy sets.
-func (s *Store) scopeContentEntities(ctx context.Context, q Querier, set *entities.ContentEntities) error {
+func (s *Store) scopeContentEntities(ctx context.Context, q Querier, contentKind string, set *entities.ContentEntities) error {
 	if set.VersionScope == nil {
 		return nil
-	}
-	var contentKind string
-	if err := q.QueryRow(ctx, `SELECT kind FROM `+s.table("content_items")+` WHERE tenant_id=$1 AND id=$2`, s.tenant, set.ContentID).Scan(&contentKind); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("%w: content %s", ErrNotFound, set.ContentID)
-		}
-		return err
 	}
 	versionScope := *set.VersionScope
 	if versionScope != "" {

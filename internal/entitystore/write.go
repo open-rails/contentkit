@@ -473,82 +473,207 @@ func (s *Store) Entities(ctx context.Context, ids []entities.EntityID) ([]entiti
 // access.EntitySettingsManage in, its slug, links, owner and scope stay, and
 // a restore stays within the kind's MaxPerOwner (ErrLimit); anything else is
 // ErrForbidden.
-func (s *Store) UpdateEntities(ctx context.Context, updates []entities.EntityUpdate) ([]entities.Entity, error) {
+type updatePrecheck struct {
+	staff      bool
+	list       []string
+	authorized map[entities.EntityID]entities.Entity
+	topology   bool
+	owners     []string
+}
+
+func (s *Store) precheckUpdates(ctx context.Context, updates []entities.EntityUpdate) (updatePrecheck, error) {
+	var pre updatePrecheck
 	for _, u := range updates {
 		if len(u.Names) > maxEntityNames {
-			return nil, fmt.Errorf("%w: names: at most %d per entity", entities.ErrInvalid, maxEntityNames)
+			return pre, fmt.Errorf("%w: names: at most %d per entity", entities.ErrInvalid, maxEntityNames)
 		}
 	}
-	if len(updates) == 0 {
-		return []entities.Entity{}, nil
-	}
-	staff, err := s.staff(ctx)
+	var err error
+	pre.staff, err = s.staff(ctx)
 	if err != nil {
-		return nil, err
-	}
-	if !staff {
-		for _, u := range updates {
-			if f := staffOnlyFields(u); f != "" {
-				return nil, fmt.Errorf("%w: only staff change %s", ErrForbidden, f)
-			}
-		}
+		return pre, err
 	}
 	ids := make([]entities.EntityID, len(updates))
 	for i, u := range updates {
+		if !pre.staff {
+			if f := staffOnlyFields(u); f != "" {
+				return pre, fmt.Errorf("%w: only staff change %s", ErrForbidden, f)
+			}
+		}
 		if !s.channels && u.OwnerUserID != nil {
-			return nil, fmt.Errorf("%w: metadata has no authoring owner", entities.ErrInvalid)
+			return pre, fmt.Errorf("%w: metadata has no authoring owner", entities.ErrInvalid)
 		}
 		ids[i] = u.ID
+		if u.ParentID != nil || u.State != nil {
+			pre.topology = true
+		}
+		if u.OwnerUserID != nil {
+			pre.owners = append(pre.owners, *u.OwnerUserID)
+		}
 	}
-	list, err := uniqueIDs(ids)
+	pre.list, err = uniqueIDs(ids)
 	if err != nil {
-		return nil, err
+		return pre, err
 	}
-	if len(list) != len(updates) {
-		return nil, fmt.Errorf("%w: a group is updated twice", entities.ErrInvalid)
+	if len(pre.list) != len(updates) {
+		return pre, fmt.Errorf("%w: a group is updated twice", entities.ErrInvalid)
 	}
 	// Channel permission providers may share this pool. Resolve the current
 	// grants before holding a SQL connection, then fence the authorized identity.
-	authorized := map[entities.EntityID]entities.Entity{}
-	if s.channels && !staff {
+	if s.channels && !pre.staff {
 		before, err := s.Entities(ctx, ids)
 		if err != nil {
-			return nil, err
+			return pre, err
 		}
 		if len(before) != len(ids) {
-			return nil, ErrNotFound
+			return pre, ErrNotFound
 		}
 		if err := s.mayEdit(ctx, before); err != nil {
-			return nil, err
+			return pre, err
 		}
+		pre.authorized = make(map[entities.EntityID]entities.Entity, len(before))
 		for _, g := range before {
-			authorized[g.ID] = g
+			pre.authorized[g.ID] = g
 		}
 	}
-	topology := slices.ContainsFunc(updates, func(u entities.EntityUpdate) bool { return u.ParentID != nil || u.State != nil })
-	var owners []string
-	for _, u := range updates {
-		if u.OwnerUserID != nil {
-			owners = append(owners, *u.OwnerUserID)
+	return pre, nil
+}
+
+type updatePlan struct {
+	rows      []updateRow
+	texts     []textRow
+	names     []nameRow
+	textIDs   []string
+	nameIDs   []string
+	reach     []string
+	parentIDs []string
+	scopeIDs  []string
+	restored  []entityRow
+	relabeled []string
+	given     map[string][]nameRow
+}
+
+func (s *Store) planUpdates(ctx context.Context, q Querier, updates []entities.EntityUpdate, current map[entities.EntityID]entities.Entity) (updatePlan, error) {
+	plan := updatePlan{given: map[string][]nameRow{}}
+	for i, u := range updates {
+		g := current[u.ID]
+		if g.State == entities.StateMerged {
+			return plan, fmt.Errorf("%w: group %s is merged", ErrConflict, g.ID)
 		}
+		if u.Revision != nil && *u.Revision != g.Revision {
+			return plan, fmt.Errorf("%w: group %s changed since revision %d", ErrConflict, g.ID, *u.Revision)
+		}
+		row, moved, err := s.apply(g, u)
+		if err != nil {
+			return plan, err
+		}
+		if err := s.checkPolicyBinding(g, entities.Entity{ID: g.ID, Kind: row.Kind, Slug: row.Slug, ScopeID: entities.EntityID(row.ScopeID), State: entities.State(row.State), Internal: row.Internal}); err != nil {
+			return plan, err
+		}
+		row.Ordinal = i
+		plan.rows = append(plan.rows, row)
+		if u.ParentID != nil && *u.ParentID != g.ParentID {
+			plan.parentIDs = append(plan.parentIDs, string(g.ID))
+		}
+		if u.ScopeID != nil && *u.ScopeID != g.ScopeID {
+			plan.scopeIDs = append(plan.scopeIDs, string(g.ID))
+		}
+		if moved {
+			plan.reach = append(plan.reach, string(g.ID))
+		}
+		if u.State != nil && *u.State != g.State && *u.State == entities.StateActive {
+			tx, ok := q.(pgx.Tx)
+			if !ok {
+				return plan, errors.New("entities: restore requires a transaction")
+			}
+			if err := s.checkMediaRestorable(ctx, tx, entities.Ref{Kind: g.Kind, ID: g.ID}); err != nil {
+				return plan, err
+			}
+			plan.restored = append(plan.restored, row.entityRow)
+			// A restored entity's links must be active again.
+			plan.parentIDs, plan.scopeIDs = append(plan.parentIDs, string(g.ID)), append(plan.scopeIDs, string(g.ID))
+		}
+		if row.Slug != g.Slug {
+			plan.relabeled = append(plan.relabeled, string(g.ID))
+		}
+		if u.Names != nil {
+			n, err := validateNames(g.ID, u.Names, false)
+			if err != nil {
+				return plan, err
+			}
+			plan.given[string(g.ID)] = n
+			for _, r := range n {
+				r.Ordinal = len(plan.names)
+				plan.names = append(plan.names, r)
+			}
+			plan.nameIDs = append(plan.nameIDs, string(g.ID))
+		}
+		if u.Text != nil {
+			t, err := validateText(g.ID, u.Text)
+			if err != nil {
+				return plan, err
+			}
+			plan.texts = append(plan.texts, t...)
+			plan.textIDs = append(plan.textIDs, string(g.ID))
+		}
+	}
+	return plan, nil
+}
+
+func (s *Store) applyUpdateNamesAndText(ctx context.Context, q Querier, plan *updatePlan) error {
+	if len(plan.nameIDs) > 0 {
+		stored, err := s.names(ctx, q, plan.nameIDs)
+		if err != nil {
+			return err
+		}
+		for _, id := range plan.nameIDs {
+			if !sameNames(plan.given[id], stored[entities.EntityID(id)]) && !slices.Contains(plan.relabeled, id) {
+				plan.relabeled = append(plan.relabeled, id)
+			}
+		}
+		if _, err := q.Exec(ctx, fmt.Sprintf(`DELETE FROM %s WHERE tenant_id = $1 AND entity_id = ANY($2::text[])`, s.table("content_entity_names")), s.tenant, plan.nameIDs); err != nil {
+			return err
+		}
+		if err := s.insertNames(ctx, q, plan.names); err != nil {
+			return err
+		}
+	}
+	if len(plan.textIDs) > 0 {
+		if _, err := q.Exec(ctx, fmt.Sprintf(`DELETE FROM %s WHERE tenant_id = $1 AND entity_id = ANY($2::text[])`, s.table("content_entity_text")), s.tenant, plan.textIDs); err != nil {
+			return err
+		}
+		if err := s.insertText(ctx, q, plan.texts); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) UpdateEntities(ctx context.Context, updates []entities.EntityUpdate) ([]entities.Entity, error) {
+	if len(updates) == 0 {
+		return []entities.Entity{}, nil
+	}
+	pre, err := s.precheckUpdates(ctx, updates)
+	if err != nil {
+		return nil, err
 	}
 	out := make([]entities.Entity, len(updates))
 	err = s.run(ctx, func(q Querier) error {
-		if err := s.fenceOwners(ctx, q, owners...); err != nil {
+		if err := s.fenceOwners(ctx, q, pre.owners...); err != nil {
 			return err
 		}
-		if topology {
+		if pre.topology {
 			if err := s.lockHierarchy(ctx, q); err != nil {
 				return err
 			}
 		}
-		locked, err := s.lock(ctx, q, list)
+		locked, err := s.lock(ctx, q, pre.list)
 		if err != nil {
 			return err
 		}
-		if s.channels && !staff {
+		if s.channels && !pre.staff {
 			for _, g := range locked {
-				prior, ok := authorized[g.ID]
+				prior, ok := pre.authorized[g.ID]
 				if !ok || prior.Revision != g.Revision || prior.AuthScope != g.AuthScope || prior.State != g.State {
 					return ErrConflict
 				}
@@ -556,87 +681,19 @@ func (s *Store) UpdateEntities(ctx context.Context, updates []entities.EntityUpd
 		} else if err := s.mayEdit(ctx, locked); err != nil {
 			return err
 		}
-		current := map[entities.EntityID]entities.Entity{}
+		current := make(map[entities.EntityID]entities.Entity, len(locked))
 		for _, g := range locked {
 			current[g.ID] = g
 		}
-		var rows []updateRow
-		var texts []textRow
-		var names []nameRow
-		var textIDs, nameIDs, reach []string
-		var parentIDs, scopeIDs []string
-		var restored []entityRow
-		var relabeled []string
-		given := map[string][]nameRow{}
-		for i, u := range updates {
-			g := current[u.ID]
-			if g.State == entities.StateMerged {
-				return fmt.Errorf("%w: group %s is merged", ErrConflict, g.ID)
-			}
-			if u.Revision != nil && *u.Revision != g.Revision {
-				return fmt.Errorf("%w: group %s changed since revision %d", ErrConflict, g.ID, *u.Revision)
-			}
-			row, moved, err := s.apply(g, u)
-			if err != nil {
-				return err
-			}
-			if err := s.checkPolicyBinding(g, entities.Entity{ID: g.ID, Kind: row.Kind, Slug: row.Slug, ScopeID: entities.EntityID(row.ScopeID), State: entities.State(row.State), Internal: row.Internal}); err != nil {
-				return err
-			}
-			row.Ordinal = i
-			rows = append(rows, row)
-			if u.ParentID != nil && *u.ParentID != g.ParentID {
-				parentIDs = append(parentIDs, string(g.ID))
-			}
-			if u.ScopeID != nil && *u.ScopeID != g.ScopeID {
-				scopeIDs = append(scopeIDs, string(g.ID))
-			}
-			if moved {
-				reach = append(reach, string(g.ID))
-			}
-			if u.State != nil && *u.State != g.State {
-				if *u.State == entities.StateActive {
-					tx, ok := q.(pgx.Tx)
-					if !ok {
-						return errors.New("entities: restore requires a transaction")
-					}
-					if err := s.checkMediaRestorable(ctx, tx, entities.Ref{Kind: g.Kind, ID: g.ID}); err != nil {
-						return err
-					}
-					restored = append(restored, row.entityRow)
-					// A restored entity's links must be active again.
-					parentIDs, scopeIDs = append(parentIDs, string(g.ID)), append(scopeIDs, string(g.ID))
-				}
-			}
-			if row.Slug != g.Slug {
-				relabeled = append(relabeled, string(g.ID))
-			}
-			if u.Names != nil {
-				n, err := validateNames(g.ID, u.Names, false)
-				if err != nil {
-					return err
-				}
-				given[string(g.ID)] = n
-				for _, r := range n {
-					r.Ordinal = len(names)
-					names = append(names, r)
-				}
-				nameIDs = append(nameIDs, string(g.ID))
-			}
-			if u.Text != nil {
-				t, err := validateText(g.ID, u.Text)
-				if err != nil {
-					return err
-				}
-				texts = append(texts, t...)
-				textIDs = append(textIDs, string(g.ID))
-			}
-		}
-		data, err := json.Marshal(rows)
+		plan, err := s.planUpdates(ctx, q, updates, current)
 		if err != nil {
 			return err
 		}
-		if err := s.lockOwners(ctx, q, restored); err != nil {
+		data, err := json.Marshal(plan.rows)
+		if err != nil {
+			return err
+		}
+		if err := s.lockOwners(ctx, q, plan.restored); err != nil {
 			return err
 		}
 		if _, err := q.Exec(ctx, fmt.Sprintf(`UPDATE %s g SET slug = r.slug, internal = r.internal, scope_id = r.scope_id, parent_id = r.parent_id, state = r.state,
@@ -646,48 +703,25 @@ func (s *Store) UpdateEntities(ctx context.Context, updates []entities.EntityUpd
  WHERE g.tenant_id = $1 AND g.id = r.id`, s.table("content_entities")), s.tenant, data); err != nil {
 			return err
 		}
-		if err := s.checkCaps(ctx, q, restored); err != nil {
+		if err := s.checkCaps(ctx, q, plan.restored); err != nil {
 			return err
 		}
-
-		if len(nameIDs) > 0 {
-			stored, err := s.names(ctx, q, nameIDs)
-			if err != nil {
-				return err
-			}
-			for _, id := range nameIDs {
-				if !sameNames(given[id], stored[entities.EntityID(id)]) && !slices.Contains(relabeled, id) {
-					relabeled = append(relabeled, id)
-				}
-			}
-			if _, err := q.Exec(ctx, fmt.Sprintf(`DELETE FROM %s WHERE tenant_id = $1 AND entity_id = ANY($2::text[])`, s.table("content_entity_names")), s.tenant, nameIDs); err != nil {
-				return err
-			}
-			if err := s.insertNames(ctx, q, names); err != nil {
-				return err
-			}
-		}
-		if len(textIDs) > 0 {
-			if _, err := q.Exec(ctx, fmt.Sprintf(`DELETE FROM %s WHERE tenant_id = $1 AND entity_id = ANY($2::text[])`, s.table("content_entity_text")), s.tenant, textIDs); err != nil {
-				return err
-			}
-			if err := s.insertText(ctx, q, texts); err != nil {
-				return err
-			}
-		}
-		if err := s.checkLinks(ctx, q, list, parentIDs, scopeIDs); err != nil {
+		if err := s.applyUpdateNamesAndText(ctx, q, &plan); err != nil {
 			return err
 		}
-		if err := s.syncCodes(ctx, q, list); err != nil {
+		if err := s.checkLinks(ctx, q, pre.list, plan.parentIDs, plan.scopeIDs); err != nil {
 			return err
 		}
-		if err := s.refreshEntityFacets(ctx, q, reach); err != nil {
+		if err := s.syncCodes(ctx, q, pre.list); err != nil {
 			return err
 		}
-		if err := s.namesChanged(ctx, q, relabeled); err != nil {
+		if err := s.refreshEntityFacets(ctx, q, plan.reach); err != nil {
 			return err
 		}
-		updated, err := s.byIDs(ctx, q, list)
+		if err := s.namesChanged(ctx, q, plan.relabeled); err != nil {
+			return err
+		}
+		updated, err := s.byIDs(ctx, q, pre.list)
 		if err != nil {
 			return err
 		}
@@ -714,7 +748,7 @@ func (s *Store) UpdateEntities(ctx context.Context, updates []entities.EntityUpd
 		media = s.FinishMedia(ctx, fenced)
 	}
 	if s.channels {
-		out, err = s.syncAfter(ctx, out, list)
+		out, err = s.syncAfter(ctx, out, pre.list)
 	}
 	return out, errors.Join(media, err)
 }
