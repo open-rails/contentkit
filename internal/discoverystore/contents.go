@@ -93,7 +93,7 @@ func (s *Service) List(ctx context.Context, o ListOptions) (discovery.ContentPag
 		}
 		picks, next, err = s.popular(ctx, q, popularQuery{reader: o.Reader, kind: o.Kind, window: o.Window, siteLanguage: o.SiteLanguage,
 			cursor: o.Cursor, limit: limit, offset: offset, selective: o.Filter.selective()})
-		if err == nil {
+		if err == nil && o.Summary && o.Cursor == "" {
 			srt, err = s.parseSort(ctx, discovery.SortNewest, Filter{})
 		}
 	} else {

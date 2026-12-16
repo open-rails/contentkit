@@ -23,10 +23,6 @@ import (
 // content items their listing shows (one card per item, whichever version
 // they favorited) or the channels. Favorites are keyed by app_id and uuids.
 func (s *Service) Favorites(ctx context.Context, o discovery.MineOptions) (discovery.InteractionPage, error) {
-	return s.mine(ctx, o, s.t.favorites, "x.value = 1", "x.created_at")
-}
-
-func (s *Service) mine(ctx context.Context, o discovery.MineOptions, table, value, at string) (discovery.InteractionPage, error) {
 	ctx = entitlement.WithMemo(ctx)
 	out := discovery.InteractionPage{Items: []discovery.Interaction{}}
 	if !o.Actor.Member() {
@@ -72,7 +68,7 @@ func (s *Service) mine(ctx context.Context, o discovery.MineOptions, table, valu
 	args := pgx.NamedArgs{"d_tenant": s.o.Tenant, "d_app": s.o.Tenant, "d_user": account, "d_kinds": kinds, "d_limit": limit + 1, "d_offset": offset,
 		"d_after_at": afterAt, "d_after_id": afterID}
 	var q *sel
-	exists := fmt.Sprintf(`EXISTS (SELECT 1 FROM %s g WHERE g.tenant_id = @d_tenant AND g.id = x.content_id::text AND g.kind = x.content_kind AND g.state = 'active' AND NOT g.internal)`, s.t.entities)
+	var exists string
 	if o.Target == discovery.TargetChannels {
 		d, _ := s.o.Kinds.DomainFor(cmp.Or(o.Host, gate.Domain(ctx)))
 		block, err := s.o.LocationPolicyCache.Resolve(ctx, s.readPool(), s.o.Schema, s.o.Tenant, locationpolicy.DomainName(d.Name), o.Actor.IP)
@@ -82,13 +78,12 @@ func (s *Service) mine(ctx context.Context, o discovery.MineOptions, table, valu
 		if block.Site {
 			return out, nil
 		}
-		exists += ` AND EXISTS(SELECT 1 FROM ` + s.t.entities + ` channel WHERE channel.tenant_id=@d_tenant AND channel.id=x.content_id::text AND channel.kind='channel' AND channel.auth_scope IS NOT NULL)`
+		exists = fmt.Sprintf(`EXISTS (SELECT 1 FROM %s g WHERE g.tenant_id = @d_tenant AND g.id = x.content_id::text AND g.kind = 'channel' AND g.state = 'active' AND NOT g.internal AND g.auth_scope IS NOT NULL)`, s.t.entities)
 		if len(block.EntityIDs) > 0 {
 			exists += ` AND NOT (x.content_id::text = ANY(@d_blocked_entities::text[]))`
 			args["d_blocked_entities"] = block.EntityIDs
 		}
-	}
-	if o.Target == discovery.TargetContents {
+	} else {
 		if q, err = s.compile(ctx, o.Reader, Filter{Kind: o.Kind}); err != nil {
 			return out, err
 		}
@@ -105,7 +100,7 @@ func (s *Service) mine(ctx context.Context, o discovery.MineOptions, table, valu
 				// Own names: summaryRows sets summary_user to the reader's person.
 				return selected.with(fmt.Sprintf(`EXISTS (SELECT 1 FROM %s x WHERE x.app_id = f.tenant_id::uuid
  AND x.user_id = @mine_user::uuid AND x.content_id = f.content_id::uuid AND x.content_kind = f.kind
- AND x.content_kind = ANY(@mine_kinds::text[]) AND %s)`, table, value),
+ AND x.content_kind = ANY(@mine_kinds::text[]) AND x.value = 1)`, s.t.favorites),
 					pgx.NamedArgs{"mine_user": account, "mine_kinds": kinds})
 			}
 			out.Summary, err = s.listingSummary(ctx, Filter{Kind: o.Kind}, q, sort, &summaryCandidates{selection: selection})
@@ -115,12 +110,12 @@ func (s *Service) mine(ctx context.Context, o discovery.MineOptions, table, valu
 		}
 	}
 	rows, err := s.readPool().Query(ctx, fmt.Sprintf(`SELECT id, value, at FROM (
- SELECT DISTINCT ON (x.content_id) x.content_id::text AS id, x.value, %[1]s AS at FROM %[2]s x
- WHERE x.app_id = @d_app::uuid AND x.user_id = @d_user::uuid AND x.content_kind = ANY(@d_kinds) AND %[3]s AND %[4]s
- ORDER BY x.content_id, %[1]s DESC NULLS LAST) m
+ SELECT DISTINCT ON (x.content_id) x.content_id::text AS id, x.value, x.created_at AS at FROM %[1]s x
+ WHERE x.app_id = @d_app::uuid AND x.user_id = @d_user::uuid AND x.content_kind = ANY(@d_kinds) AND x.value = 1 AND %[2]s
+ ORDER BY x.content_id, x.created_at DESC NULLS LAST) m
 WHERE @d_after_id = '' OR CASE WHEN @d_after_at::timestamptz IS NULL THEN at IS NULL AND id < @d_after_id
  ELSE at IS NULL OR (at, id) < (@d_after_at::timestamptz, @d_after_id) END
-ORDER BY at DESC NULLS LAST, id DESC LIMIT @d_limit OFFSET @d_offset`, at, table, value, exists), args)
+ORDER BY at DESC NULLS LAST, id DESC LIMIT @d_limit OFFSET @d_offset`, s.t.favorites, exists), args)
 	if err != nil {
 		return out, err
 	}

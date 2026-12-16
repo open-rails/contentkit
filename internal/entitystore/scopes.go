@@ -122,7 +122,7 @@ type channelState struct {
 // retryable conflict. Neither an unavailable provider nor a stale acknowledgment
 // grants a pending/deleted channel local authority.
 func (s *Store) finishChannelScope(ctx context.Context, id string) error {
-	for attempt := 0; attempt < 4; attempt++ {
+	for range 4 {
 		var before channelState
 		err := s.pool.QueryRow(ctx, "SELECT state,coalesce(owner_user_id,''),coalesce(auth_scope,''),revision FROM "+s.table("content_entities")+" WHERE tenant_id=$1 AND id=$2 AND kind='channel'", s.tenant, id).Scan(&before.state, &before.owner, &before.scope, &before.revision)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -134,60 +134,8 @@ func (s *Store) finishChannelScope(ctx context.Context, id string) error {
 		if before.state == entities.StateActive && before.scope != "" {
 			return nil
 		}
-		if before.state == entities.StateActive {
-			err = s.scopes.Provision(ctx, []entities.Scope{{ID: id, Kind: "channel", Owner: before.owner, Restore: true}})
-		} else {
-			// Retire even a locally pending ID: a prior provider call may have
-			// committed before its response was lost.
-			target := before.scope
-			if target == "" {
-				target = id
-			}
-			err = s.scopes.Retire(ctx, []string{target})
-		}
-		// Provider errors can be lost acknowledgements after the remote write.
-		// Still inspect concurrent state before returning the original error.
-		providerErr := err
-		done := false
-		staleActive := false
-		err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-			var after channelState
-			err := tx.QueryRow(ctx, "SELECT state,coalesce(owner_user_id,''),coalesce(auth_scope,''),revision FROM "+s.table("content_entities")+" WHERE tenant_id=$1 AND id=$2 AND kind='channel' FOR UPDATE", s.tenant, id).Scan(&after.state, &after.owner, &after.scope, &after.revision)
-			if errors.Is(err, pgx.ErrNoRows) {
-				done = true
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			if after != before {
-				// A late retirement may have invalidated a concurrent restore.
-				// Commit a pending marker, then report conflict outside this tx.
-				if after.state == entities.StateActive {
-					if after.scope != "" {
-						if _, err := tx.Exec(ctx, "UPDATE "+s.table("content_entities")+" SET auth_scope=NULL,revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2", s.tenant, id); err != nil {
-							return err
-						}
-					}
-					staleActive = true
-				}
-				return nil
-			}
-			if providerErr != nil {
-				return nil
-			}
-			desired := ""
-			if after.state == entities.StateActive {
-				desired = id
-			}
-			if after.scope != desired {
-				if _, err := tx.Exec(ctx, "UPDATE "+s.table("content_entities")+" SET auth_scope=nullif($3,''),revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2", s.tenant, id, desired); err != nil {
-					return err
-				}
-			}
-			done = true
-			return nil
-		})
+		providerErr := s.applyChannelScopeProvider(ctx, id, before)
+		done, staleActive, err := s.commitChannelScope(ctx, id, before, providerErr)
 		if providerErr != nil {
 			return errors.Join(fmt.Errorf("channels: apply authorization group for %s: %w", id, providerErr), err)
 		}
@@ -202,6 +150,62 @@ func (s *Store) finishChannelScope(ctx context.Context, id string) error {
 		}
 	}
 	return fmt.Errorf("%w: channel changed while applying authorization; retry", ErrConflict)
+}
+
+func (s *Store) applyChannelScopeProvider(ctx context.Context, id string, before channelState) error {
+	if before.state == entities.StateActive {
+		return s.scopes.Provision(ctx, []entities.Scope{{ID: id, Kind: "channel", Owner: before.owner, Restore: true}})
+	}
+	// Retire even a locally pending ID: a prior provider call may have
+	// committed before its response was lost.
+	target := before.scope
+	if target == "" {
+		target = id
+	}
+	return s.scopes.Retire(ctx, []string{target})
+}
+
+func (s *Store) commitChannelScope(ctx context.Context, id string, before channelState, providerErr error) (done, staleActive bool, err error) {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var after channelState
+		err := tx.QueryRow(ctx, "SELECT state,coalesce(owner_user_id,''),coalesce(auth_scope,''),revision FROM "+s.table("content_entities")+" WHERE tenant_id=$1 AND id=$2 AND kind='channel' FOR UPDATE", s.tenant, id).Scan(&after.state, &after.owner, &after.scope, &after.revision)
+		if errors.Is(err, pgx.ErrNoRows) {
+			done = true
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if after != before {
+			// A late retirement may have invalidated a concurrent restore.
+			// Commit a pending marker, then report conflict outside this tx.
+			if after.state != entities.StateActive {
+				return nil
+			}
+			if after.scope != "" {
+				if _, err := tx.Exec(ctx, "UPDATE "+s.table("content_entities")+" SET auth_scope=NULL,revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2", s.tenant, id); err != nil {
+					return err
+				}
+			}
+			staleActive = true
+			return nil
+		}
+		if providerErr != nil {
+			return nil
+		}
+		desired := ""
+		if after.state == entities.StateActive {
+			desired = id
+		}
+		if after.scope != desired {
+			if _, err := tx.Exec(ctx, "UPDATE "+s.table("content_entities")+" SET auth_scope=nullif($3,''),revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2", s.tenant, id, desired); err != nil {
+				return err
+			}
+		}
+		done = true
+		return nil
+	})
+	return done, staleActive, err
 }
 
 func (s *Store) userKinds() []string {
