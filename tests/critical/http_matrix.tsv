@@ -7,8 +7,8 @@ CK-API-007	GET	/v1/comments/latest	public		included-critical functionality and s
 CK-API-008	GET	/v1/comments/admin	staff	root:comments:moderate	partial-security-only; positive/full functionality deferred P1
 CK-API-009	POST	/v1/comments/{cid}/restore	staff	root:comments:moderate	partial-security-only; positive/full functionality deferred P1
 CK-API-010	GET	/v1/comments/{cid}/replies	public		partial-security-only; positive/full functionality deferred P1
-CK-API-011	PATCH	/v1/comments/{cid}	public		partial-security-only; positive/full functionality deferred P1
-CK-API-012	DELETE	/v1/comments/{cid}	public		partial-security-only; positive/full functionality deferred P1
+CK-API-011	PATCH	/v1/comments/{cid}	editor	root:comments:moderate	partial-security-only; positive/full functionality deferred P1
+CK-API-012	DELETE	/v1/comments/{cid}	editor	root:comments:moderate	partial-security-only; positive/full functionality deferred P1
 CK-API-013	POST	/v1/comments/{cid}/like	user		partial-security-only; positive/full functionality deferred P1
 CK-API-014	POST	/v1/comments/{cid}/dislike	user		partial-security-only; positive/full functionality deferred P1
 CK-API-015	DELETE	/v1/comments/{cid}/reaction	user		partial-security-only; positive/full functionality deferred P1
@@ -48,23 +48,23 @@ CK-API-065	DELETE	/v1/moderation/ip-bans	staff	root:comments:moderate	included-c
 CK-API-066	GET	/v1/events	staff	root:content:view-restricted	included-critical functionality and security
 CK-API-067	GET	/v1/catalog/totals	open		included-critical functionality and security
 CK-API-068	GET	/v1/contents/{id}	public		partial-security-only; positive/full functionality deferred P1
-CK-API-069	PATCH	/v1/contents/{id}	public		partial-security-only; positive/full functionality deferred P1
+CK-API-069	PATCH	/v1/contents/{id}	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
 CK-API-070	GET	/v1/versions/{id}	public		partial-security-only; positive/full functionality deferred P1
-CK-API-072	PATCH	/v1/versions/{id}	public		partial-security-only; positive/full functionality deferred P1
-CK-API-073	DELETE	/v1/versions/{id}	public		included-critical functionality and security
-CK-API-074	GET	/v1/manage	public		partial-security-only; positive/full functionality deferred P1
-CK-API-075	GET	/v1/manage/{kind}	public		partial-security-only; positive/full functionality deferred P1
-CK-API-076	GET	/v1/manage/{kind}/count	public		partial-security-only; positive/full functionality deferred P1
-CK-API-077	POST	/v1/contents	public		partial-security-only; positive/full functionality deferred P1
+CK-API-072	PATCH	/v1/versions/{id}	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
+CK-API-073	DELETE	/v1/versions/{id}	editor	root:content:write	included-critical functionality and security
+CK-API-074	GET	/v1/manage	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
+CK-API-075	GET	/v1/manage/{kind}	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
+CK-API-076	GET	/v1/manage/{kind}/count	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
+CK-API-077	POST	/v1/contents	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
 CK-API-078	GET	/v1/contents	public		included-critical functionality and security
-CK-API-079	POST	/v1/contents/{id}/restore	public		included-critical functionality and security
-CK-API-080	POST	/v1/contents/{id}/publish	public		included-critical functionality and security
-CK-API-081	POST	/v1/contents/{id}/unpublish	public		included-critical functionality and security
-CK-API-084	PUT	/v1/contents/{id}/creators	public		partial-security-only; positive/full functionality deferred P1
-CK-API-085	POST	/v1/versions/{id}/images	public		partial-security-only; positive/full functionality deferred P1
-CK-API-086	POST	/v1/contents/{id}/versions	public		partial-security-only; positive/full functionality deferred P1
-CK-API-087	PUT	/v1/contents/{id}/versions/order	public		partial-security-only; positive/full functionality deferred P1
-CK-API-088	PUT	/v1/versions/{id}/segments	public		partial-security-only; positive/full functionality deferred P1
+CK-API-079	POST	/v1/contents/{id}/restore	editor	root:content:write	included-critical functionality and security
+CK-API-080	POST	/v1/contents/{id}/publish	editor	root:content:write	included-critical functionality and security
+CK-API-081	POST	/v1/contents/{id}/unpublish	editor	root:content:write	included-critical functionality and security
+CK-API-084	PUT	/v1/contents/{id}/creators	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
+CK-API-085	POST	/v1/versions/{id}/images	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
+CK-API-086	POST	/v1/contents/{id}/versions	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
+CK-API-087	PUT	/v1/contents/{id}/versions/order	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
+CK-API-088	PUT	/v1/versions/{id}/segments	editor	root:content:write	partial-security-only; positive/full functionality deferred P1
 CK-API-089	POST	/v1/media/upload/presign	editor	root:content:write	included-critical functionality and security
 CK-API-090	POST	/v1/media/upload/copy	staff	root:import:write	partial-security-only; positive/full functionality deferred P1
 CK-API-091	POST	/v1/media/upload/parts	editor	root:content:write	included-critical functionality and security

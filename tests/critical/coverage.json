@@ -4646,20 +4646,22 @@
       "selection": "partial-security-and-ownership-race; other functionality deferred P1",
       "status": "verified",
       "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-011_PATCH_/v1/comments/{cid}/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-011_PATCH_/v1/comments/{cid}/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-011_PATCH_/v1/comments/{cid}/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-011_PATCH_/v1/comments/{cid}/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-011_PATCH_/v1/comments/{cid}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-011_PATCH_/v1/comments/{cid}/expired_credential",
         "TestHTTPAuthenticationMatrix/CK-API-011_PATCH_/v1/comments/{cid}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-011_PATCH_/v1/comments/{cid}/foreign_app_key",
         "TestImportedCommentOwnershipRace/edit",
         "TestImportedCommentOwnershipRace/edit_reference"
       ],
       "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-011_PATCH_/v1/comments/{cid}/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-011_PATCH_/v1/comments/{cid}/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-011_PATCH_/v1/comments/{cid}/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-011_PATCH_/v1/comments/{cid}/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-011_PATCH_/v1/comments/{cid}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-011_PATCH_/v1/comments/{cid}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-011_PATCH_/v1/comments/{cid}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-011_PATCH_/v1/comments/{cid}/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-011_PATCH_/v1/comments/{cid}/wrong_issuer"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "Phase1 credential/app-key checks executed in integrated-f052-aggregate; the current PostgreSQL/public HTTP ownership race verifies stale-owner refusal and preserved replacement state. Other mutation profiles remain unqualified.",
@@ -4676,20 +4678,22 @@
       "selection": "partial-security-and-ownership-race; other functionality deferred P1",
       "status": "verified",
       "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-012_DELETE_/v1/comments/{cid}/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-012_DELETE_/v1/comments/{cid}/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-012_DELETE_/v1/comments/{cid}/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-012_DELETE_/v1/comments/{cid}/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-012_DELETE_/v1/comments/{cid}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-012_DELETE_/v1/comments/{cid}/expired_credential",
         "TestHTTPAuthenticationMatrix/CK-API-012_DELETE_/v1/comments/{cid}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-012_DELETE_/v1/comments/{cid}/foreign_app_key",
         "TestImportedCommentOwnershipRace/delete",
         "TestImportedCommentOwnershipRace/delete_reference"
       ],
       "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-012_DELETE_/v1/comments/{cid}/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-012_DELETE_/v1/comments/{cid}/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-012_DELETE_/v1/comments/{cid}/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-012_DELETE_/v1/comments/{cid}/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-012_DELETE_/v1/comments/{cid}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-012_DELETE_/v1/comments/{cid}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-012_DELETE_/v1/comments/{cid}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-012_DELETE_/v1/comments/{cid}/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-012_DELETE_/v1/comments/{cid}/wrong_issuer"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "Phase1 credential/app-key checks executed in integrated-f052-aggregate; the current PostgreSQL/public HTTP ownership race verifies stale-owner refusal and preserved replacement state. Other mutation profiles remain unqualified.",
@@ -5885,18 +5889,20 @@
       "selection": "partial-security-only; positive/full functionality deferred P1",
       "status": "verified",
       "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-069_PATCH_/v1/contents/{id}/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-069_PATCH_/v1/contents/{id}/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-069_PATCH_/v1/contents/{id}/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-069_PATCH_/v1/contents/{id}/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-069_PATCH_/v1/contents/{id}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-069_PATCH_/v1/contents/{id}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-069_PATCH_/v1/contents/{id}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-069_PATCH_/v1/contents/{id}/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-069_PATCH_/v1/contents/{id}/wrong_issuer"
       ],
       "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-069_PATCH_/v1/contents/{id}/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-069_PATCH_/v1/contents/{id}/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-069_PATCH_/v1/contents/{id}/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-069_PATCH_/v1/contents/{id}/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-069_PATCH_/v1/contents/{id}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-069_PATCH_/v1/contents/{id}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-069_PATCH_/v1/contents/{id}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-069_PATCH_/v1/contents/{id}/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-069_PATCH_/v1/contents/{id}/wrong_issuer"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
@@ -5941,18 +5947,20 @@
       "selection": "partial-security-only; positive/full functionality deferred P1",
       "status": "verified",
       "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/wrong_issuer"
       ],
       "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-072_PATCH_/v1/versions/{id}/wrong_issuer"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
@@ -5968,6 +5976,7 @@
       "selection": "included-critical functionality and security",
       "status": "verified",
       "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/versions/{id}/anonymous_protected_operation",
         "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/versions/{id}/expired_credential",
         "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/versions/{id}/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/versions/{id}/malformed_credential",
@@ -5979,11 +5988,12 @@
         "TestVersionDeletionDerivesParent/CK-J08-S03_restore_version_recovers_only_derived_parent"
       ],
       "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/versions/{id}/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/versions/{id}/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/versions/{id}/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/versions/{id}/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/versions/{id}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/versions/{id}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/versions/{id}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/versions/{id}/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-073_DELETE_/v1/versions/{id}/wrong_issuer"
       ],
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
       "evidence": [
@@ -5999,20 +6009,22 @@
       "selection": "partial-security-only; positive/full functionality deferred P1",
       "status": "verified",
       "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-074_GET_/v1/manage/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-074_GET_/v1/manage/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-074_GET_/v1/manage/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-074_GET_/v1/manage/inherited_HEAD_credential_gate",
         "TestHTTPAuthenticationMatrix/CK-API-074_GET_/v1/manage/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-074_GET_/v1/manage/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-074_GET_/v1/manage/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-074_GET_/v1/manage/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-074_GET_/v1/manage/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-074_GET_/v1/manage/inherited_HEAD_credential_gate"
+        "TestHTTPAuthenticationMatrix/CK-API-074_GET_/v1/manage/wrong_issuer"
       ],
       "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-074_GET_/v1/manage/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-074_GET_/v1/manage/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-074_GET_/v1/manage/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-074_GET_/v1/manage/inherited_HEAD_credential_gate",
         "TestHTTPAuthenticationMatrix/CK-API-074_GET_/v1/manage/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-074_GET_/v1/manage/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-074_GET_/v1/manage/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-074_GET_/v1/manage/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-074_GET_/v1/manage/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-074_GET_/v1/manage/inherited_HEAD_credential_gate"
+        "TestHTTPAuthenticationMatrix/CK-API-074_GET_/v1/manage/wrong_issuer"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
@@ -6028,20 +6040,22 @@
       "selection": "partial-security-only; positive/full functionality deferred P1",
       "status": "verified",
       "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-075_GET_/v1/manage/{kind}/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-075_GET_/v1/manage/{kind}/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-075_GET_/v1/manage/{kind}/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-075_GET_/v1/manage/{kind}/inherited_HEAD_credential_gate",
         "TestHTTPAuthenticationMatrix/CK-API-075_GET_/v1/manage/{kind}/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-075_GET_/v1/manage/{kind}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-075_GET_/v1/manage/{kind}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-075_GET_/v1/manage/{kind}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-075_GET_/v1/manage/{kind}/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-075_GET_/v1/manage/{kind}/inherited_HEAD_credential_gate"
+        "TestHTTPAuthenticationMatrix/CK-API-075_GET_/v1/manage/{kind}/wrong_issuer"
       ],
       "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-075_GET_/v1/manage/{kind}/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-075_GET_/v1/manage/{kind}/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-075_GET_/v1/manage/{kind}/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-075_GET_/v1/manage/{kind}/inherited_HEAD_credential_gate",
         "TestHTTPAuthenticationMatrix/CK-API-075_GET_/v1/manage/{kind}/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-075_GET_/v1/manage/{kind}/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-075_GET_/v1/manage/{kind}/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-075_GET_/v1/manage/{kind}/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-075_GET_/v1/manage/{kind}/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-075_GET_/v1/manage/{kind}/inherited_HEAD_credential_gate"
+        "TestHTTPAuthenticationMatrix/CK-API-075_GET_/v1/manage/{kind}/wrong_issuer"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
@@ -6057,20 +6071,22 @@
       "selection": "partial-security-only; positive/full functionality deferred P1",
       "status": "verified",
       "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-076_GET_/v1/manage/{kind}/count/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-076_GET_/v1/manage/{kind}/count/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-076_GET_/v1/manage/{kind}/count/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-076_GET_/v1/manage/{kind}/count/inherited_HEAD_credential_gate",
         "TestHTTPAuthenticationMatrix/CK-API-076_GET_/v1/manage/{kind}/count/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-076_GET_/v1/manage/{kind}/count/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-076_GET_/v1/manage/{kind}/count/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-076_GET_/v1/manage/{kind}/count/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-076_GET_/v1/manage/{kind}/count/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-076_GET_/v1/manage/{kind}/count/inherited_HEAD_credential_gate"
+        "TestHTTPAuthenticationMatrix/CK-API-076_GET_/v1/manage/{kind}/count/wrong_issuer"
       ],
       "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-076_GET_/v1/manage/{kind}/count/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-076_GET_/v1/manage/{kind}/count/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-076_GET_/v1/manage/{kind}/count/foreign_app_key",
+        "TestHTTPAuthenticationMatrix/CK-API-076_GET_/v1/manage/{kind}/count/inherited_HEAD_credential_gate",
         "TestHTTPAuthenticationMatrix/CK-API-076_GET_/v1/manage/{kind}/count/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-076_GET_/v1/manage/{kind}/count/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-076_GET_/v1/manage/{kind}/count/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-076_GET_/v1/manage/{kind}/count/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-076_GET_/v1/manage/{kind}/count/foreign_app_key",
-        "TestHTTPAuthenticationMatrix/CK-API-076_GET_/v1/manage/{kind}/count/inherited_HEAD_credential_gate"
+        "TestHTTPAuthenticationMatrix/CK-API-076_GET_/v1/manage/{kind}/count/wrong_issuer"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
@@ -6086,18 +6102,20 @@
       "selection": "partial-security-only; positive/full functionality deferred P1",
       "status": "verified",
       "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-077_POST_/v1/contents/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-077_POST_/v1/contents/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-077_POST_/v1/contents/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-077_POST_/v1/contents/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-077_POST_/v1/contents/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-077_POST_/v1/contents/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-077_POST_/v1/contents/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-077_POST_/v1/contents/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-077_POST_/v1/contents/wrong_issuer"
       ],
       "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-077_POST_/v1/contents/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-077_POST_/v1/contents/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-077_POST_/v1/contents/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-077_POST_/v1/contents/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-077_POST_/v1/contents/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-077_POST_/v1/contents/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-077_POST_/v1/contents/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-077_POST_/v1/contents/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-077_POST_/v1/contents/wrong_issuer"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
@@ -6142,6 +6160,7 @@
       "selection": "included-critical functionality and security",
       "status": "verified",
       "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-079_POST_/v1/contents/{id}/restore/anonymous_protected_operation",
         "TestHTTPAuthenticationMatrix/CK-API-079_POST_/v1/contents/{id}/restore/expired_credential",
         "TestHTTPAuthenticationMatrix/CK-API-079_POST_/v1/contents/{id}/restore/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-079_POST_/v1/contents/{id}/restore/malformed_credential",
@@ -6151,11 +6170,12 @@
         "TestVersionDeletionDerivesParent/legacy_parent_restore_does_not_bypass_last_version_deletion"
       ],
       "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-079_POST_/v1/contents/{id}/restore/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-079_POST_/v1/contents/{id}/restore/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-079_POST_/v1/contents/{id}/restore/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-079_POST_/v1/contents/{id}/restore/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-079_POST_/v1/contents/{id}/restore/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-079_POST_/v1/contents/{id}/restore/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-079_POST_/v1/contents/{id}/restore/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-079_POST_/v1/contents/{id}/restore/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-079_POST_/v1/contents/{id}/restore/wrong_issuer"
       ],
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
       "evidence": [
@@ -6171,6 +6191,7 @@
       "selection": "included-critical functionality and security",
       "status": "verified",
       "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-080_POST_/v1/contents/{id}/publish/anonymous_protected_operation",
         "TestHTTPAuthenticationMatrix/CK-API-080_POST_/v1/contents/{id}/publish/expired_credential",
         "TestHTTPAuthenticationMatrix/CK-API-080_POST_/v1/contents/{id}/publish/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-080_POST_/v1/contents/{id}/publish/malformed_credential",
@@ -6180,11 +6201,12 @@
         "TestPublicationWithoutWorkers/CK-J05-S02_scheduled_content_opens_at_deadline_without_recorder"
       ],
       "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-080_POST_/v1/contents/{id}/publish/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-080_POST_/v1/contents/{id}/publish/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-080_POST_/v1/contents/{id}/publish/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-080_POST_/v1/contents/{id}/publish/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-080_POST_/v1/contents/{id}/publish/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-080_POST_/v1/contents/{id}/publish/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-080_POST_/v1/contents/{id}/publish/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-080_POST_/v1/contents/{id}/publish/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-080_POST_/v1/contents/{id}/publish/wrong_issuer"
       ],
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
       "evidence": [
@@ -6199,6 +6221,7 @@
       "selection": "included-critical functionality and security",
       "status": "verified",
       "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-081_POST_/v1/contents/{id}/unpublish/anonymous_protected_operation",
         "TestHTTPAuthenticationMatrix/CK-API-081_POST_/v1/contents/{id}/unpublish/expired_credential",
         "TestHTTPAuthenticationMatrix/CK-API-081_POST_/v1/contents/{id}/unpublish/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-081_POST_/v1/contents/{id}/unpublish/malformed_credential",
@@ -6208,11 +6231,12 @@
         "TestTypeScriptPublicContracts/catalog_publication"
       ],
       "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-081_POST_/v1/contents/{id}/unpublish/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-081_POST_/v1/contents/{id}/unpublish/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-081_POST_/v1/contents/{id}/unpublish/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-081_POST_/v1/contents/{id}/unpublish/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-081_POST_/v1/contents/{id}/unpublish/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-081_POST_/v1/contents/{id}/unpublish/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-081_POST_/v1/contents/{id}/unpublish/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-081_POST_/v1/contents/{id}/unpublish/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-081_POST_/v1/contents/{id}/unpublish/wrong_issuer"
       ],
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
       "evidence": [
@@ -6228,18 +6252,20 @@
       "selection": "partial-security-only; positive/full functionality deferred P1",
       "status": "verified",
       "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-084_PUT_/v1/contents/{id}/creators/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-084_PUT_/v1/contents/{id}/creators/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-084_PUT_/v1/contents/{id}/creators/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-084_PUT_/v1/contents/{id}/creators/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-084_PUT_/v1/contents/{id}/creators/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-084_PUT_/v1/contents/{id}/creators/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-084_PUT_/v1/contents/{id}/creators/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-084_PUT_/v1/contents/{id}/creators/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-084_PUT_/v1/contents/{id}/creators/wrong_issuer"
       ],
       "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-084_PUT_/v1/contents/{id}/creators/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-084_PUT_/v1/contents/{id}/creators/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-084_PUT_/v1/contents/{id}/creators/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-084_PUT_/v1/contents/{id}/creators/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-084_PUT_/v1/contents/{id}/creators/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-084_PUT_/v1/contents/{id}/creators/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-084_PUT_/v1/contents/{id}/creators/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-084_PUT_/v1/contents/{id}/creators/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-084_PUT_/v1/contents/{id}/creators/wrong_issuer"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
@@ -6255,18 +6281,20 @@
       "selection": "partial-security-only; positive/full functionality deferred P1",
       "status": "verified",
       "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/wrong_issuer"
       ],
       "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-085_POST_/v1/versions/{id}/images/wrong_issuer"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
@@ -6282,18 +6310,20 @@
       "selection": "partial-security-only; positive/full functionality deferred P1",
       "status": "verified",
       "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-086_POST_/v1/contents/{id}/versions/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-086_POST_/v1/contents/{id}/versions/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-086_POST_/v1/contents/{id}/versions/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-086_POST_/v1/contents/{id}/versions/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-086_POST_/v1/contents/{id}/versions/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-086_POST_/v1/contents/{id}/versions/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-086_POST_/v1/contents/{id}/versions/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-086_POST_/v1/contents/{id}/versions/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-086_POST_/v1/contents/{id}/versions/wrong_issuer"
       ],
       "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-086_POST_/v1/contents/{id}/versions/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-086_POST_/v1/contents/{id}/versions/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-086_POST_/v1/contents/{id}/versions/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-086_POST_/v1/contents/{id}/versions/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-086_POST_/v1/contents/{id}/versions/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-086_POST_/v1/contents/{id}/versions/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-086_POST_/v1/contents/{id}/versions/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-086_POST_/v1/contents/{id}/versions/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-086_POST_/v1/contents/{id}/versions/wrong_issuer"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
@@ -6309,18 +6339,20 @@
       "selection": "partial-security-only; positive/full functionality deferred P1",
       "status": "verified",
       "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-087_PUT_/v1/contents/{id}/versions/order/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-087_PUT_/v1/contents/{id}/versions/order/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-087_PUT_/v1/contents/{id}/versions/order/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-087_PUT_/v1/contents/{id}/versions/order/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-087_PUT_/v1/contents/{id}/versions/order/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-087_PUT_/v1/contents/{id}/versions/order/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-087_PUT_/v1/contents/{id}/versions/order/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-087_PUT_/v1/contents/{id}/versions/order/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-087_PUT_/v1/contents/{id}/versions/order/wrong_issuer"
       ],
       "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-087_PUT_/v1/contents/{id}/versions/order/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-087_PUT_/v1/contents/{id}/versions/order/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-087_PUT_/v1/contents/{id}/versions/order/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-087_PUT_/v1/contents/{id}/versions/order/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-087_PUT_/v1/contents/{id}/versions/order/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-087_PUT_/v1/contents/{id}/versions/order/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-087_PUT_/v1/contents/{id}/versions/order/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-087_PUT_/v1/contents/{id}/versions/order/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-087_PUT_/v1/contents/{id}/versions/order/wrong_issuer"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",
@@ -6336,18 +6368,20 @@
       "selection": "partial-security-only; positive/full functionality deferred P1",
       "status": "verified",
       "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/wrong_issuer"
       ],
       "implemented_security_cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/anonymous_protected_operation",
+        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/expired_credential",
+        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/foreign_app_key",
         "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/malformed_credential",
         "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/revoked_session",
-        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/expired_credential",
-        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/wrong_issuer",
-        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/foreign_app_key"
+        "TestHTTPAuthenticationMatrix/CK-API-088_PUT_/v1/versions/{id}/segments/wrong_issuer"
       ],
       "remaining": "P1: positive/function-specific error and deeper target profiles, as declared in the approved inventory.",
       "security_evidence": "credential gate and app-key boundary only; no route-specific functional or mutation no-effect approval; executed in integrated-f052-aggregate",

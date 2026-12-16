@@ -1,11 +1,8 @@
 package contentstore
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"strconv"
@@ -62,31 +59,13 @@ type errorBody struct {
 	Details *media.ErrorDetails `json:"details,omitempty"`
 }
 
-// statusWriter records the response status and the cause of a 5xx (set by
-// writeErr) for Runtime.accessLog. Status defaults to 200.
-type statusWriter struct {
-	http.ResponseWriter
-	status      int
-	internalErr error
-}
-
-func (w *statusWriter) WriteHeader(code int) {
-	w.status = code
-	w.ResponseWriter.WriteHeader(code)
-}
-
-// Unwrap lets http.ResponseController reach the connection (deadlines, flush).
-func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
-
 // writeErr answers with the mapped status, a public code and a safe message.
-// Every 5xx hands its cause to accessLog through statusWriter and never puts
-// it on the wire.
+// Every 5xx hands its cause to httpapi.AccessLog through httpapi.StatusWriter
+// and never puts it on the wire.
 func writeErr(w http.ResponseWriter, err error) {
 	status, code, msg := classifyErr(err)
 	if status >= http.StatusInternalServerError {
-		if sw, ok := httpapi.Writer[*statusWriter](w); ok {
-			sw.internalErr = err
-		}
+		httpapi.SetCause(w, err)
 	}
 	body := errorBody{Error: msg, Code: code}
 	var limited *content.RateLimitError
@@ -102,7 +81,7 @@ func writeErr(w http.ResponseWriter, err error) {
 	if errors.As(err, &long) {
 		body.Details = &media.ErrorDetails{Max: long.Max}
 	}
-	writeJSON(w, status, body)
+	httpapi.WriteErrorBody(w, status, body)
 }
 
 // classifyErr maps an error to status, public code and safe message. Resolver
@@ -171,11 +150,7 @@ func codeForStatus(status int) string {
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if v != nil {
-		_ = json.NewEncoder(w).Encode(v)
-	}
+	httpapi.WriteJSON(w, status, v)
 }
 
 // orEmpty makes a list endpoint answer "no items" with [] rather than null.
@@ -189,31 +164,10 @@ func orEmpty[T any](items []T) []T {
 // decodeJSON reads a JSON body with a sane size cap, refusing NUL, which
 // PostgreSQL text cannot hold.
 func decodeJSON(r *http.Request, dst any) error {
-	var body bytes.Buffer
-	dec := json.NewDecoder(io.TeeReader(http.MaxBytesReader(nil, r.Body, 1<<20), &body))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
-		return badRequest("%s", httpapi.BodyError(err))
-	}
-	if hasNULEscape(body.Bytes()) {
-		return badRequest("the body holds a NUL character")
+	if err := httpapi.DecodeJSONNoNUL(nil, r, 1<<20, dst); err != nil {
+		return badRequest("%s", err)
 	}
 	return nil
-}
-
-// hasNULEscape finds a \u0000 escape in valid JSON. Each backslash skips the
-// byte it escapes, so an escaped backslash followed by u0000 is not one.
-func hasNULEscape(body []byte) bool {
-	for i := 0; i < len(body); i++ {
-		if body[i] != '\\' {
-			continue
-		}
-		if bytes.HasPrefix(body[i:], []byte(`\u0000`)) {
-			return true
-		}
-		i++
-	}
-	return false
 }
 
 // parsePage reads limit/offset with a default limit of 20 and a hard cap of 100.

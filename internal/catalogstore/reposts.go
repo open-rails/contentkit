@@ -218,7 +218,7 @@ func (s *Store) handlePutRepost(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, 200, out)
+	httpapi.WriteJSON(w, 200, out)
 }
 
 func (s *Store) handleDeleteRepost(w http.ResponseWriter, r *http.Request) {
@@ -226,7 +226,7 @@ func (s *Store) handleDeleteRepost(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, 204, nil)
+	httpapi.WriteJSON(w, 204, nil)
 }
 
 var repostRoutes = []httpapi.Route[*Store]{

@@ -7,7 +7,6 @@ package gate
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -24,6 +23,7 @@ import (
 	"github.com/open-rails/contentkit/internal/httpapi"
 	"github.com/open-rails/contentkit/internal/locationpolicy"
 	"github.com/open-rails/contentkit/internal/readerprefs"
+	"github.com/open-rails/contentkit/internal/resolve"
 	"github.com/open-rails/contentkit/internal/subject"
 )
 
@@ -221,6 +221,9 @@ func (g *Gate) Guard(s httpapi.Spec, next http.Handler) http.Handler {
 			}
 		}
 		ctx := context.WithValue(context.WithValue(r.Context(), actorKey{}, a), domainKey{}, r.Host)
+		if s.Management && !resolve.EditorRead(ctx) {
+			ctx = resolve.WithEditorRead(ctx)
+		}
 		if a.Anonymous {
 			ctx = readerprefs.WithHeader(ctx, r.Header.Values(readerprefs.Header))
 			ctx = subject.WithBrowser(ctx, r.Header.Get(subject.Header))
@@ -303,9 +306,12 @@ func anonymous(r *http.Request) access.Actor {
 	return access.Actor{Anonymous: true, IP: clientIP(r)}
 }
 
-// clientIP is the client's address: RemoteAddr, which the engine's dispatch
-// resolved behind Config.TrustedProxies or the host rewrote.
+// clientIP is the client's address: the parsed IP from Engine.dispatch's
+// RequestState, falling back to RemoteAddr when invoked standalone.
 func clientIP(r *http.Request) string {
+	if rs := httpapi.RequestStateFrom(r.Context()); rs != nil && rs.ClientIP != "" {
+		return rs.ClientIP
+	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
@@ -528,13 +534,7 @@ func (g *Gate) refuse(w http.ResponseWriter, r *http.Request, s httpapi.Spec, er
 	default:
 		log.DebugContext(r.Context(), "contentkit: route gate refused", attrs...)
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(ref.Status)
-	_ = json.NewEncoder(w).Encode(struct {
-		Error string `json:"error"`
-		Code  string `json:"code"`
-	}{msg, code})
+	httpapi.WriteError(w, ref.Status, code, msg)
 }
 
 // memo is the request's Verified, remembering each Can, ResolveActor and

@@ -156,57 +156,55 @@ func (e *Engine) RouteGroups() RouteGroups {
 // share it this way. It resolves the client address behind trusted proxies,
 // marks every answer nosniff and answers a panic 500.
 func (e *Engine) dispatch(prefix string, modules map[httpapi.Module]http.Handler, trusted []netip.Prefix) http.Handler {
-	strip := map[httpapi.Module]http.Handler{}
-	for m, h := range modules {
-		strip[m] = http.StripPrefix(prefix+m.Prefix(), h)
-	}
+	router := httpapi.NewRouter(prefix, modules)
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		rw.Header().Set("X-Content-Type-Options", "nosniff")
 		w := &tracked{ResponseWriter: rw}
 		defer e.recoverPanic(w, r)
 		path, ok := strings.CutPrefix(r.URL.Path, prefix)
-		var h http.Handler
+		var (
+			h       http.Handler
+			spec    httpapi.Spec
+			matched bool
+		)
 		if ok {
-			m, _ := httpapi.MatchModule(r.Method, path)
-			h = strip[m]
+			h, spec, matched = router.Lookup(r.Method, path)
 		}
 		if h == nil {
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("Cache-Control", httpapi.NoStore)
-			w.WriteHeader(http.StatusNotFound)
-			_, _ = w.Write([]byte(`{"error":"not found","code":"not_found"}` + "\n"))
+			httpapi.WriteError(w, http.StatusNotFound, httpapi.CodeNotFound, "not found")
 			return
 		}
 		// PostgreSQL text holds neither NUL nor invalid UTF-8: a path with
 		// either names nothing, a query with either is malformed.
 		if badText(r.URL.Path) {
-			fail(w, http.StatusNotFound, httpapi.CodeNotFound, httpapi.Message(httpapi.CodeNotFound), 0)
+			httpapi.WriteError(w, http.StatusNotFound, httpapi.CodeNotFound, httpapi.Message(httpapi.CodeNotFound))
 			return
 		}
-		for key, values := range r.URL.Query() {
-			if badText(key) || slices.ContainsFunc(values, badText) {
-				fail(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, "the query holds a NUL character or invalid UTF-8", 0)
-				return
+		if r.URL.RawQuery != "" {
+			for key, values := range r.URL.Query() {
+				if badText(key) || slices.ContainsFunc(values, badText) {
+					httpapi.WriteError(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, "the query holds a NUL character or invalid UTF-8")
+					return
+				}
 			}
 		}
 		client, err := clientaddr.Resolve(r.RemoteAddr, r.Header, trusted)
 		if err != nil {
-			fail(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, "the forwarded client address is malformed", 0)
+			httpapi.WriteError(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, "the forwarded client address is malformed")
 			return
 		}
-		// One billing read per request, whatever the module.
-		r = httpapi.KeepSentURL(r.WithContext(entitlement.WithMemo(r.Context())))
+		rs := &httpapi.RequestState{
+			SentURL:    r.URL,
+			ClientAddr: client,
+			EditorRead: matched && spec.Management,
+			Memo:       entitlement.NewMemo(),
+		}
 		if client.IsValid() {
+			rs.ClientIP = client.String()
 			r.RemoteAddr = netip.AddrPortFrom(client, 0).String()
 		}
-		spec, matched := httpapi.Match(r.Method, path)
-		isRead := r.Method == http.MethodGet || r.Method == http.MethodHead
-		isCatalogWrite := spec.Module == httpapi.Contents && !isRead
-		reader := matched &&
-			spec.Auth != httpapi.Staff && spec.Auth != httpapi.Editor && spec.Auth != httpapi.Person &&
-			spec.Path != "/manage" && !strings.HasPrefix(spec.Path, "/manage/") &&
-			!isCatalogWrite
-		e.locationRequest(h, reader).ServeHTTP(w, r)
+		ctx := httpapi.WithRequestState(r.Context(), rs)
+		e.serveLocation(w, r, ctx, h, client, rs.ClientIP, matched && spec.ReaderRoute())
 	})
 }
 
@@ -233,7 +231,7 @@ func (e *Engine) recoverPanic(w *tracked, r *http.Request) {
 		delete(h, k)
 	}
 	h.Set("X-Content-Type-Options", "nosniff")
-	fail(w, http.StatusInternalServerError, httpapi.CodeInternal, httpapi.Message(httpapi.CodeInternal), 0)
+	httpapi.WriteError(w, http.StatusInternalServerError, httpapi.CodeInternal, httpapi.Message(httpapi.CodeInternal))
 }
 
 // tracked notes whether an answer has started. Unwrap keeps
