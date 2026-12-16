@@ -12,6 +12,7 @@ import (
 	discovery "github.com/open-rails/contentkit/discovery"
 	"github.com/open-rails/contentkit/internal/readingstore"
 	"github.com/open-rails/contentkit/internal/subject"
+	"github.com/open-rails/contentkit/internal/subjectfence"
 )
 
 // ImportLegacyReading merges a legacy source's reading into accounts'
@@ -35,7 +36,8 @@ func (s *Service) ImportLegacyReading(ctx context.Context, tx pgx.Tx, in []disco
 	}
 	var ups []readingstore.StateUpdate
 	var removedSubjects, removedContents []uuid.UUID
-	for _, row := range in {
+	subjects := make([]string, len(in))
+	for i, row := range in {
 		if _, ok := kinds[row.ContentID]; !ok {
 			return ErrNotFound
 		}
@@ -43,6 +45,7 @@ func (s *Service) ImportLegacyReading(ctx context.Context, tx pgx.Tx, in []disco
 		if !ok {
 			return fmt.Errorf("%w: legacy reading belongs to an account id", ErrInvalid)
 		}
+		subjects[i] = who.String()
 		content := uuid.MustParse(row.ContentID)
 		if row.Removed {
 			removedSubjects, removedContents = append(removedSubjects, who), append(removedContents, content)
@@ -60,6 +63,10 @@ func (s *Service) ImportLegacyReading(ctx context.Context, tx pgx.Tx, in []disco
 		position := row.Progress
 		ups = append(ups, readingstore.StateUpdate{Subject: who, ContentID: content, Day: first, LastSeen: row.LastReadAt,
 			Outcome: outcome, Furthest: row.Progress, Position: &position})
+	}
+	// The merge checks for erased subjects in a fresh statement after locking.
+	if _, err := subjectfence.Lock(ctx, tx, s.o.Schema, s.o.Tenant, subjects...); err != nil {
+		return err
 	}
 	if err := s.o.Reading.MergeTx(ctx, tx, ups); err != nil {
 		return err

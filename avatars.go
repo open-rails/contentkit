@@ -20,6 +20,7 @@ import (
 
 	"github.com/open-rails/contentkit/internal/gate"
 	"github.com/open-rails/contentkit/internal/httpapi"
+	"github.com/open-rails/contentkit/internal/ratelimit"
 	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/layout"
 )
@@ -79,7 +80,7 @@ func (e *Engine) newAvatars(deps Deps) (*engineAvatars, error) {
 // avatarForward sends a non-primary site's people's avatar uploads, edits
 // and editor reads to the primary's routes, as a holder of
 // root:avatars:write there. A person reaches only their own avatar, within
-// this site's commit limit. Nothing is kept here: no journal row, bucket
+// this site's read and commit limits. Nothing is kept here: no journal row, bucket
 // object or worker job. Tokens stay with their own site; the browser's
 // only cross-site request is the presigned PUT to the primary's bucket.
 type avatarForward struct {
@@ -88,6 +89,7 @@ type avatarForward struct {
 	key     string
 	media   *url.URL // this site's media host, where read URLs are rehosted
 	gate    *gate.Gate
+	reads   *ratelimit.Limiter
 	commits mediastore.CommitLimiter
 	client  *http.Client
 	log     *slog.Logger
@@ -104,6 +106,7 @@ func newAvatarForward(e *Engine, deps Deps, kind media.Kind, a *AvatarsConfig) (
 	c := e.cfg.Media.CommitLimit
 	return &avatarForward{kind: kind.Name, primary: strings.TrimRight(a.Primary, "/"), key: a.Key, media: base,
 		gate: &gate.Gate{Auth: e.auth, Log: e.log}, client: &http.Client{Timeout: forwardTimeout, CheckRedirect: noRedirects}, log: e.log,
+		reads: mediastore.NewReadLimiter(e.media.limit, e.log),
 		commits: mediastore.NewCommitLimiter(mediastore.RateLimit{
 			PerSecond: c.PerSecond, Burst: c.Burst, Disabled: c.Disabled, Redis: deps.Redis,
 			KeyPrefix: "contentkit:media:commit:" + e.cfg.Scope.AppID.String() + ":",
@@ -178,6 +181,11 @@ func (f *avatarForward) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case r.Method == http.MethodGet && f.reads != nil:
+		if ok, wait := f.reads.Allow(r.Context(), "a:"+actor.AccountID()); !ok {
+			fail(w, http.StatusTooManyRequests, httpapi.CodeRateLimited, httpapi.Message(httpapi.CodeRateLimited), wait)
+			return
+		}
 	case strings.HasSuffix(fw.path, "/commit"):
 		sanitized, status, code, msg := f.validateCommit(fw.body, fw.person)
 		if status != 0 {
