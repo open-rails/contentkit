@@ -276,6 +276,26 @@ var errNoVideo = errors.New("source has no video stream")
 // sparser sources leave chunks with nothing to encode.
 const minSourceFPS = 1
 
+// probeRemotePlan probes a remote source URL and builds its initial plan,
+// classifying cancellation, transient storage reads, and invalid sources consistently.
+func probeRemotePlan(ctx context.Context, url string) (probeResult, plan, error) {
+	pr, err := probeRemote(ctx, url)
+	if err != nil {
+		if ctx.Err() != nil {
+			return pr, plan{}, ctx.Err()
+		}
+		if storageRead(err) {
+			return pr, plan{}, err
+		}
+		return pr, plan{}, invalidSource(err)
+	}
+	pl, err := newPlan(pr)
+	if err != nil {
+		return pr, plan{}, invalidSource(err)
+	}
+	return pr, pl, nil
+}
+
 func newPlan(p probeResult) (plan, error) {
 	var pl plan
 	d, err := strconv.ParseFloat(p.Format.Duration, 64)
@@ -288,79 +308,12 @@ func newPlan(p probeResult) (plan, error) {
 	if math.IsInf(pl.start, 0) || math.IsNaN(pl.start) {
 		pl.start = 0
 	}
-	labels := map[string]int{}
-	counts := map[string]int{}
 	for _, s := range p.Streams {
-		if s.CodecType == "audio" || s.CodecType == "subtitle" && textSubtitles[s.CodecName] {
-			counts[s.CodecType]++
-		}
-	}
-	for _, s := range p.Streams {
-		switch {
-		case s.CodecType == "video" && s.Disposition.AttachedPic == 0 && pl.video < 0:
-			if s.Width < 2 || s.Height < 2 {
-				return pl, errors.New("invalid video dimensions")
-			}
-			pl.video, pl.width, pl.height, pl.stream = s.Index, s.Width, s.Height, s
-			pl.color = streamColor(s, p.Frame)
-			if d := selectedVideoEnd(s, pl.start, p.Format.FormatName); d > 0 {
-				pl.duration = d
-			}
-			if n, d, set, err := parseSAR(s.SAR); err != nil {
+		if s.CodecType == "video" && s.Disposition.AttachedPic == 0 && pl.video < 0 {
+			if err := planVideoStream(&pl, s, p); err != nil {
 				return pl, err
-			} else if set && n != d {
-				scaled := math.Round(float64(s.Width) * float64(n) / float64(d))
-				if math.IsNaN(scaled) || math.IsInf(scaled, 0) || scaled > float64(math.MaxInt32) {
-					return pl, errors.New("invalid video dimensions")
-				}
-				pl.width = max(2, int(scaled))
 			}
-			r := rate(s)
-			out := min(r, maxFPS)
-			if p.MaxFPS > 0 {
-				out = min(out, p.MaxFPS)
-			}
-			if pk := p.Packets; pk != nil && pk.Count > 0 && pk.End > pk.Start {
-				// The container's word for duration and rate is not trusted:
-				// a sparse source averaging under its declared rate is
-				// encoded at its real rate, one whose last frame ends well
-				// before its declared duration ends there.
-				span := pk.End - pk.Start
-				pl.realFPS = float64(pk.Count) / span
-				if r*span > 1.5*float64(pk.Count) {
-					out = min(out, pl.realFPS)
-				}
-				if end := pk.End - pl.start; pl.duration > end+max(1, end/100) {
-					pl.duration = end
-				}
-				pl.videoEnd, pl.lastStart = pk.End-pl.start, -1
-				if pk.Last != nil {
-					pl.lastStart = *pk.Last - pl.start
-				}
-			}
-			if out < r {
-				// A measured rate's long fraction overflows SVT-AV1 2.3's
-				// rate control (SIGFPE on x86 with mbr set).
-				out = math.Round(out*1000) / 1000
-			}
-			pl.fps, pl.limitFPS = out, r > out
-			if rotated(s) {
-				pl.width, pl.height = pl.height, pl.width
-			}
-		case s.CodecType == "audio" && len(pl.audio) == media.MaxAudioTracks,
-			s.CodecType == "subtitle" && len(pl.subs) == media.MaxSubtitleTracks:
-			// More tracks than a ladder carries (and its manifest projects).
-		case s.CodecType == "audio", s.CodecType == "subtitle" && textSubtitles[s.CodecName]:
-			t := track{index: s.Index, def: s.Disposition.Default == 1, forced: s.Disposition.Forced == 1}
-			t.lang, t.iso6392 = normalizeLanguage(s.Tags.Language)
-			t.label = trackLabel(s, t.lang, counts[s.CodecType], labels)
-			if s.CodecType == "audio" {
-				t.id = "a" + strconv.Itoa(len(pl.audio)+1)
-				pl.audio = append(pl.audio, t)
-			} else {
-				t.id = "s" + strconv.Itoa(len(pl.subs)+1)
-				pl.subs = append(pl.subs, t)
-			}
+			break
 		}
 	}
 	if pl.video < 0 {
@@ -370,19 +323,104 @@ func newPlan(p probeResult) (plan, error) {
 		return pl, &media.ImageError{Code: media.CodeVideoOverBudget, Message: fmt.Sprintf(
 			"the video has %d frames over %.0f seconds; a video must average at least %d frame a second", p.Packets.Count, pl.duration, minSourceFPS)}
 	}
+	collectTracks(&pl, p.Streams)
 	pl.tileW, pl.tileH = tile(pl.width, pl.height)
-	// Exactly one default audio track: the first flagged one, else the first.
+	selectDefaultAudio(pl.audio)
+	return pl, nil
+}
+
+func planVideoStream(pl *plan, s probeStream, p probeResult) error {
+	if s.Width < 2 || s.Height < 2 {
+		return errors.New("invalid video dimensions")
+	}
+	pl.video, pl.width, pl.height, pl.stream = s.Index, s.Width, s.Height, s
+	pl.color = streamColor(s, p.Frame)
+	if d := selectedVideoEnd(s, pl.start, p.Format.FormatName); d > 0 {
+		pl.duration = d
+	}
+	if n, d, set, err := parseSAR(s.SAR); err != nil {
+		return err
+	} else if set && n != d {
+		scaled := math.Round(float64(s.Width) * float64(n) / float64(d))
+		if math.IsNaN(scaled) || math.IsInf(scaled, 0) || scaled > float64(math.MaxInt32) {
+			return errors.New("invalid video dimensions")
+		}
+		pl.width = max(2, int(scaled))
+	}
+	r := rate(s)
+	out := min(r, maxFPS)
+	if p.MaxFPS > 0 {
+		out = min(out, p.MaxFPS)
+	}
+	if pk := p.Packets; pk != nil && pk.Count > 0 && pk.End > pk.Start {
+		// The container's word for duration and rate is not trusted:
+		// a sparse source averaging under its declared rate is
+		// encoded at its real rate, one whose last frame ends well
+		// before its declared duration ends there.
+		span := pk.End - pk.Start
+		pl.realFPS = float64(pk.Count) / span
+		if r*span > 1.5*float64(pk.Count) {
+			out = min(out, pl.realFPS)
+		}
+		if end := pk.End - pl.start; pl.duration > end+max(1, end/100) {
+			pl.duration = end
+		}
+		pl.videoEnd, pl.lastStart = pk.End-pl.start, -1
+		if pk.Last != nil {
+			pl.lastStart = *pk.Last - pl.start
+		}
+	}
+	if out < r {
+		// A measured rate's long fraction overflows SVT-AV1 2.3's
+		// rate control (SIGFPE on x86 with mbr set).
+		out = math.Round(out*1000) / 1000
+	}
+	pl.fps, pl.limitFPS = out, r > out
+	if rotated(s) {
+		pl.width, pl.height = pl.height, pl.width
+	}
+	return nil
+}
+
+func collectTracks(pl *plan, streams []probeStream) {
+	labels := map[string]int{}
+	counts := map[string]int{}
+	for _, s := range streams {
+		if s.CodecType == "audio" || s.CodecType == "subtitle" && textSubtitles[s.CodecName] {
+			counts[s.CodecType]++
+		}
+	}
+	for _, s := range streams {
+		switch {
+		case s.CodecType == "audio" && len(pl.audio) < media.MaxAudioTracks:
+			t := track{index: s.Index, def: s.Disposition.Default == 1, forced: s.Disposition.Forced == 1}
+			t.lang, t.iso6392 = normalizeLanguage(s.Tags.Language)
+			t.label = trackLabel(s, t.lang, counts[s.CodecType], labels)
+			t.id = "a" + strconv.Itoa(len(pl.audio)+1)
+			pl.audio = append(pl.audio, t)
+		case s.CodecType == "subtitle" && textSubtitles[s.CodecName] && len(pl.subs) < media.MaxSubtitleTracks:
+			t := track{index: s.Index, def: s.Disposition.Default == 1, forced: s.Disposition.Forced == 1}
+			t.lang, t.iso6392 = normalizeLanguage(s.Tags.Language)
+			t.label = trackLabel(s, t.lang, counts[s.CodecType], labels)
+			t.id = "s" + strconv.Itoa(len(pl.subs)+1)
+			pl.subs = append(pl.subs, t)
+		}
+	}
+}
+
+// selectDefaultAudio ensures exactly one default audio track: the first
+// flagged one, else the first.
+func selectDefaultAudio(audio []track) {
 	def := 0
-	for i, a := range pl.audio {
+	for i, a := range audio {
 		if a.def {
 			def = i
 			break
 		}
 	}
-	for i := range pl.audio {
-		pl.audio[i].def = i == def
+	for i := range audio {
+		audio[i].def = i == def
 	}
-	return pl, nil
 }
 
 // ladder is an HLS preset's rungs for the source, largest first; a source

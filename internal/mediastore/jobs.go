@@ -269,96 +269,105 @@ func (j *Jobs) Collect(ctx context.Context, ref contentref.ContentRef) (time.Tim
 // drain stamps, deletes and drops cur's retired entries until nothing is
 // due. It returns the manifest as last read or written.
 func (j *Jobs) drain(ctx context.Context, item Item, cur *Manifest) (*Manifest, error) {
-	settle := j.manifests.settle
 	unsent := map[string]time.Time{} // this run's stamps it never sent
 	sent := map[string]bool{}        // an erased item's entries this run deleted
 	var errs []error
 	var last time.Time
 	for round := 0; round < 256 && ctx.Err() == nil; round++ {
-		now := j.cfg.Now().UTC()
-		var settled []Retired
-		for _, r := range cur.Retired {
-			if r.Deleting != nil && !r.Deleting.Add(settle).After(now) {
-				settled = append(settled, r)
-			}
+		next, stamp, keepGoing, roundErr := j.drainRound(ctx, item, cur, last, unsent, sent)
+		cur, last = next, stamp
+		if roundErr != nil {
+			errs = append(errs, roundErr)
 		}
-		gone, present, err := j.heads(ctx, item, settled)
-		if err != nil {
-			errs = append(errs, err)
-		}
-		wasErased := cur.Deleted != nil && cur.Deleted.Erased
-		due := slices.ContainsFunc(cur.Retired, func(r Retired) bool {
-			return r.Deleting == nil && !r.Due.After(now) || r.Deleting != nil && (unsent[r.Blob].Equal(*r.Deleting) || wasErased && !sent[r.Blob])
-		})
-		if len(gone) == 0 && len(present) == 0 && !due {
+		if !keepGoing {
 			break
-		}
-		stamp := now.Truncate(time.Millisecond)
-		if !stamp.After(last) {
-			stamp = last.Add(time.Millisecond) // each round's stamp is its own
-		}
-		last = stamp
-		matches := func(set map[string]time.Time, r Retired) bool {
-			at, ok := set[r.Blob]
-			return ok && r.Deleting != nil && r.Deleting.Equal(at)
-		}
-		out, err := j.manifests.EditItem(ctx, item, EditOptions{Lifecycle: true}, func(m *Manifest) error {
-			n := len(m.Retired)
-			m.Retired = slices.DeleteFunc(m.Retired, func(r Retired) bool { return matches(gone, r) })
-			changed := len(m.Retired) != n
-			room := min(gcBatch, (maxStoredBytes-m.size)/int64(stampBytes))
-			for i := range m.Retired {
-				r := &m.Retired[i]
-				if room <= 0 {
-					break
-				}
-				if r.Deleting == nil && !r.Due.After(now) || matches(present, *r) || matches(unsent, *r) {
-					r.Deleting = &stamp
-					changed = true
-					room--
-				}
-			}
-			if !changed {
-				return ErrUnchanged
-			}
-			return nil
-		})
-		if err != nil {
-			return cur, errors.Join(append(errs, err)...)
-		}
-		cur = out
-		// No manifest can name an erased item's hashes again: its entries are
-		// deleted whoever stamped them, with no fence to respect.
-		erased := cur.Deleted != nil && cur.Deleted.Erased
-		lastSend := stamp.Add(settle / 2)
-		if erased {
-			lastSend = time.Time{}
-		}
-		var ours []string
-		for _, r := range cur.Retired {
-			if r.Deleting != nil && (r.Deleting.Equal(stamp) || erased && !sent[r.Blob]) {
-				ours = append(ours, r.Blob)
-			}
-		}
-		keys := make([]string, len(ours))
-		for i, blob := range ours {
-			keys[i] = keyOf(item, blob)
-		}
-		done, delErrs := j.send(ctx, keys, lastSend)
-		errs = append(errs, delErrs...)
-		clear(unsent)
-		for i, blob := range ours {
-			if !done[i] {
-				unsent[blob] = stamp
-			} else if erased {
-				sent[blob] = true
-			}
-		}
-		if len(gone) == 0 && len(unsent) == len(ours) {
-			break // no progress: the fence ran out before a DELETE was sent
 		}
 	}
 	return cur, errors.Join(errs...)
+}
+
+func (j *Jobs) drainRound(ctx context.Context, item Item, cur *Manifest, last time.Time, unsent map[string]time.Time, sent map[string]bool) (*Manifest, time.Time, bool, error) {
+	settle := j.manifests.settle
+	now := j.cfg.Now().UTC()
+	var settled []Retired
+	for _, r := range cur.Retired {
+		if r.Deleting != nil && !r.Deleting.Add(settle).After(now) {
+			settled = append(settled, r)
+		}
+	}
+	gone, present, headErr := j.heads(ctx, item, settled)
+	wasErased := cur.Deleted != nil && cur.Deleted.Erased
+	due := slices.ContainsFunc(cur.Retired, func(r Retired) bool {
+		return r.Deleting == nil && !r.Due.After(now) || r.Deleting != nil && (unsent[r.Blob].Equal(*r.Deleting) || wasErased && !sent[r.Blob])
+	})
+	if len(gone) == 0 && len(present) == 0 && !due {
+		return cur, last, false, headErr
+	}
+	stamp := now.Truncate(time.Millisecond)
+	if !stamp.After(last) {
+		stamp = last.Add(time.Millisecond) // each round's stamp is its own
+	}
+	out, editErr := j.stampRetired(ctx, item, now, stamp, gone, present, unsent)
+	if editErr != nil {
+		return cur, stamp, false, errors.Join(headErr, editErr)
+	}
+	cur = out
+	// No manifest can name an erased item's hashes again: its entries are
+	// deleted whoever stamped them, with no fence to respect.
+	erased := cur.Deleted != nil && cur.Deleted.Erased
+	lastSend := stamp.Add(settle / 2)
+	if erased {
+		lastSend = time.Time{}
+	}
+	var ours []string
+	for _, r := range cur.Retired {
+		if r.Deleting != nil && (r.Deleting.Equal(stamp) || erased && !sent[r.Blob]) {
+			ours = append(ours, r.Blob)
+		}
+	}
+	keys := make([]string, len(ours))
+	for i, blob := range ours {
+		keys[i] = keyOf(item, blob)
+	}
+	done, delErrs := j.send(ctx, keys, lastSend)
+	clear(unsent)
+	for i, blob := range ours {
+		if !done[i] {
+			unsent[blob] = stamp
+		} else if erased {
+			sent[blob] = true
+		}
+	}
+	progress := len(gone) > 0 || len(unsent) < len(ours)
+	return cur, stamp, progress, errors.Join(append([]error{headErr}, delErrs...)...)
+}
+
+func (j *Jobs) stampRetired(ctx context.Context, item Item, now, stamp time.Time, gone, present, unsent map[string]time.Time) (*Manifest, error) {
+	matches := func(set map[string]time.Time, r Retired) bool {
+		at, ok := set[r.Blob]
+		return ok && r.Deleting != nil && r.Deleting.Equal(at)
+	}
+	return j.manifests.EditItem(ctx, item, EditOptions{Lifecycle: true}, func(m *Manifest) error {
+		n := len(m.Retired)
+		m.Retired = slices.DeleteFunc(m.Retired, func(r Retired) bool { return matches(gone, r) })
+		changed := len(m.Retired) != n
+		room := min(gcBatch, (maxStoredBytes-m.size)/int64(stampBytes))
+		for i := range m.Retired {
+			if room <= 0 {
+				break
+			}
+			r := &m.Retired[i]
+			if r.Deleting == nil && !r.Due.After(now) || matches(present, *r) || matches(unsent, *r) {
+				r.Deleting = &stamp
+				changed = true
+				room--
+			}
+		}
+		if !changed {
+			return ErrUnchanged
+		}
+		return nil
+	})
 }
 
 // heads checks the objects of entries past their settle period: gone ones

@@ -452,7 +452,7 @@ func (e *Engine) newMedia(ctx context.Context, deps Deps, now func() time.Time) 
 		return nil, err
 	}
 	// Commits enqueue their own processing; the cache wakes releases and GC.
-	cacheOptions := mediastore.CacheOptions{ReadPool: e.readPool, Lock: recorded.Lock, Recorded: recorded.Recorded, GC: mediastore.RiverGC{Client: host}, Now: now}
+	cacheOptions := mediastore.CacheOptions{ReadPool: e.readPool, Catalog: recorded, GC: mediastore.RiverGC{Client: host}, Now: now}
 	if m.cache, err = mediastore.NewPGCache(e.pool, e.schema, m.reg, cacheOptions); err != nil {
 		return nil, err
 	}

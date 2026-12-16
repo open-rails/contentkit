@@ -221,18 +221,9 @@ WHERE ref = $1 AND file_name = $2 AND source_name = $3 AND probe ? 'packets' ORD
 	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return pr, err
 	}
-	if pr, err = probeRemote(ctx, url); err != nil {
-		if ctx.Err() != nil {
-			return pr, ctx.Err()
-		}
-		if storageRead(err) {
-			return pr, err
-		}
-		return pr, invalidSource(err)
-	}
-	pl, err := newPlan(pr)
+	pr, pl, err := probeRemotePlan(ctx, url)
 	if err != nil {
-		return pr, invalidSource(err)
+		return pr, err
 	}
 	scan, err := scanPackets(ctx, url, pl.video, remoteInputOptions(sourceDemuxers))
 	switch {

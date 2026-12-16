@@ -184,48 +184,45 @@ func (c Config) Validate() error {
 
 func (c Config) normalize() (Config, error) {
 	out := c
-	if out.DockerBinary == "" {
-		out.DockerBinary = DefaultDockerBinary
-	}
-	if strings.ContainsAny(out.DockerBinary, "\r\n\x00") {
-		return Config{}, errors.New("localworker: DockerBinary must not contain line breaks or NUL")
-	}
-	if out.DockerContext == "" {
-		out.DockerContext = DefaultDockerContext
-	}
-	if hasControlOrSpace(out.DockerContext) {
-		return Config{}, errors.New("localworker: DockerContext must not contain whitespace or control characters")
-	}
 	out.Image = strings.TrimSpace(out.Image)
 	if out.Image == "" || hasControlOrSpace(out.Image) {
 		return Config{}, errors.New("localworker: Image is required and must not contain whitespace or control characters")
 	}
-	if out.ContainerPrefix == "" {
-		out.ContainerPrefix = DefaultContainerPrefix
+	type stringField struct {
+		name     string
+		val      *string
+		def      string
+		noBreak  bool // reject \r\n\x00
+		noSpace  bool // reject whitespace/control
+		re       *regexp.Regexp
+		optional bool
 	}
-	if !containerPrefixRE.MatchString(out.ContainerPrefix) {
-		return Config{}, fmt.Errorf("localworker: ContainerPrefix %q must match %s", out.ContainerPrefix, containerPrefixRE.String())
+	fields := []stringField{
+		{name: "DockerBinary", val: &out.DockerBinary, def: DefaultDockerBinary, noBreak: true},
+		{name: "DockerContext", val: &out.DockerContext, def: DefaultDockerContext, noSpace: true},
+		{name: "ContainerPrefix", val: &out.ContainerPrefix, def: DefaultContainerPrefix, re: containerPrefixRE},
+		{name: "ContainerName", val: &out.ContainerName, re: containerNameRE, optional: true},
+		{name: "LabelPrefix", val: &out.LabelPrefix, def: DefaultLabelPrefix, re: labelPrefixRE},
+		{name: "OwnerCommand", val: &out.OwnerCommand, def: DefaultOwnerCommand, noBreak: true},
+		{name: "Network", val: &out.Network, def: DefaultNetwork, noSpace: true},
+		{name: "User", val: &out.User, def: fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), noSpace: true},
+		{name: "RuntimeDir", val: &out.RuntimeDir, def: DefaultRuntimeDir, noBreak: true},
 	}
-	if out.ContainerName != "" && !containerNameRE.MatchString(out.ContainerName) {
-		return Config{}, fmt.Errorf("localworker: ContainerName %q must match %s", out.ContainerName, containerNameRE.String())
-	}
-	if out.LabelPrefix == "" {
-		out.LabelPrefix = DefaultLabelPrefix
-	}
-	if !labelPrefixRE.MatchString(out.LabelPrefix) {
-		return Config{}, fmt.Errorf("localworker: LabelPrefix %q must match %s", out.LabelPrefix, labelPrefixRE.String())
-	}
-	if out.OwnerCommand == "" {
-		out.OwnerCommand = DefaultOwnerCommand
-	}
-	if strings.ContainsAny(out.OwnerCommand, "\r\n\x00") {
-		return Config{}, errors.New("localworker: OwnerCommand must not contain line breaks or NUL")
-	}
-	if out.Network == "" {
-		out.Network = DefaultNetwork
-	}
-	if hasControlOrSpace(out.Network) {
-		return Config{}, errors.New("localworker: Network must not contain whitespace or control characters")
+	for _, f := range fields {
+		if *f.val == "" && f.def != "" {
+			*f.val = f.def
+		}
+		if *f.val == "" && f.optional {
+			continue
+		}
+		switch {
+		case f.noBreak && strings.ContainsAny(*f.val, "\r\n\x00"):
+			return Config{}, fmt.Errorf("localworker: %s must not contain line breaks or NUL", f.name)
+		case f.noSpace && hasControlOrSpace(*f.val):
+			return Config{}, fmt.Errorf("localworker: %s must not contain whitespace or control characters", f.name)
+		case f.re != nil && !f.re.MatchString(*f.val):
+			return Config{}, fmt.Errorf("localworker: %s %q must match %s", f.name, *f.val, f.re.String())
+		}
 	}
 	if out.CPUs == "" {
 		out.CPUs = DefaultCPUs
@@ -234,29 +231,20 @@ func (c Config) normalize() (Config, error) {
 	if err != nil || cpus <= 0 {
 		return Config{}, fmt.Errorf("localworker: CPUs %q must be a positive number", out.CPUs)
 	}
-	if out.User == "" {
-		out.User = fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid())
-	}
-	if hasControlOrSpace(out.User) {
-		return Config{}, errors.New("localworker: User must not contain whitespace or control characters")
-	}
-	if out.RuntimeDir == "" {
-		out.RuntimeDir = DefaultRuntimeDir
-	}
-	if strings.ContainsAny(out.RuntimeDir, "\r\n\x00") {
-		return Config{}, errors.New("localworker: RuntimeDir must not contain line breaks or NUL")
-	}
-	if out.StopGrace < 0 {
-		return Config{}, errors.New("localworker: StopGrace must not be negative")
-	}
-	if out.StopGrace == 0 {
-		out.StopGrace = DefaultStopGrace
-	}
-	if out.ShutdownBudget < 0 {
-		return Config{}, errors.New("localworker: ShutdownBudget must not be negative")
-	}
-	if out.ShutdownBudget == 0 {
-		out.ShutdownBudget = DefaultShutdownBudget
+	for _, d := range []struct {
+		name string
+		val  *time.Duration
+		def  time.Duration
+	}{
+		{"StopGrace", &out.StopGrace, DefaultStopGrace},
+		{"ShutdownBudget", &out.ShutdownBudget, DefaultShutdownBudget},
+	} {
+		if *d.val < 0 {
+			return Config{}, fmt.Errorf("localworker: %s must not be negative", d.name)
+		}
+		if *d.val == 0 {
+			*d.val = d.def
+		}
 	}
 	if out.DatabaseURL != "" {
 		if err := validateDatabaseURL(out.DatabaseURL); err != nil {
@@ -587,77 +575,72 @@ func (w *Worker) Run(ctx context.Context) error {
 	}
 }
 
+func killAndWait(state *runState) {
+	if state.cmd.Process != nil {
+		_ = state.cmd.Process.Kill()
+	}
+	<-state.exited
+}
+
 func (w *Worker) stopState(ctx context.Context, state *runState) error {
 	state.stopOnce.Do(func() {
-		stopCtx := ctx
-		var cancel context.CancelFunc
-		if _, hasDeadline := stopCtx.Deadline(); !hasDeadline {
-			stopCtx, cancel = context.WithTimeout(stopCtx, w.cfg.ShutdownBudget)
-			defer cancel()
-		}
-
-		removeRuntime := true
-		defer func() {
-			if removeRuntime {
-				_ = os.RemoveAll(state.runtimeDir)
-			}
-			w.mu.Lock()
-			if w.active == state {
-				w.active = nil
-			}
-			w.mu.Unlock()
-		}()
-
-		var stopErr error
-		for {
-			found, err := w.stopOwned(stopCtx, state.name, state.owner)
-			if err != nil {
-				removeRuntime = false
-				if state.cmd.Process != nil {
-					_ = state.cmd.Process.Kill()
-				}
-				<-state.exited
-				stopErr = err
-				break
-			}
-			if found {
-				select {
-				case <-state.exited:
-				case <-time.After(5 * time.Second):
-					if state.cmd.Process != nil {
-						_ = state.cmd.Process.Kill()
-					}
-					<-state.exited
-					stopErr = errors.New("localworker: Docker client did not exit after graceful stop")
-				}
-				break
-			}
-			select {
-			case <-state.exited:
-				// The create/attach call settled without a visible container; perform
-				// one final ownership check after that boundary.
-				if _, finalErr := w.stopOwned(stopCtx, state.name, state.owner); finalErr != nil {
-					removeRuntime = false
-					stopErr = finalErr
-				}
-				state.stopErr = stopErr
-				return
-			case <-time.After(50 * time.Millisecond):
-			case <-stopCtx.Done():
-				removeRuntime = false
-				if state.cmd.Process != nil {
-					_ = state.cmd.Process.Kill()
-				}
-				<-state.exited
-				stopErr = errors.New("localworker: startup did not settle before shutdown; inspect the owned container before removing its private runtime files")
-				state.stopErr = stopErr
-				return
-			}
-		}
-
-		state.stopErr = stopErr
+		state.stopErr = w.stopStateOnce(ctx, state)
 	})
 	return state.stopErr
+}
+
+func (w *Worker) stopStateOnce(ctx context.Context, state *runState) error {
+	stopCtx := ctx
+	if _, hasDeadline := stopCtx.Deadline(); !hasDeadline {
+		var cancel context.CancelFunc
+		stopCtx, cancel = context.WithTimeout(stopCtx, w.cfg.ShutdownBudget)
+		defer cancel()
+	}
+
+	removeRuntime := true
+	defer func() {
+		if removeRuntime {
+			_ = os.RemoveAll(state.runtimeDir)
+		}
+		w.mu.Lock()
+		if w.active == state {
+			w.active = nil
+		}
+		w.mu.Unlock()
+	}()
+
+	for {
+		found, err := w.stopOwned(stopCtx, state.name, state.owner)
+		if err != nil {
+			removeRuntime = false
+			killAndWait(state)
+			return err
+		}
+		if found {
+			select {
+			case <-state.exited:
+				return nil
+			case <-time.After(5 * time.Second):
+				killAndWait(state)
+				return errors.New("localworker: Docker client did not exit after graceful stop")
+			}
+		}
+		select {
+		case <-state.exited:
+			// The create/attach call settled without a visible container; perform
+			// one final ownership check after that boundary.
+			if _, finalErr := w.stopOwned(stopCtx, state.name, state.owner); finalErr != nil {
+				removeRuntime = false
+				return finalErr
+			}
+			return nil
+		case <-time.After(50 * time.Millisecond):
+		case <-stopCtx.Done():
+			removeRuntime = false
+			killAndWait(state)
+			return errors.New("localworker: startup did not settle before shutdown; inspect the owned container before removing its private runtime files")
+		}
+	}
 }
 
 func (w *Worker) ownerLabel() string {

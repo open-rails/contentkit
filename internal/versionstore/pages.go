@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"path"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -564,34 +565,42 @@ func (s *Service) dismissNotice(ctx context.Context, t versions.Target, id strin
 	return err
 }
 
-func persistPageSelection(k *mediastore.RegisteredKind, m *mediastore.Manifest) {
+func persistPageSelection(k *mediastore.RegisteredKind, m *mediastore.Manifest) bool {
 	r := selectionOf(k, m)
 	byPath := make(map[string]selectedPage, len(r.Pages))
 	for _, p := range r.Pages {
 		byPath[p.Path] = p
 	}
+	changed := false
 	for i, f := range m.Files {
 		if p, ok := byPath[f.Path]; ok {
 			meta := pageMeta(f)
+			if meta.Included != nil && *meta.Included == p.Included && meta.Decision != nil && reflect.DeepEqual(*meta.Decision, p.Decision) {
+				continue
+			}
 			meta.Included = &p.Included
 			meta.Decision = &p.Decision
 			writePageMeta(&m.Files[i], meta)
+			changed = true
 		}
 	}
+	return changed
 }
 
 // preparePageSelection allocates display names and persists the derived page
-// selection for page uploads.
-func (s *Service) preparePageSelection(ctx context.Context, k *mediastore.RegisteredKind, t versions.Target) error {
+// selection for page uploads. It returns changed == false when the manifest
+// already reflects the computed names and selection.
+func (s *Service) preparePageSelection(ctx context.Context, k *mediastore.RegisteredKind, t versions.Target) (bool, error) {
 	unlock, err := s.lockSource(ctx, t)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer unlock()
 	ref, err := s.ref(k.Name, t)
 	if err != nil {
-		return err
+		return false, err
 	}
+	changed := false
 	_, err = s.m.Manifests.EditExisting(ctx, ref, func(m *mediastore.Manifest) error {
 		taken := map[string]bool{}
 		for _, f := range sourcePages(k, m) {
@@ -599,6 +608,7 @@ func (s *Service) preparePageSelection(ctx context.Context, k *mediastore.Regist
 				taken[name] = true
 			}
 		}
+		mutated := false
 		for i, f := range m.Files {
 			if !k.IsPageUpload(f) || f.Unattached {
 				continue
@@ -612,11 +622,18 @@ func (s *Service) preparePageSelection(ctx context.Context, k *mediastore.Regist
 			meta.Span = span
 			meta.Flags = append(meta.Flags, flags...)
 			writePageMeta(&m.Files[i], meta)
+			mutated = true
 		}
-		persistPageSelection(k, m)
+		if persistPageSelection(k, m) {
+			mutated = true
+		}
+		if !mutated {
+			return mediastore.ErrUnchanged
+		}
+		changed = true
 		return nil
 	})
-	return err
+	return changed, err
 }
 
 // plannedPageName keeps the source filename independently of order and hash

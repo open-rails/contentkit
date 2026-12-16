@@ -268,7 +268,7 @@ func New(ctx context.Context, c Config) (_ *Worker, err error) {
 	if err != nil {
 		return nil, err
 	}
-	hooks := append(c.RiverHooks[:len(c.RiverHooks):len(c.RiverHooks)], &completionHook{manifests: manifests})
+	hooks := append([]rivertype.Hook(nil), c.RiverHooks...)
 	var middleware []rivertype.Middleware
 	if c.metrics != nil {
 		middleware = []rivertype.Middleware{c.metrics}
@@ -331,7 +331,7 @@ func (c Config) cache(queue mediastore.ProcessQueue) (*mediastore.PGCache, error
 	if err != nil {
 		return nil, err
 	}
-	o := mediastore.CacheOptions{Lock: recorded.Lock, Recorded: recorded.Recorded, Processes: queue, GC: mediastore.RiverGC{Client: host}}
+	o := mediastore.CacheOptions{Catalog: recorded, Processes: queue, GC: mediastore.RiverGC{Client: host}}
 	cache, err := mediastore.NewPGCache(c.Pool, c.ContentSchema, c.reg, o)
 	if err != nil {
 		return nil, err
@@ -524,7 +524,7 @@ type derivativeWorker struct {
 	images    *image.Processor
 	manifests *mediastore.Manifests
 	video     video.WorkerConfig
-	prepare   func(context.Context, contentref.ContentRef) error
+	prepare   func(context.Context, contentref.ContentRef) (bool, error)
 }
 
 func (w *derivativeWorker) Timeout(*river.Job[workqueue.DerivativeArgs]) time.Duration {
@@ -567,7 +567,7 @@ func (w *derivativeWorker) Work(ctx context.Context, job *river.Job[workqueue.De
 	var masterErr error
 	if !a.Editor {
 		masterErr = w.masters.Process(ctx, a.Ref)
-		if err := w.prepare(ctx, a.Ref); err != nil {
+		if _, err := w.prepare(ctx, a.Ref); err != nil {
 			return errors.Join(err, masterErr)
 		}
 	}
@@ -590,13 +590,17 @@ func (w *derivativeWorker) Work(ctx context.Context, job *river.Job[workqueue.De
 		return nil
 	}
 	// Image analysis may have established page selection or changed the cover
-	// source. Prepare those inputs, then finish their image outputs in this job.
-	if err := w.prepare(ctx, a.Ref); err != nil {
-		return err
-	}
-	pj.Force = false
-	if err := full(ctx, w.manifests, pj.Ref, w.images.Process(ctx, pj)); err != nil {
+	// source. Prepare those inputs, and only run a second image pass if
+	// preparation actually mutated the manifest.
+	changed, err := w.prepare(ctx, a.Ref)
+	if err != nil {
 		return errors.Join(err, masterErr)
+	}
+	if changed {
+		pj.Force = false
+		if err := full(ctx, w.manifests, pj.Ref, w.images.Process(ctx, pj)); err != nil {
+			return errors.Join(err, masterErr)
+		}
 	}
 	if err := full(ctx, w.manifests, pj.Ref, w.video.Run(ctx, job)); err != nil {
 		return errors.Join(err, masterErr)
