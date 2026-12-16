@@ -418,8 +418,8 @@ func TestCacheHitsAndInvalidatesOnWrite(t *testing.T) {
 	}
 
 	// Visitor in GB hits rule r1; visitor in US misses rule r1; both share 1 cached rule read.
-	ctxGB := WithCache(WithLocation(context.Background(), content.VisitorLocation{Country: "GB"}), c)
-	bGB, err := Resolve(ctxGB, q, "ck", "tenant-a", "main", "81.2.69.142")
+	ctxGB := WithLocation(context.Background(), content.VisitorLocation{Country: "GB"})
+	bGB, err := c.Resolve(ctxGB, q, "ck", "tenant-a", "main", "81.2.69.142")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,8 +427,8 @@ func TestCacheHitsAndInvalidatesOnWrite(t *testing.T) {
 		t.Fatalf("expected GB visitor blocked from item-1, got %+v", bGB)
 	}
 
-	ctxUS := WithCache(WithLocation(context.Background(), content.VisitorLocation{Country: "US"}), c)
-	bUS, err := Resolve(ctxUS, q, "ck", "tenant-a", "main", "198.51.100.1")
+	ctxUS := WithLocation(context.Background(), content.VisitorLocation{Country: "US"})
+	bUS, err := c.Resolve(ctxUS, q, "ck", "tenant-a", "main", "198.51.100.1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -440,8 +440,8 @@ func TestCacheHitsAndInvalidatesOnWrite(t *testing.T) {
 	}
 
 	// Tenant isolation: tenant-b loads its own rules.
-	ctxFR := WithCache(WithLocation(context.Background(), content.VisitorLocation{Country: "FR"}), c)
-	bFR, err := Resolve(ctxFR, q, "ck", "tenant-b", "main", "198.51.100.2")
+	ctxFR := WithLocation(context.Background(), content.VisitorLocation{Country: "FR"})
+	bFR, err := c.Resolve(ctxFR, q, "ck", "tenant-b", "main", "198.51.100.2")
 	if err != nil || !bFR.Site {
 		t.Fatalf("expected tenant-b site block for FR, got %+v, %v", bFR, err)
 	}
@@ -453,8 +453,8 @@ func TestCacheHitsAndInvalidatesOnWrite(t *testing.T) {
 	q.rows["tenant-a:main"] = nil
 	c.Invalidate("ck", "tenant-a")
 
-	ctxGB2 := WithCache(WithLocation(context.Background(), content.VisitorLocation{Country: "GB"}), c)
-	bGB2, err := Resolve(ctxGB2, q, "ck", "tenant-a", "main", "81.2.69.142")
+	ctxGB2 := WithLocation(context.Background(), content.VisitorLocation{Country: "GB"})
+	bGB2, err := c.Resolve(ctxGB2, q, "ck", "tenant-a", "main", "81.2.69.142")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -466,8 +466,8 @@ func TestCacheHitsAndInvalidatesOnWrite(t *testing.T) {
 	}
 
 	// tenant-b remains cached until TTL expires.
-	ctxFR2 := WithCache(WithLocation(context.Background(), content.VisitorLocation{Country: "FR"}), c)
-	if _, err := Resolve(ctxFR2, q, "ck", "tenant-b", "main", "198.51.100.2"); err != nil {
+	ctxFR2 := WithLocation(context.Background(), content.VisitorLocation{Country: "FR"})
+	if _, err := c.Resolve(ctxFR2, q, "ck", "tenant-b", "main", "198.51.100.2"); err != nil {
 		t.Fatal(err)
 	}
 	if got := q.calls.Load(); got != 3 {
@@ -475,8 +475,8 @@ func TestCacheHitsAndInvalidatesOnWrite(t *testing.T) {
 	}
 
 	now = now.Add(31 * time.Second)
-	ctxFR3 := WithCache(WithLocation(context.Background(), content.VisitorLocation{Country: "FR"}), c)
-	if _, err := Resolve(ctxFR3, q, "ck", "tenant-b", "main", "198.51.100.2"); err != nil {
+	ctxFR3 := WithLocation(context.Background(), content.VisitorLocation{Country: "FR"})
+	if _, err := c.Resolve(ctxFR3, q, "ck", "tenant-b", "main", "198.51.100.2"); err != nil {
 		t.Fatal(err)
 	}
 	if got := q.calls.Load(); got != 4 {

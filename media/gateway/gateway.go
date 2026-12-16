@@ -16,6 +16,7 @@ package gateway
 
 import (
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -64,9 +65,15 @@ type Config struct {
 	Logger                       *slog.Logger
 }
 
+type compiledRoute struct {
+	route   Route
+	origins map[string]struct{}
+}
+
 // Handler serves media objects.
 type Handler struct {
 	cfg    Config
+	routes map[string]*compiledRoute
 	base   *url.URL
 	creds  aws.Credentials
 	signer *v4.Signer
@@ -90,18 +97,27 @@ func New(cfg Config) (*Handler, error) {
 	for i := range cfg.Routes {
 		cfg.Routes[i].Origins = slices.Clone(cfg.Routes[i].Origins)
 	}
-	seen := map[string]bool{}
-	for _, r := range cfg.Routes {
+	routes := make(map[string]*compiledRoute, len(cfg.Routes))
+	for i := range cfg.Routes {
+		r := cfg.Routes[i]
 		if r.Host == "" || strings.Trim(r.Host, "abcdefghijklmnopqrstuvwxyz0123456789.-") != "" || !layout.ValidSegment(r.Bucket) ||
-			r.Accounts != "" && !layout.ValidSegment(r.Accounts) || seen[r.Host] {
+			r.Accounts != "" && !layout.ValidSegment(r.Accounts) {
 			return nil, errors.New("gateway: invalid or duplicate Route")
 		}
-		seen[r.Host] = true
-		for _, origin := range r.Origins {
-			if err := validOrigin(origin); err != nil {
-				return nil, err
+		if _, dup := routes[r.Host]; dup {
+			return nil, errors.New("gateway: invalid or duplicate Route")
+		}
+		var origins map[string]struct{}
+		if len(r.Origins) > 0 {
+			origins = make(map[string]struct{}, len(r.Origins))
+			for _, origin := range r.Origins {
+				if err := validOrigin(origin); err != nil {
+					return nil, err
+				}
+				origins[origin] = struct{}{}
 			}
 		}
+		routes[r.Host] = &compiledRoute{route: r, origins: origins}
 	}
 	cfg.Region = cmp.Or(cfg.Region, "us-east-1")
 	if cfg.Client == nil {
@@ -118,10 +134,20 @@ func New(cfg Config) (*Handler, error) {
 	cfg.Logger = cmp.Or(cfg.Logger, slog.Default())
 	return &Handler{
 		cfg:    cfg,
+		routes: routes,
 		base:   base,
 		creds:  aws.Credentials{AccessKeyID: cfg.AccessKeyID, SecretAccessKey: cfg.SecretAccessKey},
 		signer: v4.NewSigner(),
 	}, nil
+}
+
+func (h *Handler) routeFor(host string) *compiledRoute {
+	if strings.IndexByte(host, ':') >= 0 {
+		if hh, _, err := net.SplitHostPort(host); err == nil {
+			host = hh
+		}
+	}
+	return h.routes[strings.ToLower(host)]
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -130,7 +156,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "ok\n")
 		return
 	}
-	h.cors(w, r)
+	route := h.routeFor(r.Host)
+	h.cors(w, r, route)
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 	case http.MethodOptions:
@@ -142,29 +169,30 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, http.StatusMethodNotAllowed)
 		return
 	}
-	o, ok := h.parse(r)
+	o, ok := h.parse(r, route)
 	if !ok {
 		h.fail(w, http.StatusNotFound)
 		return
 	}
 	key := o.key()
 	cacheControl := publicCacheControl
+	var query url.Values
+	if r.URL.RawQuery != "" {
+		query = r.URL.Query()
+	}
 	var dl *string // a private file's unsigned download name
 	if o.area != layout.AreaPublic {
-		if err := h.authorize(r, o.bucket, key); err != nil {
+		if err := h.authorize(r, query, o.bucket, key); err != nil {
 			h.cfg.Logger.Debug("media-gateway: denied", "key", key, "reason", err)
 			h.fail(w, http.StatusNotFound)
 			return
 		}
 		cacheControl = privateCacheControl
 	}
-	if q := r.URL.Query(); q.Has("dl") {
-		dl = new(q.Get("dl"))
+	if query != nil && query.Has("dl") {
+		dl = new(query.Get("dl"))
 	}
-	check := r.Clone(r.Context())
-	check.Method = http.MethodHead
-	check.Header = make(http.Header)
-	status, err := h.fetch(check, o.bucket, o.folder+layout.AreaPublic+"/"+layout.FenceName)
+	status, err := h.fetch(r.Context(), http.MethodHead, nil, o.bucket, o.folder+layout.AreaPublic+"/"+layout.FenceName)
 	if err != nil {
 		if r.Context().Err() == nil {
 			h.cfg.Logger.Error("media-gateway: fence check", "key", key, "err", err)
@@ -184,7 +212,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	resp, err := h.fetch(r, o.bucket, key)
+	resp, err := h.fetch(r.Context(), r.Method, r.Header, o.bucket, key)
 	if err != nil {
 		if r.Context().Err() == nil {
 			h.cfg.Logger.Error("media-gateway: upstream", "key", key, "err", err)
@@ -198,7 +226,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 type object struct {
 	folder, area, name string
-	route              *Route
 	bucket             string
 }
 
@@ -206,7 +233,10 @@ func (o object) key() string { return o.folder + o.area + "/" + o.name }
 
 // parse accepts exactly a served /v1/ object path, unescaped, on a Route's
 // host: account media only where the Route names their bucket.
-func (h *Handler) parse(r *http.Request) (object, bool) {
+func (h *Handler) parse(r *http.Request, route *compiledRoute) (object, bool) {
+	if route == nil {
+		return object{}, false
+	}
 	rest, ok := strings.CutPrefix(r.URL.Path, layout.URLPrefix)
 	if !ok || r.URL.RawPath != "" {
 		return object{}, false
@@ -218,31 +248,24 @@ func (h *Handler) parse(r *http.Request) (object, bool) {
 	if !layout.Served(k.Area) {
 		return object{}, false
 	}
-	host := r.Host
-	if hh, _, err := net.SplitHostPort(host); err == nil {
-		host = hh
-	}
-	host = strings.ToLower(host)
-	i := slices.IndexFunc(h.cfg.Routes, func(route Route) bool { return route.Host == host })
-	if i < 0 {
-		return object{}, false
-	}
-	o := object{folder: k.Folder(), area: k.Area, name: k.Name, route: &h.cfg.Routes[i], bucket: h.cfg.Routes[i].Bucket}
+	bucket := route.route.Bucket
 	if k.Account {
-		o.bucket = o.route.Accounts
+		bucket = route.route.Accounts
 	}
-	return o, o.bucket != ""
+	return object{folder: k.Folder(), area: k.Area, name: k.Name, bucket: bucket}, bucket != ""
 }
 
 var errNoToken = errors.New("no token")
 
 // authorize accepts the item's token for bucket from the URL or an mt cookie
 // (a browser may send several).
-func (h *Handler) authorize(r *http.Request, bucket, key string) (err error) {
+func (h *Handler) authorize(r *http.Request, query url.Values, bucket, key string) (err error) {
 	now := time.Now()
 	var toks []string
-	if t := r.URL.Query().Get("t"); t != "" {
-		toks = append(toks, t)
+	if query != nil {
+		if t := query.Get("t"); t != "" {
+			toks = append(toks, t)
+		}
 	}
 	for _, c := range r.CookiesNamed(token.CookieName) {
 		toks = append(toks, c.Value)
@@ -262,20 +285,22 @@ var (
 	forwardResponse = []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "ETag", "Last-Modified"}
 )
 
-func (h *Handler) fetch(r *http.Request, bucket, key string) (*http.Response, error) {
+func (h *Handler) fetch(ctx context.Context, method string, headers http.Header, bucket, key string) (*http.Response, error) {
 	u := *h.base
 	u.Path = h.base.Path + "/" + bucket + "/" + key
-	up, err := http.NewRequestWithContext(r.Context(), r.Method, u.String(), nil)
+	up, err := http.NewRequestWithContext(ctx, method, u.String(), nil)
 	if err != nil {
 		return nil, err
 	}
-	for _, name := range forwardRequest {
-		if v := r.Header.Values(name); len(v) > 0 {
-			up.Header[name] = v
+	if len(headers) > 0 {
+		for _, name := range forwardRequest {
+			if v := headers.Values(name); len(v) > 0 {
+				up.Header[name] = v
+			}
 		}
 	}
 	up.Header.Set("X-Amz-Content-Sha256", emptySHA256)
-	if err := h.signer.SignHTTP(r.Context(), h.creds, up, emptySHA256, "s3", h.cfg.Region, time.Now()); err != nil {
+	if err := h.signer.SignHTTP(ctx, h.creds, up, emptySHA256, "s3", h.cfg.Region, time.Now()); err != nil {
 		return nil, err
 	}
 	return h.cfg.Client.Do(up)
@@ -338,15 +363,14 @@ func (h *Handler) relay(w http.ResponseWriter, r *http.Request, key string, resp
 	}
 }
 
-func (h *Handler) cors(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) cors(w http.ResponseWriter, r *http.Request, route *compiledRoute) {
 	hdr := w.Header()
 	hdr.Add("Vary", "Origin")
 	o := r.Header.Get("Origin")
-	var origins []string
-	if obj, ok := h.parse(r); ok {
-		origins = obj.route.Origins
+	if o == "" || route == nil {
+		return
 	}
-	if o == "" || !slices.Contains(origins, o) {
+	if _, ok := route.origins[o]; !ok {
 		return
 	}
 	hdr.Set("Access-Control-Allow-Origin", o)

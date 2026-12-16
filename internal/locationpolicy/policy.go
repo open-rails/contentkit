@@ -28,14 +28,14 @@ type cachedRule struct {
 	contentIDs []string
 	entityIDs  []string
 	entry      content.LocationEntry
+	prefix     netip.Prefix
+	hasPrefix  bool
 }
 
 type rulesEntry struct {
 	rows  []cachedRule
 	until time.Time
 }
-
-type cacheCtxKey struct{}
 
 // Cache holds short-TTL enabled location rules keyed by (schema, tenant, domain),
 // evaluating each visitor's IP/location in memory and invalidating immediately
@@ -55,22 +55,6 @@ func NewCache(ttl time.Duration) *Cache {
 	return &Cache{ttl: ttl, now: time.Now, entries: map[rulesKey]rulesEntry{}}
 }
 
-// WithCache binds c to ctx so Prime and Resolve read rules through c.
-func WithCache(ctx context.Context, c *Cache) context.Context {
-	if c == nil {
-		return ctx
-	}
-	return context.WithValue(ctx, cacheCtxKey{}, c)
-}
-
-func cacheFrom(ctx context.Context) *Cache {
-	if ctx == nil {
-		return nil
-	}
-	c, _ := ctx.Value(cacheCtxKey{}).(*Cache)
-	return c
-}
-
 // Invalidate drops all cached rules for (schema, tenant).
 func (c *Cache) Invalidate(schema, tenant string) {
 	if c == nil {
@@ -87,12 +71,12 @@ func (c *Cache) Invalidate(schema, tenant string) {
 
 // Prime reads the request's rules through c without marking them consulted.
 func (c *Cache) Prime(ctx context.Context, q Querier, schema, tenant, domain, ip string) (Block, error) {
-	return resolve(WithCache(ctx, c), q, schema, tenant, domain, ip, false)
+	return resolve(ctx, c, q, schema, tenant, domain, ip, false)
 }
 
 // Resolve reads the block for a visitor at ip on domain through c.
 func (c *Cache) Resolve(ctx context.Context, q Querier, schema, tenant, domain, ip string) (Block, error) {
-	return resolve(WithCache(ctx, c), q, schema, tenant, domain, ip, true)
+	return resolve(ctx, c, q, schema, tenant, domain, ip, true)
 }
 
 func DomainName(name string) string {
@@ -186,10 +170,19 @@ func WithBlock(ctx context.Context, tenant, domain string, b Block) context.Cont
 	return context.WithValue(ctx, requestKey{}, &request{location: Location(ctx), tenant: tenant, domain: domain, block: &b})
 }
 
+// HasRequest reports whether ctx already carries a per-request location state.
+func HasRequest(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	_, ok := ctx.Value(requestKey{}).(*request)
+	return ok
+}
+
 // Prime reads the request's rules without marking them consulted: the
 // engine's site check before a route runs.
 func Prime(ctx context.Context, q Querier, schema, tenant, domain, ip string) (Block, error) {
-	return resolve(ctx, q, schema, tenant, domain, ip, false)
+	return resolve(ctx, nil, q, schema, tenant, domain, ip, false)
 }
 
 // Match returns the matched entry kind; unknown locations cannot match geography.
@@ -207,20 +200,32 @@ func Match(entry content.LocationEntry, ip netip.Addr, l content.VisitorLocation
 	return ""
 }
 
-// Resolve is the block for a visitor at ip on domain, read once per request.
-func Resolve(ctx context.Context, q Querier, schema, tenant, domain, ip string) (Block, error) {
-	return resolve(ctx, q, schema, tenant, domain, ip, true)
+func matchCached(r cachedRule, ip netip.Addr, l content.VisitorLocation) string {
+	switch {
+	case r.entry.Country != "" && l.Country != "" && r.entry.Country == l.Country:
+		return "country"
+	case r.entry.Subdivision != "" && l.Subdivision != "" && r.entry.Subdivision == l.Subdivision:
+		return "subdivision"
+	case r.hasPrefix && ip.IsValid() && r.prefix.Contains(ip.Unmap()):
+		return "network"
+	}
+	return ""
 }
 
-func resolve(ctx context.Context, q Querier, schema, tenant, domain, ip string, consult bool) (Block, error) {
+// Resolve is the block for a visitor at ip on domain, read once per request.
+func Resolve(ctx context.Context, q Querier, schema, tenant, domain, ip string) (Block, error) {
+	return resolve(ctx, nil, q, schema, tenant, domain, ip, true)
+}
+
+func resolve(ctx context.Context, c *Cache, q Querier, schema, tenant, domain, ip string, consult bool) (Block, error) {
 	r, ok := ctx.Value(requestKey{}).(*request)
 	if !ok {
-		return read(ctx, q, schema, tenant, domain, ip, content.VisitorLocation{})
+		return read(ctx, c, q, schema, tenant, domain, ip, content.VisitorLocation{})
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.block == nil || r.tenant != tenant || r.domain != domain {
-		b, err := read(ctx, q, schema, tenant, domain, ip, r.location)
+		b, err := read(ctx, c, q, schema, tenant, domain, ip, r.location)
 		if err != nil {
 			return b, err
 		}
@@ -245,10 +250,13 @@ func GeoRules(ctx context.Context, q Querier, schema, tenant string) (bool, erro
 	return rows.Next(), rows.Err()
 }
 
-func read(ctx context.Context, q Querier, schema, tenant, domain, ip string, l content.VisitorLocation) (Block, error) {
-	cached, err := loadRules(ctx, cacheFrom(ctx), q, schema, tenant, domain)
+func read(ctx context.Context, c *Cache, q Querier, schema, tenant, domain, ip string, l content.VisitorLocation) (Block, error) {
+	cached, err := loadRules(ctx, c, q, schema, tenant, domain)
 	if err != nil {
 		return Block{ContentIDs: []string{}, EntityIDs: []string{}, Matches: []content.LocationRuleMatch{}}, err
+	}
+	if len(cached) == 0 {
+		return Block{ContentIDs: []string{}, EntityIDs: []string{}, Matches: []content.LocationRuleMatch{}}, nil
 	}
 	var addr netip.Addr
 	if rs := httpapi.RequestStateFrom(ctx); rs != nil && rs.ClientAddr.IsValid() && ip == rs.ClientIP {
@@ -294,6 +302,11 @@ func loadRules(ctx context.Context, c *Cache, q Querier, schema, tenant, domain 
 		if err := rows.Scan(&r.ruleID, &r.target, &r.contentIDs, &r.entityIDs, &r.entry.Country, &r.entry.Subdivision, &r.entry.Network); err != nil {
 			return nil, err
 		}
+		if r.entry.Network != "" {
+			if p, err := netip.ParsePrefix(r.entry.Network); err == nil {
+				r.prefix, r.hasPrefix = p, true
+			}
+		}
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
@@ -312,12 +325,17 @@ func loadRules(ctx context.Context, c *Cache, q Querier, schema, tenant, domain 
 
 func matchRules(rows []cachedRule, addr netip.Addr, l content.VisitorLocation) Block {
 	b := Block{ContentIDs: []string{}, EntityIDs: []string{}, Matches: []content.LocationRuleMatch{}}
-	seen := map[string]bool{}
+	var seen map[string]bool
 	for _, r := range rows {
 		b.Ruled = true
 		b.SiteRuled = b.SiteRuled || r.target == "site"
-		kind := Match(r.entry, addr, l)
-		if kind == "" || seen[r.ruleID] {
+		kind := matchCached(r, addr, l)
+		if kind == "" {
+			continue
+		}
+		if seen == nil {
+			seen = make(map[string]bool, 4)
+		} else if seen[r.ruleID] {
 			continue
 		}
 		seen[r.ruleID] = true

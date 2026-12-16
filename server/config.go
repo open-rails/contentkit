@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/goccy/go-yaml"
 
@@ -42,6 +43,9 @@ var retiredConfigPaths = []struct {
 	{[]string{"engine", "interactions", "anonymous", "votes"}, "polls were removed from ContentKit; configure polls in user-intelligence instead"},
 	{[]string{"engine", "interactions", "limits", "poll_vote"}, "polls were removed from ContentKit; configure polls in user-intelligence instead"},
 	{[]string{"engine", "interactions", "limits", "anonymous_reaction"}, "anonymous reactions were removed from ContentKit; anonymous behavioral signals live in user-intelligence"},
+	{[]string{"users_issuer"}, "users_issuer was removed; author lookup always uses authorization.issuer"},
+	{[]string{"authorization", "app_group_id"}, "authorization.app_group_id was removed; the app group ID is derived from engine.scope.app_id"},
+	{[]string{"authorization", "tenant_group_id"}, "authorization.tenant_group_id was removed; the tenant group ID is derived from engine.scope.tenant_id"},
 }
 
 func checkRetiredConfig(raw []byte) error {
@@ -51,7 +55,7 @@ func checkRetiredConfig(raw []byte) error {
 	}
 	for _, r := range retiredConfigPaths {
 		if hasKeyPath(doc, r.path) {
-			return fmt.Errorf("server: config: retired key %q is not supported: %s", joinPath(r.path), r.reason)
+			return fmt.Errorf("server: config: retired key %q is not supported: %s", strings.Join(r.path, "."), r.reason)
 		}
 	}
 	return nil
@@ -71,17 +75,6 @@ func hasKeyPath(m map[string]any, path []string) bool {
 		cur = v
 	}
 	return true
-}
-
-func joinPath(path []string) string {
-	out := ""
-	for i, p := range path {
-		if i > 0 {
-			out += "."
-		}
-		out += p
-	}
-	return out
 }
 
 func media(c *Config) *contentkit.MediaConfig {

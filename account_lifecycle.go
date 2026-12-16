@@ -68,9 +68,6 @@ RETURNING state,coalesce(anonymous_key::text,'')`, e.cfg.Scope.AppID.String(), a
 	if err := e.eraseAvatars(ctx, []string{accountID}); err != nil {
 		return err
 	}
-	if err := e.eraseMediaBookkeeping(ctx, accountID); err != nil {
-		return err
-	}
 	return e.completeErasure(ctx, []string{accountID})
 }
 
@@ -82,10 +79,6 @@ func (e *Engine) eraseReading(ctx context.Context, accountID string) error {
 	}
 	return e.reading.Erase(ctx, account)
 }
-
-// eraseMediaBookkeeping has nothing to remove: no media bookkeeping keeps an
-// account's id (its avatar item's folder is its fence).
-func (e *Engine) eraseMediaBookkeeping(context.Context, string) error { return nil }
 
 // AccountErasure is one account's lifecycle in this app: its state, when its
 // erasure was requested and when it completed.

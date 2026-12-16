@@ -49,7 +49,7 @@ func serveStandalone(t *testing.T, w *world, a *application, configure func(*ser
 	t.Helper()
 	// A test that ends right after boot stops River while its run-on-start
 	// passes still run; a graceful stop waits for them.
-	cfg := server.Config{Engine: a.cfg, Auth: standaloneAuth(t, w), Authorization: &server.AuthorizationConfig{Issuer: authtest.Issuer, AppGroupID: a.cfg.Scope.AppID.String()},
+	cfg := server.Config{Engine: a.cfg, Auth: standaloneAuth(t, w), Authorization: &server.AuthorizationConfig{Issuer: authtest.Issuer},
 		Prefix: "/content", DrainDelay: time.Millisecond, ShutdownTimeout: 15 * time.Second}
 	cfg.Engine.Database.SkipMigrations = true
 	if configure != nil {
@@ -297,7 +297,7 @@ func TestStartupRefusesUnsafeTransport(t *testing.T) {
 		auth := authConfig
 		h := *auth.HTTP
 		auth.HTTP = &h
-		sc := server.Config{Engine: cfg, Auth: auth, Authorization: &server.AuthorizationConfig{Issuer: authtest.Issuer, AppGroupID: cfg.Scope.AppID.String()}}
+		sc := server.Config{Engine: cfg, Auth: auth, Authorization: &server.AuthorizationConfig{Issuer: authtest.Issuer}}
 		mutate(&sc)
 		s, err := server.New(t.Context(), sc, server.Deps{Postgres: w.pool})
 		if err == nil {

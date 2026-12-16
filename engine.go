@@ -96,6 +96,7 @@ type Engine struct {
 	discover *discoverystore.Service
 	rankings *rankings.Engine
 	importer *importstore.Service
+	urls     *urlstore.Router
 	media    *engineMedia
 	avatars  *engineAvatars
 	modules  map[httpapi.Module]http.Handler
@@ -607,10 +608,13 @@ func (e *Engine) mount(deps Deps) error {
 		return err
 	}
 	router, err := urlstore.NewRouter(urls, contenturl.RouterOptions{Routes: c.Routes(), Languages: c.Languages, Logger: e.log,
-		Visibility: e.codeVisibility})
+		Visibility: func(req *http.Request, links []contenturl.Link) ([]contenturl.Visibility, error) {
+			return e.codeVisibility(req.Context(), req.Host, gate.Actor(req.Context()), links)
+		}})
 	if err != nil {
 		return err
 	}
+	e.urls = router
 	e.modules[httpapi.Codes] = router.Handler((&gate.Gate{Auth: e.auth, Log: e.log}).Guard)
 	e.inproc = e.dispatch("", e.modules, nil)
 	return nil

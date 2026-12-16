@@ -45,6 +45,7 @@ type Viewer struct {
 	ownWriteLoaded bool
 	management     bool
 	export         bool
+	meta           bool
 	filter         *entitlement.Filter
 	policies       domainpolicy.Policies
 	locations      locationpolicy.Block
@@ -110,13 +111,13 @@ func (s *Store) newViewer(ctx context.Context, o catalog.ViewerOptions, loadFilt
 		return nil, err
 	}
 	v.filter = f
-	v.policies, err = domainpolicy.Resolve(domainpolicy.WithCache(ctx, s.domainCache), s.reader(ctx), s.t.entities, s.tenant, v.domain, s.cfg.ContentFilters.AppliesTo)
+	v.policies, err = s.domainCache.Resolve(ctx, s.reader(ctx), s.t.entities, s.tenant, v.domain, s.cfg.ContentFilters.AppliesTo)
 	if err != nil {
 		return nil, err
 	}
 	// Management lifts location rules only for the item's editors, so every
 	// viewer's rules are read.
-	v.locations, err = locationpolicy.Resolve(locationpolicy.WithCache(ctx, s.locationCache), s.reader(ctx), s.schema, s.tenant, locationpolicy.DomainName(v.domain.Name), o.Actor.IP)
+	v.locations, err = s.locationCache.Resolve(ctx, s.reader(ctx), s.schema, s.tenant, locationpolicy.DomainName(v.domain.Name), o.Actor.IP)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +208,7 @@ func (s *Store) hiddenFilters(ctx context.Context, actor access.Actor, policies 
 // host: what public entity listings leave out.
 func (s *Store) HiddenEntities(ctx context.Context, actor access.Actor, host string) ([]string, error) {
 	domain, _ := s.cfg.DomainFor(host)
-	policies, err := domainpolicy.Resolve(domainpolicy.WithCache(ctx, s.domainCache), s.reader(ctx), s.t.entities, s.tenant, domain, s.cfg.ContentFilters.AppliesTo)
+	policies, err := s.domainCache.Resolve(ctx, s.reader(ctx), s.t.entities, s.tenant, domain, s.cfg.ContentFilters.AppliesTo)
 	if err != nil {
 		return nil, err
 	}
@@ -241,7 +242,7 @@ type DomainVisibility struct {
 func (s *Store) DomainVisibility(ctx context.Context, actor access.Actor, host string) (DomainVisibility, error) {
 	domain, _ := s.cfg.DomainFor(host)
 	domainName := locationpolicy.DomainName(domain.Name)
-	policies, err := domainpolicy.Resolve(domainpolicy.WithCache(ctx, s.domainCache), s.reader(ctx), s.t.entities, s.tenant, domain, s.cfg.ContentFilters.AppliesTo)
+	policies, err := s.domainCache.Resolve(ctx, s.reader(ctx), s.t.entities, s.tenant, domain, s.cfg.ContentFilters.AppliesTo)
 	if err != nil {
 		return DomainVisibility{}, err
 	}

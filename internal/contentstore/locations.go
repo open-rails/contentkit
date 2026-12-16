@@ -542,7 +542,7 @@ func (rt *Runtime) checkLocation(ctx context.Context, ip netip.Addr) (content.Lo
 		names = []string{"main"}
 	}
 	for _, name := range names {
-		b, err := locationpolicy.Resolve(locationpolicy.WithCache(ctx, rt.locationCache), rt.store.pool, rt.schema, rt.tenant, name, ip.String())
+		b, err := rt.locationCache.Resolve(ctx, rt.store.pool, rt.schema, rt.tenant, name, ip.String())
 		if err != nil {
 			return out, err
 		}

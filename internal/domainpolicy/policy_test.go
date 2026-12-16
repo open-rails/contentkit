@@ -101,31 +101,36 @@ func TestCacheHitsAndInvalidatesOnWrite(t *testing.T) {
 		Name:    "main",
 		Filters: []kinds.ContentFilter{{Entity: kinds.EntityRef{Kind: "tag", Slug: "nsfw"}, Visible: false, UserToggle: &toggle}},
 	}
-	ctx := WithCache(context.Background(), c)
+	ctx := context.Background()
 
-	p1, err := Resolve(ctx, q, "ck.content_entities", "tenant-a", domain, []string{"gallery"})
+	p1, err := c.Resolve(ctx, q, "ck.content_entities", "tenant-a", domain, []string{"gallery"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := p1["gallery"].Toggles["ent-a1"]; !ok {
 		t.Fatalf("expected ent-a1 toggle, got %+v", p1["gallery"])
 	}
-	// Mutating returned policy must not corrupt the cached lookup.
-	p1["gallery"].Toggles["injected"] = true
 
-	p2, err := Resolve(ctx, q, "ck.content_entities", "tenant-a", domain, []string{"gallery"})
+	// Cache hit returns the cached immutable Policies with zero allocations.
+	p2, err := c.Resolve(ctx, q, "ck.content_entities", "tenant-a", domain, []string{"gallery"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if q.calls.Load() != 1 {
 		t.Fatalf("expected cache hit on second Resolve, got %d queries", q.calls.Load())
 	}
-	if _, leaked := p2["gallery"].Toggles["injected"]; leaked {
-		t.Fatalf("caller mutation leaked into cache: %+v", p2["gallery"].Toggles)
+	if _, ok := p2["gallery"].Toggles["ent-a1"]; !ok {
+		t.Fatalf("expected cached ent-a1 toggle, got %+v", p2["gallery"])
+	}
+	applies := []string{"gallery"}
+	if allocs := testing.AllocsPerRun(50, func() {
+		_, _ = c.Resolve(ctx, q, "ck.content_entities", "tenant-a", domain, applies)
+	}); allocs != 0 {
+		t.Fatalf("expected 0 allocs on domainpolicy cache hit, got %v", allocs)
 	}
 
 	// Tenant isolation: tenant-b resolves independently.
-	pb, err := Resolve(ctx, q, "ck.content_entities", "tenant-b", domain, []string{"gallery"})
+	pb, err := c.Resolve(ctx, q, "ck.content_entities", "tenant-b", domain, []string{"gallery"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +145,7 @@ func TestCacheHitsAndInvalidatesOnWrite(t *testing.T) {
 	q.rows["tenant-a"] = []fakeEntityRow{{kind: "tag", slug: "nsfw", id: "ent-a2", internal: false, active: true}}
 	c.Invalidate("ck.content_entities", "tenant-a")
 
-	p3, err := Resolve(ctx, q, "ck.content_entities", "tenant-a", domain, []string{"gallery"})
+	p3, err := c.Resolve(ctx, q, "ck.content_entities", "tenant-a", domain, []string{"gallery"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +157,7 @@ func TestCacheHitsAndInvalidatesOnWrite(t *testing.T) {
 	}
 
 	// tenant-b must still hit cache.
-	if _, err := Resolve(ctx, q, "ck.content_entities", "tenant-b", domain, []string{"gallery"}); err != nil {
+	if _, err := c.Resolve(ctx, q, "ck.content_entities", "tenant-b", domain, []string{"gallery"}); err != nil {
 		t.Fatal(err)
 	}
 	if q.calls.Load() != 3 {
@@ -161,7 +166,7 @@ func TestCacheHitsAndInvalidatesOnWrite(t *testing.T) {
 
 	// Advancing past TTL triggers refresh.
 	now = now.Add(31 * time.Second)
-	if _, err := Resolve(ctx, q, "ck.content_entities", "tenant-b", domain, []string{"gallery"}); err != nil {
+	if _, err := c.Resolve(ctx, q, "ck.content_entities", "tenant-b", domain, []string{"gallery"}); err != nil {
 		t.Fatal(err)
 	}
 	if q.calls.Load() != 4 {

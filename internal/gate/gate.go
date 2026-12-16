@@ -216,6 +216,15 @@ func Actor(ctx context.Context) access.Actor {
 	return access.Actor{Anonymous: true}
 }
 
+// WithDirectRequest binds host and actor to ctx for direct in-process Engine
+// read calls so downstream stores apply the same domain and location
+// boundaries as HTTP requests.
+func WithDirectRequest(ctx context.Context, host string, actor access.Actor) context.Context {
+	ctx = context.WithValue(ctx, actorKey{}, actor)
+	ctx = context.WithValue(ctx, domainKey{}, host)
+	return ctx
+}
+
 var defaultCredentialHeaders = []string{"Authorization"}
 
 func (g *Gate) credentialHeaders() []string {
