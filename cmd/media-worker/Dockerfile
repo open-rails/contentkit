@@ -3,7 +3,7 @@
 # Debian packages come from snapshot.debian.org at DEBIAN_SNAPSHOT, so a rebuild
 # installs the same versions; move it forward to take Debian's fixes. CI's
 # native jobs install from it too (debian-snapshot.sh).
-ARG DEBIAN_SNAPSHOT=20261208T220000Z
+ARG DEBIAN_SNAPSHOT=20261216T000000Z
 
 FROM golang:1.27.5-trixie@sha256:523e75d7317f946a01ec5c2be132f9b54a7440a23c82cc1c05410652921e8001 AS build
 ARG DEBIAN_SNAPSHOT
