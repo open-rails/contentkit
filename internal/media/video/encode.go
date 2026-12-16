@@ -470,7 +470,24 @@ func runTail(ctx context.Context, stdout io.Writer, name string, args ...string)
 		}
 		return nil, cpu, fmt.Errorf("%s: %w: %s", name, err, diagnostics)
 	}
+	if message := prematureReadLine(stderr.b); message != nil {
+		return nil, cpu, fmt.Errorf("%s: %s", name, redactToolURLs(message))
+	}
+	if stderr.prematureRead != nil {
+		return nil, cpu, fmt.Errorf("%s: %s", name, redactToolURLs(stderr.prematureRead))
+	}
 	return diagnostics, cpu, nil
+}
+
+const prematureReadMessage = "Stream ends prematurely"
+
+func prematureReadLine(stderr []byte) []byte {
+	start := bytes.Index(stderr, []byte(prematureReadMessage))
+	if start < 0 {
+		return nil
+	}
+	line, _, _ := bytes.Cut(stderr[start:], []byte("\n"))
+	return line
 }
 
 // ffmpeg and ffprobe echo failed input URLs. Those URLs can carry a signed
@@ -481,13 +498,22 @@ func redactToolURLs(stderr []byte) []byte {
 	return toolURL.ReplaceAll(stderr, []byte("[redacted URL]"))
 }
 
-// tail keeps the last 16 KiB of a tool's diagnostics.
-type tail struct{ b []byte }
+// tail keeps the last 16 KiB of diagnostics and remembers a premature read
+// even if later output pushes its message out of the tail.
+type tail struct {
+	b             []byte
+	prematureRead []byte
+}
 
 func (t *tail) Write(p []byte) (int, error) {
+	const limit = 16 << 10
 	t.b = append(t.b, p...)
-	if len(t.b) > 16<<10 {
-		t.b = t.b[len(t.b)-16<<10:]
+	if len(t.b) > limit {
+		if t.prematureRead == nil {
+			line := prematureReadLine(t.b)
+			t.prematureRead = bytes.Clone(line[:min(len(line), limit)])
+		}
+		t.b = t.b[len(t.b)-limit:]
 	}
 	return len(p), nil
 }

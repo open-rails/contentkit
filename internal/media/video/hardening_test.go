@@ -1,15 +1,32 @@
 package video
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"math"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/open-rails/contentkit/internal/media/workqueue"
+	"github.com/open-rails/contentkit/internal/mediastore"
+	"github.com/open-rails/contentkit/internal/pglock"
 	"github.com/open-rails/contentkit/media"
+	"github.com/open-rails/contentkit/media/layout"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 )
 
 func testProbeResult(width, height int, sar string) probeResult {
@@ -267,6 +284,47 @@ func TestRemoteInputOptionsHardened(t *testing.T) {
 	}
 }
 
+func TestMediaToolsRejectTruncatedReads(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	const message = "Stream ends prematurely at 4096, should be 8192"
+	script := `#!/bin/sh
+printf '%s\n' "$TOOL_DIAGNOSTIC" >&2
+if [ "$TOOL_MORE_STDERR" = 1 ]; then
+	printf '%20000s\n' '' >&2
+fi
+exit 0
+`
+	for _, tool := range []string{"ffmpeg", "ffprobe"} {
+		must(t, os.WriteFile(filepath.Join(dir, tool), []byte(script), 0o700))
+	}
+	for _, tc := range []struct {
+		name string
+		call func() error
+	}{
+		{"encode without progress", func() error { return run(t.Context(), io.Discard, "ffmpeg") }},
+		{"probe", func() error { _, err := command(t.Context(), "ffprobe"); return err }},
+		{"encode with progress", func() error {
+			_, _, err := ffmpegProgressTail(t.Context(), func(float64) {})
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("TOOL_DIAGNOSTIC", "an ordinary warning")
+			t.Setenv("TOOL_MORE_STDERR", "0")
+			must(t, tc.call())
+			t.Setenv("TOOL_DIAGNOSTIC", message)
+			for _, more := range []string{"0", "1"} {
+				t.Setenv("TOOL_MORE_STDERR", more)
+				err := tc.call()
+				if err == nil || !strings.Contains(err.Error(), message) || !storageRead(err) {
+					t.Errorf("exit 0 with %q (more stderr=%s) returned %v, want a storage read error with the diagnostic", message, more, err)
+				}
+			}
+		})
+	}
+}
+
 // Packed-bitstream AVI (video 651, DivX) gives most packets a decode time
 // only: they are placed by it, so the rate and the end are the stream's.
 func TestPacketScanPlacesPacketsByDecodeTime(t *testing.T) {
@@ -285,4 +343,104 @@ func TestPacketScanPlacesPacketsByDecodeTime(t *testing.T) {
 	if fps := float64(scan.Count) / (scan.End - scan.Start); scan.Count != 3000 || scan.Start != 0 || math.Abs(fps-30) > 0.1 || math.Abs(scan.End-99.975) > 0.01 {
 		t.Fatalf("scan %+v: %.3f packets a second", scan, fps)
 	}
+}
+
+func TestEncodeLoopLeavesFailedRunForRegeneration(t *testing.T) {
+	dsn := os.Getenv("CONTENTKIT_TEST_URL")
+	if dsn == "" {
+		t.Skip("CONTENTKIT_TEST_URL is required for the video worker integration test")
+	}
+	ctx := t.Context()
+	pool, err := pgxpool.New(ctx, dsn)
+	must(t, err)
+	t.Cleanup(pool.Close)
+	schema := "ck_video_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, err := pool.Exec(ctx, "DROP SCHEMA IF EXISTS "+pgx.Identifier{schema}.Sanitize()+" CASCADE")
+		if err != nil {
+			t.Error(err)
+		}
+	})
+	must(t, workqueue.Migrate(ctx, pool, schema, slog.Default()))
+	locks := pglock.New(pool.Config())
+	t.Cleanup(locks.Close)
+
+	reg, err := mediastore.NewRegistry(media.Config{
+		Scope: layout.Scope{TenantID: uuid.NewString(), AppID: uuid.NewString()},
+		Kinds: []media.Kind{{
+			Name:    "clip",
+			Uploads: []media.Upload{{Path: "source", Types: []string{"video/mp4"}, MaxBytes: 1 << 20}},
+			Private: []media.Private{{Name: "stream", From: "source", To: "streams/", HLS: &media.HLS{Ladder: []int{144}}}},
+		}},
+	}, mediastore.Hooks{})
+	must(t, err)
+	id, err := uuid.NewV7()
+	must(t, err)
+	ref, err := reg.Ref("clip", id.String())
+	must(t, err)
+	item, err := reg.Item(ref)
+	must(t, err)
+	f := media.File{Path: "source.mp4", Type: "video/mp4", Blob: "internal/" + strings.Repeat("a", 64)}
+	key, err := item.Blob(f.Blob)
+	must(t, err)
+	m := &mediastore.Manifest{V: media.ManifestVersion, Files: []media.File{f}}
+	m.SetFailed(f.Path, errors.New("previous attempt failed"))
+	data, err := json.Marshal(m)
+	must(t, err)
+	store := &encodeLoopTestStore{manifest: data, manifestKey: item.ManifestKey(), sourceKey: key}
+	ms, err := mediastore.NewManifests(store, reg, mediastore.ManifestOptions{})
+	must(t, err)
+	encoder := &Encoder{c: Config{Codecs: []media.Codec{media.CodecH264}}, ms: ms, store: store}
+	c := WorkerConfig{Encoder: encoder, Pool: pool, Schema: schema, Locks: locks}
+	p := item.Kind().PrivateFor(f.Path)[0]
+	pr := testProbeResult(256, 144, "1:1")
+	pl, err := newPlan(pr)
+	must(t, err)
+	rungs, err := stages(p, pl)
+	must(t, err)
+	spec := runSpec(p, encoder.fp(p, f))
+	must(t, c.insertRuns(ctx, ref, f.Path, f.Blob, key, "etag", spec, "", pr, rungs, [][][2]int64{{{0, 5000}, {5000, 10000}}}, 0, ""))
+	_, err = pool.Exec(ctx, "UPDATE "+c.chunkTable()+" SET state = 'done' WHERE ordinal = 0")
+	must(t, err)
+
+	job := &river.Job[workqueue.DerivativeArgs]{
+		JobRow: &rivertype.JobRow{Metadata: []byte(`{"contentkit_video_initialized":true}`)},
+		Args:   workqueue.DerivativeArgs{Ref: ref, Preset: p.Name},
+	}
+	err = c.Run(ctx, job)
+	var state string
+	must(t, pool.QueryRow(ctx, "SELECT state FROM "+c.runTable()).Scan(&state))
+	if err != nil || state != "planned" {
+		t.Fatalf("failed upload advanced run to %q, worker returned %v; want planned work kept for regeneration", state, err)
+	}
+	must(t, pool.QueryRow(ctx, "SELECT state FROM "+c.chunkTable()+" WHERE ordinal = 0").Scan(&state))
+	if state != "done" {
+		t.Fatalf("completed checkpoint became %q", state)
+	}
+}
+
+type encodeLoopTestStore struct {
+	media.Store
+	manifest               []byte
+	manifestKey, sourceKey string
+}
+
+func (s *encodeLoopTestStore) Get(_ context.Context, key string, _ media.GetOptions) (io.ReadCloser, media.Object, error) {
+	if key != s.manifestKey {
+		return nil, media.Object{}, mediastore.ErrNotFound
+	}
+	return io.NopCloser(bytes.NewReader(s.manifest)), media.Object{Key: key, ETag: "manifest"}, nil
+}
+
+func (s *encodeLoopTestStore) Head(_ context.Context, key string) (media.Object, error) {
+	if key != s.sourceKey {
+		return media.Object{}, mediastore.ErrNotFound
+	}
+	return media.Object{Key: key, ETag: "etag"}, nil
+}
+
+func (s *encodeLoopTestStore) PresignGet(context.Context, string, time.Duration) (media.PresignedRequest, error) {
+	return media.PresignedRequest{}, errors.New("worker tried to open the failed upload for encoding")
 }
