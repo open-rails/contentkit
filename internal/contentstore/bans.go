@@ -218,8 +218,8 @@ func banRoutes() []httpapi.Route[*Runtime] {
 	for _, typ := range commentFavoriteTargets {
 		out = append(out, httpapi.Route[*Runtime]{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/" + string(typ) + "/{id}/can-comment", Resource: "bans", Auth: httpapi.Public,
 			Doc:       "Whether the caller may comment on " + targetNoun(typ) + ", the ban that stops it, and the authoritative visible top-level comment count. Counts include tombstones and the author's held/rejected rows; omitted when comments are hidden or locked.",
-			Query:     targetQuery(typ, httpapi.Text("language", "only this language's thread; all languages by default")),
-			Responses: []httpapi.Reply{httpapi.OK(content.CommentStanding{})}, Errors: targetErrors(typ, content.CodeNotFound)},
+			Query:     []httpapi.Param{httpapi.Text("language", "only this language's thread; all languages by default")},
+			Responses: []httpapi.Reply{httpapi.OK(content.CommentStanding{})}, Errors: []string{content.CodeNotFound}},
 			Serve: func(rt *Runtime) http.HandlerFunc { return rt.targetHandler(typ, rt.handleCanComment) }})
 	}
 	return out
@@ -258,31 +258,19 @@ var userBanRoutes = []httpapi.Route[*Runtime]{
 		Serve: func(rt *Runtime) http.HandlerFunc { return rt.handleLiftBan(true) }},
 }
 
-// banScope authorizes the caller for one scope: the global scope by
-// root:comments:ban alone, whoever holds it (staff, an application, the
-// host); the owner scope is a member's own.
-func (rt *Runtime) banScope(ctx context.Context, global bool) (access.Actor, string, error) {
-	if !global {
-		actor, err := rt.requireActor(ctx)
-		if err != nil {
-			return access.Actor{}, "", err
-		}
-		return actor, OwnerScope(actor.AccountID), nil
-	}
+// banScope returns the route's actor and ban scope; gate.Guard already
+// enforces Auth: User for owner scopes and Auth: Staff + CommentsBan for global.
+func (rt *Runtime) banScope(ctx context.Context, global bool) (access.Actor, string) {
 	actor := rt.actor(ctx)
-	if err := rt.requirePerm(ctx, actor, access.CommentsBan); err != nil {
-		return access.Actor{}, "", err
+	if global {
+		return actor, content.ScopeGlobal
 	}
-	return actor, content.ScopeGlobal, nil
+	return actor, OwnerScope(actor.AccountID)
 }
 
 func (rt *Runtime) handleListBans(global bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		_, scope, err := rt.banScope(req.Context(), global)
-		if err != nil {
-			writeErr(w, err)
-			return
-		}
+		_, scope := rt.banScope(req.Context(), global)
 		limit, offset := parsePage(req)
 		bans, err := rt.listCommentBans(req.Context(), scope, limit, offset)
 		if err != nil {
@@ -294,11 +282,7 @@ func (rt *Runtime) handleListBans(global bool) http.HandlerFunc {
 }
 
 func (rt *Runtime) handleGlobalBan(w http.ResponseWriter, req *http.Request) {
-	_, scope, err := rt.banScope(req.Context(), true)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
+	_, scope := rt.banScope(req.Context(), true)
 	b, err := rt.commentBan(req.Context(), scope, req.PathValue("user"))
 	if err != nil {
 		writeErr(w, err)
@@ -309,11 +293,7 @@ func (rt *Runtime) handleGlobalBan(w http.ResponseWriter, req *http.Request) {
 
 func (rt *Runtime) handleBan(global bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		actor, scope, err := rt.banScope(req.Context(), global)
-		if err != nil {
-			writeErr(w, err)
-			return
-		}
+		actor, scope := rt.banScope(req.Context(), global)
 		var in content.BanInput
 		if req.ContentLength != 0 { // both fields are optional: no body is {}
 			if err := decodeJSON(req, &in); err != nil {
@@ -332,11 +312,7 @@ func (rt *Runtime) handleBan(global bool) http.HandlerFunc {
 
 func (rt *Runtime) handleLiftBan(global bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		_, scope, err := rt.banScope(req.Context(), global)
-		if err != nil {
-			writeErr(w, err)
-			return
-		}
+		_, scope := rt.banScope(req.Context(), global)
 		if err := rt.liftCommentBan(req.Context(), scope, req.PathValue("user")); err != nil {
 			writeErr(w, err)
 			return

@@ -166,18 +166,53 @@ func (s *Store) Create(ctx context.Context, in channels.Input) (channels.Channel
 	if err != nil {
 		return channels.Channel{}, err
 	}
-	return s.Get(ctx, string(out[0].ID), "")
+	return channelFromEntity(out[0], in.Names, in.Text), nil
 }
 
 func (s *Store) Update(ctx context.Context, id string, in channels.Update) (channels.Channel, error) {
-	_, err := s.storage.UpdateEntities(ctx, []entities.EntityUpdate{{ID: entities.EntityID(id), Slug: in.Slug, Names: in.Names, Text: in.Text, Cover: in.Cover, Avatar: in.Avatar, State: in.State, OwnerUserID: in.OwnerUserID}})
+	out, err := s.storage.UpdateEntities(ctx, []entities.EntityUpdate{{ID: entities.EntityID(id), Slug: in.Slug, Names: in.Names, Text: in.Text, Cover: in.Cover, Avatar: in.Avatar, State: in.State, OwnerUserID: in.OwnerUserID}})
 	if err != nil {
 		return channels.Channel{}, err
 	}
-	if in.State != nil && *in.State == entities.StateDeleted {
-		return channels.Channel{Card: channels.Card{ID: id}, State: entities.StateDeleted}, nil
+	return channelFromEntity(out[0], in.Names, in.Text), nil
+}
+
+func channelFromEntity(e entities.Entity, names []entities.Name, text []entities.Text) channels.Channel {
+	out := channels.Channel{
+		Card: channels.Card{
+			ID:        string(e.ID),
+			Slug:      e.Slug,
+			Name:      e.Slug,
+			Cover:     e.Cover,
+			Avatar:    e.Avatar,
+			CreatedAt: e.CreatedAt,
+		},
+		State:       e.State,
+		OwnerUserID: e.OwnerUserID,
+		AuthScope:   e.AuthScope,
+		Revision:    e.Revision,
+		UpdatedAt:   e.UpdatedAt,
+		Names:       []entities.Name{},
+		Text:        []entities.Text{},
+		Counts:      []entities.Count{},
+		Entities:    []entities.EntityCard{},
 	}
-	return s.Get(ctx, id, "")
+	if len(names) > 0 {
+		out.Names = names
+		for _, n := range names {
+			if name := strings.TrimSpace(n.Name); name != "" {
+				out.Name = name
+				out.NameLanguage = strings.ToLower(strings.TrimSpace(n.Language))
+				if n.Kind == "" || n.Kind == entities.NameCanonical {
+					break
+				}
+			}
+		}
+	}
+	if len(text) > 0 {
+		out.Text = text
+	}
+	return out
 }
 
 // Delete withdraws the channel and completes its media fence and group/content

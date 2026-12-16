@@ -194,8 +194,10 @@ func (c *comments) create(ctx context.Context, actor access.Actor, target conten
 		if err := c.count(ctx, tx, replyID, key, 1); err != nil {
 			return content.Comment{}, err
 		}
-		if err := c.notifyReply(ctx, tx, out.ID); err != nil {
-			return content.Comment{}, err
+		if replyTo != nil {
+			if err := c.notifyReply(ctx, tx, out.ID); err != nil {
+				return content.Comment{}, err
+			}
 		}
 	} else if sc.state != content.ModerationApproved {
 		out.Moderation, out.ModerationReason = sc.state, deref(sc.reason)
@@ -208,20 +210,23 @@ func (c *comments) create(ctx context.Context, actor access.Actor, target conten
 	} else {
 		out.AnonName, _ = anonName.(string)
 	}
-	return c.present(ctx, actor, out), nil
+	return c.present(ctx, actor, out, false), nil
 }
 
-// present attaches a written comment's author and the caller's reaction, as a
-// list shows it. The write has committed, so a failed lookup leaves them out.
-func (c *comments) present(ctx context.Context, actor access.Actor, cm content.Comment) content.Comment {
+// present attaches a written comment's author and, when withMine is set, the
+// caller's reaction as a list shows it. The write has committed, so a failed
+// lookup leaves them out.
+func (c *comments) present(ctx context.Context, actor access.Actor, cm content.Comment, withMine bool) content.Comment {
 	list := []content.Comment{cm}
 	var ids []string
 	if cm.UserID != "" {
 		ids = []string{cm.UserID}
 	}
 	c.enrichAuthors(ctx, list, ids)
-	if err := c.attachMine(ctx, actor, list); err != nil {
-		c.rt.log.WarnContext(ctx, "content: comment reaction lookup failed", "err", err.Error())
+	if withMine {
+		if err := c.attachMine(ctx, actor, list); err != nil {
+			c.rt.log.WarnContext(ctx, "content: comment reaction lookup failed", "err", err.Error())
+		}
 	}
 	return list[0]
 }
@@ -693,17 +698,17 @@ func (c *comments) attachMine(ctx context.Context, actor access.Actor, list []co
 	if len(list) == 0 {
 		return nil
 	}
-	who := c.rt.reactor(ctx, actor)
-	if !who.ok() {
+	userID := reactorUser(actor)
+	if userID == "" {
 		return nil
 	}
 	ids := make([]string, len(list))
 	for i := range list {
 		ids[i] = list[i].ID
 	}
-	rows, err := c.s.pool.Query(ctx, `SELECT content_id, value FROM `+c.s.t.reactions+`
-		WHERE tenant_id = $1 AND content_kind = $2 AND content_version_id IS NULL AND content_id = ANY($3) AND `+who.pred(4),
-		c.s.tenant, content.KindComment, ids, who.arg())
+	rows, err := c.s.readPool.Query(ctx, `SELECT content_id, value FROM `+c.s.t.reactions+`
+		WHERE tenant_id = $1 AND content_kind = $2 AND content_version_id IS NULL AND content_id = ANY($3) AND user_id = $4`,
+		c.s.tenant, content.KindComment, ids, userID)
 	if err != nil {
 		return err
 	}
@@ -826,7 +831,7 @@ func (c *comments) edit(ctx context.Context, actor access.Actor, cid, rawBody st
 		return content.Comment{}, err
 	}
 	cm.ReplyToID, cm.UserID, cm.AnonName = deref(replyTo), deref(userID), deref(anonName)
-	return c.present(ctx, actor, cm), nil
+	return c.present(ctx, actor, cm, true), nil
 }
 
 // softDelete tombstones a comment (keeps the row for thread integrity). Allowed
@@ -846,30 +851,41 @@ func (c *comments) softDelete(ctx context.Context, actor access.Actor, cid strin
 	if err := c.lockThread(ctx, tx, cid); err != nil {
 		return err
 	}
-	var currentAuthor string
+	wantAuthor := deref(target.ownerID)
+	wantKey := target.ref.Key()
+	var currentAuthor, state string
 	var k contentref.ContentKey
-	err = tx.QueryRow(ctx, `SELECT coalesce(user_id, ''), `+keyCols+` FROM `+c.s.t.comments+` WHERE id = $1 AND tenant_id = $2 FOR UPDATE`, cid, c.s.tenant).
-		Scan(&currentAuthor, &k.TenantID, &k.ContentKind, &k.ContentID, versionid.Into(&k.ContentVersionID))
+	var replyTo *string
+	var hidden, deleted bool
+	err = tx.QueryRow(ctx, `WITH cur AS (
+		SELECT id, coalesce(user_id, '') AS author, deleted_at, reply_to_id::text AS reply_to, moderation, author_hidden, `+keyCols+`
+		FROM `+c.s.t.comments+` WHERE id = $1 AND tenant_id = $2 FOR UPDATE
+	), upd AS (
+		UPDATE `+c.s.t.comments+` c SET deleted_at = now(), updated_at = now()
+		FROM cur
+		WHERE c.id = cur.id AND c.tenant_id = cur.tenant_id
+		  AND cur.deleted_at IS NULL
+		  AND cur.author = $3
+		  AND cur.tenant_id = $4 AND cur.content_kind = $5 AND cur.content_id = $6
+		  AND cur.content_version_id IS NOT DISTINCT FROM $7::text
+		RETURNING 1
+	)
+	SELECT cur.author, cur.tenant_id, cur.content_kind, cur.content_id, cur.content_version_id,
+		cur.reply_to, cur.moderation, cur.author_hidden, EXISTS(SELECT 1 FROM upd)
+	FROM cur`,
+		cid, c.s.tenant, wantAuthor, wantKey.TenantID, wantKey.ContentKind, wantKey.ContentID, versionid.Arg(wantKey.ContentVersionID)).
+		Scan(&currentAuthor, &k.TenantID, &k.ContentKind, &k.ContentID, versionid.Into(&k.ContentVersionID), &replyTo, &state, &hidden, &deleted)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if currentAuthor != deref(target.ownerID) || k != target.ref.Key() {
+	if currentAuthor != wantAuthor || k != wantKey {
 		return ErrForbidden
 	}
-	var replyTo *string
-	var state string
-	var hidden bool
-	err = tx.QueryRow(ctx, `UPDATE `+c.s.t.comments+` SET deleted_at = now(), updated_at = now()
-		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
-		RETURNING reply_to_id::text, moderation, author_hidden, `+keyCols, cid, c.s.tenant).Scan(&replyTo, &state, &hidden, &k.TenantID, &k.ContentKind, &k.ContentID, versionid.Into(&k.ContentVersionID))
-	if errors.Is(err, pgx.ErrNoRows) {
+	if !deleted {
 		return nil // already deleted
-	}
-	if err != nil {
-		return err
 	}
 	if state == content.ModerationApproved && !hidden {
 		if err := c.count(ctx, tx, replyTo, k, -1); err != nil {
@@ -935,7 +951,7 @@ func (c *comments) loadComment(ctx context.Context, cid string) (writeTarget, er
 // counter on the comment row in the same tx. Its owning content must be visible
 // and open to the actor; the comment must still be published and not deleted
 // when its row is locked.
-func (c *comments) reactTx(ctx context.Context, actor access.Actor, who reactor, cid string, value int16) (content.ReactionCounts, error) {
+func (c *comments) reactTx(ctx context.Context, actor access.Actor, userID, cid string, value int16) (content.ReactionCounts, error) {
 	if !uuidRe.MatchString(cid) {
 		return content.ReactionCounts{}, ErrNotFound
 	}
@@ -968,7 +984,7 @@ func (c *comments) reactTx(ctx context.Context, actor access.Actor, who reactor,
 		return content.ReactionCounts{}, ErrNotFound
 	}
 	key := c.rt.Ref(content.KindComment, cid).Key()
-	dLikes, dDislikes, err := c.rt.reactions.applyTx(ctx, tx, who, key, value)
+	dLikes, dDislikes, err := c.rt.reactions.applyTx(ctx, tx, userID, key, value)
 	if err != nil {
 		return content.ReactionCounts{}, err
 	}
@@ -994,7 +1010,7 @@ func (c *comments) reactTx(ctx context.Context, actor access.Actor, who reactor,
 	if err := tx.Commit(ctx); err != nil {
 		return content.ReactionCounts{}, err
 	}
-	return c.rt.reactions.counts(ctx, c.s.pool, who, key, true)
+	return c.rt.reactions.counts(ctx, c.s.pool, userID, key, true)
 }
 
 func commentRoutes() []httpapi.Route[*comments] {
@@ -1008,14 +1024,13 @@ func commentRoutes() []httpapi.Route[*comments] {
 		out = append(out,
 			httpapi.Route[*comments]{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/" + string(typ) + "/{id}/comments", Resource: "comments", Auth: httpapi.Public,
 				Doc:       "The top-level comments on " + noun + " with reply counts; the caller also sees its own held and rejected ones." + withheld,
-				Query:     targetQuery(typ, append([]httpapi.Param{languageParam, sortParam}, httpapi.Page...)...),
-				Responses: []httpapi.Reply{httpapi.OK([]content.Comment{})}, Errors: targetErrors(typ, content.CodeNotFound)},
+				Query:     append([]httpapi.Param{languageParam, sortParam}, httpapi.Page...),
+				Responses: []httpapi.Reply{httpapi.OK([]content.Comment{})}, Errors: []string{content.CodeNotFound}},
 				Serve: func(c *comments) http.HandlerFunc { return c.rt.targetHandler(typ, c.handleList) }},
 			httpapi.Route[*comments]{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/" + string(typ) + "/{id}/comments", Resource: "comments", Auth: httpapi.Public,
 				Doc:     "Comments on " + noun + " in a language's thread, or replies to a top-level comment; a signed-out caller gives anon_name, where Config.anonymous.comments allows it. 202 when the moderator holds it.",
-				Query:   targetQuery(typ),
 				Request: content.CommentInput{}, Responses: []httpapi.Reply{httpapi.Created(content.Comment{}), httpapi.Accepted(content.Comment{})},
-				Errors: targetErrors(typ, content.CodeCommentBanned, content.CodeCommentTooLong, content.CodeCommentsClosed, content.CodeCommentsLocked, content.CodeForbidden, content.CodeModerationRejected, content.CodeDuplicateComment, content.CodeNotFound, content.CodeRateLimited, content.CodeUnauthorized)},
+				Errors: []string{content.CodeCommentBanned, content.CodeCommentTooLong, content.CodeCommentsClosed, content.CodeCommentsLocked, content.CodeForbidden, content.CodeModerationRejected, content.CodeDuplicateComment, content.CodeNotFound, content.CodeRateLimited, content.CodeUnauthorized}},
 				Serve: func(c *comments) http.HandlerFunc { return c.handleCreate(typ) }})
 	}
 	return append(append(out, otherCommentRoutes...), commentModerationRoutes...)
@@ -1098,11 +1113,6 @@ func (c *comments) handleList(w http.ResponseWriter, req *http.Request, target c
 
 // handleAdminList serves the moderation queue (root:comments:moderate-gated).
 func (c *comments) handleAdminList(w http.ResponseWriter, req *http.Request) {
-	actor := c.rt.actor(req.Context())
-	if err := c.rt.requirePerm(req.Context(), actor, access.CommentsModerate); err != nil {
-		writeErr(w, err)
-		return
-	}
 	limit, offset, ok := commentPage(w, req)
 	if !ok {
 		return
@@ -1117,11 +1127,6 @@ func (c *comments) handleAdminList(w http.ResponseWriter, req *http.Request) {
 }
 
 func (c *comments) handleRestore(w http.ResponseWriter, req *http.Request) {
-	actor := c.rt.actor(req.Context())
-	if err := c.rt.requirePerm(req.Context(), actor, access.CommentsModerate); err != nil {
-		writeErr(w, err)
-		return
-	}
 	if err := c.restore(req.Context(), req.PathValue("cid")); err != nil {
 		writeErr(w, err)
 		return
@@ -1219,16 +1224,12 @@ func (c *comments) handleDelete(w http.ResponseWriter, req *http.Request) {
 
 func (c *comments) handleReact(value int16) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		actor, err := c.rt.requireActor(req.Context())
-		who := c.rt.reactor(req.Context(), actor)
-		if err == nil {
-			err = c.rt.limit(req.Context(), content.ActionCommentReaction, actor)
-		}
-		if err != nil {
+		actor := c.rt.actor(req.Context())
+		if err := c.rt.limit(req.Context(), content.ActionCommentReaction, actor); err != nil {
 			writeErr(w, err)
 			return
 		}
-		cnt, err := c.reactTx(req.Context(), actor, who, req.PathValue("cid"), value)
+		cnt, err := c.reactTx(req.Context(), actor, reactorUser(actor), req.PathValue("cid"), value)
 		if err != nil {
 			writeErr(w, err)
 			return

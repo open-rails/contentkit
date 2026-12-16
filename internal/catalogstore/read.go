@@ -8,6 +8,7 @@ import (
 
 	"github.com/open-rails/contentkit/access"
 	catalog "github.com/open-rails/contentkit/catalog"
+	"github.com/open-rails/contentkit/contentref"
 	"github.com/open-rails/contentkit/contenturl"
 	"github.com/open-rails/contentkit/entities"
 	entitystore "github.com/open-rails/contentkit/internal/entitystore"
@@ -192,7 +193,15 @@ func (s *Store) contents(ctx context.Context, v *Viewer, ids []string, vid strin
 	if err != nil {
 		return nil, err
 	}
+	type resolvedReader interface {
+		NamedURLsForResolution(ctx context.Context, ref contentref.ContentRef, actor access.Actor, res resolve.Resolution, names []string) (map[string]string, error)
+	}
+	var resolvedMedia resolvedReader
+	if s.media != nil && s.media.Reader != nil {
+		resolvedMedia, _ = s.media.Reader.(resolvedReader)
+	}
 	for id, c := range built {
+		iv := views[id]
 		// Each edition resolves only its own private image references.
 		for i := range c.Versions {
 			edition := &c.Versions[i]
@@ -204,7 +213,19 @@ func (s *Store) contents(ctx context.Context, v *Viewer, ids []string, vid strin
 			if err != nil {
 				return nil, err
 			}
-			urls, err := s.media.Reader.NamedURLs(ctx, ref, v.actor, names)
+			var urls map[string]string
+			if resolvedMedia != nil {
+				res := resolve.Resolution{
+					Ref:            ref,
+					Visible:        true,
+					Accessible:     edition.Decision.Allowed,
+					Editor:         iv.editor,
+					ReadRestricted: iv.readRestricted,
+				}
+				urls, err = resolvedMedia.NamedURLsForResolution(ctx, ref, v.actor, res, names)
+			} else {
+				urls, err = s.media.Reader.NamedURLs(ctx, ref, v.actor, names)
+			}
 			if err != nil {
 				s.log.WarnContext(ctx, "catalog: edition body image URLs unavailable", "content", id, "version", edition.ID, "err", err)
 				continue
@@ -227,7 +248,7 @@ func (s *Store) contents(ctx context.Context, v *Viewer, ids []string, vid strin
 			}
 		}
 	}
-	if err := s.fillOwners(ctx, v.language, built, v.management && v.staff); err != nil {
+	if err := s.fillOwners(ctx, v.language, built); err != nil {
 		return nil, err
 	}
 	if !v.management || !v.staff {
@@ -248,7 +269,7 @@ func (v *Viewer) itemLive(iv *itemView) bool {
 
 // fillOwners attaches the items' owner entities' cards, avatars and covers
 // resolved, in one call.
-func (s *Store) fillOwners(ctx context.Context, language string, built map[string]*catalog.Content, management bool) error {
+func (s *Store) fillOwners(ctx context.Context, language string, built map[string]*catalog.Content) error {
 	if s.channels == nil {
 		return nil
 	}

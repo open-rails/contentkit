@@ -178,43 +178,51 @@ func favoriteRoutes() []httpapi.Route[*favorites] {
 		noun := targetNoun(typ)
 		out = append(out,
 			httpapi.Route[*favorites]{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/" + string(typ) + "/{id}/favorite", Resource: "favorites", Auth: httpapi.User,
-				Doc:   "Favorites " + noun + " the caller sees; favoriting again is a no-op. Answers the state with its favorite count.",
-				Query: targetQuery(typ), Responses: []httpapi.Reply{httpapi.OK(content.FavoriteState{})}, Errors: targetErrors(typ, content.CodeForbidden, content.CodeNotFound, content.CodeRateLimited)},
+				Doc:       "Favorites " + noun + " the caller sees; favoriting again is a no-op. Answers the state with its favorite count.",
+				Responses: []httpapi.Reply{httpapi.OK(content.FavoriteState{})}, Errors: []string{content.CodeForbidden, content.CodeNotFound, content.CodeRateLimited}},
 				Serve: func(f *favorites) http.HandlerFunc { return f.handleSet(typ, true) }},
 			httpapi.Route[*favorites]{Spec: httpapi.Spec{Method: httpapi.DELETE, Path: "/" + string(typ) + "/{id}/favorite", Resource: "favorites", Auth: httpapi.User,
-				Doc:   "Unfavorites " + noun + ", also one no longer visible. Answers the state with its favorite count.",
-				Query: targetQuery(typ), Responses: []httpapi.Reply{httpapi.OK(content.FavoriteState{})}, Errors: []string{content.CodeForbidden, content.CodeInvalidRequest, content.CodeNotFound, content.CodeRateLimited}},
+				Doc:       "Unfavorites " + noun + ", also one no longer visible. Answers the state with its favorite count.",
+				Responses: []httpapi.Reply{httpapi.OK(content.FavoriteState{})}, Errors: []string{content.CodeForbidden, content.CodeInvalidRequest, content.CodeNotFound, content.CodeRateLimited}},
 				Serve: func(f *favorites) http.HandlerFunc { return f.handleSet(typ, false) }},
 			httpapi.Route[*favorites]{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/" + string(typ) + "/{id}/favorite", Resource: "favorites", Auth: httpapi.Public,
-				Doc:   "The favorite count of " + noun + lockedNote(typ, "it") + " and whether the caller favorited it (never, signed out: then it must be visible).",
-				Query: targetQuery(typ), Responses: []httpapi.Reply{httpapi.OK(content.FavoriteState{})}, Errors: []string{content.CodeInvalidRequest, content.CodeNotFound}},
+				Doc:       "The favorite count of " + noun + lockedNote(typ, "it") + " and whether the caller favorited it (never, signed out: then it must be visible).",
+				Responses: []httpapi.Reply{httpapi.OK(content.FavoriteState{})}, Errors: []string{content.CodeInvalidRequest, content.CodeNotFound}},
 				Serve: func(f *favorites) http.HandlerFunc { return f.rt.targetHandler(typ, f.handleStatus) }})
 	}
 	return out
+}
+
+func (f *favorites) count(ctx context.Context, q querier, ref contentref.ContentRef) (int, error) {
+	var n int
+	where, kargs, _ := keyWhere(ref.Key(), 1)
+	err := q.QueryRow(ctx, `SELECT coalesce((SELECT favorites FROM `+f.s.t.counts+` WHERE `+where+`), 0)`, kargs...).Scan(&n)
+	return n, err
 }
 
 // state reads userID's bookmark of ref ("" for none) and, when count, ref's
 // favorite count.
 func (f *favorites) state(ctx context.Context, q querier, userID string, ref contentref.ContentRef, count bool) (content.FavoriteState, error) {
 	var out content.FavoriteState
-	var n int
-	where, kargs, _ := keyWhere(ref.Key(), 1)
-	err := q.QueryRow(ctx, `SELECT coalesce((SELECT favorites FROM `+f.s.t.counts+` WHERE `+where+`), 0)`, kargs...).Scan(&n)
-	if fwhere, fargs, _, ok := favoriteWhere(ref.Key(), userID, 1); ok && err == nil {
-		err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+f.s.t.favorites+` WHERE `+fwhere+` AND value = 1)`, fargs...).Scan(&out.Favorited)
-	}
 	if count {
+		n, err := f.count(ctx, q, ref)
+		if err != nil {
+			return out, err
+		}
 		out.Count = &n
 	}
-	return out, err
+	if fwhere, fargs, _, ok := favoriteWhere(ref.Key(), userID, 1); ok {
+		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+f.s.t.favorites+` WHERE `+fwhere+` AND value = 1)`, fargs...).Scan(&out.Favorited); err != nil {
+			return out, err
+		}
+	}
+	return out, nil
 }
 
 func (f *favorites) handleSet(typ content.TargetType, on bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		actor, err := f.rt.requireActor(req.Context())
-		if err == nil {
-			err = f.rt.limit(req.Context(), content.ActionFavorite, actor)
-		}
+		actor := f.rt.actor(req.Context())
+		err := f.rt.limit(req.Context(), content.ActionFavorite, actor)
 		var ref contentref.ContentRef
 		var res resolve.Resolution
 		if err == nil {
@@ -225,7 +233,20 @@ func (f *favorites) handleSet(typ content.TargetType, on bool) http.HandlerFunc 
 		} else if err == nil {
 			ref, res, err = f.remove(req.Context(), actor, ref)
 		}
-		f.writeState(w, req, f.s.pool, actor.AccountID, ref, res, err)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		st := content.FavoriteState{Favorited: on}
+		if f.rt.shows(ref, res, kinds.ShowFavorites) {
+			n, err := f.count(req.Context(), f.s.pool, ref)
+			if err != nil {
+				writeErr(w, err)
+				return
+			}
+			st.Count = &n
+		}
+		writeJSON(w, http.StatusOK, st)
 	}
 }
 

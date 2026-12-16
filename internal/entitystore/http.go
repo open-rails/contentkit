@@ -268,14 +268,6 @@ func (h handler) match(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, out, err)
 }
 
-func (h handler) mine(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	page, err := h.as(r).Mine(r.Context(), ListOptions{Kind: q.Get("kind"), Language: q.Get("language"), Sort: entities.Sort(q.Get("sort")),
-		Cursor: q.Get("cursor"), Limit: limit})
-	reply(w, http.StatusOK, page, err)
-}
-
 func (h handler) detail(w http.ResponseWriter, r *http.Request) {
 	d, err := h.as(r).Detail(r.Context(), pathID(r), r.URL.Query().Get("language"))
 	reply(w, http.StatusOK, d, err)

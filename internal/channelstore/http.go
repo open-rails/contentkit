@@ -22,21 +22,23 @@ func (s *Store) Handler(a auth.Authenticator) (http.Handler, error) {
 	if err := gate.Check(a); err != nil {
 		return nil, err
 	}
+	log := s.storage.Logger()
 	mux := http.NewServeMux()
-	g := &gate.Gate{Auth: a, Log: slog.Default()}
+	g := &gate.Gate{Auth: a, Log: log}
+	h := handler{s: s, auth: a, log: log}
 	httpapi.Mount(mux, func(spec httpapi.Spec, next http.Handler) http.Handler {
 		if strings.HasPrefix(spec.Path, "/channels/{id}") || strings.HasPrefix(spec.Path, "/manage/channels/{id}") {
-			handler := next
+			nextHandler := next
 			next = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if contentref.ValidateID(r.PathValue("id")) != nil {
-					reply(w, 0, nil, entitystore.ErrNotFound)
+					h.reply(w, 0, nil, entitystore.ErrNotFound)
 					return
 				}
-				handler.ServeHTTP(w, r)
+				nextHandler.ServeHTTP(w, r)
 			})
 		}
 		return g.Guard(spec, next)
-	}, handler{s, a}, routes)
+	}, h, routes)
 	return mux, nil
 }
 
@@ -45,6 +47,7 @@ func init() { httpapi.Register(httpapi.Channels, routes) }
 type handler struct {
 	s    *Store
 	auth auth.Authenticator
+	log  *slog.Logger
 }
 
 func (h handler) as(r *http.Request) *Store { return h.s.As(h.auth, gate.Actor(r.Context())) }
@@ -72,60 +75,60 @@ func opts(r *http.Request) ListOptions {
 
 func (h handler) list(w http.ResponseWriter, r *http.Request) {
 	v, e := h.as(r).List(r.Context(), opts(r))
-	reply(w, 200, v, e)
+	h.reply(w, 200, v, e)
 }
 
 func (h handler) mine(w http.ResponseWriter, r *http.Request) {
 	v, e := h.as(r).Mine(r.Context(), opts(r))
-	reply(w, 200, v, e)
+	h.reply(w, 200, v, e)
 }
 
 func (h handler) get(w http.ResponseWriter, r *http.Request) {
 	v, e := h.as(r).Get(r.Context(), r.PathValue("id"), r.URL.Query().Get("language"))
-	reply(w, 200, v, e)
+	h.reply(w, 200, v, e)
 }
 
 func (h handler) manage(w http.ResponseWriter, r *http.Request) {
 	v, e := h.as(r).ManagementGet(r.Context(), r.PathValue("id"), r.URL.Query().Get("language"))
-	reply(w, 200, v, e)
+	h.reply(w, 200, v, e)
 }
 
 func (h handler) create(w http.ResponseWriter, r *http.Request) {
 	var in channels.Input
 	if e := decode(w, r, &in); e != nil {
-		reply(w, 0, nil, e)
+		h.reply(w, 0, nil, e)
 		return
 	}
 	v, e := h.as(r).Create(r.Context(), in)
-	reply(w, 201, v, e)
+	h.reply(w, 201, v, e)
 }
 
 func (h handler) update(w http.ResponseWriter, r *http.Request) {
 	var in channels.Update
 	if e := decode(w, r, &in); e != nil {
-		reply(w, 0, nil, e)
+		h.reply(w, 0, nil, e)
 		return
 	}
 	v, e := h.as(r).Update(r.Context(), r.PathValue("id"), in)
-	reply(w, 200, v, e)
+	h.reply(w, 200, v, e)
 }
 
 func (h handler) remove(w http.ResponseWriter, r *http.Request) {
-	reply(w, 204, nil, h.as(r).Delete(r.Context(), r.PathValue("id")))
+	h.reply(w, 204, nil, h.as(r).Delete(r.Context(), r.PathValue("id")))
 }
 
 func (h handler) metadata(w http.ResponseWriter, r *http.Request) {
 	v, e := h.as(r).Metadata(r.Context(), r.PathValue("id"), r.URL.Query().Get("language"))
-	reply(w, 200, v, e)
+	h.reply(w, 200, v, e)
 }
 
 func (h handler) setMetadata(w http.ResponseWriter, r *http.Request) {
 	var ids []string
 	if e := decode(w, r, &ids); e != nil {
-		reply(w, 0, nil, e)
+		h.reply(w, 0, nil, e)
 		return
 	}
-	reply(w, 204, nil, h.as(r).SetMetadata(r.Context(), r.PathValue("id"), ids))
+	h.reply(w, 204, nil, h.as(r).SetMetadata(r.Context(), r.PathValue("id"), ids))
 }
 
 func decode(w http.ResponseWriter, r *http.Request, out any) error {
@@ -135,7 +138,7 @@ func decode(w http.ResponseWriter, r *http.Request, out any) error {
 	return nil
 }
 
-func reply(w http.ResponseWriter, status int, out any, err error) {
+func (h handler) reply(w http.ResponseWriter, status int, out any, err error) {
 	if err != nil {
 		code := httpapi.CodeInternal
 		status = http.StatusInternalServerError
@@ -154,7 +157,7 @@ func reply(w http.ResponseWriter, status int, out any, err error) {
 			status, code = http.StatusServiceUnavailable, httpapi.CodeUnavailable
 		}
 		if status == http.StatusInternalServerError {
-			slog.Error("channel request failed", "err", err)
+			h.log.Error("channel request failed", "err", err)
 		}
 		httpapi.WriteError(w, status, code, httpapi.Message(code))
 		return
@@ -164,5 +167,5 @@ func reply(w http.ResponseWriter, status int, out any, err error) {
 
 func (h handler) manageList(w http.ResponseWriter, r *http.Request) {
 	v, e := h.as(r).ManagementList(r.Context(), opts(r))
-	reply(w, 200, v, e)
+	h.reply(w, 200, v, e)
 }
