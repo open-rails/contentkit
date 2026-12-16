@@ -25,6 +25,31 @@ func (s *Store) Contents(ctx context.Context, v *Viewer, ids []string) ([]*catal
 	return s.contents(ctx, v, ids, "")
 }
 
+// Content reads a single content item directly for o (without an HTTP request).
+// When meta is true, body inline-image URL signing and viewer standing lookups
+// are skipped for lightweight SSR metadata reads.
+func (s *Store) Content(ctx context.Context, o catalog.ViewerOptions, id, preferVersion string, meta bool) (*catalog.Content, error) {
+	v, err := s.directViewer(ctx, o)
+	if err != nil {
+		return nil, err
+	}
+	v.prefer = preferVersion
+	v.meta = meta
+	got, err := s.Contents(ctx, v, []string{id})
+	if err != nil {
+		return nil, err
+	}
+	if got[0] == nil {
+		return nil, ErrNotFound
+	}
+	if !meta {
+		if err := s.fillStanding(ctx, v.actor, got); err != nil {
+			return nil, err
+		}
+	}
+	return got[0], nil
+}
+
 // contents is Contents; a non-empty vid limits the items' versions to those
 // with that ID or version code.
 func (s *Store) contents(ctx context.Context, v *Viewer, ids []string, vid string) ([]*catalog.Content, error) {
@@ -171,7 +196,7 @@ func (s *Store) contents(ctx context.Context, v *Viewer, ids []string, vid strin
 		for i := range c.Versions {
 			edition := &c.Versions[i]
 			names := imageNames(edition.Body)
-			if v.export || len(names) == 0 || s.media == nil || s.media.Reader == nil {
+			if v.export || v.meta || len(names) == 0 || s.media == nil || s.media.Reader == nil {
 				continue
 			}
 			ref, err := s.media.Registry.Ref(c.Kind, edition.ID)

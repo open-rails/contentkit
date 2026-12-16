@@ -14,7 +14,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -54,12 +53,10 @@ type Config struct {
 	// none: the server mints nothing and verifies only trusted issuers'
 	// tokens and API keys.
 	AuthKeys string `yaml:"auth_keys"`
-	// Authorization binds the engine to explicitly provisioned AuthKit groups
-	// and a verified tenant identity directory. Required.
+	// Authorization binds the engine to its provisioned AuthKit groups
+	// (derived from engine.scope) and a verified tenant identity directory.
+	// Required.
 	Authorization *AuthorizationConfig `yaml:"authorization"`
-	// UsersIssuer is the trusted issuer whose directory names authors; the
-	// engine uses Authorization and refuses a conflicting UsersIssuer.
-	UsersIssuer string `yaml:"users_issuer"`
 	// OpenRails is where entitlements are read; an empty BaseURL runs
 	// without billing.
 	OpenRails OpenRailsConfig `yaml:"openrails"`
@@ -208,7 +205,7 @@ func New(ctx context.Context, cfg Config, d Deps) (_ *Server, err error) {
 		return nil, err
 	}
 	if cfg.OpenRails.BaseURL != "" {
-		if err := secureEndpoint(cfg.OpenRails.BaseURL); err != nil {
+		if err := contentkit.SecureEndpoint(cfg.OpenRails.BaseURL); err != nil {
 			return nil, fmt.Errorf("server: openrails.base_url: %w", err)
 		}
 		id := cfg.OpenRails.MerchantID
@@ -357,25 +354,6 @@ func sameProxies(own []string, trusted []netip.Prefix) bool {
 	slices.SortFunc(a, order)
 	slices.SortFunc(b, order)
 	return slices.Equal(slices.Compact(a), slices.Compact(b))
-}
-
-// secureEndpoint refuses a plain http URL off loopback: the API key would
-// cross in clear.
-func secureEndpoint(raw string) error {
-	u, err := url.Parse(raw)
-	switch {
-	case err != nil || u.Host == "":
-		return fmt.Errorf("%q is not an absolute URL", raw)
-	case u.Scheme == "https":
-		return nil
-	case u.Scheme == "http":
-		host := u.Hostname()
-		if addr, err := netip.ParseAddr(host); err == nil && addr.Unmap().IsLoopback() || strings.EqualFold(host, "localhost") {
-			return nil
-		}
-		return fmt.Errorf("%q is plain http; use https (http only for loopback)", raw)
-	}
-	return fmt.Errorf("%q is not an http(s) URL", raw)
 }
 
 // Reconcile repairs the engine's derived catalog state (Engine.Reconcile).

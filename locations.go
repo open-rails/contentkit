@@ -7,7 +7,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/open-rails/contentkit/content"
-	"github.com/open-rails/contentkit/internal/domainpolicy"
 	"github.com/open-rails/contentkit/internal/httpapi"
 	"github.com/open-rails/contentkit/internal/locationpolicy"
 )
@@ -33,9 +32,9 @@ func (e *Engine) SiteBlock(ctx context.Context, ip netip.Addr, host string) (Sit
 		return SiteBlock{}, false, ErrErasureReplayRequired
 	}
 	l := e.geo.Lookup(ctx, ip)
-	ctx = locationpolicy.WithCache(locationpolicy.WithLocation(ctx, l), e.locationCache)
+	ctx = locationpolicy.WithLocation(ctx, l)
 	d, _ := e.cfg.Content.DomainFor(host)
-	b, err := locationpolicy.Resolve(ctx, e.readerPool(), e.schema, e.cfg.Scope.AppID.String(), locationpolicy.DomainName(d.Name), ip.String())
+	b, err := e.locationCache.Resolve(ctx, e.readerPool(), e.schema, e.cfg.Scope.AppID.String(), locationpolicy.DomainName(d.Name), ip.String())
 	if err != nil {
 		return SiteBlock{}, false, err
 	}
@@ -48,8 +47,6 @@ func (e *Engine) SiteBlock(ctx context.Context, ip netip.Addr, host string) (Sit
 }
 
 func (e *Engine) serveLocation(w http.ResponseWriter, r *http.Request, ctx context.Context, next http.Handler, ip netip.Addr, ipText string, reader bool) {
-	ctx = locationpolicy.WithCache(ctx, e.locationCache)
-	ctx = domainpolicy.WithCache(ctx, e.domainCache)
 	if reader {
 		var loc content.VisitorLocation
 		if e.geo.Configured() {
@@ -58,7 +55,7 @@ func (e *Engine) serveLocation(w http.ResponseWriter, r *http.Request, ctx conte
 		ctx = locationpolicy.WithLocation(ctx, loc)
 		d, _ := e.cfg.Content.DomainFor(r.Host)
 		name := locationpolicy.DomainName(d.Name)
-		block, err := locationpolicy.Prime(ctx, e.readerPool(), e.schema, e.cfg.Scope.AppID.String(), name, ipText)
+		block, err := e.locationCache.Prime(ctx, e.readerPool(), e.schema, e.cfg.Scope.AppID.String(), name, ipText)
 		if err != nil {
 			e.log.ErrorContext(ctx, "location: read rules", "err", err)
 			httpapi.WriteError(w, http.StatusInternalServerError, httpapi.CodeInternal, httpapi.Message(httpapi.CodeInternal))

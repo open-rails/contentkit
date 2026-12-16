@@ -13,7 +13,6 @@ import (
 	"github.com/open-rails/contentkit/access"
 	discovery "github.com/open-rails/contentkit/discovery"
 	"github.com/open-rails/contentkit/entities"
-	"github.com/open-rails/contentkit/internal/domainpolicy"
 	entitystore "github.com/open-rails/contentkit/internal/entitystore"
 	"github.com/open-rails/contentkit/internal/gate"
 	"github.com/open-rails/contentkit/internal/readerprefs"
@@ -43,7 +42,7 @@ func (s *Service) filterEntities(ctx context.Context) (filterInventory, error) {
 func (s *Service) filterEntitiesForDomains(ctx context.Context, domains []kinds.Domain) (filterInventory, error) {
 	out := filterInventory{}
 	for _, d := range domains {
-		policies, err := domainpolicy.Resolve(domainpolicy.WithCache(ctx, s.o.DomainPolicyCache), s.readPool(), s.t.entities, s.o.Tenant, d, s.o.Kinds.ContentFilters.AppliesTo)
+		policies, err := s.o.DomainPolicyCache.Resolve(ctx, s.readPool(), s.t.entities, s.o.Tenant, d, s.o.Kinds.ContentFilters.AppliesTo)
 		if err != nil {
 			return nil, err
 		}

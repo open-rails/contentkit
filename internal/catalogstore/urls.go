@@ -1,6 +1,7 @@
 package catalogstore
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/open-rails/contentkit/access"
@@ -16,14 +17,22 @@ import (
 // and is Hidden otherwise. Codes of other kinds are Hidden: the engine
 // decides its entity kinds, and a code of a removed kind resolves nothing.
 func (s *Store) Visibility(r *http.Request, links []contenturl.Link) ([]contenturl.Visibility, error) {
+	return s.VisibilityFor(r.Context(), r.Host, gate.Actor(r.Context()), links)
+}
+
+// VisibilityFor evaluates Visibility without requiring an *http.Request.
+func (s *Store) VisibilityFor(ctx context.Context, host string, actor access.Actor, links []contenturl.Link) ([]contenturl.Visibility, error) {
 	out := make([]contenturl.Visibility, len(links))
-	at := map[string][]int{}
+	var at map[string][]int
 	var ids, kinds []string
 	for i, l := range links {
 		if _, ok := s.cfg.Kinds[l.ContentKind]; !ok || l.TenantID != s.tenant {
 			continue
 		}
 		out[i] = contenturl.Gone
+		if at == nil {
+			at = make(map[string][]int, len(links))
+		}
 		if _, seen := at[l.ContentID]; !seen {
 			ids, kinds = append(ids, l.ContentID), append(kinds, l.ContentKind)
 		}
@@ -32,7 +41,7 @@ func (s *Store) Visibility(r *http.Request, links []contenturl.Link) ([]contentu
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := s.reader(r.Context()).Query(r.Context(), `SELECT c.id, c.state = 'deleted' AND c.published FROM unnest($2::text[], $3::text[]) AS l(id, kind)
+	rows, err := s.reader(ctx).Query(ctx, `SELECT c.id, c.state = 'deleted' AND c.published FROM unnest($2::text[], $3::text[]) AS l(id, kind)
  JOIN `+s.t.items+` c ON c.tenant_id = $1 AND c.id = l.id AND c.kind = l.kind`, s.tenant, ids, kinds)
 	if err != nil {
 		return nil, err
@@ -64,13 +73,13 @@ func (s *Store) Visibility(r *http.Request, links []contenturl.Link) ([]contentu
 	if len(candidates) == 0 {
 		return out, nil
 	}
-	v, err := s.directViewer(r.Context(), catalog.ViewerOptions{Actor: access.Actor{Anonymous: true}, Host: r.Host})
+	v, err := s.directViewer(ctx, catalog.ViewerOptions{Actor: access.Actor{Anonymous: true}, Host: host})
 	if err != nil {
 		return nil, err
 	}
 	// Only liveness and editorship matter here, so the rule's verdict is read
 	// directly rather than through the full Contents graph.
-	views, err := v.decide(r.Context(), candidates, true)
+	views, err := v.decide(ctx, candidates, true)
 	if err != nil {
 		return nil, err
 	}
@@ -82,15 +91,14 @@ func (s *Store) Visibility(r *http.Request, links []contenturl.Link) ([]contentu
 			hidden = append(hidden, id)
 		}
 	}
-	actor := gate.Actor(r.Context())
 	if len(hidden) == 0 || actor.Anonymous {
 		return out, nil
 	}
-	ev, err := s.directViewer(r.Context(), catalog.ViewerOptions{Actor: actor, Host: r.Host})
+	ev, err := s.directViewer(ctx, catalog.ViewerOptions{Actor: actor, Host: host})
 	if err != nil {
 		return nil, err
 	}
-	mine, err := ev.decide(r.Context(), hidden, true)
+	mine, err := ev.decide(ctx, hidden, true)
 	if err != nil {
 		return nil, err
 	}

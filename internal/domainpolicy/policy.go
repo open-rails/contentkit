@@ -25,19 +25,16 @@ type policyEntity struct {
 type cacheKey struct {
 	table  string
 	tenant string
-	refs   string
+	domain string
 }
 
 type cacheEntry struct {
-	found            map[kinds.EntityRef]policyEntity
-	inactiveInternal map[kinds.EntityRef]bool
-	until            time.Time
+	policies Policies
+	until    time.Time
 }
 
-type cacheCtxKey struct{}
-
-// Cache holds short-TTL resolved entity lookups for domainpolicy.Resolve,
-// keyed by (table, tenant, entity refs) with immediate write invalidation.
+// Cache holds short-TTL resolved immutable domain Policies keyed by
+// (table, tenant, domain), with immediate write invalidation.
 type Cache struct {
 	ttl     time.Duration
 	now     func() time.Time
@@ -51,22 +48,6 @@ func NewCache(ttl time.Duration) *Cache {
 		ttl = DefaultCacheTTL
 	}
 	return &Cache{ttl: ttl, now: time.Now, entries: map[cacheKey]cacheEntry{}}
-}
-
-// WithCache binds c to ctx so domainpolicy.Resolve uses it.
-func WithCache(ctx context.Context, c *Cache) context.Context {
-	if c == nil {
-		return ctx
-	}
-	return context.WithValue(ctx, cacheCtxKey{}, c)
-}
-
-func cacheFrom(ctx context.Context) *Cache {
-	if ctx == nil {
-		return nil
-	}
-	c, _ := ctx.Value(cacheCtxKey{}).(*Cache)
-	return c
 }
 
 // Invalidate drops all cached entries for (table, tenant).
@@ -95,17 +76,27 @@ type Policy struct {
 	MissingRequired bool
 	MissingHard     bool
 }
+
+// Policies is immutable once returned by (*Cache).Resolve; callers must not
+// mutate the map or any Policy slices/maps inside it.
 type Policies map[string]Policy
 
-// Resolve includes internal entities for policy evaluation, but never puts
-// them in Toggles. Missing fixed exclusions fail only their content kind closed.
-func Resolve(ctx context.Context, q Querier, table, tenant string, d kinds.Domain, appliesTo []string) (Policies, error) {
-	return cacheFrom(ctx).Resolve(ctx, q, table, tenant, d, appliesTo)
-}
-
 // Resolve evaluates domain policies using c when non-nil, falling back to a
-// direct query when c is nil.
+// direct query when c is nil. Internal entities participate in policy
+// evaluation but are never placed in Toggles; missing fixed exclusions fail
+// only their content kind closed. Returned Policies are shared and immutable.
 func (c *Cache) Resolve(ctx context.Context, q Querier, table, tenant string, d kinds.Domain, appliesTo []string) (Policies, error) {
+	var key cacheKey
+	if c != nil {
+		key = cacheKey{table: table, tenant: tenant, domain: d.Name}
+		now := c.now()
+		c.mu.RLock()
+		e, ok := c.entries[key]
+		c.mu.RUnlock()
+		if ok && now.Before(e.until) {
+			return e.policies, nil
+		}
+	}
 	refs := map[kinds.EntityRef]bool{}
 	targets := map[string]bool{}
 	for _, kind := range appliesTo {
@@ -124,12 +115,12 @@ func (c *Cache) Resolve(ctx context.Context, q Querier, table, tenant string, d 
 	var inactiveInternal map[kinds.EntityRef]bool
 	if len(refs) > 0 {
 		var err error
-		found, inactiveInternal, err = c.lookupRefs(ctx, q, table, tenant, refs)
+		found, inactiveInternal, err = lookupRefs(ctx, q, table, tenant, refs)
 		if err != nil {
 			return nil, err
 		}
 	}
-	out := Policies{}
+	out := make(Policies, len(targets))
 	for kind := range targets {
 		p := Policy{Required: []string{}, Blocked: []string{}, Toggles: map[string]bool{}, ToggleRefs: map[kinds.EntityRef]string{}}
 		for _, r := range d.RequireEntities[kind] {
@@ -139,67 +130,44 @@ func (c *Cache) Resolve(ctx context.Context, q Querier, table, tenant string, d 
 				p.MissingRequired = true
 			}
 		}
-		for _, f := range d.Filters {
-			if !slices.Contains(appliesTo, kind) {
-				break
-			}
-			if !f.Visible && inactiveInternal[f.Entity] {
-				p.MissingHard = true
-				continue
-			}
-			e, ok := found[f.Entity]
-			if !ok || !e.active {
-				if !f.Visible && (!f.Toggleable() || e.internal) {
+		if slices.Contains(appliesTo, kind) {
+			for _, f := range d.Filters {
+				if !f.Visible && inactiveInternal[f.Entity] {
 					p.MissingHard = true
+					continue
 				}
-				continue
-			}
-			if f.Toggleable() && !e.internal && !d.Requires(f.Entity) {
-				p.Toggles[e.id] = f.Visible
-				p.ToggleRefs[f.Entity] = e.id
-			} else if !f.Visible {
-				p.Blocked = append(p.Blocked, e.id)
+				e, ok := found[f.Entity]
+				if !ok || !e.active {
+					if !f.Visible && (!f.Toggleable() || e.internal) {
+						p.MissingHard = true
+					}
+					continue
+				}
+				if f.Toggleable() && !e.internal && !d.Requires(f.Entity) {
+					p.Toggles[e.id] = f.Visible
+					p.ToggleRefs[f.Entity] = e.id
+				} else if !f.Visible {
+					p.Blocked = append(p.Blocked, e.id)
+				}
 			}
 		}
 		out[kind] = p
 	}
+	if c != nil {
+		c.mu.Lock()
+		if c.entries == nil {
+			c.entries = map[cacheKey]cacheEntry{}
+		}
+		c.entries[key] = cacheEntry{policies: out, until: c.now().Add(c.ttl)}
+		c.mu.Unlock()
+	}
 	return out, nil
 }
 
-func (c *Cache) lookupRefs(ctx context.Context, q Querier, table, tenant string, refs map[kinds.EntityRef]bool) (map[kinds.EntityRef]policyEntity, map[kinds.EntityRef]bool, error) {
-	sorted := make([]kinds.EntityRef, 0, len(refs))
+func lookupRefs(ctx context.Context, q Querier, table, tenant string, refs map[kinds.EntityRef]bool) (map[kinds.EntityRef]policyEntity, map[kinds.EntityRef]bool, error) {
+	ks, ss := make([]string, 0, len(refs)), make([]string, 0, len(refs))
 	for r := range refs {
-		sorted = append(sorted, r)
-	}
-	slices.SortFunc(sorted, func(a, b kinds.EntityRef) int {
-		if a.Kind != b.Kind {
-			return strings.Compare(a.Kind, b.Kind)
-		}
-		return strings.Compare(a.Slug, b.Slug)
-	})
-	var key cacheKey
-	if c != nil {
-		var sb strings.Builder
-		for i, r := range sorted {
-			if i > 0 {
-				sb.WriteByte('\x01')
-			}
-			sb.WriteString(r.Kind)
-			sb.WriteByte('\x00')
-			sb.WriteString(r.Slug)
-		}
-		key = cacheKey{table: table, tenant: tenant, refs: sb.String()}
-		now := c.now()
-		c.mu.RLock()
-		e, ok := c.entries[key]
-		c.mu.RUnlock()
-		if ok && now.Before(e.until) {
-			return e.found, e.inactiveInternal, nil
-		}
-	}
-	ks, ss := make([]string, len(sorted)), make([]string, len(sorted))
-	for i, r := range sorted {
-		ks[i], ss[i] = r.Kind, r.Slug
+		ks, ss = append(ks, r.Kind), append(ss, r.Slug)
 	}
 	rows, err := q.Query(ctx, `SELECT g.kind,g.slug,g.id,g.internal,g.state='active' FROM `+table+` g JOIN unnest($2::text[],$3::text[]) r(kind,slug) ON g.kind=r.kind AND g.slug=r.slug WHERE g.tenant_id=$1 AND g.scope_id='' ORDER BY (g.state='active') DESC,g.internal DESC`, tenant, ks, ss)
 	if err != nil {
@@ -225,14 +193,6 @@ func (c *Cache) lookupRefs(ctx context.Context, q Querier, table, tenant string,
 	rows.Close()
 	if err != nil {
 		return nil, nil, err
-	}
-	if c != nil {
-		c.mu.Lock()
-		if c.entries == nil {
-			c.entries = map[cacheKey]cacheEntry{}
-		}
-		c.entries[key] = cacheEntry{found: found, inactiveInternal: inactiveInternal, until: c.now().Add(c.ttl)}
-		c.mu.Unlock()
 	}
 	return found, inactiveInternal, nil
 }

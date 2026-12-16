@@ -30,17 +30,15 @@ auth:
     id: https://contentkit.example.test
 authorization:
   issuer: https://accounts.example.test
-  app_group_id: 22222222-2222-4222-8222-222222222222
-  tenant_group_id: 11111111-1111-4111-8111-111111111111
 ```
 
 The IDs are examples. Generate them once and use the same canonical tenant
 UUID in AuthKit and ContentKit. AuthKit runs multi-tenant: the server derives
 its default tenant from `engine.scope.tenant_id` when absent and rejects a
-conflicting explicit value. Provision the tenant before startup. `app_group_id` must equal the app
-UUID and name a live `app` group owned by that tenant. The optional
-`tenant_group_id` must equal the tenant UUID and name its built-in `tenant`
-group. Startup does not create groups or assign roles.
+conflicting explicit value. Provision the tenant and app groups before startup:
+the server derives the app group ID from `engine.scope.app_id` (a live `app`
+group owned by that tenant) and the tenant group ID from `engine.scope.tenant_id`
+(its built-in `tenant` group). Startup does not create groups or assign roles.
 
 Local accounts use AuthKit's live tenant ownership. Root operators may
 administer other tenants with native effective permissions while retaining
@@ -51,7 +49,8 @@ permission objects across that tenant's apps. Shared avatar administration is
 
 `authorization.issuer` is the verified identity issuer;
 `auth.issuer` is the local permission authority. For an external identity
-issuer, provision its enabled remote application in `app_group_id`, with
+issuer, provision its enabled remote application in the app group
+(`engine.scope.app_id`), with
 explicitly restricted permissions and public verification keys. This remote
 compatibility path requires a dedicated one-tenant issuer; it cannot attest
 ownership for a shared multi-tenant account directory. Local shared AuthKit
@@ -75,8 +74,7 @@ The file is YAML; unknown keys are refused. Durations are Go durations (`30s`).
 | `engine.clickhouse.tls`, `engine.clickhouse.ca_file` | Connect to ClickHouse over TLS, migrations included, verifying it against the system roots or the PEM CA file. | plain |
 | `auth` | AuthKit as a resource server (`authkit.Config`); its tables are in `auth.database.schema`, its River in `auth.database.river_schema`. Neither may be one of the engine's schemas. `auth.issuer` is https (http only on a loopback host). | `contentkit_auth`, `contentkit_auth_river` |
 | `auth_keys` | The directory of AuthKit's `keys.json` (and `totp.key`), reloaded on rotation: the keys of `auth.issuer`'s tokens, for a server sharing that issuer's account store. Empty holds no keys: the server verifies trusted issuers' tokens and API keys only. | none |
-| `authorization` | The AuthKit groups and identity issuer the engine is bound to ([scoped authorization](#scoped-authorization)). | required |
-| `users_issuer` | The issuer whose directory names authors; when set it must equal `authorization.issuer`. | `authorization.issuer` |
+| `authorization` | The verified identity issuer the engine is bound to ([scoped authorization](#scoped-authorization)); group IDs are derived from `engine.scope`. | required |
 | `openrails.base_url` | The OpenRails server holding the site's merchant; https, or http only to a loopback host. Empty runs without billing. | none |
 | `openrails.merchant_id` | The site's merchant, the one `CONTENTKIT_OPENRAILS_API_KEY` is bound to (OpenRails' `GET /v1/admin/access` names it). Required with `openrails.base_url`. | none |
 | `s3` | The media bucket: `bucket`, `region`, `endpoint`, `public_endpoint` (where browsers PUT presigned uploads), `use_path_style`. Both endpoints are http(s); plain http suits a private network, since requests carry SigV4 signatures, never the key. | `region` `us-east-1`, `public_endpoint` the `endpoint` |

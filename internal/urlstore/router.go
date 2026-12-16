@@ -1,10 +1,12 @@
 package urlstore
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -132,13 +134,65 @@ var codeRoutes = []httpapi.Route[*Router]{
 		Serve: httpapi.H((*Router).aliases)},
 }
 
+// ResolveDirect resolves rawCode without an *http.Request. It returns
+// contenturl.ErrInvalid for malformed codes or unknown languages, and the
+// resolved link + visibility verdict otherwise.
+func (r *Router) ResolveDirect(ctx context.Context, rawCode, lang, versionCode string, visibility func(context.Context, []contenturl.Link) ([]contenturl.Visibility, error)) (contenturl.Resolved, contenturl.Visibility, error) {
+	code, err := contenturl.ParseCode(rawCode)
+	if err != nil {
+		return contenturl.Resolved{}, contenturl.Hidden, fmt.Errorf("%w: not a content code", contenturl.ErrInvalid)
+	}
+	if lang != "" && !slices.Contains(r.opts.Languages, lang) {
+		return contenturl.Resolved{}, contenturl.Hidden, fmt.Errorf("%w: unknown language", contenturl.ErrInvalid)
+	}
+	links, err := r.store.Resolve(ctx, []contenturl.Code{code})
+	if err != nil {
+		return contenturl.Resolved{}, contenturl.Hidden, err
+	}
+	link, found := links[code]
+	if !found {
+		return contenturl.Resolved{}, contenturl.Hidden, nil
+	}
+	v := contenturl.Visible
+	if visibility != nil {
+		vs, err := visibility(ctx, []contenturl.Link{link})
+		if err != nil {
+			return contenturl.Resolved{}, contenturl.Hidden, err
+		}
+		if len(vs) != 1 {
+			return contenturl.Resolved{}, contenturl.Hidden, fmt.Errorf("contenturl: Visibility answered %d verdicts for 1 link", len(vs))
+		}
+		v = vs[0]
+	}
+	if v != contenturl.Visible && v != contenturl.Preview {
+		return contenturl.Resolved{}, v, nil
+	}
+	path, _ := r.Path(link, lang)
+	out := contenturl.Resolved{Link: link, Path: path}
+	if versionCode != "" {
+		if vc, err := ParseVersionCode(versionCode); err == nil {
+			key := contenturl.VersionKey{ContentID: link.ContentID, Code: vc}
+			ids, err := r.store.Versions(ctx, []contenturl.VersionKey{key})
+			if err != nil {
+				return contenturl.Resolved{}, v, err
+			}
+			out.VersionID = ids[key]
+		}
+	}
+	return out, v, nil
+}
+
 func (r *Router) resolve(w http.ResponseWriter, req *http.Request) {
 	code, err := contenturl.ParseCode(req.PathValue("code"))
 	if err != nil {
 		httpapi.WriteError(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, "not a content code")
 		return
 	}
-	lang := req.URL.Query().Get("lang")
+	var query url.Values
+	if req.URL.RawQuery != "" {
+		query = req.URL.Query()
+	}
+	lang := query.Get("lang")
 	if lang != "" && !slices.Contains(r.opts.Languages, lang) {
 		httpapi.WriteError(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, "unknown language")
 		return
@@ -166,7 +220,7 @@ func (r *Router) resolve(w http.ResponseWriter, req *http.Request) {
 		}
 		path, _ := r.Path(link, lang)
 		out := contenturl.Resolved{Link: link, Path: path}
-		if v, err := ParseVersionCode(req.URL.Query().Get(contenturl.VersionParam)); err == nil {
+		if v, err := ParseVersionCode(query.Get(contenturl.VersionParam)); err == nil {
 			key := contenturl.VersionKey{ContentID: link.ContentID, Code: v}
 			ids, err := r.store.Versions(req.Context(), []contenturl.VersionKey{key})
 			if err != nil {
