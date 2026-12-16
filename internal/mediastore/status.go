@@ -89,9 +89,6 @@ func statusOf(k *RegisteredKind, m *Manifest, progress media.EncodeStatus) *medi
 			continue
 		}
 		failed := f.Fail()
-		if k.audioOriginal(f) {
-			failed = nil // An obsolete conversion failure does not block original playback.
-		}
 		if failed != nil {
 			failures = true
 		} else if f.Blob == "" || statusHasPending(k, m, f) {

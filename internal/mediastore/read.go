@@ -161,6 +161,20 @@ func (r *Reader) Grant(ctx context.Context, ref contentref.ContentRef, actor acc
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrResolve, err)
 	}
+	return r.grantWithManifest(ctx, item, ref, actor, res, nil)
+}
+
+// GrantResolved builds a Grant from an already-resolved visibility verdict and
+// optional manifest, avoiding a redundant resolver round-trip or manifest fetch.
+func (r *Reader) GrantResolved(ctx context.Context, ref contentref.ContentRef, actor access.Actor, res resolve.Resolution, man *Manifest) (*Grant, error) {
+	item, err := r.reg.Item(ref)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrNotVisible, err)
+	}
+	return r.grantWithManifest(ctx, item, ref, actor, res, man)
+}
+
+func (r *Reader) grantWithManifest(ctx context.Context, item Item, ref contentref.ContentRef, actor access.Actor, res resolve.Resolution, man *Manifest) (*Grant, error) {
 	if !res.Visible {
 		return nil, ErrNotVisible
 	}
@@ -172,13 +186,16 @@ func (r *Reader) Grant(ctx context.Context, ref contentref.ContentRef, actor acc
 			return nil, err
 		}
 	}
-	// Readers list what the manifest has released into served areas;
-	// unreleased files stay in internal/, which no grant opens.
-	man, _, err := r.o.Manifests.Get(ctx, ref)
-	if errors.Is(err, ErrNotFound) {
-		man = &Manifest{V: media.ManifestVersion}
-	} else if err != nil {
-		return nil, err
+	if man == nil {
+		// Readers list what the manifest has released into served areas;
+		// unreleased files stay in internal/, which no grant opens.
+		var err error
+		man, _, err = r.o.Manifests.Get(ctx, ref)
+		if errors.Is(err, ErrNotFound) {
+			man = &Manifest{V: media.ManifestVersion}
+		} else if err != nil {
+			return nil, err
+		}
 	}
 	g := &Grant{Item: item, Resolution: res, Manifest: man, actor: actor, editorRead: editorRead, inspectionRead: inspectionRead, ctx: ctx, r: r,
 		Expires: token.Expiry(r.o.Now(), r.o.Delivery.TTL, r.o.Delivery.Window)}
@@ -486,7 +503,29 @@ func (r *Reader) ReadIssued(req *http.Request, log *slog.Logger, ref contentref.
 	return res, err
 }
 
+// ReadIssuedResolved is ReadIssued when the caller has already resolved ref
+// and loaded its manifest.
+func (r *Reader) ReadIssuedResolved(req *http.Request, log *slog.Logger, ref contentref.ContentRef, actor access.Actor, resolved resolve.Resolution, man *Manifest, o media.ReadOptions) (*media.ReadResult, error) {
+	ctx := req.Context()
+	if o.Editor {
+		ctx = resolve.WithEditorRead(ctx)
+	}
+	g, err := r.GrantResolved(ctx, ref, actor, resolved, man)
+	if err != nil {
+		return nil, err
+	}
+	res, g, err := r.readWithGrant(ctx, ref, actor, o, g)
+	if err == nil && g != nil {
+		g.logIssued(req, log)
+	}
+	return res, err
+}
+
 func (r *Reader) read(ctx context.Context, ref contentref.ContentRef, actor access.Actor, o media.ReadOptions) (*media.ReadResult, *Grant, error) {
+	return r.readWithGrant(ctx, ref, actor, o, nil)
+}
+
+func (r *Reader) readWithGrant(ctx context.Context, ref contentref.ContentRef, actor access.Actor, o media.ReadOptions, preGranted *Grant) (*media.ReadResult, *Grant, error) {
 	if o.Offset < 0 || o.Limit < 0 {
 		return nil, nil, fmt.Errorf("%w: negative offset or limit", ErrInvalidRequest)
 	}
@@ -519,9 +558,13 @@ func (r *Reader) read(ctx context.Context, ref contentref.ContentRef, actor acce
 	if o.Editor {
 		ctx = resolve.WithEditorRead(ctx)
 	}
-	g, err := r.Grant(ctx, ref, actor)
-	if err != nil {
-		return nil, nil, err
+	g := preGranted
+	var err error
+	if g == nil {
+		g, err = r.Grant(ctx, ref, actor)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	editor := o.Editor && g.Editor()
 	out := &media.ReadResult{Access: media.AccessNone, Inspection: editor || g.inspectionRead, Offset: o.Offset, Limit: o.Limit, Expires: g.Expires.Unix(), Files: []media.FileInfo{}, Cookie: g.Cookie()}

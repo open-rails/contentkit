@@ -52,22 +52,20 @@ type pageSelection struct {
 }
 
 type pageMetadata struct {
-	SchemaVersion  int                 `json:"schema_version,omitempty"`
-	Name           string              `json:"name,omitempty"`
-	SourceName     string              `json:"source_name,omitempty"`
-	SourceEntry    string              `json:"source_entry,omitempty"`
-	ArchiveSHA256  string              `json:"archive_sha256,omitempty"`
-	SourceIndex    int                 `json:"source_index,omitempty"`
-	UploadIndex    int                 `json:"upload_index,omitempty"`
-	SourceSHA256   string              `json:"source_sha256,omitempty"`
-	Span           *versions.PageSpan  `json:"span,omitempty"`
-	Mode           string              `json:"mode,omitempty"`
-	Flags          []string            `json:"flags,omitempty"`
-	Included       *bool               `json:"included,omitempty"`
-	SelectionGuard *bool               `json:"selection_guard,omitempty"`
-	Decision       *pageDecision       `json:"decision,omitempty"`
-	OverrideAt     string              `json:"override_at,omitempty"`
-	Analysis       *media.PageAnalysis `json:"analysis,omitempty"`
+	Name          string              `json:"name,omitempty"`
+	SourceName    string              `json:"source_name,omitempty"`
+	SourceEntry   string              `json:"source_entry,omitempty"`
+	ArchiveSHA256 string              `json:"archive_sha256,omitempty"`
+	SourceIndex   int                 `json:"source_index,omitempty"`
+	UploadIndex   int                 `json:"upload_index,omitempty"`
+	SourceSHA256  string              `json:"source_sha256,omitempty"`
+	Span          *versions.PageSpan  `json:"span,omitempty"`
+	Mode          string              `json:"mode,omitempty"`
+	Flags         []string            `json:"flags,omitempty"`
+	Included      *bool               `json:"included,omitempty"`
+	Decision      *pageDecision       `json:"decision,omitempty"`
+	OverrideAt    string              `json:"override_at,omitempty"`
+	Analysis      *media.PageAnalysis `json:"analysis,omitempty"`
 }
 
 func pageMeta(f media.File) pageMetadata {
@@ -90,7 +88,7 @@ func writePageMeta(f *media.File, value pageMetadata) {
 	b, _ := json.Marshal(value)
 	var next map[string]any
 	_ = json.Unmarshal(b, &next)
-	for _, key := range []string{"mode", "override_at", "selection_guard"} {
+	for _, key := range []string{"mode", "override_at"} {
 		delete(fields, key)
 	}
 	maps.Copy(fields, next)
@@ -128,31 +126,24 @@ func sourcePages(k *mediastore.RegisteredKind, m *mediastore.Manifest) []media.F
 	return out
 }
 
-// Explicit segment bounds are still expressed in the existing source slots.
-// Until membership is keyed by page identity, QA cannot change those slots.
-// Freeze the prior effective inclusion, rather than restoring pages excluded
-// before an editor authored segments against the selected sequence.
-func guardSegmentedPages(k *mediastore.RegisteredKind, m *mediastore.Manifest, segmented bool) {
-	for i, f := range m.Files {
-		if !k.IsPageUpload(f) || f.Unattached {
-			continue
+func selectionOf(k *mediastore.RegisteredKind, m *mediastore.Manifest) pageSelection {
+	pages := buildSelectedPages(k, sourcePages(k, m))
+	deduplicatePages(pages)
+	applySpreadCoverage(pages)
+	ensureNonEmptySelection(pages)
+	selected := 0
+	for i := range pages {
+		sort.Strings(pages[i].Flags)
+		pages[i].Flags = slices.Compact(pages[i].Flags)
+		if pages[i].Included {
+			selected++
 		}
-		meta := pageMeta(f)
-		if segmented {
-			if meta.SelectionGuard == nil {
-				included := media.PageIncluded(f)
-				meta.SelectionGuard = &included
-			}
-		} else {
-			meta.SelectionGuard = nil
-		}
-		writePageMeta(&m.Files[i], meta)
 	}
+	return pageSelection{Pages: pages, Selected: selected}
 }
 
-func selectionOf(k *mediastore.RegisteredKind, m *mediastore.Manifest) pageSelection {
-	files := sourcePages(k, m)
-	out := pageSelection{Pages: make([]selectedPage, 0, len(files))}
+func buildSelectedPages(k *mediastore.RegisteredKind, files []media.File) []selectedPage {
+	pages := make([]selectedPage, 0, len(files))
 	for _, f := range files {
 		meta := pageMeta(f)
 		name := meta.SourceName
@@ -163,9 +154,21 @@ func selectionOf(k *mediastore.RegisteredKind, m *mediastore.Manifest) pageSelec
 		if mode == "" {
 			mode = "auto"
 		}
-		entry := selectedPage{ID: pageID(k, f), Path: f.Path, SourceName: name, SourceSHA256: pageDigest(f), ArchiveSHA: meta.ArchiveSHA256,
-			UploadIndex: meta.UploadIndex, SourceIndex: meta.SourceIndex, Span: meta.Span, Included: true, Mode: mode,
-			Decision: pageDecision{Reason: "kept", Confidence: "high"}, Flags: slices.Clone(meta.Flags), Analysis: meta.Analysis}
+		entry := selectedPage{
+			ID:           pageID(k, f),
+			Path:         f.Path,
+			SourceName:   name,
+			SourceSHA256: pageDigest(f),
+			ArchiveSHA:   meta.ArchiveSHA256,
+			UploadIndex:  meta.UploadIndex,
+			SourceIndex:  meta.SourceIndex,
+			Span:         meta.Span,
+			Included:     true,
+			Mode:         mode,
+			Decision:     pageDecision{Reason: "kept", Confidence: "high"},
+			Flags:        slices.Clone(meta.Flags),
+			Analysis:     meta.Analysis,
+		}
 		if entry.Flags == nil {
 			entry.Flags = []string{}
 		}
@@ -181,47 +184,33 @@ func selectionOf(k *mediastore.RegisteredKind, m *mediastore.Manifest) pageSelec
 				entry.Included = false
 				entry.Decision = pageDecision{Reason: "blank", Confidence: a.Confidence}
 			}
-		} else if meta.SchemaVersion > 0 {
+		} else {
 			entry.Flags = append(entry.Flags, "analysis_unavailable")
 		}
-		if mode == "exclude" {
+		switch mode {
+		case "exclude":
 			entry.Included = false
 			entry.Decision = pageDecision{Reason: "manual_exclude", Confidence: "exact"}
-		}
-		if mode == "include" {
+		case "include":
 			entry.Included = true
 			entry.Decision = pageDecision{Reason: "manual_include", Confidence: "exact"}
 		}
-		out.Pages = append(out.Pages, entry)
+		pages = append(pages, entry)
 	}
-	// A usable joined image wins before duplicate selection, so excluded/blank
-	// spreads never hide their individual sources.
-	for i := range out.Pages {
-		p := &out.Pages[i]
-		if !p.Included || p.Mode != "auto" || p.Span == nil || p.Span.From != p.Span.To {
-			continue
-		}
-		for j := range out.Pages {
-			join := &out.Pages[j]
-			if !join.Included || join.Span == nil || join.Span.From == join.Span.To {
-				continue
-			}
-			if p.Span.From >= join.Span.From && p.Span.To <= join.Span.To {
-				p.Included = false
-				p.Decision = pageDecision{Reason: "covered_by_joined_page", Confidence: "high", Related: []string{join.ID}}
-				break
-			}
-		}
-	}
-	seen := map[string]int{}
-	// Prefer a surviving joined image when it is byte-identical to an individual.
-	order := make([]int, len(out.Pages))
+	return pages
+}
+
+// deduplicatePages resolves byte and pixel duplicates before spread coverage,
+// preferring joined spreads over singles so rejected duplicate spreads never
+// cover singles in the first place.
+func deduplicatePages(pages []selectedPage) {
+	order := make([]int, len(pages))
 	for i := range order {
 		order[i] = i
 	}
 	sort.SliceStable(order, func(i, j int) bool {
-		a, b := out.Pages[order[i]], out.Pages[order[j]]
-		aj, bj := a.Span != nil && a.Span.To > a.Span.From, b.Span != nil && b.Span.To > b.Span.From
+		a, b := pages[order[i]], pages[order[j]]
+		aj, bj := isJoinedSpan(a.Span), isJoinedSpan(b.Span)
 		if aj != bj {
 			return aj
 		}
@@ -230,18 +219,13 @@ func selectionOf(k *mediastore.RegisteredKind, m *mediastore.Manifest) pageSelec
 		}
 		return a.ID < b.ID
 	})
+	seen := make(map[string]int, len(pages))
 	for _, i := range order {
-		p := &out.Pages[i]
+		p := &pages[i]
 		if !p.Included {
 			continue
 		}
-		keys := []string{}
-		if p.SourceSHA256 != "" {
-			keys = append(keys, "bytes:"+p.SourceSHA256)
-		}
-		if a := p.Analysis; a != nil && a.Recipe == media.PageAnalysisRecipe && a.Status == "complete" && a.SourceSHA256 == p.SourceSHA256 && a.PixelSHA256 != "" {
-			keys = append(keys, "pixels:"+a.PixelSHA256)
-		}
+		keys := pageContentKeys(p)
 		duplicate := -1
 		for _, key := range keys {
 			if prior, ok := seen[key]; ok {
@@ -251,101 +235,106 @@ func selectionOf(k *mediastore.RegisteredKind, m *mediastore.Manifest) pageSelec
 		}
 		if duplicate >= 0 && p.Mode == "auto" {
 			p.Included = false
-			p.Decision = pageDecision{Reason: "duplicate", Confidence: "exact", Related: []string{out.Pages[duplicate].ID}}
+			p.Decision = pageDecision{Reason: "duplicate", Confidence: "exact", Related: []string{pages[duplicate].ID}}
 			continue
 		}
 		for _, key := range keys {
 			seen[key] = i
 		}
 	}
-	// A joined image rejected as a duplicate cannot keep covering singles.
-	for i := range out.Pages {
-		p := &out.Pages[i]
-		if p.Decision.Reason != "covered_by_joined_page" {
-			continue
-		}
-		covered := slices.ContainsFunc(out.Pages, func(j selectedPage) bool {
-			return j.Included && j.Span != nil && j.Span.To > j.Span.From && p.Span != nil && p.Span.From >= j.Span.From && p.Span.To <= j.Span.To
-		})
-		if !covered {
-			p.Included = true
-			p.Decision = pageDecision{Reason: "kept", Confidence: "high"}
+}
+
+func pageContentKeys(p *selectedPage) []string {
+	keys := make([]string, 0, 2)
+	if p.SourceSHA256 != "" {
+		keys = append(keys, "bytes:"+p.SourceSHA256)
+	}
+	if a := p.Analysis; a != nil && a.Recipe == media.PageAnalysisRecipe && a.Status == "complete" && a.SourceSHA256 == p.SourceSHA256 && a.PixelSHA256 != "" {
+		keys = append(keys, "pixels:"+a.PixelSHA256)
+	}
+	return keys
+}
+
+func isJoinedSpan(span *versions.PageSpan) bool {
+	return span != nil && span.To > span.From
+}
+
+// applySpreadCoverage hides auto single pages covered by surviving joined
+// spreads and flags overlapping joined spread ranges.
+func applySpreadCoverage(pages []selectedPage) {
+	var joins []int
+	for i := range pages {
+		if isJoinedSpan(pages[i].Span) {
+			joins = append(joins, i)
 		}
 	}
-	for i := range out.Pages {
-		a := &out.Pages[i]
-		if a.Span == nil || a.Span.From == a.Span.To {
+	if len(joins) == 0 {
+		return
+	}
+	for i := range pages {
+		p := &pages[i]
+		if !p.Included || p.Mode != "auto" || p.Span == nil || p.Span.From != p.Span.To {
 			continue
 		}
-		for j := i + 1; j < len(out.Pages); j++ {
-			b := &out.Pages[j]
-			if b.Span != nil && b.Span.To > b.Span.From && a.Span.From <= b.Span.To && b.Span.From <= a.Span.To {
+		for _, j := range joins {
+			join := &pages[j]
+			if join.Included && p.Span.From >= join.Span.From && p.Span.To <= join.Span.To {
+				p.Included = false
+				p.Decision = pageDecision{Reason: "covered_by_joined_page", Confidence: "high", Related: []string{join.ID}}
+				break
+			}
+		}
+	}
+	for xi, i := range joins {
+		a := &pages[i]
+		for _, j := range joins[xi+1:] {
+			b := &pages[j]
+			if a.Span.From <= b.Span.To && b.Span.From <= a.Span.To {
 				a.Flags = append(a.Flags, "overlapping_joined_ranges")
 				b.Flags = append(b.Flags, "overlapping_joined_ranges")
 			}
 		}
 	}
-	// A blank-only submission still publishes; retain one source in
-	// its initial reading order rather than creating an unpublishable gallery.
-	if len(out.Pages) > 0 && !slices.ContainsFunc(out.Pages, func(p selectedPage) bool { return p.Included }) {
-		for i := range out.Pages {
-			if out.Pages[i].Mode == "auto" {
-				out.Pages[i].Included = true
-				out.Pages[i].Decision = pageDecision{Reason: "empty_selection_fallback", Confidence: "possible"}
-				break
-			}
-		}
-	}
-	for i := range out.Pages {
-		p := &out.Pages[i]
-		if guard := pageMeta(files[i]).SelectionGuard; guard != nil {
-			if p.Included != *guard {
-				p.Decision = pageDecision{Reason: "segmented_selection_preserved", Confidence: "exact"}
-			}
-			p.Included = *guard
-			p.Flags = append(p.Flags, "segmented_selection_preserved")
-		}
-		sort.Strings(p.Flags)
-		p.Flags = slices.Compact(p.Flags)
-		if p.Included {
-			out.Selected++
-		}
-	}
-	return out
 }
 
-// pageEditorAccess opens a version's manifest for one of its editors, its
-// pages' selection frozen while explicit segments name them.
-func (s *Service) pageEditorAccess(ctx context.Context, actor access.Actor, t versions.Target) (*mediastore.RegisteredKind, *mediastore.Manifest, contentref.ContentRef, error) {
+// ensureNonEmptySelection retains one source in reading order for blank-only
+// submissions rather than creating an unpublishable gallery.
+func ensureNonEmptySelection(pages []selectedPage) {
+	if len(pages) == 0 || slices.ContainsFunc(pages, func(p selectedPage) bool { return p.Included }) {
+		return
+	}
+	for i := range pages {
+		if pages[i].Mode == "auto" {
+			pages[i].Included = true
+			pages[i].Decision = pageDecision{Reason: "empty_selection_fallback", Confidence: "possible"}
+			return
+		}
+	}
+}
+
+// pageEditorAuth authorizes an editor for a published version's page notices
+// without loading its manifest.
+func (s *Service) pageEditorAuth(ctx context.Context, actor access.Actor, t versions.Target) (*mediastore.RegisteredKind, contentref.ContentRef, error) {
 	v, err := s.one(ctx, t)
 	if err != nil {
-		return nil, nil, contentref.ContentRef{}, err
+		return nil, contentref.ContentRef{}, err
 	}
 	k, err := s.published(v)
 	if err != nil {
-		return nil, nil, contentref.ContentRef{}, err
+		return nil, contentref.ContentRef{}, err
 	}
 	res, err := s.decide(ctx, actor, v.Kind, []versions.Target{t})
 	if err != nil {
-		return nil, nil, contentref.ContentRef{}, err
+		return nil, contentref.ContentRef{}, err
 	}
 	if !res[t].Editor {
-		return nil, nil, contentref.ContentRef{}, ErrForbidden
+		return nil, contentref.ContentRef{}, ErrForbidden
 	}
 	ref, err := s.ref(k.Name, t)
 	if err != nil {
-		return nil, nil, contentref.ContentRef{}, err
+		return nil, contentref.ContentRef{}, err
 	}
-	m, _, err := s.m.Manifests.Get(ctx, ref)
-	if err == nil {
-		segments, e := s.segments(ctx, s.o.Pool, []string{t.Version})
-		if e != nil {
-			return nil, nil, contentref.ContentRef{}, e
-		}
-		m = m.Clone()
-		guardSegmentedPages(k, m, legacyPageRanges(segments[t.Version]))
-	}
-	return k, m, ref, err
+	return k, ref, nil
 }
 
 // noticePageReason names an automatic removal for editors.
@@ -396,7 +385,11 @@ func noticesOf(k *mediastore.RegisteredKind, m *mediastore.Manifest, starts map[
 
 // PageNotices returns a version's undismissed notices to its editors only.
 func (s *Service) PageNotices(ctx context.Context, actor access.Actor, t versions.Target) (versions.PageNotices, error) {
-	k, m, ref, err := s.pageEditorAccess(ctx, actor, t)
+	k, ref, err := s.pageEditorAuth(ctx, actor, t)
+	if err != nil {
+		return versions.PageNotices{}, err
+	}
+	m, _, err := s.m.Manifests.Get(ctx, ref)
 	if errors.Is(err, mediastore.ErrNotFound) {
 		// A new, authorized version has no manifest until its first upload.
 		return versions.PageNotices{Notices: []versions.PageNotice{}}, nil
@@ -404,6 +397,10 @@ func (s *Service) PageNotices(ctx context.Context, actor access.Actor, t version
 	if err != nil {
 		return versions.PageNotices{}, err
 	}
+	return s.pageNoticesFor(ctx, actor, k, ref, t, m)
+}
+
+func (s *Service) pageNoticesFor(ctx context.Context, actor access.Actor, k *mediastore.RegisteredKind, ref contentref.ContentRef, t versions.Target, m *mediastore.Manifest) (versions.PageNotices, error) {
 	dismissed, err := s.dismissedNotices(ctx, t)
 	if err != nil {
 		return versions.PageNotices{}, err
@@ -412,7 +409,7 @@ func (s *Service) PageNotices(ctx context.Context, actor access.Actor, t version
 	if err != nil {
 		return versions.PageNotices{}, err
 	}
-	starts := map[string]int{}
+	starts := make(map[string]int, len(segments[t.Version]))
 	for _, g := range segments[t.Version] {
 		starts[g.StartPage] = g.Position + 1
 	}
@@ -462,7 +459,11 @@ func (s *Service) PageNotices(ctx context.Context, actor access.Actor, t version
 
 // DismissPageNotice hides a current notice; dismissing again is a no-op.
 func (s *Service) DismissPageNotice(ctx context.Context, actor access.Actor, t versions.Target, id string) error {
-	k, m, _, err := s.pageEditorAccess(ctx, actor, t)
+	k, ref, err := s.pageEditorAuth(ctx, actor, t)
+	if err != nil {
+		return err
+	}
+	m, _, err := s.m.Manifests.Get(ctx, ref)
 	if err != nil {
 		return err
 	}
@@ -478,7 +479,7 @@ func (s *Service) DismissPageNotice(ctx context.Context, actor access.Actor, t v
 // The notice is read under the lock; a retried restore that already
 // succeeded, its notice gone and recorded as cleared, answers the notices.
 func (s *Service) RestorePageNotice(ctx context.Context, actor access.Actor, t versions.Target, id string) (versions.PageNotices, error) {
-	k, _, ref, err := s.pageEditorAccess(ctx, actor, t)
+	k, ref, err := s.pageEditorAuth(ctx, actor, t)
 	if err != nil {
 		return versions.PageNotices{}, err
 	}
@@ -491,12 +492,6 @@ func (s *Service) RestorePageNotice(ctx context.Context, actor access.Actor, t v
 	if err != nil {
 		return versions.PageNotices{}, err
 	}
-	segments, err := s.segments(ctx, s.o.Pool, []string{t.Version})
-	if err != nil {
-		return versions.PageNotices{}, err
-	}
-	m = m.Clone()
-	guardSegmentedPages(k, m, legacyPageRanges(segments[t.Version]))
 	notices := noticesOf(k, m, nil)
 	i := slices.IndexFunc(notices, func(n versions.PageNotice) bool { return n.ID == id })
 	if i < 0 {
@@ -505,25 +500,23 @@ func (s *Service) RestorePageNotice(ctx context.Context, actor access.Actor, t v
 			return versions.PageNotices{}, err
 		}
 		if dismissed[id] {
-			return s.PageNotices(ctx, actor, t)
+			return s.pageNoticesFor(ctx, actor, k, ref, t, m)
 		}
 		return versions.PageNotices{}, ErrNotFound
 	}
 	if notices[i].Kind != "removed" {
 		return versions.PageNotices{}, fmt.Errorf("%w: only removed pages can be restored", ErrInvalid)
 	}
-	restore := map[string]bool{}
+	restore := make(map[string]bool, len(notices[i].Pages))
 	for _, p := range notices[i].Pages {
 		restore[p.ID] = true
 	}
+	m = m.Clone()
 	for i, f := range m.Files {
 		if !k.IsPageUpload(f) || f.Unattached || !restore[pageID(k, f)] {
 			continue
 		}
 		meta := pageMeta(f)
-		if meta.SelectionGuard != nil && !*meta.SelectionGuard {
-			return versions.PageNotices{}, fmt.Errorf("%w: edit the chapters before restoring pages", ErrInvalid)
-		}
 		meta.Mode = "include"
 		meta.OverrideAt = s.o.Now().UTC().Format(time.RFC3339Nano)
 		meta.Name = pageName(k, f) // the commit refuses a name that is not clean
@@ -542,14 +535,15 @@ func (s *Service) RestorePageNotice(ctx context.Context, actor access.Actor, t v
 		ops = append(ops, media.Op{Op: media.OpPut, Path: f.Path, Blob: blob, Edit: f.Edit, Meta: f.Meta, SourceName: pageMeta(f).SourceName})
 	}
 	if len(ops) > 0 {
-		if _, err = s.m.Uploads.Commit(ctx, system, ref, uuidv7.NewString(), ops); err != nil {
+		m, err = s.m.Uploads.Commit(ctx, system, ref, uuidv7.NewString(), ops)
+		if err != nil {
 			return versions.PageNotices{}, err
 		}
 	}
 	if err = s.dismissNotice(ctx, t, id); err != nil {
 		return versions.PageNotices{}, err
 	}
-	return s.PageNotices(ctx, actor, t)
+	return s.pageNoticesFor(ctx, actor, k, ref, t, m)
 }
 
 func (s *Service) dismissedNotices(ctx context.Context, t versions.Target) (map[string]bool, error) {
@@ -572,7 +566,7 @@ func (s *Service) dismissNotice(ctx context.Context, t versions.Target, id strin
 
 func persistPageSelection(k *mediastore.RegisteredKind, m *mediastore.Manifest) {
 	r := selectionOf(k, m)
-	byPath := map[string]selectedPage{}
+	byPath := make(map[string]selectedPage, len(r.Pages))
 	for _, p := range r.Pages {
 		byPath[p.Path] = p
 	}
@@ -586,8 +580,8 @@ func persistPageSelection(k *mediastore.RegisteredKind, m *mediastore.Manifest) 
 	}
 }
 
-// preparePageSelection allocates new upload IDs once. Legacy uploads whose
-// metadata only contains native analysis keep their existing reader keys.
+// preparePageSelection allocates display names and persists the derived page
+// selection for page uploads.
 func (s *Service) preparePageSelection(ctx context.Context, k *mediastore.RegisteredKind, t versions.Target) error {
 	unlock, err := s.lockSource(ctx, t)
 	if err != nil {
@@ -598,12 +592,7 @@ func (s *Service) preparePageSelection(ctx context.Context, k *mediastore.Regist
 	if err != nil {
 		return err
 	}
-	segments, err := s.segments(ctx, s.o.Pool, []string{t.Version})
-	if err != nil {
-		return err
-	}
 	_, err = s.m.Manifests.EditExisting(ctx, ref, func(m *mediastore.Manifest) error {
-		guardSegmentedPages(k, m, legacyPageRanges(segments[t.Version]))
 		taken := map[string]bool{}
 		for _, f := range sourcePages(k, m) {
 			if name := pageMeta(f).Name; name != "" {
@@ -615,7 +604,7 @@ func (s *Service) preparePageSelection(ctx context.Context, k *mediastore.Regist
 				continue
 			}
 			meta := pageMeta(f)
-			if meta.SchemaVersion == 0 || meta.Name != "" {
+			if meta.Name != "" {
 				continue
 			}
 			name, span, flags := plannedPageName(path.Base(f.Path), taken)
@@ -627,7 +616,6 @@ func (s *Service) preparePageSelection(ctx context.Context, k *mediastore.Regist
 		persistPageSelection(k, m)
 		return nil
 	})
-
 	return err
 }
 

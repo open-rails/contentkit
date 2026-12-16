@@ -108,7 +108,7 @@ func pagesOf(k *mediastore.RegisteredKind, m *mediastore.Manifest) ([]page, erro
 		if f.Blob == "" {
 			return nil, ErrNotReady
 		}
-		if pageMeta(f).SchemaVersion > 0 && strings.HasPrefix(f.Type, "image/") && !f.Gone && f.Fail() == nil && mediastore.PageAnalysisFits(f.Meta) && k.PageAnalysisCapacity(m) > 0 && !f.HasPageAnalysis(media.PageAnalysisRecipe) {
+		if strings.HasPrefix(f.Type, "image/") && !f.Gone && mediastore.PageAnalysisFits(f.Meta) && k.PageAnalysisCapacity(m) > 0 && !f.HasPageAnalysis(media.PageAnalysisRecipe) {
 			return nil, ErrNotReady
 		}
 		p := page{Path: f.Path, Source: f.Key(), SourceHash: k.PageID(f), Name: pageName(k, f), Span: pageMeta(f).Span}
@@ -136,27 +136,18 @@ func tracksOf(k *mediastore.RegisteredKind, m *mediastore.Manifest) ([]track, er
 		if !f.IsUpload() || f.Unattached || !inPattern(k.Publish.Playback, f.Path) {
 			continue
 		}
-		if f.Fail() != nil && !k.AudioUpload(f) {
+		if f.Fail() != nil {
 			continue // a failed track is left out, not waited for
 		}
-		if f.Blob == "" {
+		if f.Blob == "" || !k.AudioUpload(f) {
 			return nil, ErrNotReady
 		}
-		name := k.NameOf(f.Path)
-		t := track{Name: name, Upload: f.Path, Source: f.Key()}
-		if k.AudioUpload(f) {
-			t.File = rendition{Path: f.Path, Blob: f.Blob, Type: f.Type, Size: f.Size, Dur: f.Dur}
-		}
-		// Retained conversions stay usable; no new converted outputs are made.
-		for _, o := range m.Files {
-			if o.From == f.Path && strings.HasSuffix(o.Path, "/audio.m4a") && strings.HasPrefix(o.Type, "audio/") && o.Blob != "" && !o.Gone && o.Size > 0 {
-				t.File = rendition{Path: o.Path, Blob: o.Blob, Type: o.Type, Size: o.Size, Dur: o.Dur}
-			}
-		}
-		if t.File.Blob == "" {
-			return nil, ErrNotReady
-		}
-		out = append(out, t)
+		out = append(out, track{
+			Name:   k.NameOf(f.Path),
+			Upload: f.Path,
+			Source: f.Key(),
+			File:   rendition{Path: f.Path, Blob: f.Blob, Type: f.Type, Size: f.Size, Dur: f.Dur},
+		})
 	}
 	return out, nil
 }
