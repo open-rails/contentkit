@@ -4,9 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
-	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -77,9 +75,7 @@ func (s *Service) Handler(a auth.Authenticator, log *slog.Logger) (http.Handler,
 	}
 	mux := http.NewServeMux()
 	httpapi.Mount(mux, (&gate.Gate{Auth: a, Log: log}).Guard, handler{s, log}, routes)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mux.ServeHTTP(w, r.WithContext(entitlement.WithMemo(r.Context())))
-	}), nil
+	return mux, nil
 }
 
 type handler struct {
@@ -119,7 +115,7 @@ func (h handler) servePlan(w http.ResponseWriter, r *http.Request, t versions.Ta
 	if plan.Read != nil && plan.Read.Cookie != nil {
 		http.SetCookie(w, plan.Read.Cookie)
 	}
-	writeJSON(w, http.StatusOK, plan)
+	httpapi.WriteJSON(w, http.StatusOK, plan)
 }
 
 func (h handler) setMeta(w http.ResponseWriter, r *http.Request) {
@@ -179,7 +175,7 @@ func (h handler) replyNotices(w http.ResponseWriter, r *http.Request, out versio
 	if out.Cookie != nil {
 		http.SetCookie(w, out.Cookie)
 	}
-	writeJSON(w, http.StatusOK, out)
+	httpapi.WriteJSON(w, http.StatusOK, out)
 }
 
 func (h handler) download(w http.ResponseWriter, r *http.Request) {
@@ -193,7 +189,7 @@ func (h handler) download(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, d)
+	httpapi.WriteJSON(w, http.StatusOK, d)
 }
 
 func (h handler) archive(w http.ResponseWriter, r *http.Request) {
@@ -317,48 +313,37 @@ func byteRange(header string, size int64) (start, end int64, partial, ok bool) {
 }
 
 func decode(r *http.Request, v any) error {
-	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		return fmt.Errorf("%w: %s", ErrInvalid, httpapi.BodyError(err))
+	if err := httpapi.DecodeJSON(nil, r, 1<<20, v); err != nil {
+		return fmt.Errorf("%w: %s", ErrInvalid, err)
 	}
 	return nil
 }
 
 func (h handler) fail(w http.ResponseWriter, r *http.Request, err error) {
-	w.Header().Set("Cache-Control", "no-store")
 	var quota *versions.QuotaError
 	var unavailable *versions.UnavailableError
 	switch {
 	case errors.Is(err, pglock.ErrContended):
-		writeJSON(w, http.StatusServiceUnavailable, errorReply{Error: "content is busy; retry", Code: httpapi.CodeUnavailable})
+		httpapi.WriteError(w, http.StatusServiceUnavailable, httpapi.CodeUnavailable, "content is busy; retry")
 	case errors.Is(err, entitlement.ErrUnavailable):
-		writeJSON(w, http.StatusServiceUnavailable, errorReply{Error: httpapi.Message(httpapi.CodeUnavailable), Code: httpapi.CodeUnavailable})
+		httpapi.WriteError(w, http.StatusServiceUnavailable, httpapi.CodeUnavailable, httpapi.Message(httpapi.CodeUnavailable))
 	case errors.Is(err, ErrNotReady):
-		writeJSON(w, http.StatusAccepted, versions.Pending{Status: "pending"})
+		httpapi.WriteErrorBody(w, http.StatusAccepted, versions.Pending{Status: "pending"})
 	case errors.As(err, &quota):
-		retry := max(1, int(math.Ceil(quota.RetryAfter.Seconds())))
-		w.Header().Set("Retry-After", strconv.Itoa(retry))
-		writeJSON(w, http.StatusTooManyRequests, errorReply{Error: "download quota reached", Code: httpapi.CodeRateLimited, RetryAfter: retry})
+		httpapi.WriteErrorRetry(w, http.StatusTooManyRequests, httpapi.CodeRateLimited, "download quota reached", quota.RetryAfter)
 	case errors.Is(err, ErrNotFound):
-		writeJSON(w, http.StatusNotFound, errorReply{Error: "not found", Code: httpapi.CodeNotFound})
+		httpapi.WriteError(w, http.StatusNotFound, httpapi.CodeNotFound, "not found")
 	case errors.As(err, &unavailable):
-		writeJSON(w, http.StatusForbidden, errorReply{Error: httpapi.Message(versions.CodeDownloadUnavailable), Code: versions.CodeDownloadUnavailable,
+		httpapi.WriteErrorBody(w, http.StatusForbidden, errorReply{Error: httpapi.Message(versions.CodeDownloadUnavailable), Code: versions.CodeDownloadUnavailable,
 			Reason: unavailable.Reason, AvailableAt: unavailable.AvailableAt})
 	case errors.Is(err, ErrNoDownload):
-		writeJSON(w, http.StatusConflict, errorReply{Error: httpapi.Message(versions.CodeNoDownload), Code: versions.CodeNoDownload})
+		httpapi.WriteError(w, http.StatusConflict, versions.CodeNoDownload, httpapi.Message(versions.CodeNoDownload))
 	case errors.Is(err, ErrForbidden):
-		writeJSON(w, http.StatusForbidden, errorReply{Error: "not allowed", Code: httpapi.CodeForbidden})
+		httpapi.WriteError(w, http.StatusForbidden, httpapi.CodeForbidden, "not allowed")
 	case errors.Is(err, ErrInvalid):
-		writeJSON(w, http.StatusBadRequest, errorReply{Error: httpapi.Rule(err, httpapi.CodeInvalidRequest), Code: httpapi.CodeInvalidRequest})
+		httpapi.WriteError(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, httpapi.Rule(err, httpapi.CodeInvalidRequest))
 	default:
 		h.log.ErrorContext(r.Context(), "versions: request failed", "path", r.URL.Path, "error", err)
-		writeJSON(w, http.StatusInternalServerError, errorReply{Error: "internal error", Code: httpapi.CodeInternal})
+		httpapi.WriteError(w, http.StatusInternalServerError, httpapi.CodeInternal, "internal error")
 	}
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }

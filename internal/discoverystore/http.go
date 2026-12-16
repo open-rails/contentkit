@@ -1,10 +1,8 @@
 package discoverystore
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -29,11 +27,7 @@ func (s *Service) Handler(a auth.Authenticator) (http.Handler, error) {
 		return nil, fmt.Errorf("discovery: Handler: %w", err)
 	}
 	mux := http.NewServeMux()
-	g := &gate.Gate{Auth: a, Log: s.o.Logger, Then: func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			next.ServeHTTP(w, r.WithContext(entitlement.WithMemo(r.Context())))
-		})
-	}}
+	g := &gate.Gate{Auth: a, Log: s.o.Logger}
 	httpapi.Mount(mux, g.Guard, handler{s}, routes)
 	httpapi.Mount(mux, g.Guard, handler{s}, mineRoutes)
 	httpapi.Mount(mux, g.Guard, handler{s}, sitemapRoutes)
@@ -406,13 +400,8 @@ func (h handler) unhide(w http.ResponseWriter, r *http.Request) {
 const maxBody = 1 << 20
 
 func decode(r *http.Request, v any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, maxBody))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		return fmt.Errorf("%w: %s", ErrInvalid, httpapi.BodyError(err))
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return fmt.Errorf("%w: the body holds more than one JSON value", ErrInvalid)
+	if err := httpapi.DecodeJSON(nil, r, maxBody, v); err != nil {
+		return fmt.Errorf("%w: %s", ErrInvalid, err)
 	}
 	return nil
 }
@@ -422,9 +411,7 @@ func (h handler) reply(w http.ResponseWriter, r *http.Request, v any, err error)
 		h.fail(w, r, err)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(v)
+	httpapi.WriteJSON(w, http.StatusOK, v)
 }
 
 func (h handler) done(w http.ResponseWriter, r *http.Request, err error) {
@@ -462,8 +449,5 @@ func (h handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		h.s.o.Logger.DebugContext(r.Context(), "discovery: request refused", "method", r.Method, "path", r.URL.Path, "code", code, "err", err)
 	}
 	c, _ := httpapi.LookupErrorCode(code)
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(c.Status)
-	body := map[string]any{"error": msg, "code": code}
-	_ = json.NewEncoder(w).Encode(body)
+	httpapi.WriteError(w, c.Status, code, msg)
 }

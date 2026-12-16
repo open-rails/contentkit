@@ -918,13 +918,13 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "content",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "editor",
+        "x-contentkit-permission": "root:comments:moderate",
         "x-contentkit-errors": [
           "comment_banned",
           "comment_moderated",
@@ -967,13 +967,13 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "content",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "editor",
+        "x-contentkit-permission": "root:comments:moderate",
         "x-contentkit-errors": [
           "forbidden",
           "not_found"
@@ -4504,13 +4504,13 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "contents",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "editor",
+        "x-contentkit-permission": "root:content:write",
         "x-contentkit-errors": [
           "conflict",
           "forbidden",
@@ -4686,13 +4686,13 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "contents",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "editor",
+        "x-contentkit-permission": "root:content:write",
         "x-contentkit-errors": [
           "conflict",
           "forbidden",
@@ -4728,13 +4728,13 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "contents",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "editor",
+        "x-contentkit-permission": "root:content:write",
         "x-contentkit-errors": [
           "conflict",
           "forbidden",
@@ -4838,16 +4838,6 @@
             "schema": {
               "type": "integer"
             }
-          },
-          {
-            "name": "ContentKit-Reader-Preferences",
-            "in": "header",
-            "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
-            "schema": {
-              "type": "string",
-              "maxLength": 8192
-            }
           }
         ],
         "responses": {
@@ -4869,13 +4859,13 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "contents",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "editor",
+        "x-contentkit-permission": "root:content:write",
         "x-contentkit-errors": [],
         "x-contentkit-error-sets": [
           "module:contents",
@@ -4983,16 +4973,6 @@
             "schema": {
               "type": "integer"
             }
-          },
-          {
-            "name": "ContentKit-Reader-Preferences",
-            "in": "header",
-            "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
-            "schema": {
-              "type": "string",
-              "maxLength": 8192
-            }
           }
         ],
         "responses": {
@@ -5014,13 +4994,13 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "contents",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "editor",
+        "x-contentkit-permission": "root:content:write",
         "x-contentkit-errors": [
           "not_found"
         ],
@@ -5085,16 +5065,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "ContentKit-Reader-Preferences",
-            "in": "header",
-            "required": false,
-            "description": "Optional anonymous content-filter choices as JSON: {\"filters\":[{\"entity_id\":\"configured entity ID\",\"visible\":false}]}. Applied by reads that use content filters; ignored for authenticated accounts. At most 128 configured filters, no duplicate IDs. Never grants access.",
-            "schema": {
-              "type": "string",
-              "maxLength": 8192
-            }
           }
         ],
         "responses": {
@@ -5113,13 +5083,13 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "contents",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "editor",
+        "x-contentkit-permission": "root:content:write",
         "x-contentkit-errors": [
           "not_found"
         ],
@@ -5162,13 +5132,13 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "contents",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "editor",
+        "x-contentkit-permission": "root:content:write",
         "x-contentkit-errors": [
           "forbidden"
         ],
@@ -5479,13 +5449,13 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "contents",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "editor",
+        "x-contentkit-permission": "root:content:write",
         "x-contentkit-errors": [
           "conflict",
           "forbidden",
@@ -5540,13 +5510,13 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "contents",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "editor",
+        "x-contentkit-permission": "root:content:write",
         "x-contentkit-errors": [
           "conflict",
           "forbidden",
@@ -5591,13 +5561,13 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "contents",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "editor",
+        "x-contentkit-permission": "root:content:write",
         "x-contentkit-errors": [
           "conflict",
           "forbidden",
@@ -5652,13 +5622,13 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "contents",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "editor",
+        "x-contentkit-permission": "root:content:write",
         "x-contentkit-errors": [
           "forbidden",
           "not_found"
@@ -5712,13 +5682,13 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "contents",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "editor",
+        "x-contentkit-permission": "root:content:write",
         "x-contentkit-errors": [
           "forbidden",
           "not_found",
@@ -5773,13 +5743,13 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "contents",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "editor",
+        "x-contentkit-permission": "root:content:write",
         "x-contentkit-errors": [
           "forbidden",
           "not_found"
@@ -5833,13 +5803,13 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "contents",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "editor",
+        "x-contentkit-permission": "root:content:write",
         "x-contentkit-errors": [
           "forbidden",
           "not_found"
@@ -5893,13 +5863,13 @@
           }
         },
         "security": [
-          {},
           {
             "host": []
           }
         ],
         "x-contentkit-module": "contents",
-        "x-contentkit-auth": "public",
+        "x-contentkit-auth": "editor",
+        "x-contentkit-permission": "root:content:write",
         "x-contentkit-errors": [
           "forbidden",
           "not_found"
@@ -18413,7 +18383,9 @@
     "module:entities": [
       "internal_error"
     ],
-    "module:channels": null,
+    "module:channels": [
+      "internal_error"
+    ],
     "module:versions": [
       "internal_error",
       "not_found",

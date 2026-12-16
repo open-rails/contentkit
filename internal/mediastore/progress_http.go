@@ -14,6 +14,7 @@ import (
 	"github.com/open-rails/authkit/auth"
 	"github.com/open-rails/contentkit/contentref"
 	"github.com/open-rails/contentkit/internal/gate"
+	"github.com/open-rails/contentkit/internal/httpapi"
 	"github.com/open-rails/contentkit/internal/resolve"
 	media "github.com/open-rails/contentkit/media"
 	"github.com/open-rails/helpers/eventlog"
@@ -114,9 +115,8 @@ func (h readHandler) progress(w http.ResponseWriter, req *http.Request) {
 	}
 	release, ok := h.streams.acquire(key)
 	if !ok {
-		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Set("Retry-After", "5")
-		writeJSON(w, http.StatusTooManyRequests, media.ErrorReply{Code: media.CodeRate, Error: "too many concurrent progress streams"})
+		httpapi.WriteError(w, http.StatusTooManyRequests, media.CodeRate, "too many concurrent progress streams")
 		return
 	}
 	defer release()
@@ -154,8 +154,7 @@ func failProgress(w http.ResponseWriter, req *http.Request, h readHandler, err e
 		} else if refusal.Status == 403 {
 			code = "forbidden"
 		}
-		w.Header().Set("Cache-Control", "private, no-store")
-		writeJSON(w, refusal.Status, media.ErrorReply{Code: code, Error: http.StatusText(refusal.Status)})
+		httpapi.WriteError(w, refusal.Status, code, http.StatusText(refusal.Status))
 		return
 	}
 	fail(w, req, h.log, err)
@@ -179,20 +178,20 @@ func serveProgress(w http.ResponseWriter, req *http.Request, ref contentref.Cont
 		if errors.Is(err, eventlog.ErrInvalidCursor) || errors.Is(err, eventlog.ErrInvalidQuery) {
 			status, code = 400, "invalid_request"
 		}
-		writeJSON(w, status, media.ErrorReply{Code: code, Error: http.StatusText(status)})
+		httpapi.WriteError(w, status, code, http.StatusText(status))
 		return err
 	}
 	// Boundary before snapshot: an event committed during the status read will
 	// still be visited, so reconnect cannot miss a concurrent completion.
 	if err := authorize(ctx); err != nil {
 		status, failure := progressFailure(err)
-		writeJSON(w, status, failure)
+		httpapi.WriteErrorBody(w, status, failure)
 		return err
 	}
 	initial, err := snapshot(ctx)
 	if err != nil {
 		status, failure := progressFailure(err)
-		writeJSON(w, status, failure)
+		httpapi.WriteErrorBody(w, status, failure)
 		return err
 	}
 	w.Header().Set("Content-Type", "text/event-stream")

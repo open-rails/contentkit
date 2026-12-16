@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/open-rails/contentkit/content"
+	"github.com/open-rails/contentkit/internal/httpapi"
 )
 
 const DefaultCacheTTL = 30 * time.Second
@@ -249,7 +250,13 @@ func read(ctx context.Context, q Querier, schema, tenant, domain, ip string, l c
 	if err != nil {
 		return Block{ContentIDs: []string{}, EntityIDs: []string{}, Matches: []content.LocationRuleMatch{}}, err
 	}
-	return matchRules(cached, ip, l), nil
+	var addr netip.Addr
+	if rs := httpapi.RequestStateFrom(ctx); rs != nil && rs.ClientAddr.IsValid() && ip == rs.ClientIP {
+		addr = rs.ClientAddr
+	} else if ip != "" {
+		addr, _ = netip.ParseAddr(ip)
+	}
+	return matchRules(cached, addr, l), nil
 }
 
 func loadRules(ctx context.Context, c *Cache, q Querier, schema, tenant, domain string) ([]cachedRule, error) {
@@ -303,9 +310,8 @@ func loadRules(ctx context.Context, c *Cache, q Querier, schema, tenant, domain 
 	return out, nil
 }
 
-func matchRules(rows []cachedRule, ip string, l content.VisitorLocation) Block {
+func matchRules(rows []cachedRule, addr netip.Addr, l content.VisitorLocation) Block {
 	b := Block{ContentIDs: []string{}, EntityIDs: []string{}, Matches: []content.LocationRuleMatch{}}
-	addr, _ := netip.ParseAddr(ip)
 	seen := map[string]bool{}
 	for _, r := range rows {
 		b.Ruled = true

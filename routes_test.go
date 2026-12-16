@@ -72,7 +72,7 @@ func TestDispatchContainsPanics(t *testing.T) {
 		if w.Code != http.StatusInternalServerError || errorBody(t, w).Code != httpapi.CodeInternal {
 			t.Fatalf("status %d, body %s", w.Code, w.Body.String())
 		}
-		if h := w.Header(); h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Cache-Control") != "no-store" || h.Get("Content-Type") != "application/json" {
+		if h := w.Header(); h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Cache-Control") != httpapi.NoStore || h.Get("Content-Type") != "application/json" {
 			t.Fatalf("headers %v", h)
 		}
 	})

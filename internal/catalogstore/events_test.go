@@ -15,7 +15,7 @@ func TestEventsRefuseTypes(t *testing.T) {
 	for _, query := range []string{"types=content.published", "type=content.published&types=content.published", "types="} {
 		w := httptest.NewRecorder()
 		(&Store{}).handleEvents(w, httptest.NewRequest(http.MethodGet, "/events?"+query, nil))
-		var body errorBody
+		var body httpapi.ErrorBody
 		if err := json.NewDecoder(w.Body).Decode(&body); err != nil {
 			t.Fatalf("%s: %v", query, err)
 		}

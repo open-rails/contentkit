@@ -167,8 +167,28 @@ type Spec struct {
 	// Cache is how caches may keep the route's answers; the zero value is
 	// NoStore. The gate writes it on every answer.
 	Cache Cache
+	// Management marks a management or catalog-authoring route: dispatch marks
+	// the request for editor-read visibility (primary pool) and bypasses
+	// reader location-policy checks.
+	Management bool
+	// Reader marks an Editor-tier route that is still a reader/audience
+	// interaction (such as PATCH/DELETE /comments/{cid}) and must consult
+	// location policy.
+	Reader bool
 	// Module is set by Register.
 	Module Module
+}
+
+// ReaderRoute reports whether a request matching s must consult visitor
+// location policy (whole-site geo/IP blocks and GeoIP lookup).
+func (s Spec) ReaderRoute() bool {
+	if s.Management {
+		return false
+	}
+	if s.Reader {
+		return true
+	}
+	return s.Auth != Staff && s.Auth != Editor && s.Auth != Person
 }
 
 // NoStore is every answer's caching unless its route declares a Cache.
@@ -310,60 +330,6 @@ func Catalog() []Spec {
 	return out
 }
 
-// Match finds the catalog route serving a method and a path under the host's
-// prefix, preferring literal segments as ServeMux does.
-func Match(method, path string) (Spec, bool) {
-	segs := strings.Split(strings.Trim(path, "/"), "/")
-	var best Spec
-	bestScore, found := -1, false
-	for _, s := range Catalog() {
-		if s.Method != method && !(method == http.MethodHead && s.Method == GET) {
-			continue
-		}
-		score, ok := matchPath(strings.Split(strings.Trim(s.FullPath(), "/"), "/"), segs)
-		if ok && score > bestScore {
-			best, bestScore, found = s, score, true
-		}
-	}
-	return best, found
-}
-
-// MatchModule is the module serving a method and path: its route's, else
-// the module of any route on the path, whose router answers 405.
-func MatchModule(method, path string) (Module, bool) {
-	if s, ok := Match(method, path); ok {
-		return s.Module, true
-	}
-	for _, m := range []string{GET, POST, PUT, PATCH, DELETE} {
-		if s, ok := Match(m, path); ok {
-			return s.Module, true
-		}
-	}
-	return "", false
-}
-
-// matchPath matches pattern segments against path segments; the score ranks
-// literal segments earlier in the path above later ones.
-func matchPath(pattern, path []string) (int, bool) {
-	score := 0
-	for i, p := range pattern {
-		if strings.HasSuffix(p, "...}") {
-			return score, i < len(path)
-		}
-		if i >= len(path) {
-			return 0, false
-		}
-		if strings.HasPrefix(p, "{") {
-			continue
-		}
-		if p != path[i] {
-			return 0, false
-		}
-		score += 1 << (16 - i)
-	}
-	return score, len(pattern) == len(path)
-}
-
 // ErrorSets names the shared code sets a route answers besides its own Errors.
 func (s Spec) ErrorSets() []string {
 	sets := []string{"module:" + string(s.Module)}
@@ -391,7 +357,7 @@ func ErrorSet(name string) []string {
 		return []string{CodeInternal, CodeNotFound, CodeRateLimited, CodeUnavailable, CodeUpgrade}
 	case "module:contents":
 		return []string{CodeInternal, CodeUnavailable}
-	case "module:codes", "module:entities", "module:notifications", "module:kinds":
+	case "module:codes", "module:entities", "module:channels", "module:kinds":
 		return []string{CodeInternal}
 	case "module:versions":
 		return []string{CodeInternal, CodeNotFound, CodeUnavailable}

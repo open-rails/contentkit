@@ -38,5 +38,5 @@ func (rt *Runtime) Handler() http.Handler {
 	httpapi.Mount(mux, g, rt, ruleRoutes)
 	httpapi.Mount(mux, g, rt, locationRoutes)
 	httpapi.Mount(mux, g, rt, accountRoutes)
-	return rt.accessLog(memoized(mux))
+	return httpapi.AccessLog(rt.log, "content", mux)
 }

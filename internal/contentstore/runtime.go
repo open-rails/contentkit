@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"net/netip"
 	"strings"
 	"time"
@@ -17,7 +16,6 @@ import (
 	"github.com/open-rails/contentkit/access"
 	content "github.com/open-rails/contentkit/content"
 	"github.com/open-rails/contentkit/contentref"
-	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	"github.com/open-rails/contentkit/internal/gate"
 	"github.com/open-rails/contentkit/internal/locationpolicy"
 	"github.com/open-rails/contentkit/internal/ratelimit"
@@ -111,28 +109,28 @@ type Options struct {
 type Runtime struct {
 	locate           func(context.Context, netip.Addr) content.VisitorLocation
 	locateConfigured func() bool
-	accounts        content.AccountLifecycle
-	notifier        notify.Publisher
-	locationCache   *locationpolicy.Cache
-	store           *store
-	schema          string
-	tenant          string
-	app             uuid.UUID // the tenant as the app id
-	guard           *gate.Gate
-	userInfo        userinfo.Lookup
-	avatars         content.Avatars
-	resolver        resolve.Resolver
-	processor       content.TextProcessor
-	moderator       content.ContentModerator
-	breaker         *moderatorBreaker
-	providerEraser  content.ProviderDataEraser
-	anonymous       content.Anonymous
-	duplicateWindow time.Duration
-	commentMax      int
-	log             *slog.Logger
-	cfg             kinds.Config
-	rules           *rules
-	limiters        map[content.Action]*ratelimit.Limiter
+	accounts         content.AccountLifecycle
+	notifier         notify.Publisher
+	locationCache    *locationpolicy.Cache
+	store            *store
+	schema           string
+	tenant           string
+	app              uuid.UUID // the tenant as the app id
+	guard            *gate.Gate
+	userInfo         userinfo.Lookup
+	avatars          content.Avatars
+	resolver         resolve.Resolver
+	processor        content.TextProcessor
+	moderator        content.ContentModerator
+	breaker          *moderatorBreaker
+	providerEraser   content.ProviderDataEraser
+	anonymous        content.Anonymous
+	duplicateWindow  time.Duration
+	commentMax       int
+	log              *slog.Logger
+	cfg              kinds.Config
+	rules            *rules
+	limiters         map[content.Action]*ratelimit.Limiter
 
 	reactions *reactions
 	comments  *comments
@@ -183,26 +181,26 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 		return nil, fmt.Errorf("content: Tenant is the app id: %w", err)
 	}
 	rt := &Runtime{
-		store:           newStore(opts.Pool, opts.ReadPool, opts.Schema, opts.Tenant),
+		store:            newStore(opts.Pool, opts.ReadPool, opts.Schema, opts.Tenant),
 		locate:           opts.Locate,
 		locateConfigured: opts.LocateConfigured,
-		locationCache:   opts.LocationPolicyCache,
-		schema:          opts.Schema,
-		tenant:          opts.Tenant,
-		app:             app,
-		userInfo:        opts.UserInfo,
-		avatars:         opts.Avatars,
-		resolver:        opts.Resolver,
-		processor:       processor,
-		moderator:       opts.Moderator,
-		breaker:         newModeratorBreaker(opts.ModeratorTimeout, opts.ModeratorCooldown),
-		providerEraser:  opts.ProviderDataEraser,
-		anonymous:       opts.Anonymous,
-		duplicateWindow: opts.DuplicateWindow,
-		commentMax:      orDefault(opts.CommentMaxLength, content.DefaultCommentMaxLength),
-		log:             log,
-		cfg:             opts.Kinds,
-		limiters:        limiters,
+		locationCache:    opts.LocationPolicyCache,
+		schema:           opts.Schema,
+		tenant:           opts.Tenant,
+		app:              app,
+		userInfo:         opts.UserInfo,
+		avatars:          opts.Avatars,
+		resolver:         opts.Resolver,
+		processor:        processor,
+		moderator:        opts.Moderator,
+		breaker:          newModeratorBreaker(opts.ModeratorTimeout, opts.ModeratorCooldown),
+		providerEraser:   opts.ProviderDataEraser,
+		anonymous:        opts.Anonymous,
+		duplicateWindow:  opts.DuplicateWindow,
+		commentMax:       orDefault(opts.CommentMaxLength, content.DefaultCommentMaxLength),
+		log:              log,
+		cfg:              opts.Kinds,
+		limiters:         limiters,
 	}
 	rt.notifier = opts.NotificationPublisher
 	rt.accounts = opts.Accounts
@@ -235,31 +233,6 @@ func (rt *Runtime) checkSchema(ctx context.Context) error {
 // Ref returns a reference to a work of this runtime's tenant.
 func (rt *Runtime) Ref(contentKind, contentID string) contentref.ContentRef {
 	return contentref.New(rt.tenant, contentKind, contentID)
-}
-
-// memoized runs each request in an access.WithMemo context.
-func memoized(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		next.ServeHTTP(w, r.WithContext(entitlement.WithMemo(r.Context())))
-	})
-}
-
-// accessLog logs each request at DEBUG, and a 500 at ERROR with its cause.
-func (rt *Runtime) accessLog(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
-		start := time.Now()
-		next.ServeHTTP(sw, r)
-		attrs := []any{"method", r.Method, "path", r.URL.Path, "status", sw.status, "duration", time.Since(start)}
-		if sw.status >= http.StatusInternalServerError {
-			if sw.internalErr != nil {
-				attrs = append(attrs, "err", sw.internalErr.Error())
-			}
-			rt.log.Error("content request failed", attrs...)
-			return
-		}
-		rt.log.Debug("content request", attrs...)
-	})
 }
 
 // isRegistered reports a content, metadata or enabled channel target.

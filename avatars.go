@@ -8,10 +8,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"math"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -131,13 +129,13 @@ func (f *avatarForward) wrap(module httpapi.Module, next http.Handler) http.Hand
 		fw, ok, err := f.match(module, r)
 		switch {
 		case err != nil:
-			fail(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, httpapi.BodyError(err), 0)
+			httpapi.WriteError(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, httpapi.BodyError(err))
 		case ok:
 			forward.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), forwardKey{}, fw)))
 		case next != nil:
 			next.ServeHTTP(w, r)
 		default:
-			fail(w, http.StatusNotFound, httpapi.CodeNotFound, httpapi.Message(httpapi.CodeNotFound), 0)
+			httpapi.WriteError(w, http.StatusNotFound, httpapi.CodeNotFound, httpapi.Message(httpapi.CodeNotFound))
 		}
 	})
 }
@@ -177,30 +175,30 @@ func (f *avatarForward) serve(w http.ResponseWriter, r *http.Request) {
 	fw := r.Context().Value(forwardKey{}).(forwarded)
 	actor := gate.Actor(r.Context())
 	if !actor.Member() || fw.person == "" || actor.AccountID() != fw.person {
-		fail(w, http.StatusForbidden, httpapi.CodeForbidden, "a person edits only their own avatar", 0)
+		httpapi.WriteError(w, http.StatusForbidden, httpapi.CodeForbidden, "a person edits only their own avatar")
 		return
 	}
 	switch {
 	case r.Method == http.MethodGet && f.reads != nil:
 		if ok, wait := f.reads.Allow(r.Context(), "a:"+actor.AccountID()); !ok {
-			fail(w, http.StatusTooManyRequests, httpapi.CodeRateLimited, httpapi.Message(httpapi.CodeRateLimited), wait)
+			httpapi.WriteErrorRetry(w, http.StatusTooManyRequests, httpapi.CodeRateLimited, httpapi.Message(httpapi.CodeRateLimited), wait)
 			return
 		}
 	case strings.HasSuffix(fw.path, "/commit"):
 		sanitized, status, code, msg := f.validateCommit(fw.body, fw.person)
 		if status != 0 {
-			fail(w, status, code, msg, 0)
+			httpapi.WriteError(w, status, code, msg)
 			return
 		}
 		fw.body = sanitized
 		if ok, wait := f.commits.Allow(r.Context(), actor.AccountID()); !ok {
-			fail(w, http.StatusTooManyRequests, httpapi.CodeRateLimited, httpapi.Message(httpapi.CodeRateLimited), wait)
+			httpapi.WriteErrorRetry(w, http.StatusTooManyRequests, httpapi.CodeRateLimited, httpapi.Message(httpapi.CodeRateLimited), wait)
 			return
 		}
 	case strings.HasSuffix(fw.path, "/presign"):
 		sanitized, status, code, msg := f.validatePresign(fw.body, fw.person)
 		if status != 0 {
-			fail(w, status, code, msg, 0)
+			httpapi.WriteError(w, status, code, msg)
 			return
 		}
 		fw.body = sanitized
@@ -215,7 +213,7 @@ func (f *avatarForward) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, target, body)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, httpapi.CodeInternal, httpapi.Message(httpapi.CodeInternal), 0)
+		httpapi.WriteError(w, http.StatusInternalServerError, httpapi.CodeInternal, httpapi.Message(httpapi.CodeInternal))
 		return
 	}
 	req.Header.Set("Authorization", "Bearer "+f.key)
@@ -230,20 +228,20 @@ func (f *avatarForward) serve(w http.ResponseWriter, r *http.Request) {
 	resp, err := f.client.Do(req)
 	if err != nil {
 		f.log.WarnContext(r.Context(), "contentkit: the avatar primary is unreachable", "err", err)
-		fail(w, http.StatusServiceUnavailable, httpapi.CodeUnavailable, unavailable, 5*time.Second)
+		httpapi.WriteErrorRetry(w, http.StatusServiceUnavailable, httpapi.CodeUnavailable, unavailable, 5*time.Second)
 		return
 	}
 	defer resp.Body.Close()
 	out, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
-		fail(w, http.StatusServiceUnavailable, httpapi.CodeUnavailable, unavailable, 5*time.Second)
+		httpapi.WriteErrorRetry(w, http.StatusServiceUnavailable, httpapi.CodeUnavailable, unavailable, 5*time.Second)
 		return
 	}
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		// The person passed this site's check: the primary refused the key.
 		f.log.ErrorContext(r.Context(), "contentkit: the avatar primary refused Config.Accounts.Avatars.Key", "status", resp.StatusCode)
-		fail(w, http.StatusServiceUnavailable, httpapi.CodeUnavailable, unavailable, 5*time.Second)
+		httpapi.WriteErrorRetry(w, http.StatusServiceUnavailable, httpapi.CodeUnavailable, unavailable, 5*time.Second)
 		return
 	case resp.StatusCode == http.StatusOK && r.Method == http.MethodGet:
 		out = f.rehost(out)
@@ -257,30 +255,13 @@ func (f *avatarForward) serve(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(out)
 }
 
-// decodeStrictJSON decodes a single JSON value while rejecting unknown fields
-// and trailing tokens.
-func decodeStrictJSON(raw []byte, dst any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
-		return err
-	}
-	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		if err == nil {
-			return errors.New("unexpected trailing JSON data")
-		}
-		return err
-	}
-	return nil
-}
-
 // validatePresign strictly decodes a forwarded avatar presign body, binds it
 // to person, and re-marshals the validated struct so raw unvalidated bytes are
 // never forwarded with the primary's root:avatars:write key.
 func (f *avatarForward) validatePresign(raw []byte, person string) ([]byte, int, string, string) {
 	var presign media.PresignBody
-	if err := decodeStrictJSON(raw, &presign); err != nil {
-		return nil, http.StatusBadRequest, httpapi.CodeInvalidRequest, httpapi.BodyError(err)
+	if err := httpapi.DecodeJSONBytes(raw, &presign); err != nil {
+		return nil, http.StatusBadRequest, httpapi.CodeInvalidRequest, err.Error()
 	}
 	if presign.Ref.Kind != f.kind || presign.Ref.ID != person {
 		return nil, http.StatusForbidden, httpapi.CodeForbidden, "a person edits only their own avatar"
@@ -297,8 +278,8 @@ func (f *avatarForward) validatePresign(raw []byte, person string) ([]byte, int,
 // regenerate, and takedown sweeps), and re-marshals the validated struct.
 func (f *avatarForward) validateCommit(raw []byte, person string) ([]byte, int, string, string) {
 	var commit media.CommitBody
-	if err := decodeStrictJSON(raw, &commit); err != nil {
-		return nil, http.StatusBadRequest, httpapi.CodeInvalidRequest, httpapi.BodyError(err)
+	if err := httpapi.DecodeJSONBytes(raw, &commit); err != nil {
+		return nil, http.StatusBadRequest, httpapi.CodeInvalidRequest, err.Error()
 	}
 	if commit.Ref.Kind != f.kind || commit.Ref.ID != person {
 		return nil, http.StatusForbidden, httpapi.CodeForbidden, "a person edits only their own avatar"
@@ -382,16 +363,3 @@ func (f *avatarForward) rehost(body []byte) []byte {
 
 // unavailable is a forward's message while the primary can't serve it.
 const unavailable = "avatars are unavailable; retry"
-
-// fail answers the media modules' error body; retry > 0 sets retry_after.
-func fail(w http.ResponseWriter, status int, code, msg string, retry time.Duration) {
-	out := media.ErrorReply{Error: msg, Code: code}
-	if retry > 0 {
-		out.RetryAfter = int(math.Ceil(retry.Seconds()))
-		w.Header().Set("Retry-After", strconv.Itoa(out.RetryAfter))
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(out)
-}

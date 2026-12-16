@@ -1,7 +1,6 @@
 package urlstore
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -62,11 +61,6 @@ func (r *Router) visibility(req *http.Request, links []contenturl.Link) ([]conte
 		err = fmt.Errorf("contenturl: Visibility answered %d verdicts for %d links", len(v), len(links))
 	}
 	return v, err
-}
-
-type errorBody struct {
-	Error string `json:"error"`
-	Code  string `json:"code"`
 }
 
 // resolveAliases resolves legacy identifiers for req's visitor, as the
@@ -141,12 +135,12 @@ var codeRoutes = []httpapi.Route[*Router]{
 func (r *Router) resolve(w http.ResponseWriter, req *http.Request) {
 	code, err := contenturl.ParseCode(req.PathValue("code"))
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, errorBody{Error: "not a content code", Code: "invalid_request"})
+		httpapi.WriteError(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, "not a content code")
 		return
 	}
 	lang := req.URL.Query().Get("lang")
 	if lang != "" && !slices.Contains(r.opts.Languages, lang) {
-		writeJSON(w, http.StatusBadRequest, errorBody{Error: "unknown language", Code: "invalid_request"})
+		httpapi.WriteError(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, "unknown language")
 		return
 	}
 	links, err := r.store.Resolve(req.Context(), []contenturl.Code{code})
@@ -160,12 +154,12 @@ func (r *Router) resolve(w http.ResponseWriter, req *http.Request) {
 	}
 	switch {
 	case err == nil && v != contenturl.Visible && v != contenturl.Gone && v != contenturl.Preview:
-		writeJSON(w, http.StatusNotFound, errorBody{Error: "no content has this code", Code: "not_found"})
+		httpapi.WriteError(w, http.StatusNotFound, httpapi.CodeNotFound, "no content has this code")
 	case err != nil:
 		r.log.ErrorContext(req.Context(), "contenturl: resolve", "code", code, "err", err)
-		writeJSON(w, http.StatusInternalServerError, errorBody{Error: "internal error", Code: "internal_error"})
+		httpapi.WriteError(w, http.StatusInternalServerError, httpapi.CodeInternal, "internal error")
 	case v == contenturl.Gone:
-		writeJSON(w, http.StatusGone, errorBody{Error: "this content was removed", Code: "gone"})
+		httpapi.WriteError(w, http.StatusGone, "gone", "this content was removed")
 	default:
 		if v == contenturl.Preview {
 			private(w)
@@ -177,48 +171,40 @@ func (r *Router) resolve(w http.ResponseWriter, req *http.Request) {
 			ids, err := r.store.Versions(req.Context(), []contenturl.VersionKey{key})
 			if err != nil {
 				r.log.ErrorContext(req.Context(), "contenturl: resolve version", "code", code, "version", v, "err", err)
-				writeJSON(w, http.StatusInternalServerError, errorBody{Error: "internal error", Code: "internal_error"})
+				httpapi.WriteError(w, http.StatusInternalServerError, httpapi.CodeInternal, "internal error")
 				return
 			}
 			out.VersionID = ids[key]
 		}
-		writeJSON(w, http.StatusOK, out)
+		httpapi.WriteJSON(w, http.StatusOK, out)
 	}
 }
 
 func (r *Router) aliases(w http.ResponseWriter, req *http.Request) {
 	lang := req.URL.Query().Get("lang")
 	if lang != "" && !slices.Contains(r.opts.Languages, lang) {
-		writeJSON(w, http.StatusBadRequest, errorBody{Error: "unknown language", Code: "invalid_request"})
+		httpapi.WriteError(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, "unknown language")
 		return
 	}
 	var in contenturl.AliasLookup
-	dec := json.NewDecoder(http.MaxBytesReader(w, req.Body, 1<<20))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, errorBody{Error: httpapi.BodyError(err), Code: httpapi.CodeInvalidRequest})
+	if err := httpapi.DecodeJSON(w, req, 1<<20, &in); err != nil {
+		httpapi.WriteError(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, err.Error())
 		return
 	}
 	if len(in.Aliases) > contenturl.MaxAliases {
-		writeJSON(w, http.StatusBadRequest, errorBody{Error: fmt.Sprintf("at most %d aliases", contenturl.MaxAliases), Code: "invalid_request"})
+		httpapi.WriteError(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, fmt.Sprintf("at most %d aliases", contenturl.MaxAliases))
 		return
 	}
 	out, err := r.resolveAliases(req, in.Aliases, lang)
 	switch {
 	case errors.Is(err, contenturl.ErrInvalid):
-		writeJSON(w, http.StatusBadRequest, errorBody{Error: httpapi.Rule(err, httpapi.CodeInvalidRequest), Code: httpapi.CodeInvalidRequest})
+		httpapi.WriteError(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, httpapi.Rule(err, httpapi.CodeInvalidRequest))
 	case err != nil:
 		r.log.ErrorContext(req.Context(), "contenturl: resolve aliases", "err", err)
-		writeJSON(w, http.StatusInternalServerError, errorBody{Error: "internal error", Code: "internal_error"})
+		httpapi.WriteError(w, http.StatusInternalServerError, httpapi.CodeInternal, "internal error")
 	default:
-		writeJSON(w, http.StatusOK, out)
+		httpapi.WriteJSON(w, http.StatusOK, out)
 	}
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }
 
 // private marks a response only its viewer may see: no shared caching, no indexing.
