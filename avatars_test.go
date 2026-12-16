@@ -19,6 +19,7 @@ import (
 	"github.com/open-rails/contentkit/internal/httpapi"
 	mediastore "github.com/open-rails/contentkit/internal/mediastore"
 	"github.com/open-rails/contentkit/media"
+	"github.com/open-rails/contentkit/media/layout"
 )
 
 type avatarTestAuth struct{ subject string }
@@ -226,4 +227,44 @@ func TestAvatarForwardCommitPolicy(t *testing.T) {
 			t.Fatalf("valid presign failed: status %d, hits %d, %s", w.Code, hits.Load(), w.Body.String())
 		}
 	})
+}
+
+func TestAvatarForwardReadLimit(t *testing.T) {
+	const alice, bob = "0195f0c4-7a3e-7d2b-9c1a-3f4e5d6c7b8a", "0195f0c4-7a3e-7d2b-9c1a-3f4e5d6c7b8b"
+	var hits atomic.Int32
+	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		_, _ = io.WriteString(w, `{"files":[]}`)
+	}))
+	defer primary.Close()
+	reg, err := mediastore.NewRegistry(media.Config{Scope: layout.Scope{TenantID: alice, AppID: bob},
+		BaseURL: "https://media.secondary.example"}, mediastore.Hooks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	authn := &avatarTestAuth{}
+	e := &Engine{cfg: Config{Media: &MediaConfig{}, Scope: &Scope{}}, auth: authn, log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		media: &engineMedia{reg: reg, limit: mediastore.RateLimit{Burst: 1, PerSecond: 0.01}}}
+	fw, err := newAvatarForward(e, Deps{}, media.Kind{Name: "user"}, &AvatarsConfig{Primary: primary.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := fw.wrap(httpapi.Media, nil)
+	for _, tc := range []struct {
+		person string
+		status int
+	}{{alice, http.StatusOK}, {alice, http.StatusTooManyRequests}, {bob, http.StatusOK}} {
+		authn.subject = tc.person
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/user/"+tc.person, nil))
+		if w.Code != tc.status {
+			t.Fatalf("read for %s: status %d, want %d (body: %s)", tc.person, w.Code, tc.status, w.Body.String())
+		}
+		if tc.status == http.StatusTooManyRequests && (w.Header().Get("Retry-After") == "" || errorBody(t, w).Code != httpapi.CodeRateLimited) {
+			t.Fatalf("rate limit response: headers %v, body %s", w.Header(), w.Body.String())
+		}
+	}
+	if got := hits.Load(); got != 2 {
+		t.Fatalf("primary hits = %d, want 2", got)
+	}
 }

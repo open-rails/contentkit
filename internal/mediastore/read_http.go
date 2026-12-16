@@ -35,7 +35,7 @@ type HandlerOptions struct {
 	// process; set Limit.Redis to share it across replicas): every read,
 	// playlist and download counts.
 	// Viewers are keyed by Actor.ID, anonymous ones by their address; the
-	// engine's in-process client is not limited.
+	// engine's in-process client and forwarded avatar reads are exempt.
 	Limit RateLimit
 	// Events selects the retained processing log for this physical item.
 	Events func(contentref.ContentRef) (eventlog.Reader, error)
@@ -60,7 +60,7 @@ func (r *Reader) Handler(o HandlerOptions) http.Handler {
 		panic("media: HandlerOptions.Auth: " + err.Error())
 	}
 	mux := http.NewServeMux()
-	g := &gate.Gate{Auth: o.Auth, Log: log, Then: limited(o, log)}
+	g := &gate.Gate{Auth: o.Auth, Log: log, Then: limited(o, r.reg.Config().Avatars.Kind, log)}
 	httpapi.Mount(mux, g.Guard, readHandler{r: r, o: o, log: log, streams: newProgressLimiter(maxProgressStreamsPerActor, maxProgressStreamsGlobal)}, readRoutes)
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if acceptsProgress(req) {
@@ -201,20 +201,28 @@ func fail(w http.ResponseWriter, req *http.Request, log *slog.Logger, err error)
 }
 
 // limited applies HandlerOptions.Limit to every route, inside its gate.
-func limited(o HandlerOptions, log *slog.Logger) func(http.Handler) http.Handler {
-	lim := newRateLimiter(o.Limit, viewerLimit, "read", time.Now, log)
+func limited(o HandlerOptions, avatarKind string, log *slog.Logger) func(http.Handler) http.Handler {
+	lim := NewReadLimiter(o.Limit, log)
 	if lim == nil {
 		return nil
 	}
-	return func(next http.Handler) http.Handler { return limit(lim, next, log) }
+	return func(next http.Handler) http.Handler { return limit(lim, next, o.Auth, avatarKind, log) }
 }
 
-func limit(lim *ratelimit.Limiter, next http.Handler, log *slog.Logger) http.Handler {
+func limit(lim *ratelimit.Limiter, next http.Handler, authn auth.Authenticator, avatarKind string, log *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		actor := gate.Actor(req.Context())
 		if gate.IsHost(actor) {
 			next.ServeHTTP(w, req) // the engine's own client is no viewer
 			return
+		}
+		// The forwarding app counts these reads against each person's allowance.
+		if req.Method == http.MethodGet && req.Pattern == "GET /{kind}/{id}" && req.PathValue("kind") == avatarKind &&
+			actor.Kind == auth.SubjectApplication && actor.Verified.Identity().Credential.Kind == auth.CredentialAPIKey {
+			if ok, err := gate.Can(req.Context(), authn, actor, access.AvatarsWrite.String()); err == nil && ok {
+				next.ServeHTTP(w, req)
+				return
+			}
 		}
 		if ok, wait := lim.Allow(req.Context(), viewerKey(actor)); !ok {
 			log.Warn("media read rate limited", "viewer", actor.ID, "anonymous", actor.Anonymous, "path", req.URL.Path)
