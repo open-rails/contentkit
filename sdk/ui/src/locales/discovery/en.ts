@@ -52,6 +52,8 @@ export const discovery = {
     pageProgress_one: "{progress} / {count} page",
     pageProgress_other: "{progress} / {count} pages",
     notInLanguage: "Not available in {language}, showing {shown}.",
+    versionUnavailable: "The requested edition is no longer available.",
+    openAvailableVersion: "Open {shown}",
     search: "Search",
     searchPlaceholder: "Search…",
     clearSearch: "Clear search",

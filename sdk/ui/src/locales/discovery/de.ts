@@ -53,6 +53,8 @@ export const discovery: typeof en = {
     pageProgress_one: "{progress} / {count} Seite",
     pageProgress_other: "{progress} / {count} Seiten",
     notInLanguage: "Nicht auf {language} verfügbar, angezeigt wird {shown}.",
+    versionUnavailable: "Die angeforderte Ausgabe ist nicht mehr verfügbar.",
+    openAvailableVersion: "{shown} öffnen",
     search: "Suche",
     searchPlaceholder: "Suchen…",
     clearSearch: "Suche löschen",

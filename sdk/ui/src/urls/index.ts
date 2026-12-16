@@ -48,6 +48,12 @@ export function versionParam(location: string | URLSearchParams): string | null 
   return v === null ? null : parseVersionCode(v);
 }
 
+/** The raw non-empty ?v= value (even when not a canonical version code); null when omitted or blank. */
+export function rawVersionParam(location: string | URLSearchParams): string | null {
+  const v = (typeof location === "string" ? searchOf(location) : location).get(VERSION_PARAM)?.trim();
+  return v ? v : null;
+}
+
 function searchOf(location: string): URLSearchParams {
   const noHash = location.split("#", 1)[0]!;
   const q = noHash.indexOf("?");

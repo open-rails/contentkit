@@ -151,6 +151,44 @@ export function LanguageFallbackNotice({ versions, value, onChange, language, cl
   );
 }
 
+export interface VersionFallbackNoticeProps {
+  /** The fallback version offered in place of the unavailable edition (useContentDetail().version). */
+  version: Version | null;
+  /** True when the explicitly requested edition did not match version (useContentDetail().versionFallback). */
+  fallback: boolean;
+  /** Switches to the available fallback edition (clearing ?v= and any edition-bound sub-page target). */
+  onUseFallback?: (version: Version) => void;
+  labels?: Labels;
+  className?: string;
+  appearance?: ContentKitUiAppearance;
+}
+
+/**
+ * Explains that an explicitly requested edition (?v=) is no longer available
+ * and offers the resolved fallback edition as an explicit choice.
+ */
+export function VersionFallbackNotice({ version, fallback, onUseFallback, labels, className, appearance }: VersionFallbackNoticeProps) {
+  const { t } = useMessages();
+  const languageName = useLanguageName();
+  if (!fallback || !version) return null;
+  const shown = versionName(version, languageName, labels);
+  return (
+    <ContentKitUiRoot
+      appearance={appearance}
+      role="status"
+      className={cn("flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-foreground", className)}
+      data-ckui="version-fallback"
+    >
+      <span>{t("contents.versionUnavailable")}</span>
+      {onUseFallback && (
+        <Button size="xs" variant="outline" onClick={() => onUseFallback(version)}>
+          {t("contents.openAvailableVersion", { shown })}
+        </Button>
+      )}
+    </ContentKitUiRoot>
+  );
+}
+
 /**
  * Chooses among a content's versions: a language first when they differ in
  * language, then its variants (traits, labels). The choice is the page's ?v=

@@ -1070,3 +1070,96 @@ test("PostArticle sidebar renders cover thumbnails for both newest and trending 
     });
   });
 });
+
+test("rawVersionParam, isVersionFallback, useContentDetail versionFallback, and VersionFallbackNotice detect stale editions", async () => {
+  const { rawVersionParam, versionParam } = await import(new URL("../dist/urls.js", import.meta.url).href);
+  const { isVersionFallback, useContentDetail } = await import(new URL("../dist/react.js", import.meta.url).href);
+  const { VersionFallbackNotice } = await import(new URL("../dist/index.js", import.meta.url).href);
+
+  assert.equal(rawVersionParam("/en/g/ABC123DEF"), null);
+  assert.equal(rawVersionParam("/en/g/ABC123DEF?v="), null);
+  assert.equal(rawVersionParam("/en/g/ABC123DEF?v=abcd&p=2"), "abcd");
+  assert.equal(rawVersionParam("/en/g/ABC123DEF?v=stale-code&p=2"), "stale-code");
+  assert.equal(versionParam("/en/g/ABC123DEF?v=stale-code&p=2"), null);
+
+  const live = { id: "ver-1", code: "ABCD", position: 0, languages: ["en"], traits: [], label: "English", live: true, decision: { allowed: true } };
+  const content = { id: "c-1", selected_version_id: "ver-1", versions: [live] } as unknown as Content;
+  assert.equal(isVersionFallback(null, null, "ZZZZ"), false, "loading state is not fallback");
+  assert.equal(isVersionFallback(content, live, null), false, "omitted ?v= is not fallback");
+  assert.equal(isVersionFallback(content, live, "abcd"), false, "matching case-insensitive code is not fallback");
+  assert.equal(isVersionFallback(content, live, "ver-1"), false, "matching id is not fallback");
+  assert.equal(isVersionFallback(content, live, "ZZZZ"), true, "unmatched canonical code flags fallback");
+  assert.equal(isVersionFallback(content, live, "stale-code"), true, "unmatched invalid ?v= flags fallback");
+
+  const getCalls: Array<{ id: string; version: string | null | undefined }> = [];
+  const detailClient = {
+    subscribe: () => () => {},
+    setReadScope: () => {},
+    contents: {
+      get: async (id: string, opts: { version?: string | null }) => {
+        getCalls.push({ id, version: opts.version });
+        return content;
+      },
+    },
+  } as unknown as ContentKitClient;
+
+  await withJSDOM(async (_dom, container) => {
+    const root = createRoot(container);
+    const latest: { current: { versionFallback: boolean; requestedVersion: string | null; version: unknown } | null } = { current: null };
+    let clicked = 0;
+
+    function Probe({ loc }: { loc: string }) {
+      const detail = useContentDetail("c-1", { language: "en", location: loc, client: detailClient });
+      latest.current = { versionFallback: detail.versionFallback, requestedVersion: detail.requestedVersion, version: detail.version };
+      return createElement(VersionFallbackNotice, {
+        version: detail.version,
+        fallback: detail.versionFallback,
+        onUseFallback: () => {
+          clicked++;
+        },
+      });
+    }
+
+    await act(async () => {
+      root.render(createElement(Probe, { loc: "/en/g/ABC123DEF?v=ZZZZ&p=5" }));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    assert.equal(latest.current?.versionFallback, true);
+    assert.equal(latest.current?.requestedVersion, "ZZZZ");
+    assert.equal(getCalls.at(-1)?.version, "ZZZZ");
+    const notice = container.querySelector('[data-ckui="version-fallback"]');
+    assert.ok(notice, "renders VersionFallbackNotice for unmatched ?v=");
+    assert.ok(notice.textContent?.includes("The requested edition is no longer available."));
+    const btn = notice.querySelector("button");
+    assert.ok(btn?.textContent?.includes("Open English"));
+    await act(async () => {
+      btn!.click();
+    });
+    assert.equal(clicked, 1);
+
+    await act(async () => {
+      root.render(createElement(Probe, { loc: "/en/g/ABC123DEF?v=badcode&p=5" }));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    assert.equal(latest.current?.versionFallback, true, "malformed ?v= also flags versionFallback");
+    assert.equal(latest.current?.requestedVersion, "badcode");
+    assert.equal(getCalls.at(-1)?.version, null, "malformed ?v= does not send invalid version code to API");
+
+    await act(async () => {
+      root.render(createElement(Probe, { loc: "/en/g/ABC123DEF?v=abcd&p=5" }));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    assert.equal(latest.current?.versionFallback, false, "matching ?v= clears versionFallback");
+    assert.equal(container.querySelector('[data-ckui="version-fallback"]'), null);
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
+});
