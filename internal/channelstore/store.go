@@ -155,7 +155,7 @@ func (s *Store) Create(ctx context.Context, in channels.Input) (channels.Channel
 				return channels.Channel{}, lookupErr
 			}
 			staff, _ := s.storage.PrepareStaffWrite(ctx)
-			if (s.trusted || staff || current.OwnerUserID != "" && current.OwnerUserID == s.actor.AccountID()) && sameInput(current, in) {
+			if (s.trusted || staff || current.OwnerUserID != "" && current.OwnerUserID == s.actor.AccountID) && sameInput(current, in) {
 				if err := s.Finish(ctx, []string{string(current.ID)}); err != nil {
 					return channels.Channel{}, err
 				}
@@ -191,7 +191,7 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 	// The committed tombstone already records the authorized deletion. Its
 	// original account may finish a lost acknowledgement without acquiring the
 	// retired group's powers or being allowed to restore/edit the channel.
-	if current.State == entities.StateDeleted && s.actor.Member() && current.OwnerUserID == s.actor.AccountID() {
+	if current.State == entities.StateDeleted && s.actor.Member() && current.OwnerUserID == s.actor.AccountID {
 		if err := s.Finish(ctx, []string{id}); err != nil {
 			return err
 		}

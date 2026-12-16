@@ -81,7 +81,7 @@ func NewGate(c GateConfig) (*Gate, error) {
 		g.log = slog.Default()
 	}
 	for _, t := range c.Kinds.Tiers {
-		if !validTier(t) || g.tierSet[t] {
+		if !access.ValidTier(t) || g.tierSet[t] {
 			return nil, fmt.Errorf("access: tier %q is invalid or repeated", t)
 		}
 		g.tierSet[t] = true
@@ -132,7 +132,7 @@ func (g *Gate) Filter(ctx context.Context, actor access.Actor) (*Filter, error) 
 	if anonymous(actor) {
 		return g.anon, nil
 	}
-	e := memoFor(ctx, g, accountSubject(actor))
+	e := memoFor(ctx, g, actor.AccountID)
 	if f := e.loadFilter(); f != nil {
 		return f, f.err
 	}
@@ -159,7 +159,7 @@ func (g *Gate) read(ctx context.Context, actor access.Actor) *Filter {
 		}
 		return f
 	}
-	ans, err := g.billing.Held(ctx, accountSubject(actor), q)
+	ans, err := g.billing.Held(ctx, actor.AccountID, q)
 	if err == nil {
 		err = f.load(ans, q)
 	}
@@ -210,9 +210,9 @@ func (g *Gate) Holds(ctx context.Context, actor access.Actor, keys []access.Key)
 	if anonymous(actor) {
 		return out, nil
 	}
-	kn := &knowledge{claimed: g.claimed(actor), memo: memoFor(ctx, g, accountSubject(actor))}
+	kn := &knowledge{claimed: g.claimed(actor), memo: memoFor(ctx, g, actor.AccountID)}
 	kn.filter = kn.memo.loadFilter()
-	need := map[string]bool{}
+	var need map[string]bool
 	for i, k := range keys {
 		if k.Kind() != access.KeyTier && k.Tenant() != g.tenant {
 			continue
@@ -220,38 +220,51 @@ func (g *Gate) Holds(ctx context.Context, actor access.Actor, keys []access.Key)
 		held, known := kn.lookup(k)
 		out[i] = held
 		if !known {
+			if need == nil {
+				need = map[string]bool{}
+			}
 			need[k.String()] = true
 		}
 	}
 	if len(need) == 0 {
 		return out, nil
 	}
+	if err := g.resolveKeys(ctx, actor, kn, need); err != nil {
+		return out, err
+	}
+	for i, k := range keys {
+		if h, ok := kn.read[k.String()]; ok {
+			out[i] = h
+		}
+	}
+	return out, nil
+}
+
+// resolveKeys fetches uncached keys in one billing read, memoizes the results,
+// and populates kn.read. On failure it stores the fail-closed unavailable filter
+// on kn.memo and returns its error.
+func (g *Gate) resolveKeys(ctx context.Context, actor access.Actor, kn *knowledge, need map[string]bool) error {
 	if kn.filter != nil && kn.filter.unknown {
-		return out, kn.filter.err
+		return kn.filter.err
 	}
 	ask := slices.Sorted(maps.Keys(need))
 	var ans access.Answer
 	var err error
 	if g.billing != nil {
-		ans, err = g.billing.Held(ctx, accountSubject(actor), access.Query{Keys: ask})
+		ans, err = g.billing.Held(ctx, actor.AccountID, access.Query{Keys: ask})
 	}
 	if err != nil {
 		g.log.ErrorContext(ctx, "access: entitlements read failed; failing closed", "subject", actor.ID, "err", err)
 		failed := g.unavailable(kn.claimed, err)
 		kn.memo.storeFilter(failed)
-		return out, failed.err
+		return failed.err
 	}
-	read := make(map[string]bool, len(ask))
+	kn.read = make(map[string]bool, len(ask))
 	for _, k := range ask {
-		read[k] = ans.Keys[k]
+		kn.read[k] = ans.Keys[k]
 	}
-	kn.memo.storeKeys(read)
-	for i, k := range keys {
-		if h, ok := read[k.String()]; ok {
-			out[i] = h
-		}
-	}
-	return out, nil
+	kn.memo.storeKeys(kn.read)
+	return nil
 }
 
 type releasePlan struct {
@@ -263,7 +276,7 @@ type itemPlan struct {
 	invalid  bool
 	rule     access.Rule
 	version  access.Key
-	channels []access.Key // Only the explicitly named channel in a ChannelLevel rule.
+	channel  *access.Key  // Only the explicitly named channel in a ChannelLevel rule.
 	tiers    []access.Key // TierLevel: the configured ones among the rule's
 	requires *access.Key  // ChannelPPV
 	releases []releasePlan
@@ -284,9 +297,6 @@ func (g *Gate) plan(ctx context.Context, items []access.Item) []itemPlan {
 
 func (g *Gate) planOne(it access.Item) (itemPlan, error) {
 	p := itemPlan{rule: it.Rule}
-	if err := it.Rule.ValidateReleases(kinds.Config{Tiers: g.tiers}); err != nil {
-		return p, err
-	}
 	var err error
 	if p.version, err = access.VersionKey(g.tenant, it.Version); err != nil {
 		return p, err
@@ -309,38 +319,44 @@ func (g *Gate) planOne(it access.Item) (itemPlan, error) {
 			return p, fmt.Errorf("%w: %w", access.ErrRule, err)
 		}
 		if it.Rule.Level == access.ChannelLevel {
-			p.channels = append(p.channels, k)
+			p.channel = &k
 		} else {
 			p.requires = &k
 		}
 	default:
 		return p, fmt.Errorf("%w: unknown level %q", access.ErrRule, it.Rule.Level)
 	}
-	for _, release := range it.Rule.Releases {
-		rp := releasePlan{at: release.At}
-		switch release.Level {
-		case access.Public:
-		case access.TierLevel:
-			for _, tier := range release.Tiers {
-				if !g.tierSet[tier] {
-					return p, access.ErrRule
+	if len(it.Rule.Releases) > 0 {
+		p.releases = make([]releasePlan, 0, len(it.Rule.Releases))
+		for _, release := range it.Rule.Releases {
+			if release.At.IsZero() {
+				return p, access.ErrRule
+			}
+			rp := releasePlan{at: release.At}
+			switch release.Level {
+			case access.Public:
+			case access.TierLevel:
+				for _, tier := range release.Tiers {
+					if !g.tierSet[tier] {
+						return p, access.ErrRule
+					}
+					k, err := access.TierKey(tier)
+					if err != nil {
+						return p, err
+					}
+					rp.keys = append(rp.keys, k)
 				}
-				k, err := access.TierKey(tier)
+			case access.ChannelLevel:
+				key, err := access.ChannelKey(g.tenant, release.ChannelID)
 				if err != nil {
 					return p, err
 				}
-				rp.keys = append(rp.keys, k)
+				rp.keys = append(rp.keys, key)
+			default:
+				return p, access.ErrRule
 			}
-		case access.ChannelLevel:
-			key, err := access.ChannelKey(g.tenant, release.ChannelID)
-			if err != nil {
-				return p, err
-			}
-			rp.keys = append(rp.keys, key)
-		default:
-			return p, access.ErrRule
+			p.releases = append(p.releases, rp)
 		}
-		p.releases = append(p.releases, rp)
 	}
 	return p, nil
 }
@@ -377,46 +393,28 @@ func (g *Gate) decide(ctx context.Context, actor access.Actor, plans []itemPlan)
 	kn := &knowledge{anonymous: anonymous(actor)}
 	if !kn.anonymous {
 		kn.claimed = g.claimed(actor)
-		kn.memo = memoFor(ctx, g, accountSubject(actor))
+		kn.memo = memoFor(ctx, g, actor.AccountID)
 		kn.filter = kn.memo.loadFilter()
 	}
 	now := g.now()
 	out := make([]Decision, len(plans))
-	need := map[string]bool{}
+	var need map[string]bool
 	for i, p := range plans {
 		var unknown []access.Key
 		out[i], unknown = verdict(p, kn, now, true)
 		for _, k := range unknown {
+			if need == nil {
+				need = map[string]bool{}
+			}
 			need[k.String()] = true
 		}
 	}
 	if len(need) == 0 {
 		return out, nil
 	}
-	if kn.filter != nil && kn.filter.unknown {
-		return out, kn.filter.err
+	if err := g.resolveKeys(ctx, actor, kn, need); err != nil {
+		return out, err
 	}
-	keys := make([]string, 0, len(need))
-	for k := range need {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	var ans access.Answer
-	var err error
-	if g.billing != nil {
-		ans, err = g.billing.Held(ctx, accountSubject(actor), access.Query{Keys: keys})
-	}
-	if err != nil {
-		g.log.ErrorContext(ctx, "access: entitlements read failed; failing closed", "subject", actor.ID, "err", err)
-		failed := g.unavailable(kn.claimed, err)
-		kn.memo.storeFilter(failed)
-		return out, failed.err
-	}
-	kn.read = make(map[string]bool, len(keys))
-	for _, k := range keys {
-		kn.read[k] = ans.Keys[k]
-	}
-	kn.memo.storeKeys(kn.read)
 	for i, p := range plans {
 		out[i], _ = verdict(p, kn, now, true)
 	}
@@ -441,15 +439,24 @@ func verdict(p itemPlan, kn *knowledge, now time.Time, paywall bool) (Decision, 
 		}
 		return h
 	}
-	opens := slices.Concat(p.tiers, p.channels, []access.Key{p.version})
-	for _, release := range p.releases {
-		if !now.Before(release.at) {
-			opens = append(opens, release.keys...)
-		}
-	}
-	for _, k := range opens {
+	for _, k := range p.tiers {
 		if ask(k) {
 			return Decision{Allowed: true}, nil
+		}
+	}
+	if p.channel != nil && ask(*p.channel) {
+		return Decision{Allowed: true}, nil
+	}
+	if ask(p.version) {
+		return Decision{Allowed: true}, nil
+	}
+	for _, release := range p.releases {
+		if !now.Before(release.at) {
+			for _, k := range release.keys {
+				if ask(k) {
+					return Decision{Allowed: true}, nil
+				}
+			}
 		}
 	}
 	if len(unknown) > 0 {
@@ -464,7 +471,7 @@ func verdict(p itemPlan, kn *knowledge, now time.Time, paywall bool) (Decision, 
 	case access.TierLevel:
 		d.Sell = slices.Clone(p.tiers)
 	case access.ChannelLevel:
-		d.Sell = []access.Key{p.channels[len(p.channels)-1]}
+		d.Sell = []access.Key{*p.channel}
 	case access.PPV, access.ChannelPPV:
 		// Only a per-version rule sells its version; a held version key still
 		// opens any rule.
@@ -478,16 +485,7 @@ func verdict(p itemPlan, kn *knowledge, now time.Time, paywall bool) (Decision, 
 }
 
 func anonymous(a access.Actor) bool {
-	return a.Anonymous || a.ID == "" || a.Account != nil && a.Account.ID == ""
-}
-
-// accountSubject retains legacy application behavior while using the verified
-// tenant membership for scoped audience entitlements.
-func accountSubject(a access.Actor) string {
-	if a.Account != nil {
-		return a.Account.ID
-	}
-	return a.ID
+	return a.Anonymous || a.AccountID == ""
 }
 
 // claims are the actor's credential entitlements (Entitled), none when

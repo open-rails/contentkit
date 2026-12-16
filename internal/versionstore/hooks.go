@@ -150,7 +150,7 @@ func (u uploads) CanUpload(ctx context.Context, actor access.Actor, t media.Uplo
 		return g, err
 	case k.Name == s.reg.Config().Avatars.Kind:
 		writer, err := s.avatarEditor(ctx, actor, t.Ref.ContentID)
-		self := actor.Member() && actor.AccountID() == t.Ref.ContentID
+		self := actor.Member() && actor.AccountID == t.Ref.ContentID
 		return media.UploadGrant{Allowed: writer, Exempt: writer && !self, ArchiveTo: k.ArchiveDestination(t.Path)}, err
 	case s.o.Others != nil:
 		return s.o.Others.CanUpload(ctx, actor, t)
@@ -179,7 +179,7 @@ func (s *Service) canEdit(ctx context.Context, actor access.Actor, k *mediastore
 	}
 	// An erased account uploads nothing again. A commit stores no account
 	// id, so this read needs no subject lock.
-	if erased, err := subjectfence.Erased(ctx, s.o.Pool, s.o.Schema, s.o.Tenant, actor.AccountID()); err != nil || erased {
+	if erased, err := subjectfence.Erased(ctx, s.o.Pool, s.o.Schema, s.o.Tenant, actor.AccountID); err != nil || erased {
 		return media.UploadGrant{}, err
 	}
 	// Staff who edit any content are a trusted role, as for entities.
@@ -205,7 +205,7 @@ func (s *Service) avatarEditor(ctx context.Context, actor access.Actor, account 
 	if err != nil || !exists {
 		return false, err
 	}
-	if actor.Member() && actor.AccountID() == account {
+	if actor.Member() && actor.AccountID == account {
 		return true, nil
 	}
 	return s.avatarsWriter(ctx, actor)

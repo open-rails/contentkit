@@ -39,7 +39,7 @@ func (s *Store) Mine(ctx context.Context, opts ListOptions) (entities.MyEntityPa
 	err = s.read(ctx, func(q Querier) error {
 		rows, err := q.Query(ctx, fmt.Sprintf(`SELECT id, kind, coalesce(auth_scope, ''), coalesce(owner_user_id, '') = $2, coalesce(id = ANY($4::text[]), false)
  FROM %s WHERE tenant_id = $1 AND state = 'active' AND (owner_user_id = $2 OR auth_scope = ANY($3::text[]) OR id = ANY($4::text[]))`,
-			s.table("content_entities")), s.tenant, v.AccountID(), slices.Collect(maps.Keys(scopes)), joined)
+			s.table("content_entities")), s.tenant, v.AccountID, slices.Collect(maps.Keys(scopes)), joined)
 		if err != nil {
 			return err
 		}

@@ -404,11 +404,12 @@ func (t *readCountTracer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQue
 
 type readTestAuthz struct{}
 
-func (readTestAuthz) ResolveActor(_ context.Context, _ Scope, v auth.Verified) (string, error) {
+func (readTestAuthz) ResolveScopedActor(_ context.Context, _ Scope, v auth.Verified) (ScopedActor, error) {
 	if v == nil {
-		return "", nil
+		return ScopedActor{}, nil
 	}
-	return v.Identity().Subject, nil
+	sub := v.Identity().Subject
+	return ScopedActor{ActorID: sub, AccountID: sub}, nil
 }
 
 func (readTestAuthz) Authorize(_ context.Context, _ Scope, _ auth.Verified, _ PermissionTarget) (bool, error) {

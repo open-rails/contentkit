@@ -56,10 +56,10 @@ func (c *comments) notifyLike(ctx context.Context, tx pgx.Tx, actor access.Actor
 	if err != nil {
 		return fmt.Errorf("content: resolve like recipient: %w", err)
 	}
-	if recipient == "" || recipient == actor.AccountID() {
+	if recipient == "" || recipient == actor.AccountID {
 		return nil
 	}
-	return c.publishNotice(ctx, tx, recipient, "comment.liked", "comment.liked:"+cid+":"+actor.AccountID(), commentNotice{ContentRef: ref, ActorID: actor.AccountID(), CommentID: cid})
+	return c.publishNotice(ctx, tx, recipient, "comment.liked", "comment.liked:"+cid+":"+actor.AccountID, commentNotice{ContentRef: ref, ActorID: actor.AccountID, CommentID: cid})
 }
 
 // clockMicros is the database clock in microseconds. A notice's sequence
@@ -200,7 +200,7 @@ func (c *comments) recordHiddenLike(ctx context.Context, tx pgx.Tx, actor access
 SELECT c.tenant_id,c.id,c.user_id,'comment.liked:'||c.id::text||':'||$3,'comment.liked',true,`+clockMicros+`,clock_timestamp()
 FROM `+c.s.t.comments+` c JOIN `+c.rt.hiddenAuthorsTable()+` h ON h.tenant_id=c.tenant_id AND h.actor_id=$3
 WHERE c.tenant_id=$1 AND c.id=$2 AND c.user_id IS NOT NULL AND c.user_id<>$3
-ON CONFLICT (tenant_id,recipient,source_id) DO NOTHING`, c.s.tenant, cid, actor.AccountID())
+ON CONFLICT (tenant_id,recipient,source_id) DO NOTHING`, c.s.tenant, cid, actor.AccountID)
 	return err
 }
 

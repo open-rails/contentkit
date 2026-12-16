@@ -230,7 +230,7 @@ func (s *Store) PrepareCreate(ctx context.Context, actor access.Actor, in []cata
 		case c.Creators != nil:
 			p.creators, err = s.checkCreators(*c.Creators)
 		case actor.Member():
-			p.creators = []catalog.Creator{{UserID: actor.AccountID(), Role: "author"}}
+			p.creators = []catalog.Creator{{UserID: actor.AccountID, Role: "author"}}
 		}
 		if err != nil {
 			return nil, err

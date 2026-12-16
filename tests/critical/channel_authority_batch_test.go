@@ -14,7 +14,6 @@ import (
 	"github.com/open-rails/contentkit/access"
 	ckauth "github.com/open-rails/contentkit/adapters/authkit"
 	"github.com/open-rails/contentkit/contentref"
-	"github.com/open-rails/contentkit/entities"
 )
 
 // This decorator measures calls while every authority answer comes from the
@@ -49,7 +48,7 @@ func TestChannelAuthorityUsesBatchedCurrentGrants(t *testing.T) {
 	directory := &countedChannelDirectory{Client: w.auth}
 	provider, err := ckauth.AppScopes(directory, *a.cfg.Scope)
 	must(t, err)
-	local := provider.(entities.LocalScopes)
+	local := provider
 	ids := make([]string, 1001)
 	for i := range ids {
 		ids[i] = contentref.NewID()

@@ -91,7 +91,7 @@ func (s *Service) ContentFilters(ctx context.Context, actor access.Actor, langua
 	}
 	values := map[string]string{}
 	if actor.Member() {
-		values, err = s.prefs(ctx, actor.AccountID())
+		values, err = s.prefs(ctx, actor.AccountID)
 		if err != nil {
 			return out, err
 		}
@@ -156,7 +156,7 @@ func (s *Service) MergeContentFilters(ctx context.Context, actor access.Actor, u
 	if u.AccountID == "" {
 		return fmt.Errorf("%w: account_id is required", ErrInvalid)
 	}
-	if !actor.Member() || actor.AccountID() != u.AccountID {
+	if !actor.Member() || actor.AccountID != u.AccountID {
 		return auth.ErrForbidden
 	}
 	inventory, err := s.filterEntitiesForDomains(ctx, s.o.Kinds.ContentFilters.Domains)
@@ -182,11 +182,11 @@ func (s *Service) MergeContentFilters(ctx context.Context, actor access.Actor, u
 	}
 	return pgx.BeginFunc(ctx, s.o.Pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO `+s.t.prefs+` (tenant_id,user_id,overrides,updated_at) VALUES ($1,$2,'{}',now()) ON CONFLICT (tenant_id,user_id) DO NOTHING`,
-			s.o.Tenant, actor.AccountID()); err != nil {
+			s.o.Tenant, actor.AccountID); err != nil {
 			return err
 		}
 		var raw []byte
-		if err := tx.QueryRow(ctx, `SELECT overrides FROM `+s.t.prefs+` WHERE tenant_id=$1 AND user_id=$2 FOR UPDATE`, s.o.Tenant, actor.AccountID()).Scan(&raw); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT overrides FROM `+s.t.prefs+` WHERE tenant_id=$1 AND user_id=$2 FOR UPDATE`, s.o.Tenant, actor.AccountID).Scan(&raw); err != nil {
 			return err
 		}
 		values := map[string]string{}
@@ -210,7 +210,7 @@ func (s *Service) MergeContentFilters(ctx context.Context, actor access.Actor, u
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE `+s.t.prefs+` SET overrides=overrides || $3, updated_at=now() WHERE tenant_id=$1 AND user_id=$2`, s.o.Tenant, actor.AccountID(), out)
+		_, err = tx.Exec(ctx, `UPDATE `+s.t.prefs+` SET overrides=overrides || $3, updated_at=now() WHERE tenant_id=$1 AND user_id=$2`, s.o.Tenant, actor.AccountID, out)
 		return err
 	})
 }
@@ -240,7 +240,7 @@ func (s *Service) setContentFilters(ctx context.Context, actor access.Actor, cho
 		}
 		patch[readerprefs.Key(f.EntityID)] = value
 	}
-	return s.patchPrefs(ctx, s.o.Pool, actor.AccountID(), patch)
+	return s.patchPrefs(ctx, s.o.Pool, actor.AccountID, patch)
 }
 
 // patchPrefs merges patch into the account's saved choices atomically.

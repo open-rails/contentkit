@@ -31,8 +31,9 @@ func (a avatarTestAuth) Authenticate(_ *http.Request) (auth.Verified, error) {
 	return avatarTestVerified{subject: a.subject}, nil
 }
 
-func (a avatarTestAuth) ResolveActor(_ context.Context, v auth.Verified) (string, error) {
-	return v.Identity().Subject, nil
+func (a avatarTestAuth) ResolveScopedActor(_ context.Context, v auth.Verified) (gate.ScopedActor, error) {
+	sub := v.Identity().Subject
+	return gate.ScopedActor{ActorID: sub, AccountID: sub}, nil
 }
 
 func (a avatarTestAuth) Authorize(_ context.Context, _ auth.Verified, _, _ string) (bool, error) {

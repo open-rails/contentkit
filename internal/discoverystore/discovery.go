@@ -135,7 +135,7 @@ func (s *Service) reader(r discovery.Reader) (uuid.UUID, bool) {
 	if !r.Actor.Member() {
 		return uuid.Nil, false
 	}
-	return subject.Account(r.Actor.AccountID())
+	return subject.Account(r.Actor.AccountID)
 }
 
 // languages is the configured languages, the fallback order of text.

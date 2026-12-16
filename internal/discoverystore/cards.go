@@ -548,7 +548,7 @@ func (s *Service) owners(ctx context.Context, q *sel, rows []cardRow) error {
 // person is a signed-in person's id, else "".
 func person(a access.Actor) string {
 	if a.Member() {
-		return a.AccountID()
+		return a.AccountID
 	}
 	return ""
 }
@@ -607,7 +607,7 @@ func (s *Service) viewerState(ctx context.Context, reader discovery.Reader, rows
 		for i, c := range rows {
 			kinds[i], ids[i] = c.Kind, c.ID
 		}
-		account := reader.Actor.AccountID()
+		account := reader.Actor.AccountID
 		userUUID := parseUUIDPtr(account)
 		qRows, err := s.readPool().Query(ctx, `SELECT r.n,
  ($2::uuid IS NOT NULL AND r.id_uuid IS NOT NULL AND EXISTS (
@@ -690,7 +690,7 @@ func (s *Service) Standing(ctx context.Context, actor access.Actor, refs []conte
 	if !actor.Member() || len(refs) == 0 {
 		return out, nil
 	}
-	account := actor.AccountID()
+	account := actor.AccountID
 	userUUID := parseUUIDPtr(account)
 	var subjectUUID *uuid.UUID
 	if who, ok := subject.Account(account); ok {

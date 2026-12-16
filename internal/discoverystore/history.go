@@ -66,7 +66,7 @@ func (s *Service) History(ctx context.Context, o discovery.HistoryOptions) (disc
 	if !o.Actor.Member() {
 		return empty, fmt.Errorf("%w: history belongs to a signed-in reader", ErrInvalid)
 	}
-	who, ok := subject.Account(o.Actor.AccountID())
+	who, ok := subject.Account(o.Actor.AccountID)
 	if !ok {
 		return empty, nil
 	}
@@ -155,7 +155,7 @@ func (s *Service) ForgetHistory(ctx context.Context, actor access.Actor, kind, c
 	if !actor.Member() {
 		return fmt.Errorf("%w: history belongs to a signed-in reader", ErrInvalid)
 	}
-	who, ok := subject.Account(actor.AccountID())
+	who, ok := subject.Account(actor.AccountID)
 	if !ok {
 		return nil
 	}
@@ -304,7 +304,7 @@ func (s *Service) RecordActivity(r *http.Request, actor access.Actor, in discove
 	if len(in.Events) == 0 || len(in.Events) > discovery.MaxActivityEvents {
 		return fmt.Errorf("%w: 1-%d events", ErrInvalid, discovery.MaxActivityEvents)
 	}
-	who, ok := subject.Account(actor.AccountID())
+	who, ok := subject.Account(actor.AccountID)
 	if !ok {
 		return nil
 	}
@@ -382,7 +382,7 @@ func (s *Service) SetHidden(r *http.Request, actor access.Actor, contentID strin
 	if !actor.Member() {
 		return auth.ErrForbidden
 	}
-	who, ok := subject.Account(actor.AccountID())
+	who, ok := subject.Account(actor.AccountID)
 	if !ok {
 		return nil
 	}

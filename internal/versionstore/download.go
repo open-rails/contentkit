@@ -109,8 +109,8 @@ func (l *markedStreamLimiter) acquire(key string) (func(), bool) {
 
 func archiveActorKey(actor access.Actor) string {
 	switch {
-	case actor.Member() && actor.AccountID() != "":
-		return "user:" + actor.AccountID()
+	case actor.Member() && actor.AccountID != "":
+		return "user:" + actor.AccountID
 	case !actor.Anonymous && actor.ID != "":
 		return "actor:" + actor.ID
 	case actor.IP != "":
@@ -162,7 +162,7 @@ func newQuotas(d versions.Downloads, tenant string, rdb redis.UniversalClient, t
 func (s *Service) charge(ctx context.Context, actor access.Actor) error {
 	bucket, key, l := "anonymous", "ip:"+clientaddr.Key(actor.IP), s.dl.anonymous
 	if actor.Member() {
-		bucket, key, l = "user", "user:"+actor.AccountID(), s.dl.user
+		bucket, key, l = "user", "user:"+actor.AccountID, s.dl.user
 		if len(s.dl.tiers) > 0 && s.o.Gate != nil {
 			// A failed read is the fail-closed filter: claimed tiers, else the user bucket.
 			f, _ := s.o.Gate.Filter(ctx, actor)
@@ -323,10 +323,7 @@ func (s *Service) fileEntry(k *mediastore.RegisteredKind, t versions.Target, vie
 }
 
 func (s *Service) transferURL(actor access.Actor, r versions.ArchiveRequest, ttl time.Duration) (string, time.Time) {
-	r.Viewer, r.AccountSet, r.Kind = actor.ID, actor.Account != nil, actor.Kind
-	if actor.Account != nil {
-		r.Account = actor.Account.ID
-	}
+	r.Viewer, r.Account, r.AccountSet, r.Kind = actor.ID, actor.AccountID, actor.AccountID != "", actor.Kind
 	r.Claims = archiveTokenClaims(actor, s.o.Kinds.TokenClaims)
 	exp := time.Unix(s.o.Now().Add(ttl).Unix(), 0)
 	q := url.Values{"for": {r.Viewer}, "account": {r.Account}, "account_set": {strconv.FormatBool(r.AccountSet)}, "kind": {string(r.Kind)}, "editor": {strconv.FormatBool(r.Editor)}, "mark": {r.Mark}, "name": {r.Name}, "revision": {r.Revision}, "pages": {strconv.Itoa(r.Pages)}, "ticket": {s.m.Reader.SignTicket(archiveScope(s.o.Tenant, r), exp)}}
@@ -376,10 +373,7 @@ func (s *Service) Archive(ctx context.Context, request versions.ArchiveRequest) 
 	if pages == request.File {
 		return nil, ErrNotFound
 	}
-	actor := access.Actor{ID: viewer, Kind: request.Kind, Anonymous: viewer == ""}
-	if request.AccountSet {
-		actor.Account = &access.AccountMembership{ID: request.Account}
-	}
+	actor := access.Actor{ID: viewer, AccountID: request.Account, Kind: request.Kind, Anonymous: viewer == ""}
 	if !actor.Anonymous && len(request.Claims) > 0 {
 		// The ticket above verifies these claims for this target and revision.
 		actor.Verified = archiveClaimProof{identity: auth.Identity{Subject: viewer, SubjectKind: request.Kind}, claims: slices.Clone(request.Claims)}

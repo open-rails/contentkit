@@ -121,7 +121,7 @@ func (s *Service) canEditEntity(ctx context.Context, actor access.Actor, t media
 		return media.UploadGrant{}, nil
 	}
 	if actor.Member() {
-		if erased, err := subjectfence.Erased(ctx, s.o.Pool, s.o.Schema, s.o.Tenant, actor.AccountID()); err != nil || erased {
+		if erased, err := subjectfence.Erased(ctx, s.o.Pool, s.o.Schema, s.o.Tenant, actor.AccountID); err != nil || erased {
 			return media.UploadGrant{}, err
 		}
 	}

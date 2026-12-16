@@ -31,7 +31,7 @@ func (s *Service) MyStats(ctx context.Context, actor access.Actor) (discovery.My
 		return out, fmt.Errorf("%w: account statistics need a signed-in person", ErrInvalid)
 	}
 	if s.o.Tenure != nil && len(s.o.Kinds.Tiers) > 0 {
-		seconds, err := s.o.Tenure.Tenure(ctx, actor.AccountID(), s.o.Kinds.Tiers, s.o.Now())
+		seconds, err := s.o.Tenure.Tenure(ctx, actor.AccountID, s.o.Kinds.Tiers, s.o.Now())
 		if err != nil {
 			s.o.Logger.WarnContext(ctx, "discovery: access tenure unavailable", "err", err)
 		} else {
@@ -39,14 +39,14 @@ func (s *Service) MyStats(ctx context.Context, actor access.Actor) (discovery.My
 		}
 	}
 	if err := s.readPool().QueryRow(ctx, `SELECT count(*), coalesce(sum(likes), 0), coalesce(sum(dislikes), 0) FROM `+s.t.comments+`
- WHERE tenant_id = $1 AND user_id = $2 AND deleted_at IS NULL AND moderation = 'approved' AND NOT author_hidden`, s.o.Tenant, actor.AccountID()).Scan(
+ WHERE tenant_id = $1 AND user_id = $2 AND deleted_at IS NULL AND moderation = 'approved' AND NOT author_hidden`, s.o.Tenant, actor.AccountID).Scan(
 		&out.Comments, &out.CommentLikes, &out.CommentDislikes); err != nil {
 		return out, err
 	}
 	for _, kind := range s.kindNames() {
 		out.Completed[kind] = 0
 	}
-	who, ok := subject.Account(actor.AccountID())
+	who, ok := subject.Account(actor.AccountID)
 	if !ok {
 		return out, nil
 	}

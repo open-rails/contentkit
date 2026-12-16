@@ -2,6 +2,7 @@ package gate
 
 import (
 	"context"
+
 	"github.com/open-rails/authkit/auth"
 	"github.com/open-rails/contentkit/access"
 )
@@ -31,26 +32,18 @@ func LiveActor(ctx context.Context, provider auth.Authenticator, actor access.Ac
 	if scoper, ok := provider.(RequestScoper); ok {
 		ctx = scoper.WithRequest(ctx)
 	}
-	actor.Verified = &memo{v: verified}
+	m := &memo{v: verified}
+	actor.Verified = m
 	if _, err := Can(ctx, provider, actor, access.ContentWrite.String()); err != nil {
 		return access.Actor{}, err
 	}
-	id, err := resolveActor(ctx, p, verified)
+	resolved, err := resolveScopedActor(ctx, p, m)
 	if err != nil {
 		return access.Actor{}, err
 	}
-	if id != actor.ID {
+	if resolved.ActorID != actor.ID {
 		return access.Actor{}, auth.ErrForbidden
 	}
-	if accounts, ok := provider.(ScopedAccounts); ok {
-		id, member, err := resolveTenantAccount(ctx, accounts, verified, actor.ID)
-		if err != nil {
-			return access.Actor{}, err
-		}
-		actor.Account = &access.AccountMembership{}
-		if member {
-			actor.Account.ID = id
-		}
-	}
+	actor.AccountID = resolved.AccountID
 	return actor, nil
 }

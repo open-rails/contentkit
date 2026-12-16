@@ -370,33 +370,26 @@ func (s *Store) heldScopes(ctx context.Context, actor access.Actor, kind string)
 		return nil, nil
 	}
 	slices.Sort(kinds)
-	if local, ok := s.scopes.(entities.LocalScopes); ok {
-		var scopeIDs []string
-		err := s.read(ctx, func(q Querier) error {
-			rows, err := q.Query(ctx, fmt.Sprintf(`SELECT auth_scope FROM %s WHERE tenant_id=$1 AND state='active' AND auth_scope IS NOT NULL AND kind=ANY($2::text[]) ORDER BY auth_scope`, s.table("content_entities")), s.tenant, kinds)
-			if err != nil {
+	var scopeIDs []string
+	err := s.read(ctx, func(q Querier) error {
+		rows, err := q.Query(ctx, fmt.Sprintf(`SELECT auth_scope FROM %s WHERE tenant_id=$1 AND state='active' AND auth_scope IS NOT NULL AND kind=ANY($2::text[]) ORDER BY auth_scope`, s.table("content_entities")), s.tenant, kinds)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
 				return err
 			}
-			defer rows.Close()
-			for rows.Next() {
-				var id string
-				if err := rows.Scan(&id); err != nil {
-					return err
-				}
-				scopeIDs = append(scopeIDs, id)
-			}
-			return rows.Err()
-		})
-		if err != nil {
-			return nil, err
+			scopeIDs = append(scopeIDs, id)
 		}
-		held, err := local.HoldingScopes(ctx, actor.AccountID(), kinds, scopeIDs)
-		if err != nil {
-			return nil, err
-		}
-		return s.credentialScopes(ctx, actor, held)
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
 	}
-	held, err := s.scopes.Holding(ctx, actor.AccountID(), kinds)
+	held, err := s.scopes.HoldingScopes(ctx, actor.AccountID, kinds, scopeIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -404,18 +397,29 @@ func (s *Store) heldScopes(ctx context.Context, actor access.Actor, kind string)
 }
 
 // credentialScopes keeps the directory grants the request's credential can
-// exercise.
+// exercise, evaluated in one batched gate.CanBatch call.
 func (s *Store) credentialScopes(ctx context.Context, actor access.Actor, candidates map[string][]string) (map[string][]string, error) {
 	held := make(map[string][]string)
+	if len(candidates) == 0 {
+		return held, nil
+	}
+	var checks []gate.ScopedCheck
 	for scope, permissions := range candidates {
 		for _, permission := range permissions {
-			allowed, err := gate.ChannelEditor(ctx, s.as.auth, actor, scope, permission)
-			if err != nil {
-				return nil, err
-			}
-			if allowed {
-				held[scope] = append(held[scope], permission)
-			}
+			checks = append(checks, gate.ScopedCheck{Channel: scope, Permission: permission})
+		}
+	}
+	if len(checks) == 0 {
+		return held, nil
+	}
+	res, err := gate.CanBatch(ctx, s.as.auth, actor, checks)
+	if err != nil {
+		return nil, err
+	}
+	for i, allowed := range res {
+		if allowed {
+			c := checks[i]
+			held[c.Channel] = append(held[c.Channel], c.Permission)
 		}
 	}
 	return held, nil

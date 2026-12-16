@@ -57,8 +57,9 @@ func TestGateSkipsBillingWhenPrefixesOmittedAndTiersClaimed(t *testing.T) {
 
 	ctx := WithMemo(context.Background())
 	premiumActor := access.Actor{
-		ID:       "user-1",
-		Verified: claimedVerified{sub: "user-1", claims: []string{"premium"}},
+		ID:        "user-1",
+		AccountID: "user-1",
+		Verified:  claimedVerified{sub: "user-1", claims: []string{"premium"}},
 	}
 	f, err := g.Filter(ctx, premiumActor)
 	if err != nil {
@@ -89,8 +90,9 @@ func TestGateSkipsBillingWhenPrefixesOmittedAndTiersClaimed(t *testing.T) {
 	// A signed-in viewer without the token claim queries only the unclaimed tier key, with no prefixes.
 	freeCtx := WithMemo(context.Background())
 	freeActor := access.Actor{
-		ID:       "user-2",
-		Verified: claimedVerified{sub: "user-2"},
+		ID:        "user-2",
+		AccountID: "user-2",
+		Verified:  claimedVerified{sub: "user-2"},
 	}
 	billing.answer = access.Answer{Keys: map[string]bool{"premium": false}}
 	f2, err := g.Filter(freeCtx, freeActor)

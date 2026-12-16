@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/open-rails/authkit"
@@ -25,6 +26,8 @@ type TenantActorResolver interface {
 // the retired library-specific personas. Migrate them explicitly through
 // AuthKit before adopting this adapter; startup never rewrites grants or keys.
 var ErrScopeMigrationRequired = errors.New("contentkit/authkit: explicit authorization-scope migration required")
+
+const defaultAppGroupCacheTTL = 30 * time.Second
 
 // AuthorizationConfig binds one ContentKit app to its identity directory and
 // AuthKit permission group. These values come from trusted provisioning, never
@@ -49,14 +52,55 @@ type AuthorizationConfig struct {
 	TenantActors TenantActorResolver
 }
 
+// appGroupCache holds a short-TTL (30s) process cache for the engine's own
+// AppScope liveness check, saving one primary PG round-trip per signed-in
+// request. Channel and tenant admin groups remain live-checked per request.
+type appGroupCache struct {
+	mu    sync.Mutex
+	until time.Time
+	ttl   time.Duration
+	now   func() time.Time
+}
+
+func newAppGroupCache(ttl time.Duration) *appGroupCache {
+	if ttl <= 0 {
+		ttl = defaultAppGroupCacheTTL
+	}
+	return &appGroupCache{ttl: ttl, now: time.Now}
+}
+
+func (c *appGroupCache) valid() bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	ok := c.now().Before(c.until)
+	c.mu.Unlock()
+	return ok
+}
+
+func (c *appGroupCache) markValid() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.until = c.now().Add(c.ttl)
+	c.mu.Unlock()
+}
+
 type authorization struct {
 	cfg      AuthorizationConfig
 	root     auth.Scope
 	groups   AuthorizationGroups
+	appCache *appGroupCache
 	getGroup func(context.Context, iam.GroupRef) (iam.Group, error)
 }
 
-var _ contentkit.RequestAuthorization = authorization{}
+var (
+	_ contentkit.Authorization        = authorization{}
+	_ contentkit.BatchAuthorization   = authorization{}
+	_ contentkit.RequestAuthorization = authorization{}
+)
 
 type requestMemoKey struct{}
 
@@ -73,12 +117,14 @@ type actorMemoKey struct {
 }
 
 type requestMemo struct {
-	mu     sync.Mutex
-	groups map[groupMemoKey]bool
-	actors map[actorMemoKey]iam.TenantActor
+	mu       sync.Mutex
+	groups   map[groupMemoKey]bool
+	actors   map[actorMemoKey]iam.TenantActor
+	resolved map[actorMemoKey]contentkit.ScopedActor
 }
 
 func (a authorization) WithRequest(ctx context.Context) context.Context {
+	// TODO(authkit#521): also attach verify.WithRequestMemo(ctx) once authkit v1.74.0 is tagged.
 	return context.WithValue(ctx, requestMemoKey{}, &requestMemo{})
 }
 
@@ -146,14 +192,19 @@ func NewAuthorization(ctx context.Context, groups AuthorizationGroups, cfg Autho
 	if root.ID == "" || root.Authority != cfg.PermissionAuthority {
 		return nil, errors.New("contentkit/authkit: root scope belongs to another permission authority")
 	}
-	return authorization{cfg: cfg, root: root, groups: groups}, nil
+	appCache := newAppGroupCache(defaultAppGroupCacheTTL)
+	appCache.markValid()
+	return authorization{cfg: cfg, root: root, groups: groups, appCache: appCache}, nil
 }
 
 // currentGroup prevents a deleted/purged UUID reused by another tenant from
-// retargeting a running ContentKit engine. Reads are live, never cross-request
-// cached; within one request they are memoized on the request context. An
-// outage is unavailable, not a reason to discard a valid login.
+// retargeting a running ContentKit engine. AppScope uses a 30s TTL process
+// cache; channel and tenant groups are read live and memoized per request.
 func (a authorization) currentGroup(ctx context.Context, scope auth.Scope, persona string) error {
+	isApp := persona == "app" && scope == a.cfg.AppScope
+	if isApp && a.appCache.valid() {
+		return nil
+	}
 	m := memoFrom(ctx)
 	key := groupMemoKey{scope: scope, persona: persona}
 	if m != nil {
@@ -178,12 +229,81 @@ func (a authorization) currentGroup(ctx context.Context, scope auth.Scope, perso
 	if g.ID != scope.ID || g.DeletedAt != nil || g.TenantID.String() != a.cfg.Scope.TenantID.String() || persona != "" && g.Persona.String() != persona {
 		return auth.ErrForbidden
 	}
+	if isApp {
+		a.appCache.markValid()
+	}
 	if m != nil {
 		m.mu.Lock()
 		if m.groups == nil {
 			m.groups = map[groupMemoKey]bool{}
 		}
 		m.groups[key] = true
+		m.mu.Unlock()
+	}
+	return nil
+}
+
+// currentChannelGroups validates a batch of channel group scopes in one
+// Groups().GetMany round-trip (caching live results on the request memo).
+func (a authorization) currentChannelGroups(ctx context.Context, scopes []auth.Scope) error {
+	if len(scopes) == 0 {
+		return nil
+	}
+	m := memoFrom(ctx)
+	var missing []auth.Scope
+	var seen map[string]bool
+	for _, sc := range scopes {
+		if seen[sc.ID] {
+			continue
+		}
+		if m != nil {
+			m.mu.Lock()
+			ok := m.groups[groupMemoKey{scope: sc, persona: "channel"}]
+			m.mu.Unlock()
+			if ok {
+				continue
+			}
+		}
+		if seen == nil {
+			seen = make(map[string]bool, len(scopes))
+		}
+		seen[sc.ID] = true
+		missing = append(missing, sc)
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	if a.getGroup != nil || len(missing) == 1 {
+		for _, sc := range missing {
+			if err := a.currentGroup(ctx, sc, "channel"); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	ids := make([]string, len(missing))
+	for i, sc := range missing {
+		ids[i] = sc.ID
+	}
+	found, err := a.groups.Groups().GetMany(ctx, ids)
+	if err != nil {
+		return errors.Join(auth.ErrUnavailable, err)
+	}
+	tenantStr := a.cfg.Scope.TenantID.String()
+	for _, sc := range missing {
+		g, ok := found[sc.ID]
+		if !ok || g.ID != sc.ID || g.DeletedAt != nil || g.TenantID.String() != tenantStr || g.Persona.String() != "channel" {
+			return auth.ErrForbidden
+		}
+	}
+	if m != nil {
+		m.mu.Lock()
+		if m.groups == nil {
+			m.groups = make(map[groupMemoKey]bool, len(missing))
+		}
+		for _, sc := range missing {
+			m.groups[groupMemoKey{scope: sc, persona: "channel"}] = true
+		}
 		m.mu.Unlock()
 	}
 	return nil
@@ -208,10 +328,23 @@ func validateAuthorizationGroup(ctx context.Context, groups AuthorizationGroups,
 	return nil
 }
 
+var (
+	appPermissionMap = func() map[string]string {
+		perms := access.Permissions()
+		m := make(map[string]string, len(perms))
+		for _, p := range perms {
+			s := p.String()
+			m[s] = "app:" + strings.TrimPrefix(s, "root:")
+		}
+		return m
+	}()
+	tenantAvatarPermission = "tenant:" + strings.TrimPrefix(access.AvatarsWrite.String(), "root:")
+)
+
 // AppPermission is the AuthKit app permission for a ContentKit staff operation.
 // A limited tenant role may include that same permission; AuthKit scopes its
 // inheritance to the tenant's apps.
-func AppPermission(p access.Permission) string { return staffPermission("app", p.String()) }
+func AppPermission(p access.Permission) string { return appPermissionMap[p.String()] }
 
 // TenantPermission names shared account operations. It is empty for app-only
 // operations: tenant roles include AppPermission grants instead of defining a
@@ -220,57 +353,59 @@ func TenantPermission(p access.Permission) string {
 	if p != access.AvatarsWrite {
 		return ""
 	}
-	return staffPermission("tenant", p.String())
-}
-func staffPermission(persona, permission string) string {
-	for _, known := range access.Permissions() {
-		if known.String() == permission {
-			return persona + ":" + strings.TrimPrefix(permission, "root:")
-		}
-	}
-	return ""
+	return tenantAvatarPermission
 }
 
-func (a authorization) ResolveActor(ctx context.Context, scope contentkit.Scope, v auth.Verified) (string, error) {
-	if err := a.admit(scope, v); err != nil {
-		return "", err
-	}
-	if err := a.currentGroup(ctx, a.cfg.AppScope, "app"); err != nil {
-		return "", err
+// ResolveScopedActor admits v for scope and returns its source ActorID along
+// with its target-tenant audience AccountID (empty for applications and
+// cross-tenant operators without an account in scope.TenantID).
+func (a authorization) ResolveScopedActor(ctx context.Context, scope contentkit.Scope, v auth.Verified) (contentkit.ScopedActor, error) {
+	if scope != a.cfg.Scope || v == nil {
+		return contentkit.ScopedActor{}, auth.ErrForbidden
 	}
 	id := v.Identity()
-	if id.SubjectKind == auth.SubjectApplication {
-		return id.Subject, nil
+	m := memoFrom(ctx)
+	key := actorMemoKey{issuer: id.Issuer, subject: id.Subject, kind: id.SubjectKind, tenantID: id.TenantID}
+	if m != nil {
+		m.mu.Lock()
+		cached, hit := m.resolved[key]
+		m.mu.Unlock()
+		if hit {
+			return cached, nil
+		}
 	}
-	if a.cfg.TenantActors != nil {
-		actor, err := a.tenantActor(ctx, v)
-		return actor.AccountID, err
-	}
-	// A foreign directory's user: admit verified its tenant claim.
-	return id.Subject, nil
-}
-
-// ResolveTenantAccount identifies a real audience account in this target
-// tenant. A foreign source actor remains attributable without becoming a
-// member; its staff rights are checked separately by Authorize.
-func (a authorization) ResolveTenantAccount(ctx context.Context, scope contentkit.Scope, v auth.Verified) (string, bool, error) {
 	if err := a.admit(scope, v); err != nil {
-		return "", false, err
+		return contentkit.ScopedActor{}, err
 	}
 	if err := a.currentGroup(ctx, a.cfg.AppScope, "app"); err != nil {
-		return "", false, err
+		return contentkit.ScopedActor{}, err
 	}
-	if v.Identity().SubjectKind != auth.SubjectUser {
-		return "", false, nil
-	}
-	if a.cfg.TenantActors != nil {
+	var out contentkit.ScopedActor
+	switch {
+	case id.SubjectKind == auth.SubjectApplication:
+		out = contentkit.ScopedActor{ActorID: id.Subject}
+	case a.cfg.TenantActors != nil:
 		actor, err := a.tenantActor(ctx, v)
-		if err != nil || actor.TenantID.String() != scope.TenantID.String() {
-			return "", false, err
+		if err != nil {
+			return contentkit.ScopedActor{}, err
 		}
-		return actor.AccountID, true, nil
+		out.ActorID = actor.AccountID
+		if actor.TenantID.String() == scope.TenantID.String() {
+			out.AccountID = actor.AccountID
+		}
+	default:
+		// A foreign directory's user: admit verified its tenant claim.
+		out = contentkit.ScopedActor{ActorID: id.Subject, AccountID: id.Subject}
 	}
-	return v.Identity().Subject, true, nil
+	if m != nil {
+		m.mu.Lock()
+		if m.resolved == nil {
+			m.resolved = map[actorMemoKey]contentkit.ScopedActor{}
+		}
+		m.resolved[key] = out
+		m.mu.Unlock()
+	}
+	return out, nil
 }
 
 func (a authorization) tenantActor(ctx context.Context, v auth.Verified) (iam.TenantActor, error) {
@@ -337,40 +472,80 @@ func (a authorization) admit(scope contentkit.Scope, v auth.Verified) error {
 }
 
 func (a authorization) Authorize(ctx context.Context, scope contentkit.Scope, v auth.Verified, target contentkit.PermissionTarget) (bool, error) {
-	if _, err := a.ResolveActor(ctx, scope, v); err != nil {
+	res, err := a.AuthorizeBatch(ctx, scope, v, []contentkit.PermissionTarget{target})
+	if err != nil {
 		return false, err
+	}
+	return res[0], nil
+}
+
+func (a authorization) AuthorizeBatch(ctx context.Context, scope contentkit.Scope, v auth.Verified, targets []contentkit.PermissionTarget) ([]bool, error) {
+	out := make([]bool, len(targets))
+	if len(targets) == 0 {
+		return out, nil
+	}
+	if _, err := a.ResolveScopedActor(ctx, scope, v); err != nil {
+		return nil, err
 	}
 	checker, ok := v.(auth.PermissionChecker)
 	if !ok {
-		return false, nil
+		return out, nil
 	}
-	if target.ChannelID != "" {
-		id, err := ChannelScopeID(scope, target.ChannelID)
-		if err != nil {
-			return false, err
-		}
-		group := auth.Scope{ID: id, Authority: a.cfg.PermissionAuthority}
-		if err := a.currentGroup(ctx, group, "channel"); err != nil {
-			return false, err
-		}
-		return checker.Can(ctx, group, target.Permission)
+
+	type resolvedTarget struct {
+		scope auth.Scope
+		perm  string
+		valid bool
 	}
-	// Avatars belong to the tenant account directory. App moderation grants
-	// must not become permission to edit shared profiles in every app.
-	if target.Permission == access.AvatarsWrite.String() {
-		if a.cfg.TenantAdminScope == (auth.Scope{}) {
-			return false, nil
+	resolved := make([]resolvedTarget, len(targets))
+	var channelScopes []auth.Scope
+	var needTenantAdmin bool
+	for i, target := range targets {
+		if target.ChannelID != "" {
+			id, err := ChannelScopeID(scope, target.ChannelID)
+			if err != nil {
+				return nil, err
+			}
+			sc := auth.Scope{ID: id, Authority: a.cfg.PermissionAuthority}
+			channelScopes = append(channelScopes, sc)
+			resolved[i] = resolvedTarget{scope: sc, perm: target.Permission, valid: true}
+			continue
 		}
+		// Avatars belong to the tenant account directory. App moderation grants
+		// must not become permission to edit shared profiles in every app.
+		if target.Permission == access.AvatarsWrite.String() {
+			if a.cfg.TenantAdminScope == (auth.Scope{}) {
+				continue
+			}
+			needTenantAdmin = true
+			resolved[i] = resolvedTarget{scope: a.cfg.TenantAdminScope, perm: tenantAvatarPermission, valid: true}
+			continue
+		}
+		permission := appPermissionMap[target.Permission]
+		if permission == "" {
+			continue
+		}
+		resolved[i] = resolvedTarget{scope: a.cfg.AppScope, perm: permission, valid: true}
+	}
+	if err := a.currentChannelGroups(ctx, channelScopes); err != nil {
+		return nil, err
+	}
+	if needTenantAdmin {
 		if err := a.currentGroup(ctx, a.cfg.TenantAdminScope, "tenant"); err != nil {
-			return false, err
+			return nil, err
 		}
-		return checker.Can(ctx, a.cfg.TenantAdminScope, TenantPermission(access.AvatarsWrite))
 	}
-	permission := staffPermission("app", target.Permission)
-	if permission == "" {
-		return false, nil
+	for i, rt := range resolved {
+		if !rt.valid {
+			continue
+		}
+		allowed, err := checker.Can(ctx, rt.scope, rt.perm)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = allowed
 	}
-	return checker.Can(ctx, a.cfg.AppScope, permission)
+	return out, nil
 }
 
 // ChannelScopeID is a deterministic AuthKit group identity for a ContentKit

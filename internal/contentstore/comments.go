@@ -50,7 +50,7 @@ var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[
 // same reference; replies are one level deep. A held comment is stored
 // author-only and counted only once a reviewer approves it.
 func (c *comments) create(ctx context.Context, actor access.Actor, target contentref.ContentRef, in content.CommentInput) (content.Comment, error) {
-	if actor.Account != nil && !actor.Member() {
+	if !actor.Anonymous && !actor.Member() {
 		return content.Comment{}, errForbidden
 	}
 	ref, res, err := c.rt.resolveTarget(ctx, target, actor, false)
@@ -74,10 +74,10 @@ func (c *comments) create(ctx context.Context, actor access.Actor, target conten
 	loggedIn := actor.Member()
 	var userID, anonName any
 	if loggedIn {
-		if err := c.rt.checkCommentBan(ctx, actor.AccountID(), res); err != nil {
+		if err := c.rt.checkCommentBan(ctx, actor.AccountID, res); err != nil {
 			return content.Comment{}, err
 		}
-		userID = actor.AccountID()
+		userID = actor.AccountID
 	} else {
 		name := strings.TrimSpace(in.AnonName)
 		if name == "" {
@@ -204,7 +204,7 @@ func (c *comments) create(ctx context.Context, actor access.Actor, target conten
 		return content.Comment{}, err
 	}
 	if loggedIn {
-		out.UserID = actor.AccountID()
+		out.UserID = actor.AccountID
 	} else {
 		out.AnonName, _ = anonName.(string)
 	}
@@ -899,7 +899,7 @@ func (c *comments) loadForWrite(ctx context.Context, actor access.Actor, cid str
 	if err != nil {
 		return t, err
 	}
-	if t.ownerID != nil && actor.Member() && actor.AccountID() == *t.ownerID {
+	if t.ownerID != nil && actor.Member() && actor.AccountID == *t.ownerID {
 		return t, nil
 	}
 	err = c.rt.requirePerm(ctx, actor, access.CommentsModerate)
