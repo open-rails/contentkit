@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"path"
@@ -18,6 +19,7 @@ import (
 	"github.com/open-rails/authkit/auth"
 	"github.com/open-rails/contentkit/access"
 	"github.com/open-rails/contentkit/contentref"
+	"github.com/open-rails/contentkit/internal/gate"
 	"github.com/open-rails/contentkit/internal/resolve"
 	media "github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/layout"
@@ -375,9 +377,44 @@ func (g *Grant) previewObjectURL(key string) (string, error) {
 }
 
 // cookie reports cookie delivery. An application has no browser to hold the
-// cookie (a site forwarding its people's reads): its URLs carry the token.
+// cookie (a site forwarding its people's reads), and a browser on a host
+// outside Delivery.CookieDomain cannot store or send the cookie: in either
+// case URLs carry the signed token instead.
 func (g *Grant) cookie() bool {
-	return g.r.o.Delivery.Mode == media.DeliverCookie && g.actor.Kind != auth.SubjectApplication
+	if g.r.o.Delivery.Mode != media.DeliverCookie || g.actor.Kind == auth.SubjectApplication {
+		return false
+	}
+	return hostMatchesCookieDomain(gate.Domain(g.ctx), g.r.o.Delivery.CookieDomain)
+}
+
+// hostMatchesCookieDomain reports whether reqHost can set and send a cookie
+// scoped to cookieDomain (RFC 6265 domain-match). An empty reqHost (in-process
+// call without an HTTP request) returns true so cookie mode stays enabled.
+func hostMatchesCookieDomain(reqHost, cookieDomain string) bool {
+	host := normalizeCookieHost(reqHost)
+	if host == "" {
+		return true
+	}
+	domain := normalizeCookieHost(cookieDomain)
+	if domain == "" {
+		return false
+	}
+	return host == domain || strings.HasSuffix(host, "."+domain)
+}
+
+func normalizeCookieHost(raw string) string {
+	h := strings.TrimSpace(raw)
+	if h == "" {
+		return ""
+	}
+	if split, _, err := net.SplitHostPort(h); err == nil {
+		h = split
+	}
+	h = strings.TrimPrefix(h, "[")
+	h = strings.TrimSuffix(h, "]")
+	h = strings.TrimPrefix(h, ".")
+	h = strings.TrimSuffix(h, ".")
+	return strings.ToLower(h)
 }
 
 // url is plain under the item cookie, or carries the item token. A download

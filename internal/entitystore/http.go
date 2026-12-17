@@ -51,7 +51,8 @@ func (s *Store) Handler(a auth.Authenticator) (http.Handler, error) {
 func init() { httpapi.Register(httpapi.Entities, routes) }
 
 var (
-	language = httpapi.Text("language", "the language names, text and slugs resolve in, counts are scoped to and paths are prefixed with")
+	language        = httpapi.Text("language", "the language names, text and slugs resolve in, counts are scoped to and paths are prefixed with")
+	displayLanguage = httpapi.Text("display_language", "the language names, text, sort keys and paths resolve in without filtering counts; language by default")
 )
 
 var (
@@ -74,7 +75,7 @@ var routes = []httpapi.Route[handler]{
 		Query: []httpapi.Param{httpapi.Text("kind", "only entities of this kind"), httpapi.Text("parent", "only children of this entity"),
 			httpapi.Text("scope", "only entities scoped by this entity"), httpapi.Text("slug", "only the entity with this slug"),
 			httpapi.Text("q", "match a canonical name, alias or slug; sorted by name, the exact matches come first"),
-			httpapi.Text("letter", "only sort names starting with this letter (a-z), or with anything else (#)"), language,
+			httpapi.Text("letter", "only sort names starting with this letter (a-z), or with anything else (#)"), language, displayLanguage,
 			httpapi.Text("content_kind", "count contents of this kind; every kind by default"),
 			httpapi.Text("sort", "popular (the default with kind: its popularity on this site over window, then the entities without activity by count), name (the default without kind), count or newest"),
 			httpapi.Text("window", "the popular sort's window: week (the default), 30d, 90d, year, all, month:YYYY-MM, year:YYYY or YYYY-MM-DD..YYYY-MM-DD"),
@@ -84,11 +85,11 @@ var routes = []httpapi.Route[handler]{
 		Responses: []httpapi.Reply{httpapi.OK(entities.EntityPage{})}}, Serve: httpapi.H(handler.list)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/entities/{id}", Resource: "entities", Auth: httpapi.Public,
 		Doc:   "An active entity with its names, text, attributes, parent, scope, children, cover, avatar, counts and membership standing; a merged entity answers with its survivor.",
-		Query: []httpapi.Param{language}, Responses: []httpapi.Reply{httpapi.OK(entities.EntityDetail{})}, Errors: notFound}, Serve: httpapi.H(handler.detail)},
+		Query: []httpapi.Param{language, displayLanguage}, Responses: []httpapi.Reply{httpapi.OK(entities.EntityDetail{})}, Errors: notFound}, Serve: httpapi.H(handler.detail)},
 	staffManage(httpapi.GET, "/manage/entities", "Lists active (or deleted) entities for administration, including internal classifications that are never exposed by public reads. With ids it resolves those entities in every state, deleted and merged ones included, each with its state and a merged one's final survivor (merged_into); unknown ids are absent.", nil, httpapi.OK(entities.EntityPage{}), httpapi.H(handler.manageList), nil,
 		httpapi.List("ids", "only these entity ids (at most 100), in every state; one page, without state, cursor or page"),
 		httpapi.Text("state", "active (the default) or deleted, the restorable ones"), httpapi.Text("kind", "only entities of this kind"), httpapi.Text("parent", "only children of this entity"), httpapi.Text("scope", "only entities scoped by this entity"),
-		httpapi.Text("slug", "only the entity with this slug"), httpapi.Text("q", "match a canonical name, alias or slug; sorted by name, the exact matches come first"), httpapi.Text("letter", "only sort names starting with this letter"), language,
+		httpapi.Text("slug", "only the entity with this slug"), httpapi.Text("q", "match a canonical name, alias or slug; sorted by name, the exact matches come first"), httpapi.Text("letter", "only sort names starting with this letter"), language, displayLanguage,
 		httpapi.Text("content_kind", "count contents of this kind"), httpapi.Text("sort", "name (the default), count, newest or popular"),
 		httpapi.Text("window", "the popular sort's window, as for the public listing"), httpapi.Text("cursor", "the previous page's next_cursor"),
 		httpapi.Int("page", "a numbered page from 1 instead of cursor, with the total; page × limit is at most 10,000"), httpapi.Int("limit", "page size: at most 200")),
@@ -98,7 +99,7 @@ var routes = []httpapi.Route[handler]{
 		httpapi.Text("language", "match names in this language only; every language by default"),
 		httpapi.Bool("normalized", "compare ContentKit's normalized forms, folding case, accents and whitespace; exact text by default"),
 		httpapi.Repeated("name", "required: 1-100 whole names; repeat for each")),
-	staffManage(httpapi.GET, "/manage/entities/{id}", "An entity's administration view, including internal classifications and their relationships.", nil, httpapi.OK(entities.EntityDetail{}), httpapi.H(handler.manageDetail), notFound, language),
+	staffManage(httpapi.GET, "/manage/entities/{id}", "An entity's administration view, including internal classifications and their relationships.", nil, httpapi.OK(entities.EntityDetail{}), httpapi.H(handler.manageDetail), notFound, language, displayLanguage),
 
 	editor(httpapi.POST, "/entities", "Creates entities with their names and text; an auth_scope kind's gets its AuthKit scope. At most 100 entities per create and 100 names per entity."+editors, []entities.EntityInput{}, httpapi.Created([]entities.Entity{}),
 		httpapi.H(handler.create), creates),
@@ -229,9 +230,9 @@ func (h handler) listEntities(w http.ResponseWriter, r *http.Request, management
 		}
 	}
 	opts := ListOptions{Kind: q.Get("kind"), Parent: entities.EntityID(q.Get("parent")), Scope: entities.EntityID(q.Get("scope")),
-		Slug: q.Get("slug"), Letter: q.Get("letter"), Language: q.Get("language"), ContentKind: q.Get("content_kind"),
+		Slug: q.Get("slug"), Letter: q.Get("letter"), Language: q.Get("language"), DisplayLanguage: q.Get("display_language"), ContentKind: q.Get("content_kind"),
 		Sort: entities.Sort(q.Get("sort")), Window: q.Get("window"), Cursor: q.Get("cursor"), Page: page, Limit: limit, IncludeInternal: management}
-	if opts.Language == "" {
+	if strings.TrimSpace(opts.Language) == "" && strings.TrimSpace(opts.DisplayLanguage) == "" {
 		opts.SiteLanguage = contenturl.AcceptLanguage(h.s.cfg.Languages, r.Header.Get("Accept-Language"))
 	}
 	opts.Query = q.Get("q")
@@ -269,12 +270,14 @@ func (h handler) match(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h handler) detail(w http.ResponseWriter, r *http.Request) {
-	d, err := h.as(r).Detail(r.Context(), pathID(r), r.URL.Query().Get("language"))
+	q := r.URL.Query()
+	d, err := h.as(r).DetailDisplay(r.Context(), pathID(r), q.Get("language"), q.Get("display_language"))
 	reply(w, http.StatusOK, d, err)
 }
 
 func (h handler) manageDetail(w http.ResponseWriter, r *http.Request) {
-	d, err := h.as(r).ManagementDetail(r.Context(), pathID(r), r.URL.Query().Get("language"))
+	q := r.URL.Query()
+	d, err := h.as(r).ManagementDetailDisplay(r.Context(), pathID(r), q.Get("language"), q.Get("display_language"))
 	reply(w, http.StatusOK, d, err)
 }
 

@@ -48,8 +48,10 @@ export interface EntityFilter {
   slug?: string;
   /** Sort names starting with this letter (a-z), or with anything else ("#"). */
   letter?: string;
-  /** Names, counts and paths in this language; default the provider's. */
+  /** Names, counts and paths in this language; default the provider's unless displayLanguage is set. */
   language?: string;
+  /** Names, sort keys and paths in this language without filtering counts or eligibility. */
+  displayLanguage?: string;
   /** Count contents of this kind only. */
   contentKind?: string;
   /** Default "popular" for one kind (the server's), else "name". */
@@ -78,11 +80,12 @@ const NO_ENTITIES: EntityCard[] = [];
 /** Page `page` (from 1) of active entities with the total. */
 export function useEntitiesPage(f: EntityFilter, page: number, o: { client?: ContentKitClient } = {}): UseEntitiesPage {
   const { client, store, scope, language: provided } = useContentScope(o.client);
-  const language = f.language ?? provided;
+  const displayLanguage = f.displayLanguage;
+  const language = displayLanguage !== undefined ? f.language : (f.language ?? provided);
   const size = f.pageSize ?? 50;
   const n = Math.max(1, Math.floor(page));
-  const r = useResource<EntityPage>(store, keyOf("entities", scope, "page", f.kind, f.parent, f.scope, f.slug, f.letter, language, f.contentKind, f.sort, f.window, size, n), { type: "entities" }, (signal) =>
-    client.entities.list({ kind: f.kind, parent: f.parent, scope: f.scope, slug: f.slug, letter: f.letter, language, content_kind: f.contentKind, sort: f.sort, window: f.window, page: n, limit: size }, signal),
+  const r = useResource<EntityPage>(store, keyOf("entities", scope, "page", f.kind, f.parent, f.scope, f.slug, f.letter, language, displayLanguage, f.contentKind, f.sort, f.window, size, n), { type: "entities" }, (signal) =>
+    client.entities.list({ kind: f.kind, parent: f.parent, scope: f.scope, slug: f.slug, letter: f.letter, language, display_language: displayLanguage, content_kind: f.contentKind, sort: f.sort, window: f.window, page: n, limit: size }, signal),
   );
   return { items: r.data?.entities ?? NO_ENTITIES, total: r.data?.total, loading: r.loading || !r.loaded, error: r.error, reload: r.reload };
 }
@@ -90,14 +93,15 @@ export function useEntitiesPage(f: EntityFilter, page: number, o: { client?: Con
 /** Active entities with name, path, cover and count, a cursor page at a time. */
 export function useEntities(f: EntityFilter = {}, o: { client?: ContentKitClient; management?: boolean } = {}): UseList<EntityCard, { total?: number }> {
   const { client, store, scope, language: provided } = useContentScope(o.client);
-  const language = f.language ?? provided;
+  const displayLanguage = f.displayLanguage;
+  const language = displayLanguage !== undefined ? f.language : (f.language ?? provided);
   const size = f.pageSize ?? 50;
   return useList<EntityCard, { total?: number }>(
     store,
-    keyOf("entities", scope, o.management, f.kind, f.parent, f.scope, f.slug, f.letter, language, f.contentKind, f.sort, f.window, size, f.query, f.deleted),
+    keyOf("entities", scope, o.management, f.kind, f.parent, f.scope, f.slug, f.letter, language, displayLanguage, f.contentKind, f.sort, f.window, size, f.query, f.deleted),
     { type: "entities" },
     async (cursor, signal) => {
-      const query = { kind: f.kind, parent: f.parent, scope: f.scope, slug: f.slug, letter: f.letter, language, content_kind: f.contentKind, sort: f.sort, window: f.window, cursor: cursor as string | undefined, limit: size };
+      const query = { kind: f.kind, parent: f.parent, scope: f.scope, slug: f.slug, letter: f.letter, language, display_language: displayLanguage, content_kind: f.contentKind, sort: f.sort, window: f.window, cursor: cursor as string | undefined, limit: size };
       const page = await (o.management
         ? client.entities.manage({ ...query, ...(cursor ? {} : { page: 1 }), q: f.query?.trim() || undefined, state: f.deleted ? "deleted" : undefined }, signal)
         : client.entities.list(query, signal));
@@ -132,9 +136,10 @@ export interface UseEntity {
 }
 
 /** One entity: its page for anyone; create, edit, names, cover, merge, delete and restore for staff (app:entities:write). null creates. */
-export function useEntity(id: string | null | undefined, o: { language?: string; initial?: EntityDetail; client?: ContentKitClient; management?: boolean } = {}): UseEntity {
+export function useEntity(id: string | null | undefined, o: { language?: string; displayLanguage?: string; initial?: EntityDetail; client?: ContentKitClient; management?: boolean } = {}): UseEntity {
   const { client, store, scope, language: provided } = useContentScope(o.client);
-  const language = o.language ?? provided;
+  const displayLanguage = o.displayLanguage;
+  const language = displayLanguage !== undefined ? o.language : (o.language ?? provided);
   const [created, setCreated] = useState<string | null>(null);
   const [merged, setMerged] = useState<string | null>(null);
   const [deleted, setDeleted] = useState<Entity | null>(null);
@@ -143,8 +148,9 @@ export function useEntity(id: string | null | undefined, o: { language?: string;
     setMerged(null);
     setDeleted(null);
   }, [id]);
-  const key = gid && !deleted ? keyOf("entity", scope, o.management, gid, language) : null;
-  const r = useResource<EntityDetail>(store, key, { type: "entity", id: gid ?? undefined }, (s) => o.management ? client.entities.getForManagement(gid!, language, s) : client.entities.get(gid!, language, s), { initial: o.initial });
+  const key = gid && !deleted ? keyOf("entity", scope, o.management, gid, language, displayLanguage) : null;
+  const query = displayLanguage !== undefined ? { language, display_language: displayLanguage } : language;
+  const r = useResource<EntityDetail>(store, key, { type: "entity", id: gid ?? undefined }, (s) => o.management ? client.entities.getForManagement(gid!, query, s) : client.entities.get(gid!, query, s), { initial: o.initial });
   const guarded = useGuarded();
   const [inflight, setInflight] = useState(0);
   const run = useCallback(

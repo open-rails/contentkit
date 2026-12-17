@@ -1,10 +1,17 @@
-import type { BannedWord, BannedWordInput, HeldItem, HeldPage, IPBan, IPBanInput, LocationCheck, LocationRule, LocationRuleHistoryPage, LocationRuleInput, LocationRulePage, LocationRuleUpdate, ReviewOutcome } from "../generated/wire.js";
+import type { BannedWord, BannedWordInput, CommentReportPage, HeldItem, HeldPage, IPBan, IPBanInput, LocationCheck, LocationRule, LocationRuleHistoryPage, LocationRuleInput, LocationRulePage, LocationRuleUpdate, ResolveCommentReportOutcome, ReviewOutcome } from "../generated/wire.js";
 import type { Http } from "../http.js";
 import { call } from "../route.js";
-import type { Decision, HeldKind } from "./types.js";
+import type { CommentReportAction, CommentReportStatus, Decision, HeldKind } from "./types.js";
 
 export interface HeldQuery {
   kind: HeldKind;
+  /** The previous page's next. */
+  cursor?: string;
+  limit?: number;
+}
+
+export interface CommentReportsQuery {
+  status?: CommentReportStatus;
   /** The previous page's next. */
   cursor?: string;
   limit?: number;
@@ -30,6 +37,20 @@ export class ModerationClient {
       body: { decision, revision: item.revision, ...(reason ? { reason } : {}) },
     });
     emit({ type: "moderation.resolved", kind, id: item.id, decision });
+    return out;
+  }
+  /** User-submitted comment reports for moderation review (open reports oldest first). */
+  commentReports(q: CommentReportsQuery = {}, signal?: AbortSignal): Promise<CommentReportPage> {
+    return call(this.http, "GET", "/moderation/comment-reports", { query: { ...q }, signal });
+  }
+  /** Resolves an open comment report: dismiss, hold or delete the reported comment. */
+  async resolveCommentReport(id: string, commentId: string, action: CommentReportAction): Promise<ResolveCommentReportOutcome> {
+    const emit = this.http.captureChanges();
+    const out: ResolveCommentReportOutcome = await call(this.http, "POST", "/moderation/comment-reports/{id}/resolve", {
+      params: { id },
+      body: { action },
+    });
+    emit({ type: "commentReport.resolved", id, commentId, action });
     return out;
   }
 

@@ -42,12 +42,14 @@ export class EntitiesClient {
     return call(this.http, "GET", "/manage/entities", { query: q, signal });
   }
   /** Staff detail, including internal entities. */
-  getForManagement(id: string, language?: string, signal?: AbortSignal): Promise<EntityDetail> {
-    return call(this.http, "GET", "/manage/entities/{id}", { params: { id }, query: { language }, signal });
+  getForManagement(id: string, language?: string | { language?: string; display_language?: string }, signal?: AbortSignal): Promise<EntityDetail> {
+    const query = typeof language === "string" ? { language } : language;
+    return call(this.http, "GET", "/manage/entities/{id}", { params: { id }, query, signal });
   }
   /** A merged entity answers with its survivor. */
-  get(id: string, language?: string, signal?: AbortSignal): Promise<EntityDetail> {
-    return call(this.http, "GET", "/entities/{id}", { params: { id }, query: { language }, signal });
+  get(id: string, language?: string | { language?: string; display_language?: string }, signal?: AbortSignal): Promise<EntityDetail> {
+    const query = typeof language === "string" ? { language } : language;
+    return call(this.http, "GET", "/entities/{id}", { params: { id }, query, signal });
   }
   create(entities: EntityInput[]): Promise<Entity[]> {
     return this.write(call(this.http, "POST", "/entities", { body: entities }));

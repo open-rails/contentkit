@@ -1,8 +1,8 @@
 import { useCallback } from "react";
 import type { ContentKitClient } from "../client/client.js";
-import type { BanScope, Decision, HeldKind, Reaction, Sort, CommentTarget } from "../client/content/types.js";
+import type { AdminCommentStatus, BanScope, CommentReportAction, CommentReportStatus, Decision, HeldKind, Reaction, Sort, CommentTarget } from "../client/content/types.js";
 import type { ContentKitError } from "../client/errors.js";
-import type { AdminComment, BanInput, BannedWord, BannedWordInput, Comment, CommentBan, CommentStanding, FeedItem, HeldItem, IPBan, IPBanInput, LocationRule, LocationRuleInput, LocationRulePage, LocationRuleUpdate, ReactionCounts } from "../client/generated/wire.js";
+import type { AdminComment, BanInput, BannedWord, BannedWordInput, Comment, CommentBan, CommentReport, CommentReportInput, CommentStanding, FeedItem, HeldItem, IPBan, IPBanInput, LocationRule, LocationRuleInput, LocationRulePage, LocationRuleUpdate, ReactionCounts } from "../client/generated/wire.js";
 import type { Page, ResourceStore } from "./resources.js";
 import { keyOf, offsetPages, useContentScope, useList, useResource, type UseList } from "./use-resource.js";
 
@@ -68,6 +68,8 @@ export interface UseComments extends UseList<Comment> {
   react: (comment: Comment, value: Reaction) => Promise<void>;
   /** Restores a deleted comment (moderators). */
   restore: (id: string) => Promise<void>;
+  /** Reports a published comment for moderator review. */
+  report: (id: string, input: CommentReportInput) => Promise<CommentReport>;
 }
 
 /** A target's top-level comments, a page at a time, with every write; new comments and replies land in place. */
@@ -92,7 +94,8 @@ export function useComments(target: CommentTarget, o: UseCommentsOptions = {}): 
   const remove = useCallback((cid: string) => client.comments.delete(cid), [client]);
   const restore = useCallback((cid: string) => client.comments.restore(cid), [client]);
   const react = useCallback((c: Comment, v: Reaction) => reactToComment(client, store, scope, c, v), [client, store, scope]);
-  return { ...list, post, edit, remove, react, restore };
+  const report = useCallback((cid: string, input: CommentReportInput) => client.comments.report(cid, input), [client]);
+  return { ...list, post, edit, remove, react, restore, report };
 }
 
 /** A top-level comment's replies, oldest first, a page at a time; enabled false defers the first read. */
@@ -140,18 +143,21 @@ export interface UseAdminComments extends UseList<AdminComment> {
   react: (comment: Comment, value: Reaction) => Promise<void>;
 }
 
-/** Staff: every comment, newest first, deleted, held and rejected ones with their bodies (root:comments:moderate); or one content kind's, or one author's. */
-export function useAdminComments(o: { contentKind?: string; author?: string; anonName?: string; pageSize?: number; client?: ContentKitClient } = {}): UseAdminComments {
+/** Staff: every comment, newest first, deleted, held and rejected ones with their bodies (root:comments:moderate). */
+export function useAdminComments(o: { contentKind?: string; contentId?: string; author?: string; anonName?: string; status?: AdminCommentStatus; q?: string; pageSize?: number; client?: ContentKitClient } = {}): UseAdminComments {
   const { client, store, scope } = useContentScope(o.client);
   const size = o.pageSize ?? 25;
   const kind = o.contentKind || undefined;
+  const contentId = o.contentId || undefined;
   const author = o.author || undefined;
   const anonName = o.anonName || undefined;
+  const status = o.status || undefined;
+  const query = o.q?.trim() || undefined;
   const list = useList(
     store,
-    keyOf("admin-comments", scope, kind, author, anonName, size),
+    keyOf("admin-comments", scope, kind, contentId, author, anonName, status, query, size),
     { type: "admin-comments" },
-    offsetPages(size, (q, signal) => client.comments.adminList({ ...q, contentKind: kind, author, anonName }, signal)),
+    offsetPages(size, (q, signal) => client.comments.adminList({ ...q, contentKind: kind, contentId, author, anonName, status, q: query }, signal)),
   );
   const remove = useCallback((id: string) => client.comments.delete(id), [client]);
   const restore = useCallback((id: string) => client.comments.restore(id), [client]);
@@ -174,6 +180,24 @@ export function useModerationQueue(o: { kind?: HeldKind; pageSize?: number; clie
     return { items: page.items, next: page.next ?? null };
   });
   const resolve = useCallback(async (item: HeldItem, d: Decision, reason?: string) => void (await client.moderation.resolve(item, d, reason)), [client]);
+  return { ...list, resolve };
+}
+
+export interface UseCommentReports extends UseList<CommentReport> {
+  /** Resolves an open report: dismiss, hold or delete the reported comment. */
+  resolve: (item: Pick<CommentReport, "id" | "comment_id">, action: CommentReportAction) => Promise<void>;
+}
+
+/** Staff: user-submitted comment reports (root:comments:moderate). */
+export function useCommentReports(o: { status?: CommentReportStatus; pageSize?: number; client?: ContentKitClient } = {}): UseCommentReports {
+  const { client, store, scope } = useContentScope(o.client);
+  const status = o.status ?? "open";
+  const size = o.pageSize ?? 20;
+  const list = useList<CommentReport>(store, keyOf("comment-reports", scope, status, size), { type: "comment-reports" }, async (cursor, signal) => {
+    const page = await client.moderation.commentReports({ status, cursor: typeof cursor === "string" ? cursor : undefined, limit: size }, signal);
+    return { items: page.items, next: page.next ?? null };
+  });
+  const resolve = useCallback(async (item: Pick<CommentReport, "id" | "comment_id">, action: CommentReportAction) => void (await client.moderation.resolveCommentReport(item.id, item.comment_id, action)), [client]);
   return { ...list, resolve };
 }
 

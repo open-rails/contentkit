@@ -1,0 +1,499 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { JSDOM } from "jsdom";
+import { act, createElement } from "react";
+import type { Root } from "react-dom/client";
+import type { ContentKitClient } from "../src/client/client.ts";
+import type { Content } from "../src/client/generated/wire.ts";
+
+async function withJSDOM<T>(run: (dom: JSDOM, container: HTMLElement, root: Root) => Promise<T>): Promise<T> {
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: "https://example.test/" });
+    const PointerEventShim = class extends dom.window.MouseEvent {
+      pointerType: string;
+      pointerId: number;
+      constructor(type: string, init: MouseEventInit & { pointerType?: string; pointerId?: number } = {}) {
+        super(type, init);
+        this.pointerType = init.pointerType ?? "mouse";
+        this.pointerId = init.pointerId ?? 1;
+      }
+    };
+    Object.defineProperty(dom.window, "PointerEvent", { value: PointerEventShim, configurable: true, writable: true });
+    Object.defineProperty(dom.window, "requestAnimationFrame", { value: (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0), configurable: true, writable: true });
+    Object.defineProperty(dom.window, "cancelAnimationFrame", { value: (id: number) => clearTimeout(id), configurable: true, writable: true });
+  const globals: Record<string, unknown> = {
+    window: dom.window,
+    document: dom.window.document,
+    location: dom.window.location,
+    history: dom.window.history,
+    addEventListener: dom.window.addEventListener.bind(dom.window),
+    removeEventListener: dom.window.removeEventListener.bind(dom.window),
+    DOMParser: dom.window.DOMParser,
+    HTMLElement: dom.window.HTMLElement,
+    HTMLInputElement: dom.window.HTMLInputElement,
+    HTMLTextAreaElement: dom.window.HTMLTextAreaElement,
+    Node: dom.window.Node,
+    SVGElement: dom.window.SVGElement,
+    Element: dom.window.Element,
+    Event: dom.window.Event,
+    MouseEvent: dom.window.MouseEvent,
+    KeyboardEvent: dom.window.KeyboardEvent,
+    PointerEvent: PointerEventShim,
+    ResizeObserver: class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+    getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+    requestAnimationFrame: (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0),
+    cancelAnimationFrame: (id: number) => clearTimeout(id),
+    IS_REACT_ACT_ENVIRONMENT: true,
+  };
+  const previous = new Map<string, PropertyDescriptor | undefined>();
+  for (const [key, value] of Object.entries(globals)) {
+    previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  }
+  const { createRoot } = await import("react-dom/client");
+  const container = dom.window.document.getElementById("root")!;
+  const root = createRoot(container);
+  try {
+    return await run(dom, container, root);
+  } finally {
+    try {
+      await act(async () => {
+        root.unmount();
+      });
+    } finally {
+      for (const [key, descriptor] of previous) {
+        if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+        else delete (globalThis as Record<string, unknown>)[key];
+      }
+      dom.window.close();
+    }
+  }
+}
+
+function setInputValue(dom: JSDOM, input: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const prev = input.value;
+  const proto = input instanceof dom.window.HTMLTextAreaElement ? dom.window.HTMLTextAreaElement.prototype : dom.window.HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, "value")!.set!;
+  setter.call(input, value);
+  const tracker = (input as unknown as { _valueTracker?: { setValue: (v: string) => void } })._valueTracker;
+  tracker?.setValue(prev);
+  input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  input.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+}
+
+test("EntityDirectory and EntityHeader pass displayLanguage separately from language", async () => {
+  const listCalls: Array<Record<string, unknown>> = [];
+  const getCalls: Array<{ id: string; opts?: unknown }> = [];
+  const client = {
+    subscribe: () => () => {},
+    setReadScope: () => {},
+    kinds: async () => ({ kinds: {}, entity_kinds: { tag: { named: true } }, languages: ["en", "ja"], tiers: [] }),
+    entities: {
+      list: async (q: Record<string, unknown>) => {
+        listCalls.push(q);
+        return [{ id: "e-1", code: "TAG1", kind: "tag", slug: "comedy", name: "コメディ", count: 42 }];
+      },
+      get: async (id: string, opts?: unknown) => {
+        getCalls.push({ id, opts });
+        return {
+          id: "e-1",
+          code: "TAG1",
+          kind: "tag",
+          slug: "comedy",
+          name: "コメディ",
+          name_language: "ja",
+          text: [{ language: "ja", description: "コメディ作品" }],
+          names: [{ language: "ja", name: "コメディ" }],
+          attributes: {},
+          children: [],
+          count: 42,
+          counts: [{ kind: "video", language: "", count: 42 }],
+        };
+      },
+    },
+  } as unknown as ContentKitClient;
+
+  await withJSDOM(async (_dom, container, root) => {
+    const { EntityDirectory } = await import(new URL("../dist/components/entities/directory.js", import.meta.url).href);
+    const { EntityHeader } = await import(new URL("../dist/components/entities/header.js", import.meta.url).href);
+    await act(async () => {
+      root.render(
+        createElement(
+          "div",
+          null,
+          createElement(EntityDirectory, { kind: "tag", displayLanguage: "ja", client }),
+          createElement(EntityHeader, { id: "e-1", displayLanguage: "ja", client }),
+        ),
+      );
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    assert.equal(listCalls.length, 1);
+    assert.equal(listCalls[0]!.display_language, "ja");
+    assert.equal(listCalls[0]!.language, undefined);
+    assert.equal(getCalls.length, 1);
+    assert.deepEqual(getCalls[0], { id: "e-1", opts: { language: undefined, display_language: "ja" } });
+    assert.ok(container.textContent?.includes("コメディ"));
+    assert.ok(container.textContent?.includes("42"));
+  });
+});
+
+test("Comments submits comment report and CommentModeration filters and resolves reports", async () => {
+  const reportCalls: Array<{ id: string; input: unknown }> = [];
+  const adminListCalls: Array<Record<string, unknown>> = [];
+  const resolveCalls: Array<{ id: string; action: string }> = [];
+
+  const client = {
+    subscribe: () => () => {},
+    setReadScope: () => {},
+    comments: {
+      standing: async () => ({
+        user_id: "user-me",
+        comments: "open",
+        can_comment: true,
+        anonymous: false,
+        moderate: false,
+        ban_scopes: [],
+        max_length: 2000,
+      }),
+      list: async () => [
+        {
+          id: "c-1",
+          user_id: "user-other",
+          author: { id: "user-other", username: "other" },
+          body: "Offensive spam comment",
+          created_at: "2026-12-16T00:00:00Z",
+          likes: 0,
+          dislikes: 0,
+          replies_count: 0,
+          pinned: false,
+          deleted: false,
+        },
+      ],
+      report: async (id: string, input: unknown) => {
+        reportCalls.push({ id, input });
+        return {
+          id: "rep-1",
+          comment_id: id,
+          reason: "spam",
+          status: "open",
+          created_at: "2026-12-16T00:01:00Z",
+          ref: { content_kind: "video", content_id: "v-1" },
+          comment_body: "Offensive spam comment",
+          comment_status: "active",
+        };
+      },
+      adminList: async (q: Record<string, unknown>) => {
+        adminListCalls.push(q);
+        return [
+          {
+            id: "c-1",
+            ref: { content_kind: "video", content_id: "v-1" },
+            author_id: "user-other",
+            author: { id: "user-other", username: "other" },
+            body: "Offensive spam comment",
+            status: "active",
+            created_at: "2026-12-16T00:00:00Z",
+          },
+        ];
+      },
+    },
+    moderation: {
+      commentReports: async () => ({
+        items: [
+          {
+            id: "rep-1",
+            comment_id: "c-1",
+            reason: "spam",
+            details: "Repeated promo links",
+            status: "open",
+            created_at: "2026-12-16T00:01:00Z",
+            reporter: { id: "user-me", username: "me" },
+            ref: { content_kind: "video", content_id: "v-1" },
+            comment_body: "Offensive spam comment",
+            comment_author: { id: "user-other", username: "other" },
+            comment_status: "active",
+          },
+        ],
+        has_more: false,
+      }),
+      resolveCommentReport: async (id: string, commentId: string, action: string) => {
+        resolveCalls.push({ id, action: `${commentId}:${action}` });
+        return { id, status: "actioned", resolution_action: action };
+      },
+      held: async () => ({ items: [], has_more: false }),
+      bannedWords: async () => [],
+      ipBans: async () => [],
+    },
+    bans: {
+      list: async () => ({ bans: [], has_more: false }),
+    },
+    contents: {
+      get: async () => ({ id: "v-1", title: "Episode 1" }),
+      manage: async () => [{ id: "v-1", title: "Episode 1" }],
+    },
+  } as unknown as ContentKitClient;
+
+  await withJSDOM(async (dom, container, root) => {
+    const { Comments } = await import(new URL("../dist/components/social/comments.js", import.meta.url).href);
+    const { CommentModeration } = await import(new URL("../dist/components/social/moderation.js", import.meta.url).href);
+    await act(async () => {
+      root.render(createElement(Comments, { item: { type: "video", id: "v-1" }, client }));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    const moreBtn = [...container.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Comment actions");
+    assert.ok(moreBtn, "comment menu trigger rendered");
+    await act(async () => {
+      moreBtn.dispatchEvent(new (globalThis.PointerEvent as typeof PointerEvent)("pointerdown", { bubbles: true, cancelable: true, button: 0, pointerType: "mouse" }));
+      moreBtn.dispatchEvent(new dom.window.MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 80));
+    });
+    const reportItem = [...dom.window.document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent?.trim() === "Report");
+    assert.ok(reportItem, `Report menu item rendered; aria-expanded=${moreBtn.getAttribute("aria-expanded")} body=${dom.window.document.body.innerHTML}`);
+    await act(async () => {
+      (reportItem as HTMLElement).click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 80));
+    });
+    const dialog = dom.window.document.querySelector('[data-ckui="comment-report-dialog"]');
+    assert.ok(dialog, "report dialog opened");
+    const textarea = dialog.querySelector("textarea")!;
+    await act(async () => {
+      setInputValue(dom, textarea, "Spam links");
+    });
+    const submitBtn = [...dialog.querySelectorAll("button")].find((b) => b.getAttribute("type") === "submit")!;
+    await act(async () => {
+      submitBtn.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    assert.deepEqual(reportCalls, [{ id: "c-1", input: { reason: "spam", details: "Spam links" } }]);
+
+    // Now render CommentModeration directly on the comments section and filter by query + target.
+    await act(async () => {
+      root.render(createElement(CommentModeration, { client, sections: ["comments", "reports"] }));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    const searchInput = container.querySelector('input[type="search"]') as HTMLInputElement;
+    assert.ok(searchInput, "search filter input rendered in admin comment list");
+    const form = searchInput.closest("form")!;
+    const targetInput = [...form.querySelectorAll("input")].find((el) => el !== searchInput) as HTMLInputElement;
+    assert.ok(targetInput, "target content ID filter input rendered");
+    await act(async () => {
+      setInputValue(dom, searchInput, "spam");
+      setInputValue(dom, targetInput, "v-1");
+    });
+    await act(async () => {
+      form.dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    const lastQuery = adminListCalls.at(-1);
+    assert.equal(lastQuery?.q, "spam");
+    assert.equal(lastQuery?.contentId, "v-1");
+
+    // Switch to Reports tab and resolve the open report by deleting the comment.
+    const reportsTab = [...container.querySelectorAll('[role="tab"]')].find((el) => el.textContent?.trim() === "Reports") as HTMLElement;
+    assert.ok(reportsTab, "Reports tab rendered");
+    await act(async () => {
+      reportsTab.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    assert.ok(container.textContent?.includes("Repeated promo links"), "report details displayed");
+    const deleteCommentBtn = [...container.querySelectorAll<HTMLButtonElement>('[data-ckui="comment-report-item"] button')].find((b) => b.textContent?.trim() === "Delete")!;
+    assert.ok(deleteCommentBtn, "Delete comment action rendered on report card");
+    await act(async () => {
+      deleteCommentBtn.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    assert.deepEqual(resolveCalls, [{ id: "rep-1", action: "c-1:delete" }]);
+  });
+});
+
+test("ContentEditor cancels scheduled posts, persists publishAt edits on Save, and schedules on Create", async () => {
+  const { ContentEditor } = await import(new URL("../dist/components/admin/content-manager.js", import.meta.url).href);
+  const publishCalls: Array<{ id: string; at?: string }> = [];
+  const unpublishCalls: string[] = [];
+  const createCalls: unknown[] = [];
+
+  const future1 = "2030-05-01T12:00:00.000Z";
+  const future2Local = "2030-06-15T14:30";
+  const future2Iso = new Date(future2Local).toISOString();
+
+  let current: Content = {
+    id: "post-1",
+    code: "POST01",
+    kind: "post",
+    state: "published",
+    live: false,
+    publish_at: future1,
+    title: "Scheduled Post",
+    language: "en",
+    comments: "open",
+    access: { level: "public" },
+    revision: 1,
+    created_at: "2026-12-16T00:00:00Z",
+    updated_at: "2026-12-16T00:00:00Z",
+    versions: [
+      {
+        id: "ver-1",
+        code: "VER01",
+        position: 0,
+        state: "published",
+        live: false,
+        languages: ["en"],
+        traits: [],
+        revision: 1,
+        segments: [],
+        text: { en: { title: "Scheduled Post", description: "", body: "<p>Hello</p>" } },
+      },
+    ],
+  } as unknown as Content;
+
+  const client = {
+    subscribe: () => () => {},
+    setReadScope: () => {},
+    kinds: async () => ({
+      kinds: {
+        post: { presentation: "post", versions: { languages: "one", hidden: true }, access_levels: ["public"], comment_modes: ["open"] },
+      },
+      entity_kinds: {},
+      languages: ["en"],
+      tiers: [],
+    }),
+    contents: {
+      get: async () => current,
+      create: async (input: unknown) => {
+        createCalls.push(input);
+        return {
+          ...current,
+          id: "post-new",
+          code: "POSTNEW",
+          state: "draft",
+          publish_at: undefined,
+        };
+      },
+      updateVersion: async () => current.versions[0],
+      publish: async (id: string, at?: string) => {
+        publishCalls.push({ id, at });
+        current = { ...current, id, state: "published", live: false, publish_at: at };
+        return current;
+      },
+      unpublish: async (id: string) => {
+        unpublishCalls.push(id);
+        current = { ...current, state: "draft", live: false, publish_at: undefined };
+        return current;
+      },
+    },
+    media: {
+      read: async () => ({ files: [], uploads: [] }),
+    },
+  } as unknown as ContentKitClient;
+
+  await withJSDOM(async (dom, container, root) => {
+    let leaveGuard: (() => Promise<boolean>) | undefined;
+    await act(async () => {
+      root.render(
+        createElement(ContentEditor, {
+          id: "post-1",
+          kind: "post",
+          languages: ["en"],
+          client,
+          onLeaveGuard: (g: (() => Promise<boolean>) | undefined) => {
+            leaveGuard = g;
+          },
+        }),
+      );
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+
+    const cancelBtn = [...container.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Cancel schedule");
+    assert.ok(cancelBtn, "Cancel schedule button renders for scheduled posts");
+    assert.ok(container.textContent?.includes("Goes live"), "Header status strip shows scheduled time");
+
+    // Changing publishAt marks the form dirty and Save persists the updated schedule.
+    const dateInput = container.querySelector('input[type="datetime-local"]') as HTMLInputElement;
+    assert.ok(dateInput, "publishAt input renders for scheduled hidden-version post");
+    await act(async () => {
+      setInputValue(dom, dateInput, future2Local);
+    });
+    assert.ok(leaveGuard, "leave guard registered");
+
+    const saveBtn = [...container.querySelectorAll('button[type="submit"]')][0] as HTMLButtonElement;
+    assert.ok(saveBtn, "Save submit button rendered");
+    assert.equal(dateInput.value, future2Local, "date input value updated");
+    await act(async () => {
+      saveBtn.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    assert.equal(container.querySelector('[role="alert"]')?.textContent ?? "", "");
+    assert.deepEqual(publishCalls, [{ id: "post-1", at: future2Iso }], `text=${container.textContent}`);
+
+    // Clicking Cancel schedule calls unpublish and clears publishAt.
+    await act(async () => {
+      cancelBtn.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    assert.deepEqual(unpublishCalls, ["post-1"]);
+    assert.equal(dateInput.value, "");
+
+    // Create form with a future publishAt creates the item and schedules it.
+    let createdItem: Content | null = null;
+    await act(async () => {
+      root.render(
+        createElement(ContentEditor, {
+          id: null,
+          kind: "post",
+          languages: ["en"],
+          client,
+          onCreated: (c: Content) => {
+            createdItem = c;
+          },
+        }),
+      );
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    const newTitle = container.querySelector('input[required]') as HTMLInputElement;
+    const newDate = container.querySelector('input[type="datetime-local"]') as HTMLInputElement;
+    await act(async () => {
+      setInputValue(dom, newTitle, "Future Post");
+      setInputValue(dom, newDate, future2Local);
+    });
+    const createBtn = [...container.querySelectorAll('button[type="submit"]')][0] as HTMLButtonElement;
+    assert.ok(createBtn, "Create submit button rendered");
+    await act(async () => {
+      createBtn.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    assert.equal(createCalls.length, 1);
+    assert.deepEqual(publishCalls.at(-1), { id: "post-new", at: future2Iso });
+    assert.equal((createdItem as Content | null)?.publish_at, future2Iso);
+  });
+});

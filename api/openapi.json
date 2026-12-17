@@ -671,6 +671,14 @@
             }
           },
           {
+            "name": "content_id",
+            "in": "query",
+            "description": "only comments on this content or entity id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "author",
             "in": "query",
             "description": "only comments by this user id",
@@ -682,6 +690,22 @@
             "name": "anon_name",
             "in": "query",
             "description": "only anonymous comments with this display name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "only comments in this state: published, held, rejected or deleted",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "only comments whose text contains this substring (case-insensitive)",
             "schema": {
               "type": "string"
             }
@@ -1216,6 +1240,67 @@
         "x-contentkit-errors": [
           "forbidden",
           "not_found"
+        ],
+        "x-contentkit-error-sets": [
+          "module:content",
+          "auth",
+          "request"
+        ]
+      }
+    },
+    "/v1/comments/{cid}/report": {
+      "post": {
+        "tags": [
+          "comments"
+        ],
+        "summary": "Reports a published comment for moderator review. One open report per member per comment.",
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentReportInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentReport"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "host": []
+          }
+        ],
+        "x-contentkit-module": "content",
+        "x-contentkit-auth": "user",
+        "x-contentkit-errors": [
+          "conflict",
+          "invalid_request",
+          "not_found",
+          "rate_limited"
         ],
         "x-contentkit-error-sets": [
           "module:content",
@@ -3467,6 +3552,129 @@
         "x-contentkit-errors": [
           "conflict",
           "forbidden",
+          "not_found"
+        ],
+        "x-contentkit-error-sets": [
+          "module:content",
+          "auth",
+          "request"
+        ]
+      }
+    },
+    "/v1/moderation/comment-reports": {
+      "get": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "User-submitted comment reports for moderation review (open reports oldest first).",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "open (the default), resolved, dismissed or all",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "the previous page's next",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "page size: 20 by default, at most 100",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentReportPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "host": []
+          }
+        ],
+        "x-contentkit-module": "content",
+        "x-contentkit-auth": "staff",
+        "x-contentkit-permission": "root:comments:moderate",
+        "x-contentkit-errors": [],
+        "x-contentkit-error-sets": [
+          "module:content",
+          "auth",
+          "request"
+        ]
+      }
+    },
+    "/v1/moderation/comment-reports/{id}/resolve": {
+      "post": {
+        "tags": [
+          "moderation"
+        ],
+        "summary": "Resolves an open comment report: dismiss leaves the comment untouched; hold or delete acts on the comment and closes all open reports on it.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveCommentReportInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolveCommentReportOutcome"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "host": []
+          }
+        ],
+        "x-contentkit-module": "content",
+        "x-contentkit-auth": "staff",
+        "x-contentkit-permission": "root:comments:moderate",
+        "x-contentkit-errors": [
+          "invalid_request",
           "not_found"
         ],
         "x-contentkit-error-sets": [
@@ -6822,6 +7030,14 @@
             }
           },
           {
+            "name": "display_language",
+            "in": "query",
+            "description": "the language names, text, sort keys and paths resolve in without filtering counts; language by default",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "content_kind",
             "in": "query",
             "description": "count contents of this kind; every kind by default",
@@ -6985,6 +7201,14 @@
             "name": "language",
             "in": "query",
             "description": "the language names, text and slugs resolve in, counts are scoped to and paths are prefixed with",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "display_language",
+            "in": "query",
+            "description": "the language names, text, sort keys and paths resolve in without filtering counts; language by default",
             "schema": {
               "type": "string"
             }
@@ -7224,6 +7448,14 @@
             }
           },
           {
+            "name": "display_language",
+            "in": "query",
+            "description": "the language names, text, sort keys and paths resolve in without filtering counts; language by default",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "content_kind",
             "in": "query",
             "description": "count contents of this kind",
@@ -7409,6 +7641,14 @@
             "name": "language",
             "in": "query",
             "description": "the language names, text and slugs resolve in, counts are scoped to and paths are prefixed with",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "display_language",
+            "in": "query",
+            "description": "the language names, text, sort keys and paths resolve in without filtering counts; language by default",
             "schema": {
               "type": "string"
             }
@@ -12847,6 +13087,101 @@
           }
         }
       },
+      "CommentReport": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "comment_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "details": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "reporter_id": {
+            "type": "string"
+          },
+          "reporter": {
+            "$ref": "#/components/schemas/PublicUser"
+          },
+          "resolved_by": {
+            "type": "string"
+          },
+          "resolved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/ContentRef"
+          },
+          "comment_body": {
+            "type": "string"
+          },
+          "comment_author_id": {
+            "type": "string"
+          },
+          "comment_anon_name": {
+            "type": "string"
+          },
+          "comment_author": {
+            "$ref": "#/components/schemas/PublicUser"
+          },
+          "comment_deleted": {
+            "type": "boolean"
+          },
+          "comment_moderation": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "comment_id",
+          "reason",
+          "status",
+          "created_at",
+          "ref",
+          "comment_deleted"
+        ]
+      },
+      "CommentReportInput": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "details": {
+            "type": "string"
+          }
+        }
+      },
+      "CommentReportPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommentReport"
+            }
+          },
+          "next": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
       "CommentStanding": {
         "type": "object",
         "properties": {
@@ -17198,6 +17533,29 @@
           "url",
           "headers",
           "expires"
+        ]
+      },
+      "ResolveCommentReportInput": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string"
+          }
+        }
+      },
+      "ResolveCommentReportOutcome": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "resolved_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "resolved_count"
         ]
       },
       "ResolveInput": {

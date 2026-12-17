@@ -20,8 +20,10 @@ import { EntityCover, EntityLink, type EntityLike } from "./parts.js";
 export interface EntityDirectoryProps {
   /** The entity kind listed: tag, artist, series. */
   kind: string;
-  /** Names, counts and paths in this language; default the provider's. */
+  /** Names, counts and paths in this language; default the provider's unless displayLanguage is set. */
   language?: string;
+  /** Names, sort keys and paths in this language without filtering counts or eligibility. */
+  displayLanguage?: string;
   /** Count contents of this kind only, listing just entities that have some; default every kind. */
   contentKind?: string;
   /** Children of this entity. */
@@ -86,7 +88,7 @@ export function EntityDirectory(p: EntityDirectoryProps) {
     if (c.left < n.left || c.right > n.right) nav.scrollLeft += c.left - n.left - (n.width - c.width) / 2;
   }, [letter]);
   const ranked = !!p.popular && letter === null;
-  const filter: EntityFilter = { kind: p.kind, language: p.language, contentKind: p.contentKind, parent: p.parent, scope: p.scope, sort: ranked ? "popular" : sort, window: ranked ? p.window : undefined, letter: letter ?? undefined, pageSize: p.pageSize };
+  const filter: EntityFilter = { kind: p.kind, language: p.language, displayLanguage: p.displayLanguage, contentKind: p.contentKind, parent: p.parent, scope: p.scope, sort: ranked ? "popular" : sort, window: ranked ? p.window : undefined, letter: letter ?? undefined, pageSize: p.pageSize };
   return (
     <ContentKitUiRoot appearance={p.appearance} className={cn("grid gap-4 text-sm", p.className)} data-ckui="entity-directory" data-kind={p.kind}>
       {(p.letters !== false || !!p.sorts?.length) && (

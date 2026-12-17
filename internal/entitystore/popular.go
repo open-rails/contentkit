@@ -1,6 +1,7 @@
 package entitystore
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -45,10 +46,7 @@ func (s *Store) popular(ctx context.Context, opts ListOptions, scope readScope) 
 			return empty, fmt.Errorf("%w: cursor", entities.ErrInvalid)
 		}
 	}
-	language := opts.Language
-	if strings.TrimSpace(language) == "" {
-		language = opts.SiteLanguage
-	}
+	language := cmp.Or(strings.TrimSpace(opts.Language), strings.TrimSpace(opts.DisplayLanguage), opts.SiteLanguage)
 	site := s.rankings.Site(gate.Domain(ctx), language)
 	r, err := s.rankings.Ranking(ctx, site, w, rankings.List{Kind: kind, Entities: true}, cur.Version)
 	if errors.Is(err, rankings.ErrInvalid) {
@@ -115,7 +113,7 @@ func (s *Store) popular(ctx context.Context, opts ListOptions, scope readScope) 
 	for i := range page.Entities {
 		shows[i] = cardShown(&page.Entities[i])
 	}
-	return page, s.fill(ctx, shows, opts.Language)
+	return page, s.fill(ctx, shows, cmp.Or(strings.TrimSpace(opts.DisplayLanguage), strings.TrimSpace(opts.Language)))
 }
 
 // entityLister reads a popular listing's chunks and rest with its filters,

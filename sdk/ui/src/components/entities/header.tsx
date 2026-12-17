@@ -18,8 +18,10 @@ export interface EntityHeaderProps {
   /** The entity the host already read; or give id. */
   entity?: EntityDetail;
   id?: string;
-  /** Text, names and counts in this language; default the provider's. */
+  /** Text, names and counts in this language; default the provider's unless displayLanguage is set. */
   language?: string;
+  /** Text, names and paths in this language while summing counts across every language (unless language is also set). */
+  displayLanguage?: string;
   labels?: Labels;
   /** A entity's link (parent, scope, children); default its canonical path. */
   href?: (entity: EntityLike) => string | undefined;
@@ -45,7 +47,7 @@ export function EntityHeader(p: EntityHeaderProps) {
   const m = useMessages();
   const { t } = m;
   const languageName = useLanguageName();
-  const read = useEntity(p.entity ? null : p.id, { language: p.language, client: p.client });
+  const read = useEntity(p.entity ? null : p.id, { language: p.language, displayLanguage: p.displayLanguage, client: p.client });
   const { kinds } = useKinds({ client: p.client });
   const g = p.entity ?? read.entity;
   const root = (children: ReactNode) => (
@@ -65,7 +67,7 @@ export function EntityHeader(p: EntityHeaderProps) {
       );
     return root(<Skeleton className="h-32 w-full" />);
   }
-  const lang = p.language ?? g.name_language;
+  const lang = p.displayLanguage ?? p.language ?? g.name_language;
   const text = g.text.find((x) => x.language === lang) ?? g.text.find((x) => x.description);
   const others = g.names.filter((n) => n.name !== g.name);
   const declared = kinds?.entity_kinds?.[g.kind]?.attributes ?? {};
@@ -129,7 +131,7 @@ export function EntityHeader(p: EntityHeaderProps) {
             ))}
           </nav>
         )}
-        <ScopedEntities entity={g} language={p.language} labels={p.labels} href={p.href} client={p.client} />
+        <ScopedEntities entity={g} language={p.language} displayLanguage={p.displayLanguage} labels={p.labels} href={p.href} client={p.client} />
         {p.children}
       </div>
     </div>,

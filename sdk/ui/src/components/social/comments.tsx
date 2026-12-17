@@ -3,7 +3,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "cn";
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { ContentKitClient } from "../../client/client.js";
-import type { BanScope, Reaction, Sort } from "../../client/content/types.js";
+import type { BanScope, CommentReportReason, Reaction, Sort } from "../../client/content/types.js";
 import { toContentKitError, type ContentKitError } from "../../client/errors.js";
 import type { CommentTarget } from "../../client/content/types.js";
 import type { BanNotice as BanNoticeData, Comment, CommentBan, CommentStanding, PublicUser } from "../../client/generated/wire.js";
@@ -14,6 +14,7 @@ import { ContentKitContext, useErrorReporter, type ContentKitErrorHandler } from
 import { ContentKitUiRoot } from "../../scope.js";
 import { Badge } from "#ckui/ui/badge";
 import { Button } from "#ckui/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "#ckui/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "#ckui/ui/dropdown-menu";
 import { Input } from "#ckui/ui/input";
 import { Label } from "#ckui/ui/label";
@@ -75,11 +76,12 @@ interface Thread {
   repliesPageSize: number;
   renderBody?: CommentsProps["renderBody"];
   userHref?: CommentsProps["userHref"];
-  report: (e: unknown, op: "comment.post" | "comment.edit" | "comment.delete" | "comment.react" | "comment.restore") => void;
+  report: (e: unknown, op: "comment.post" | "comment.edit" | "comment.delete" | "comment.react" | "comment.restore" | "comment.report") => void;
   /** Users banned in each scope the caller holds, with the ban. */
   banned: Map<string, { scope: BanScope; ban: CommentBan }[]>;
   openBan: (user: { id: string; name: string }, ban?: CommentBan) => void;
   liftBan: (user: { id: string; name: string }) => void;
+  openReport: (comment: { id: string; author: string }) => void;
   /** A post was refused by a ban: its notice. */
   onBanned: (ban: BanNoticeData) => void;
   /** A write was refused as locked: the standing changed. */
@@ -87,7 +89,7 @@ interface Thread {
   variant: CommentsVariant;
 }
 
-type Act = "comment" | "react";
+type Act = "comment" | "react" | "report";
 
 const ThreadContext = createContext<Thread | null>(null);
 const useThread = () => useContext(ThreadContext)!;
@@ -120,6 +122,7 @@ export function Comments(p: CommentsProps) {
   const globalBans = useCommentBans({ scope: "global", pageSize: 100, enabled: scopes.includes("global"), client: p.client });
   const [banning, setBanning] = useState<{ user: { id: string; name: string }; ban?: CommentBan } | null>(null);
   const [lifting, setLifting] = useState<{ id: string; name: string } | null>(null);
+  const [reporting, setReporting] = useState<{ id: string; author: string } | null>(null);
   const [refusal, setRefusal] = useState<BanNoticeData | null>(null);
   useEffect(() => {
     setRefusal(null);
@@ -155,6 +158,7 @@ export function Comments(p: CommentsProps) {
     banned,
     openBan: (user, ban) => setBanning({ user, ban }),
     liftBan: setLifting,
+    openReport: setReporting,
     onBanned: (ban) => {
       setRefusal(ban);
       reloadStanding();
@@ -262,6 +266,15 @@ export function Comments(p: CommentsProps) {
             ban={banning.ban}
             client={p.client}
             onError={p.onError}
+          />
+        )}
+        {reporting && (
+          <CommentReportDialog
+            open
+            onOpenChange={(o) => !o && setReporting(null)}
+            commentId={reporting.id}
+            onSubmit={(reason, details) => comments.report(reporting.id, { reason, details: details || undefined })}
+            onError={(e) => report(e, "comment.report")}
           />
         )}
         <ConfirmDialog
@@ -409,6 +422,7 @@ function Row({ comment: c, onReply }: { comment: Comment; onReply?: (name: strin
   const canDelete = !c.deleted && (own || !!standing?.moderate);
   const canEdit = canDelete && !c.moderation;
   const canBan = !c.deleted && !!c.user_id && !own && (standing?.ban_scopes.length ?? 0) > 0;
+  const canReport = !c.deleted && !c.moderation && !own && thread.can("report");
   const bans = c.user_id ? thread.banned.get(c.user_id) : undefined;
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -437,7 +451,7 @@ function Row({ comment: c, onReply }: { comment: Comment; onReply?: (name: strin
           <RelativeTime at={c.created_at} className="text-xs text-muted-foreground" />
           {c.moderation === "held" && <Badge variant="secondary">{t("comments.heldBadge")}</Badge>}
           {c.moderation === "rejected" && <Badge variant="destructive">{t("comments.rejectedBadge")}</Badge>}
-          {(canDelete || canBan || (c.deleted && standing?.moderate)) && (
+          {(canDelete || canBan || canReport || (c.deleted && standing?.moderate)) && (
             <DropdownMenu>
               <DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" className="ms-auto" aria-label={t("comments.actions")} />}>
                 <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
@@ -447,6 +461,11 @@ function Row({ comment: c, onReply }: { comment: Comment; onReply?: (name: strin
                 {canDelete && (
                   <DropdownMenuItem className="text-destructive" onClick={() => setDeleting(true)}>
                     {t("comments.delete")}
+                  </DropdownMenuItem>
+                )}
+                {canReport && (
+                  <DropdownMenuItem onClick={() => thread.gate("report", () => thread.openReport({ id: c.id, author: name }))}>
+                    {t("comments.report")}
                   </DropdownMenuItem>
                 )}
                 {c.deleted && standing?.moderate && <DropdownMenuItem onClick={() => void act("comment.restore", () => thread.comments.restore(c.id))}>{t("comments.restore")}</DropdownMenuItem>}
@@ -639,5 +658,114 @@ function Composer(p: ComposerProps) {
       </div>
       {error && <ErrorLine>{error}</ErrorLine>}
     </form>
+  );
+}
+
+const REPORT_REASONS: readonly CommentReportReason[] = ["spam", "harassment", "illegal", "spoilers", "other"];
+
+function CommentReportDialog(p: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  commentId: string;
+  onSubmit: (reason: CommentReportReason, details: string) => Promise<unknown>;
+  onError: (err: ContentKitError) => void;
+}) {
+  const m = useMessages();
+  const { t } = m;
+  const ids = useId();
+  const [reason, setReason] = useState<CommentReportReason>("spam");
+  const [details, setDetails] = useState("");
+  const [pending, setPending] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!p.open) return;
+    setReason("spam");
+    setDetails("");
+    setSubmitted(false);
+    setError(null);
+  }, [p.open, p.commentId]);
+
+  const submit = async () => {
+    setPending(true);
+    setError(null);
+    try {
+      await p.onSubmit(reason, details.trim());
+      setSubmitted(true);
+    } catch (e) {
+      const err = toContentKitError(e);
+      p.onError(err);
+      setError(err.code === "conflict" ? t("comments.reportAlreadySent") : contentError(m, err));
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <Dialog open={p.open} onOpenChange={p.onOpenChange}>
+      <DialogContent data-ckui="comment-report-dialog">
+        <DialogHeader>
+          <DialogTitle>{t("comments.reportTitle")}</DialogTitle>
+          <DialogDescription>{t("comments.reportBody")}</DialogDescription>
+        </DialogHeader>
+        {submitted ? (
+          <>
+            <p className="text-sm text-foreground" role="status">
+              {t("comments.reportSent")}
+            </p>
+            <DialogFooter>
+              <Button type="button" onClick={() => p.onOpenChange(false)}>
+                {t("common.close")}
+              </Button>
+            </DialogFooter>
+          </>
+        ) : (
+          <form
+            className="grid gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submit();
+            }}
+          >
+            <div className="grid gap-1.5">
+              <Label htmlFor={`${ids}-reason`}>{t("comments.reportReason")}</Label>
+              <Select value={reason} onValueChange={(v) => setReason(v as CommentReportReason)}>
+                <SelectTrigger id={`${ids}-reason`}>
+                  <SelectValue>{(v: string) => t(`comments.reportReason_${v as CommentReportReason}`)}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {REPORT_REASONS.map((r) => (
+                    <SelectItem key={r} value={r}>
+                      {t(`comments.reportReason_${r}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor={`${ids}-details`}>{t("comments.reportDetails")}</Label>
+              <Textarea
+                id={`${ids}-details`}
+                rows={3}
+                maxLength={500}
+                value={details}
+                placeholder={t("comments.reportDetailsPlaceholder")}
+                onChange={(e) => setDetails(e.target.value)}
+              />
+            </div>
+            {error && <ErrorLine>{error}</ErrorLine>}
+            <DialogFooter>
+              <Button type="button" variant="ghost" disabled={pending} onClick={() => p.onOpenChange(false)}>
+                {t("common.cancel")}
+              </Button>
+              <Button type="submit" disabled={pending}>
+                {pending ? t("comments.reportSubmitting") : t("comments.reportSubmit")}
+              </Button>
+            </DialogFooter>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -1,6 +1,7 @@
 package entitystore
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -39,9 +40,12 @@ type ListOptions struct {
 	// anything else ("#").
 	Letter string
 	// Language resolves names, sort keys and slugs, scopes counts and
-	// prefixes paths. Empty: names and paths in the first configured
-	// language, counts over every language.
+	// prefixes paths. Empty: names and paths in DisplayLanguage (or the first
+	// configured language), counts over every language.
 	Language string
+	// DisplayLanguage resolves names, sort keys, slugs and path prefixes
+	// without filtering counts or eligibility. Empty defaults to Language.
+	DisplayLanguage string
 	// ContentKind scopes counts to one content kind; empty sums them. A
 	// public listing then keeps only entities with that kind's content
 	// (in Language when set), so a directory never leads to an empty page.
@@ -113,6 +117,7 @@ type compiledListOpts struct {
 	limit            int
 	offset           int
 	lang             string
+	countLang        string
 	pathLang         string
 	ck               string
 	kind             string
@@ -148,7 +153,7 @@ func (s *Store) usesRollupFor(opts ListOptions, bound readScope) bool {
 
 func (s *Store) validateListOptions(opts ListOptions, ids []string, bound readScope, futureLive bool) (compiledListOpts, error) {
 	var p compiledListOpts
-	for _, value := range []string{opts.Kind, opts.Query, opts.Slug, opts.Letter, opts.Language, opts.ContentKind, string(opts.Sort), opts.Window, opts.SiteLanguage, opts.Cursor} {
+	for _, value := range []string{opts.Kind, opts.Query, opts.Slug, opts.Letter, opts.Language, opts.DisplayLanguage, opts.ContentKind, string(opts.Sort), opts.Window, opts.SiteLanguage, opts.Cursor} {
 		if !textValue(value) {
 			return p, fmt.Errorf("%w: list parameters must be valid UTF-8 without NUL", entities.ErrInvalid)
 		}
@@ -189,13 +194,22 @@ func (s *Store) validateListOptions(opts ListOptions, ids []string, bound readSc
 	case opts.Page > 0:
 		p.offset = (opts.Page - 1) * p.limit
 	}
-	p.lang = s.cfg.Languages[0]
 	if l := strings.TrimSpace(opts.Language); l != "" {
+		var err error
+		if p.countLang, err = normalizeLanguage(l); err != nil {
+			return p, err
+		}
+	}
+	p.lang = s.cfg.Languages[0]
+	if l := strings.TrimSpace(opts.DisplayLanguage); l != "" {
 		var err error
 		if p.lang, err = normalizeLanguage(l); err != nil {
 			return p, err
 		}
 		p.pathLang = p.lang
+	} else if p.countLang != "" {
+		p.lang = p.countLang
+		p.pathLang = p.countLang
 	}
 	if opts.Deleted && !opts.IncludeInternal {
 		return p, fmt.Errorf("%w: deleted groups are listed for management only", ErrForbidden)
@@ -268,7 +282,7 @@ func (s *Store) buildWhereAndCursor(p compiledListOpts) builtWhere {
 		"fallback":       s.cfg.Languages,
 		"offset":         p.offset,
 		"language":       p.lang,
-		"count_language": p.pathLang,
+		"count_language": p.countLang,
 		"limit":          p.limit + 1,
 	}
 	statePred := "g.state = 'active'"
@@ -661,7 +675,7 @@ func (s *Store) List(ctx context.Context, opts ListOptions) (entities.EntityPage
 		}
 	}
 	if opts.Sort == entities.SortPopular {
-		if !textValue(opts.Language) || !textValue(opts.SiteLanguage) {
+		if !textValue(opts.Language) || !textValue(opts.DisplayLanguage) || !textValue(opts.SiteLanguage) {
 			return entities.EntityPage{}, fmt.Errorf("%w: language must be valid UTF-8 without NUL", entities.ErrInvalid)
 		}
 		return s.popular(ctx, opts, scope)
@@ -693,7 +707,7 @@ func (s *Store) List(ctx context.Context, opts ListOptions) (entities.EntityPage
 	for i := range page.Entities {
 		shows[i] = cardShown(&page.Entities[i])
 	}
-	return page, s.fill(ctx, shows, opts.Language)
+	return page, s.fill(ctx, shows, cmp.Or(strings.TrimSpace(opts.DisplayLanguage), strings.TrimSpace(opts.Language)))
 }
 
 // CardOptions resolve Cards.
@@ -765,7 +779,14 @@ const maxMergeHops = 8
 // children, counts and membership standing, resolved for language as List does. A merged
 // entity answers with its survivor; a deleted one is ErrNotFound.
 func (s *Store) Detail(ctx context.Context, id entities.EntityID, language string) (entities.EntityDetail, error) {
-	return s.detail(ctx, id, language, false)
+	return s.detail(ctx, id, language, "", false)
+}
+
+// DetailDisplay returns an active entity resolving names, text and paths in
+// displayLanguage (defaulting to language) while scoping child/link eligibility
+// and counts by language only when language is non-empty.
+func (s *Store) DetailDisplay(ctx context.Context, id entities.EntityID, language, displayLanguage string) (entities.EntityDetail, error) {
+	return s.detail(ctx, id, language, displayLanguage, false)
 }
 
 // ManagementDetail includes internal classifications and requires staff on an
@@ -774,7 +795,15 @@ func (s *Store) ManagementDetail(ctx context.Context, id entities.EntityID, lang
 	if err := s.requireInternalRead(ctx, true); err != nil {
 		return entities.EntityDetail{}, err
 	}
-	return s.detail(ctx, id, language, true)
+	return s.detail(ctx, id, language, "", true)
+}
+
+// ManagementDetailDisplay is ManagementDetail with separate displayLanguage.
+func (s *Store) ManagementDetailDisplay(ctx context.Context, id entities.EntityID, language, displayLanguage string) (entities.EntityDetail, error) {
+	if err := s.requireInternalRead(ctx, true); err != nil {
+		return entities.EntityDetail{}, err
+	}
+	return s.detail(ctx, id, language, displayLanguage, true)
 }
 
 func (s *Store) requireInternalRead(ctx context.Context, include bool) error {
@@ -791,7 +820,7 @@ func (s *Store) requireInternalRead(ctx context.Context, include bool) error {
 	return nil
 }
 
-func (s *Store) detail(ctx context.Context, id entities.EntityID, language string, includeInternal bool) (entities.EntityDetail, error) {
+func (s *Store) detail(ctx context.Context, id entities.EntityID, language, displayLanguage string, includeInternal bool) (entities.EntityDetail, error) {
 	var d entities.EntityDetail
 	if err := validateID(id); err != nil {
 		return d, err
@@ -837,7 +866,7 @@ func (s *Store) detail(ctx context.Context, id entities.EntityID, language strin
 				}
 			}
 		}
-		c, err := s.compile(ListOptions{Language: language, IncludeInternal: includeInternal, Deleted: d.State == entities.StateDeleted, visible: visible}, batchIDs, scope, futureLive)
+		c, err := s.compile(ListOptions{Language: language, DisplayLanguage: displayLanguage, IncludeInternal: includeInternal, Deleted: d.State == entities.StateDeleted, visible: visible}, batchIDs, scope, futureLive)
 		if err != nil {
 			return err
 		}
@@ -884,7 +913,7 @@ func (s *Store) detail(ctx context.Context, id entities.EntityID, language strin
 				}
 			}
 			if len(links) > 0 {
-				if c, err = s.compile(ListOptions{Language: language, IncludeInternal: includeInternal, visible: visible}, links, scope, futureLive); err != nil {
+				if c, err = s.compile(ListOptions{Language: language, DisplayLanguage: displayLanguage, IncludeInternal: includeInternal, visible: visible}, links, scope, futureLive); err != nil {
 					return err
 				}
 				linked, err := s.cards(ctx, q, c)
@@ -903,7 +932,7 @@ func (s *Store) detail(ctx context.Context, id entities.EntityID, language strin
 		}
 		d.Children = []entities.EntityCard{}
 		if s.hasChildKinds(d.Kind) {
-			if c, err = s.compile(ListOptions{Parent: id, Language: language, Limit: 200, IncludeInternal: includeInternal, visible: visible}, nil, scope, futureLive); err != nil {
+			if c, err = s.compile(ListOptions{Parent: id, Language: language, DisplayLanguage: displayLanguage, Limit: 200, IncludeInternal: includeInternal, visible: visible}, nil, scope, futureLive); err != nil {
 				return err
 			}
 			children, err := s.cards(ctx, q, c)
@@ -931,7 +960,7 @@ func (s *Store) detail(ctx context.Context, id entities.EntityID, language strin
 			shows = append(shows, cardShown(g))
 		}
 	}
-	if err := s.fill(ctx, shows, language); err != nil {
+	if err := s.fill(ctx, shows, cmp.Or(strings.TrimSpace(displayLanguage), strings.TrimSpace(language))); err != nil {
 		return d, err
 	}
 	return d, nil
