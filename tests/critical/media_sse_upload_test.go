@@ -277,9 +277,9 @@ func TestMediaSSEUpload(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("stream produced no initial snapshot")
 		}
-		_, err := client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpRename, Path: "pages/001.png", To: "pages/001-renamed.png"}}})
+		_, err := client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{{Op: media.OpRemove, Path: "pages/001.png"}}})
 		must(t, err)
-		// Confirm the real producer has committed a later fact while the first
+		// Removing a page changes the processing status. Confirm the real producer has committed a later fact while the first
 		// callback remains held. This read neither ACKs nor manufactures events.
 		waitForWithin(t, 10*time.Second, func() bool {
 			page, err := m.app.engine.Client().ListEvents(t.Context(), catalog.EventQuery{After: final.Cursor, Types: []string{media.EventProcessingProgressed, media.EventProcessingCompleted}})
