@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	catalog "github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/helpers/eventlog"
@@ -67,6 +68,32 @@ func (s *Store) PruneEvents(ctx context.Context) (int, error) {
 			return 0, err
 		}
 	}
-	count, err := store.Prune(ctx, 1000)
-	return int(count), err
+	const (
+		batchSize = 10_000
+		pause     = 250 * time.Millisecond
+		budget    = 2 * time.Minute
+	)
+	pruneCtx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	total := 0
+	for pruneCtx.Err() == nil {
+		count, err := store.Prune(pruneCtx, batchSize)
+		total += int(count)
+		if err != nil {
+			if ctx.Err() == nil && pruneCtx.Err() != nil && errors.Is(err, context.DeadlineExceeded) {
+				// The run budget ended mid-batch; the next run continues.
+				return total, nil
+			}
+			return total, err
+		}
+		if count < batchSize {
+			return total, nil
+		}
+		// Pause between batches so catalog writers waiting on the stream row lock get through.
+		select {
+		case <-pruneCtx.Done():
+		case <-time.After(pause):
+		}
+	}
+	return total, ctx.Err()
 }
