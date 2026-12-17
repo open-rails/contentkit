@@ -118,3 +118,72 @@ func TestRequestMemoAndAppGroupTTLCache(t *testing.T) {
 		t.Fatalf("third request past 30s TTL did not refresh AppScope: gets=%d, want 2", got)
 	}
 }
+
+type testBatchVerified struct {
+	testVerified
+	batchCalls atomic.Int32
+	lastChecks []auth.PermissionCheck
+}
+
+func (v *testBatchVerified) CanBatch(_ context.Context, checks []auth.PermissionCheck) ([]bool, error) {
+	v.batchCalls.Add(1)
+	v.lastChecks = append([]auth.PermissionCheck(nil), checks...)
+	out := make([]bool, len(checks))
+	for i, c := range checks {
+		out[i] = c.Permission == AppPermission(access.ContentViewRestricted)
+	}
+	return out, nil
+}
+
+func TestAuthorizeBatchUsesAuthKitCanBatch(t *testing.T) {
+	tenantID := contentkit.TenantID(uuid.MustParse("01970000-0000-7000-8000-000000000010"))
+	appID := contentkit.AppID(uuid.MustParse("01970000-0000-7000-8000-000000000020"))
+	scope := contentkit.Scope{TenantID: tenantID, AppID: appID}
+
+	appCache := newAppGroupCache(30 * time.Second)
+	appCache.markValid()
+	a := authorization{
+		cfg: AuthorizationConfig{
+			Scope:               scope,
+			Issuer:              "https://auth.example",
+			PermissionAuthority: "https://auth.example",
+			AppScope:            auth.Scope{ID: appID.String(), Authority: "https://auth.example"},
+			TenantActors: &spyTenantActors{
+				actor: iam.TenantActor{AccountID: "user-1", TenantID: iam.TenantID(tenantID)},
+			},
+		},
+		root:     auth.Scope{ID: "root", Authority: "https://auth.example"},
+		appCache: appCache,
+	}
+
+	v := &testBatchVerified{
+		testVerified: testVerified{
+			id: auth.Identity{Issuer: "https://auth.example", Subject: "user-1", SubjectKind: auth.SubjectUser},
+		},
+	}
+
+	got, err := a.AuthorizeBatch(a.WithRequest(context.Background()), scope, v, []contentkit.PermissionTarget{
+		{Permission: string(access.ContentWrite)},
+		{Permission: "unknown:perm"},
+		{Permission: string(access.ContentViewRestricted)},
+		{Permission: string(access.ContentEditOwn)},
+	})
+	if err != nil {
+		t.Fatalf("AuthorizeBatch: %v", err)
+	}
+	if v.batchCalls.Load() != 1 {
+		t.Fatalf("CanBatch called %d times, want 1", v.batchCalls.Load())
+	}
+	if v.cans.Load() != 0 {
+		t.Fatalf("Can called %d times when BatchPermissionChecker is supported, want 0", v.cans.Load())
+	}
+	want := []bool{false, false, true, false}
+	if len(got) != len(want) {
+		t.Fatalf("len(got)=%d want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got[%d]=%v want %v (full=%v)", i, got[i], want[i], got)
+		}
+	}
+}
