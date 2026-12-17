@@ -104,6 +104,53 @@ func TestExpiredEventPositionResyncs(t *testing.T) {
 	})
 }
 
+func TestPruneEventsDrainsExpiredBacklog(t *testing.T) {
+	w := newWorld(t)
+	a := w.apps[0]
+	ctx := t.Context()
+	scope := a.cfg.Scope.AppID.String()
+	store, err := catalogstore.New(ctx, catalogstore.Options{
+		Pool: w.pool, Schema: w.schema, Tenant: scope, Kinds: a.cfg.Content, Auth: a.deps.Auth, Now: w.clock.now,
+	})
+	must(t, err)
+	t.Cleanup(store.Close)
+
+	const expired = 10_001
+	now := w.clock.now()
+	old := now.Add(-15 * 24 * time.Hour)
+	streams := pgx.Identifier{w.schema, "eventlog_streams"}.Sanitize()
+	events := pgx.Identifier{w.schema, "eventlog_events"}.Sanitize()
+	tag, err := w.pool.Exec(ctx, `WITH stream AS (
+	UPDATE `+streams+`
+	SET position = $2::bigint, head_id = 'prune-' || $2::bigint, recorded_at = $3
+	WHERE source = 'contentkit' AND scope = $1
+	RETURNING scope
+)
+INSERT INTO `+events+` (source, scope, position, id, boundary, event_source, event_type, version, occurred_at, recorded_at, subject_type, subject_id, data)
+SELECT 'contentkit', stream.scope, n, 'prune-' || n::text, 'prune-' || n::text, 'contentkit', 'critical.prune', 1, ts.stamp, ts.stamp, '', '', '{}'::jsonb
+FROM stream
+CROSS JOIN generate_series(1::bigint, $2::bigint) AS n
+CROSS JOIN LATERAL (SELECT CASE WHEN n <= $4 THEN $5::timestamptz ELSE $3::timestamptz END AS stamp) AS ts`,
+		scope, int64(expired+1), now, int64(expired), old)
+	must(t, err)
+	if tag.RowsAffected() != expired+1 {
+		t.Fatalf("seeded %d events, want %d", tag.RowsAffected(), expired+1)
+	}
+
+	pruned, err := store.PruneEvents(ctx)
+	must(t, err)
+	if pruned != expired {
+		t.Fatalf("PruneEvents pruned %d events, want %d", pruned, expired)
+	}
+	cutoff := now.Add(-14 * 24 * time.Hour)
+	var expiredRemaining, freshRemaining int
+	must(t, w.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE recorded_at < $2), count(*) FILTER (WHERE recorded_at >= $2)
+FROM `+events+` WHERE source = 'contentkit' AND scope = $1`, scope, cutoff).Scan(&expiredRemaining, &freshRemaining))
+	if expiredRemaining != 0 || freshRemaining != 1 {
+		t.Fatalf("remaining events after prune: expired=%d fresh=%d, want expired=0 fresh=1", expiredRemaining, freshRemaining)
+	}
+}
+
 // runContentPurge runs one content purge, which also prunes the event log.
 func runContentPurge(t *testing.T, w *world, a *application) {
 	t.Helper()
