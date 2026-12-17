@@ -203,8 +203,17 @@ func New(ctx context.Context, opts Options) (*Store, error) {
 	if s.eventLog, err = eventpg.New(s.pool, eventpg.Config{Schema: s.schema, Source: "contentkit", Scope: s.tenant, Retention: s.eventRetention, Now: s.now}); err != nil {
 		return nil, fmt.Errorf("catalog: event log: %w", err)
 	}
-	if err = s.eventLog.EnsureScope(ctx); err != nil {
+	var scopeExists bool
+	if err = s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM `+s.qs+`.eventlog_streams WHERE source='contentkit' AND scope=$1)`, s.tenant).Scan(&scopeExists); err != nil {
 		return nil, fmt.Errorf("catalog: event log scope: %w", err)
+	}
+	if !scopeExists {
+		if err = s.eventLog.EnsureScope(ctx); err != nil {
+			var pgErr *pgconn.PgError
+			if !errors.As(err, &pgErr) || pgErr.Code != "25006" {
+				return nil, fmt.Errorf("catalog: event log scope: %w", err)
+			}
+		}
 	}
 	if s.totals, err = cache.New(totalsPolicy, s.loadTotals); err != nil {
 		return nil, err
