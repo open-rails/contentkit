@@ -177,8 +177,8 @@ github.com/oasisprotocol/curve25519-voi v0.0.0-20251114093237-2ab5a27a1729 h1:yf
 github.com/oasisprotocol/curve25519-voi v0.0.0-20251114093237-2ab5a27a1729/go.mod h1:hVoHR2EVESiICEMbg137etN/Lx+lSrHPTD39Z/uE+2s=
 github.com/open-rails/authkit v1.74.0 h1:7czif036GHIU3ocqmoGtMBnQSaA0seLsYy7RR+Pmyp8=
 github.com/open-rails/authkit v1.74.0/go.mod h1:aJIrKw+5XCJ1YGqZj+fMMBbAC2NOiSG1IjV+eB9vjuE=
-github.com/open-rails/contentkit v0.165.0 h1:WwkUyxghw2xerWxEespn2s7kGugmii/UGTu+eiogIO0=
-github.com/open-rails/contentkit v0.165.0/go.mod h1:4GgVZwpe5wjTtkH6CcG2WByNE7fph5iFoKGbmWi+rX4=
+github.com/open-rails/contentkit v0.173.0 h1:MjY31QrCLWnpSVDB1pVVF/yhoe+IvwoirCYtQkj5GzE=
+github.com/open-rails/contentkit v0.173.0/go.mod h1:+sBKhY9V7WqLPsJ4jUvqaQFYRu4VJhYmEQk+2yG/qSc=
 github.com/open-rails/contentkit/adapters/authkit v0.14.0 h1:SLL1Xf1HPLnKNPAiurb6QuTLtcC7j49t1do2KfPyfQ8=
 github.com/open-rails/contentkit/adapters/authkit v0.14.0/go.mod h1:flJllCbylRMDAD3LnTOuRqch6kEeh1+Vp5IdNN29WiU=
 github.com/open-rails/contentkit/adapters/openrails v0.11.0 h1:QNg+1J2arrZ427fRifLoRfCl60sxkdMc7bFzvVDhYDc=
