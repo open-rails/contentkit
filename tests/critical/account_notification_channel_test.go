@@ -236,7 +236,9 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 		if len(left) != 1 || left[0].Origin.ID != "comment.reply:"+c.ID {
 			t.Fatalf("deleting B withdrew wrong identity: %+v", left)
 		}
-		must(t, n.a.client(ownerToken).DeleteComment(t.Context(), parent.ID))
+		_, err := n.a.engine.Client().PostCommentRestore(t.Context(), b.ID)
+		requireError(t, err, 403, "comment_author_deleted")
+		must(t, n.manager.DeleteComment(t.Context(), parent.ID))
 		if len(n.items(t, owner.ID)) != 0 {
 			t.Fatal("deleted parent retained reply notices")
 		}
@@ -257,7 +259,7 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 		if len(n.items(t, owner.ID)) != 0 {
 			t.Fatal("stale delivery resurrected deleted notices")
 		}
-		_, err := n.a.engine.Client().PostCommentRestore(t.Context(), parent.ID)
+		_, err = n.a.engine.Client().PostCommentRestore(t.Context(), parent.ID)
 		must(t, err)
 		left = n.items(t, owner.ID)
 		if len(left) != 1 || left[0].Origin.ID != "comment.reply:"+c.ID || left[0].ProducerSequence <= last || left[0].ReadAt != nil {
@@ -274,7 +276,7 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 			t.Fatalf("release did not explicitly reopen: %+v", left)
 		}
 		last = left[0].ProducerSequence
-		must(t, n.a.client(writerToken).DeleteComment(t.Context(), strings.ToUpper(c.ID)))
+		must(t, n.manager.DeleteComment(t.Context(), strings.ToUpper(c.ID)))
 		_, err = n.a.engine.Client().PostCommentRestore(t.Context(), strings.ToUpper(c.ID))
 		must(t, err)
 		left = n.items(t, owner.ID)
@@ -428,7 +430,7 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 		}
 		// Deleting the reply withdraws its notice as a tombstone: the update
 		// delivered late, at its own sequence, stays hidden.
-		must(t, n.a.client(writerToken).DeleteComment(t.Context(), reply.ID))
+		must(t, n.manager.DeleteComment(t.Context(), reply.ID))
 		must(t, n.store.Apply(t.Context(), []notify.Mutation{{Input: updated[0].Input, Sequence: updated[0].ProducerSequence}}))
 		if got := n.items(t, owner.ID); len(got) != 0 {
 			t.Fatalf("a delayed version revived the withdrawn notice: %+v", got)
@@ -526,7 +528,7 @@ func hiddenCommentAuthors(t *testing.T, n *accountNoticeWorld) {
 	must(t, n.manager.PostCommentRelease(t.Context(), created.ID))
 	_, err = writerClient.PatchComment(t.Context(), created.ID, content.CommentEdit{Body: "Edited while hidden"})
 	must(t, err)
-	must(t, writerClient.DeleteComment(t.Context(), top.ID))
+	must(t, n.manager.DeleteComment(t.Context(), top.ID))
 	_, err = n.manager.PostCommentRestore(t.Context(), top.ID)
 	must(t, err)
 	checkCounts(1, 0)
