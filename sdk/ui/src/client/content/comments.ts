@@ -1,7 +1,7 @@
-import type { AdminComment, Comment, CommentInput, CommentStanding, FeedPage, ReactionCounts } from "../generated/wire.js";
+import type { AdminComment, Comment, CommentInput, CommentReport, CommentReportInput, CommentStanding, FeedPage, ReactionCounts } from "../generated/wire.js";
 import type { Http } from "../http.js";
 import { call, type PageQuery } from "../route.js";
-import { reactionVerb, type Reaction, type Sort, type CommentTarget } from "./types.js";
+import { reactionVerb, type AdminCommentStatus, type Reaction, type Sort, type CommentTarget } from "./types.js";
 
 export interface CommentQuery extends PageQuery {
   sort?: Sort;
@@ -21,10 +21,16 @@ export interface LatestQuery {
 export interface AdminCommentQuery extends PageQuery {
   /** Only comments on this content kind. */
   contentKind?: string;
+  /** Only comments on this content or entity id. */
+  contentId?: string;
   /** Only comments by this user id. */
   author?: string;
   /** Only anonymous comments with this display name. */
   anonName?: string;
+  /** Only comments in this state. */
+  status?: AdminCommentStatus;
+  /** Case-insensitive substring search over comment text. */
+  q?: string;
 }
 
 /** Comments on an item: threads, replies, edits, tombstones, reactions, standing, the latest feed and moderation. */
@@ -81,8 +87,15 @@ export class CommentsClient {
   }
   /** Every comment, newest first, deleted, held and rejected ones with their bodies (root:comments:moderate). */
   adminList(q: AdminCommentQuery = {}, signal?: AbortSignal): Promise<AdminComment[]> {
-    const { contentKind, anonName, ...rest } = q;
-    return call(this.http, "GET", "/comments/admin", { query: { ...rest, content_kind: contentKind, anon_name: anonName }, signal });
+    const { contentKind, contentId, anonName, ...rest } = q;
+    return call(this.http, "GET", "/comments/admin", { query: { ...rest, content_kind: contentKind, content_id: contentId, anon_name: anonName }, signal });
+  }
+  /** Reports a published comment for moderator review. */
+  async report(id: string, input: CommentReportInput): Promise<CommentReport> {
+    const emit = this.http.captureChanges();
+    const out: CommentReport = await call(this.http, "POST", "/comments/{cid}/report", { params: { cid: id }, body: input });
+    emit({ type: "comment.reported", id });
+    return out;
   }
   /** Restores a deleted comment (root:comments:moderate). */
   async restore(id: string): Promise<void> {

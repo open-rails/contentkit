@@ -11,8 +11,10 @@ import { EntityAvatar, EntityLink, labelOf, type EntityLike, type Labels } from 
 export interface ScopedEntitiesProps {
   /** The scope: e.g. a series, whose characters are listed. */
   entity: Pick<EntityDetail, "id" | "kind">;
-  /** Names and counts in this language; default the provider's. */
+  /** Names and counts in this language; default the provider's unless displayLanguage is set. */
   language?: string;
+  /** Names and paths in this language without filtering counts. */
+  displayLanguage?: string;
   /** Section titles by kind route or id; default the route humanized ("characters" → "Characters"). */
   labels?: Labels;
   /** A entity's link; default its canonical path. */
@@ -47,7 +49,7 @@ function ScopedSection(p: ScopedEntitiesProps & { kind: string; title: string })
   const id = useId();
   const limit = p.limit ?? 12;
   const [all, setAll] = useState(false);
-  const list = useEntities({ kind: p.kind, scope: p.entity.id, language: p.language, sort: "count" }, { client: p.client, management: p.management });
+  const list = useEntities({ kind: p.kind, scope: p.entity.id, language: p.language, displayLanguage: p.displayLanguage, sort: "count" }, { client: p.client, management: p.management });
   if (list.items.length === 0) return null;
   const shown = all ? list.items : list.items.slice(0, limit);
   const more = (!all && list.items.length > limit) || (all && list.hasMore);

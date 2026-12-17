@@ -73,3 +73,64 @@ type AdminComment struct {
 type Restored struct {
 	Restored bool `json:"restored"`
 }
+
+// Comment report reasons, statuses, and moderation resolution actions.
+const (
+	ReportReasonSpam       = "spam"
+	ReportReasonHarassment = "harassment"
+	ReportReasonIllegal    = "illegal"
+	ReportReasonSpoilers   = "spoilers"
+	ReportReasonOther      = "other"
+
+	ReportStatusOpen      = "open"
+	ReportStatusResolved  = "resolved"
+	ReportStatusDismissed = "dismissed"
+
+	ReportActionDismiss = "dismiss"
+	ReportActionHold    = "hold"
+	ReportActionDelete  = "delete"
+)
+
+// CommentReportInput is the body of a user report on a published comment.
+type CommentReportInput struct {
+	Reason  string `json:"reason"`
+	Details string `json:"details,omitempty"`
+}
+
+// CommentReport is one user report on a comment, enriched for moderation review.
+type CommentReport struct {
+	ID                string                `json:"id"`
+	CommentID         string                `json:"comment_id"`
+	Reason            string                `json:"reason"`
+	Details           string                `json:"details,omitempty"`
+	Status            string                `json:"status"`
+	ReporterID        string                `json:"reporter_id,omitempty"`
+	Reporter          *PublicUser           `json:"reporter,omitempty"`
+	ResolvedBy        string                `json:"resolved_by,omitempty"`
+	ResolvedAt        *time.Time            `json:"resolved_at,omitempty"`
+	CreatedAt         time.Time             `json:"created_at"`
+	Ref               contentref.ContentRef `json:"ref"`
+	CommentBody       string                `json:"comment_body,omitempty"`
+	CommentAuthorID   string                `json:"comment_author_id,omitempty"`
+	CommentAnonName   string                `json:"comment_anon_name,omitempty"`
+	CommentAuthor     *PublicUser           `json:"comment_author,omitempty"`
+	CommentDeleted    bool                  `json:"comment_deleted"`
+	CommentModeration string                `json:"comment_moderation,omitempty"`
+}
+
+// CommentReportPage is one page of comment reports; Next resumes after the last item.
+type CommentReportPage struct {
+	Items []CommentReport `json:"items"`
+	Next  string          `json:"next,omitempty"`
+}
+
+// ResolveCommentReportInput resolves an open comment report.
+type ResolveCommentReportInput struct {
+	Action string `json:"action"` // dismiss, hold or delete
+}
+
+// ResolveCommentReportOutcome confirms the resolution applied to a comment report.
+type ResolveCommentReportOutcome struct {
+	Action        string `json:"action"`
+	ResolvedCount int    `json:"resolved_count"`
+}

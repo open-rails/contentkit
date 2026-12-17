@@ -37,6 +37,18 @@ export type RuleSet = "words" | "ips" | "locations";
 /** A reviewer's decision on a held item. */
 export type Decision = Exclude<ResolveInput["decision"], "review">;
 
+/** A user-submitted comment report reason. */
+export type CommentReportReason = "spam" | "harassment" | "illegal" | "spoilers" | "other";
+
+/** Status filter for listing comment reports. */
+export type CommentReportStatus = "open" | "resolved" | "dismissed" | "all";
+
+/** A moderator's resolution action on a comment report. */
+export type CommentReportAction = "dismiss" | "hold" | "delete";
+
+/** Status filter for listing comments in admin moderation. */
+export type AdminCommentStatus = "published" | "held" | "rejected" | "deleted";
+
 /** A content-module mutation made through the client. */
 export type ContentChange =
   /** Created or edited: the item as the server now answers it. */
@@ -52,6 +64,8 @@ export type ContentChange =
   | { type: "comment.deleted"; id: string }
   | { type: "comment.restored"; id: string }
   | { type: "comment.reacted"; id: string; counts: ReactionCounts }
+  | { type: "comment.reported"; id: string }
+  | { type: "commentReport.resolved"; id: string; commentId: string; action: CommentReportAction }
   | { type: "reaction.changed"; target: Target; counts: ReactionCounts }
   /** count is absent where the target's kind's locked view hides it. */
   | { type: "favorite.changed"; target: Target; favorited: boolean; count?: number }

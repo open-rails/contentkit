@@ -37,8 +37,9 @@ type tables struct {
 	favorites   string
 	counts      string
 	recounts    string
-	commentBans string
-	codes       string
+	commentBans    string
+	commentReports string
+	codes          string
 	items       string
 	versions    string
 	entities    string
@@ -63,8 +64,9 @@ func newStore(pool, readPool *pgxpool.Pool, schema, tenant string) *store {
 			favorites:   q("content_favorites"),
 			counts:      q("content_interaction_counts"),
 			recounts:    q("content_import_recounts"),
-			commentBans: q("content_comment_bans"),
-			codes:       q("content_codes"),
+			commentBans:    q("content_comment_bans"),
+			commentReports: q("content_comment_reports"),
+			codes:          q("content_codes"),
 			items:       q("content_items"),
 			versions:    q("content_versions"),
 			entities:    q("content_entities"),

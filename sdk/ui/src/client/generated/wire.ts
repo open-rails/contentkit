@@ -400,6 +400,36 @@ export interface CommentRecord {
   updated_at?: string;
 }
 
+export interface CommentReport {
+  id: string;
+  comment_id: string;
+  reason: string;
+  details?: string;
+  status: string;
+  reporter_id?: string;
+  reporter?: PublicUser;
+  resolved_by?: string;
+  resolved_at?: string;
+  created_at: string;
+  ref: ContentRef;
+  comment_body?: string;
+  comment_author_id?: string;
+  comment_anon_name?: string;
+  comment_author?: PublicUser;
+  comment_deleted: boolean;
+  comment_moderation?: string;
+}
+
+export interface CommentReportInput {
+  reason: string;
+  details?: string;
+}
+
+export interface CommentReportPage {
+  items: CommentReport[];
+  next?: string;
+}
+
 export interface CommentStanding {
   can_comment: boolean;
   comments: string;
@@ -1693,6 +1723,15 @@ export interface RequestReply {
   url: string;
   headers: Record<string, string>;
   expires: string;
+}
+
+export interface ResolveCommentReportInput {
+  action: string;
+}
+
+export interface ResolveCommentReportOutcome {
+  action: string;
+  resolved_count: number;
 }
 
 export interface ResolveInput {

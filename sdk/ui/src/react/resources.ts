@@ -449,6 +449,18 @@ export class ResourceStore {
         this.invalidate((t, data) => planOf(t, data, c.version));
         changed((t) => t.type === "page-notices" && t.id === c.version);
         break;
+      case "comment.reported":
+        this.invalidate((t) => t.type === "comment-reports");
+        break;
+      case "commentReport.resolved":
+        items<{ id: string; comment_id: string }>(["comment-reports"], (x) =>
+          x.id === c.id || (c.action !== "dismiss" && x.comment_id === c.commentId) ? null : x,
+        );
+        this.invalidate((t) => t.type === "comment-reports");
+        if (c.action !== "dismiss") {
+          this.invalidate((t) => comments.includes(t.type) || t.type === "held" || t.type === "standing");
+        }
+        break;
       case "moderation.resolved":
         items<{ id: string }>(["held"], (x) => (x.id === c.id ? null : x));
         if (c.kind === "comment") this.invalidate((t) => comments.includes(t.type) || t.type === "standing");

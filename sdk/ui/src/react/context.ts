@@ -33,6 +33,7 @@ export type SocialOperation =
   | "comment.delete"
   | "comment.react"
   | "comment.restore"
+  | "comment.report"
   | "ban.save"
   | "ban.lift"
   | "reaction.save"

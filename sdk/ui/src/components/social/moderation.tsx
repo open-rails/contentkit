@@ -1,12 +1,12 @@
 import { cn } from "cn";
 import { useEffect, useId, useMemo, useState } from "react";
 import type { ContentKitClient } from "../../client/client.js";
-import type { Decision } from "../../client/content/types.js";
+import type { AdminCommentStatus, CommentReportAction, CommentReportReason, Decision } from "../../client/content/types.js";
 import { toContentKitError, type ContentKitError } from "../../client/errors.js";
-import type { AdminComment, HeldItem, PublicUser } from "../../client/generated/wire.js";
+import type { AdminComment, CommentReport, HeldItem, PublicUser } from "../../client/generated/wire.js";
 import { useMessages } from "../../i18n/context.js";
 import { useAdminLocation, useFlowClient, useStaffAccess, type AdminLocation, type FlowClientOptions, type StaffAccess } from "../../react/admin.js";
-import { useModerationQueue } from "../../react/comments.js";
+import { useCommentReports, useModerationQueue } from "../../react/comments.js";
 import { useErrorReporter, type ContentKitErrorHandler } from "../../react/context.js";
 import { keyOf, useContentScope, usePaged } from "../../react/use-resource.js";
 import { Badge } from "#ckui/ui/badge";
@@ -26,7 +26,7 @@ import { moderationRules } from "../../locales/admin/en.js";
 // The admin namespaces this module shows, as English defaults.
 const WORDS = { ...moderationRules };
 
-export type ModerationSection = "comments" | "queue" | "bans" | "words" | "ips";
+export type ModerationSection = "comments" | "reports" | "queue" | "bans" | "words" | "ips";
 
 export interface CommentModerationProps extends AdminFlowProps, AdminRouteProps {
   /** Content kinds offered as a filter of the comment list: codes, or codes with labels. */
@@ -39,7 +39,7 @@ export interface CommentModerationProps extends AdminFlowProps, AdminRouteProps 
   pageSize?: number;
 }
 
-const ALL_SECTIONS: readonly ModerationSection[] = ["comments", "queue", "bans", "words", "ips"];
+const ALL_SECTIONS: readonly ModerationSection[] = ["comments", "reports", "queue", "bans", "words", "ips"];
 
 /** Which moderation sections the caller may use: every comment, the review queue, the site's bans, banned words and IP bans. */
 export function useCommentModerationAccess(o: FlowClientOptions = {}): StaffAccess<ModerationSection> {
@@ -74,6 +74,7 @@ function Moderation({ sections, basePath, navigation, ...p }: Rest & { sections:
   const allowed = sections.filter((s) => access.allowed[s]);
   const label: Record<ModerationSection, string> = {
     comments: t("moderation.all"),
+    reports: t("moderation.reports"),
     queue: t("moderation.queue"),
     bans: t("moderation.bans"),
     words: t("moderationRules.words"),
@@ -113,6 +114,13 @@ function Moderation({ sections, basePath, navigation, ...p }: Rest & { sections:
         )}
         <TabsContent value={section} className="pt-3">
           {section === "comments" && <AllComments {...p} loc={loc} view={view} canBan={allowed.includes("bans")} />}
+          {section === "reports" && (
+            <ReportsQueue
+              {...p}
+              onFilterAuthor={allowed.includes("comments") ? (id) => loc.go(viewOf("comments"), { author: id }) : undefined}
+              canBan={allowed.includes("bans")}
+            />
+          )}
           {section === "queue" && (
             <Queue
               {...p}
@@ -201,6 +209,7 @@ function CopyableUserId({ id }: { id: string }) {
 }
 
 const COMMENT_PAGE_SIZES = [25, 50, 100] as const;
+const ADMIN_COMMENT_STATUSES: readonly AdminCommentStatus[] = ["published", "held", "rejected", "deleted"];
 
 function AllComments({ loc, view, client, canBan = true, ...p }: SectionProps & { canBan?: boolean }) {
   const m = useMessages(WORDS);
@@ -210,23 +219,31 @@ function AllComments({ loc, view, client, canBan = true, ...p }: SectionProps & 
   const kind = loc.query.get("kind") ?? "";
   const author = loc.query.get("author") ?? "";
   const anon = loc.query.get("anon") ?? "";
+  const rawStatus = loc.query.get("status") ?? "";
+  const statusFilter: AdminCommentStatus | "" = ADMIN_COMMENT_STATUSES.includes(rawStatus as AdminCommentStatus) ? (rawStatus as AdminCommentStatus) : "";
+  const queryText = loc.query.get("q") ?? "";
+  const targetId = loc.query.get("target") ?? "";
   const page = pageOf(loc.query);
   const defaultSize = p.pageSize ?? 25;
   const sizeParam = Number(loc.query.get("size"));
   const size = COMMENT_PAGE_SIZES.find((n) => n === sizeParam) ?? defaultSize;
-  const currentQuery = { kind, author, anon, size: size !== defaultSize ? size : undefined };
-  const filter = (next: { kind?: string; author?: string; anon?: string; size?: number; page?: number }) =>
+  const currentQuery = { kind, author, anon, status: statusFilter, q: queryText, target: targetId, size: size !== defaultSize ? size : undefined };
+  const filter = (next: { kind?: string; author?: string; anon?: string; status?: string; q?: string; target?: string; size?: number; page?: number }) =>
     loc.go(view, { ...currentQuery, ...next });
   const activeFilterValue = author || anon;
   const [authorInput, setAuthorInput] = useState(activeFilterValue);
+  const [searchInput, setSearchInput] = useState(queryText);
+  const [targetInput, setTargetInput] = useState(targetId);
   const [authorUnmatched, setAuthorUnmatched] = useState<string | null>(null);
   useEffect(() => {
     setAuthorInput(activeFilterValue);
     setAuthorUnmatched(null);
   }, [activeFilterValue]);
+  useEffect(() => setSearchInput(queryText), [queryText]);
+  useEffect(() => setTargetInput(targetId), [targetId]);
   const { store, scope } = useContentScope(client);
-  const list = usePaged(store, keyOf("admin-comments-page", scope, kind, author, anon, size), { type: "admin-comments" }, page, size, (q, signal) =>
-    client.comments.adminList({ ...q, contentKind: kind || undefined, author: author || undefined, anonName: anon || undefined }, signal),
+  const list = usePaged(store, keyOf("admin-comments-page", scope, kind, targetId, author, anon, statusFilter, queryText, size), { type: "admin-comments" }, page, size, (q, signal) =>
+    client.comments.adminList({ ...q, contentKind: kind || undefined, contentId: targetId || undefined, author: author || undefined, anonName: anon || undefined, status: statusFilter || undefined, q: queryText || undefined }, signal),
   );
   const titles = useContentTitles(client, list.items.map((c) => c.content_id));
   const report = useErrorReporter(p.onError);
@@ -236,7 +253,7 @@ function AllComments({ loc, view, client, canBan = true, ...p }: SectionProps & 
   const [bulkPending, setBulkPending] = useState(false);
   const [banning, setBanning] = useState<{ id: string; name: string } | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  useEffect(() => setSelected(new Set()), [kind, author, anon, page, size]);
+  useEffect(() => setSelected(new Set()), [kind, targetId, author, anon, statusFilter, queryText, page, size]);
   const act = (op: "comment.delete" | "comment.restore", fn: () => Promise<unknown>) => {
     setError(null);
     guarded(fn).catch((e) => {
@@ -308,6 +325,55 @@ function AllComments({ loc, view, client, canBan = true, ...p }: SectionProps & 
               </SelectContent>
             </Select>
           )}
+          <Select value={statusFilter} onValueChange={(v) => filter({ status: String(v ?? ""), page: undefined })}>
+            <SelectTrigger size="sm" aria-label={t("moderation.statusFilter")}>
+              <SelectValue>{(v: string) => (v ? t(`moderation.${v as AdminCommentStatus}`) : t("moderation.allStatuses"))}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="">{t("moderation.allStatuses")}</SelectItem>
+              {ADMIN_COMMENT_STATUSES.map((st) => (
+                <SelectItem key={st} value={st}>
+                  {t(`moderation.${st}`)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <form
+            className="flex min-w-52 flex-1 items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              filter({ q: searchInput.trim(), target: targetInput.trim(), page: undefined });
+            }}
+          >
+            <div className="grid flex-1 gap-1">
+              <Label htmlFor={`${ids}-search`} className="sr-only">
+                {t("moderation.searchLabel")}
+              </Label>
+              <Input
+                id={`${ids}-search`}
+                type="search"
+                className="h-8"
+                value={searchInput}
+                placeholder={t("moderation.searchPlaceholder")}
+                onChange={(e) => setSearchInput(e.target.value)}
+              />
+            </div>
+            <div className="grid w-40 gap-1">
+              <Label htmlFor={`${ids}-target`} className="sr-only">
+                {t("moderation.targetFilter")}
+              </Label>
+              <Input
+                id={`${ids}-target`}
+                className="h-8"
+                value={targetInput}
+                placeholder={t("moderation.targetPlaceholder")}
+                onChange={(e) => setTargetInput(e.target.value)}
+              />
+            </div>
+            <Button type="submit" size="sm" variant="outline">
+              {t("moderation.filter")}
+            </Button>
+          </form>
           <form
             className="flex min-w-56 flex-1 items-end gap-2"
             onSubmit={(e) => {
@@ -657,4 +723,136 @@ function Listing(p: { loading: boolean; error?: ContentKitError; empty: string; 
       </Button>
     </div>}
   </>;
+}
+
+function ReportsQueue({ onFilterAuthor, canBan = true, ...p }: Rest & { onFilterAuthor?: (id: string) => void; canBan?: boolean }) {
+  const { t } = useMessages(WORDS);
+  const reports = useCommentReports({ status: "open", pageSize: p.pageSize, client: p.client });
+  const titles = useContentTitles(p.client, reports.items.map((it) => it.ref.content_id));
+  const [banning, setBanning] = useState<{ id: string; name: string } | null>(null);
+  return (
+    <div className="grid gap-3">
+      <Listing
+        loading={reports.loading || reports.loadingMore}
+        error={reports.error}
+        empty={t("moderation.reportsEmpty")}
+        count={reports.items.length}
+        reload={reports.items.length && reports.hasMore ? () => void reports.loadMore() : reports.reload}
+      >
+        {reports.items.map((it) => (
+          <ReportRow
+            key={it.id}
+            item={it}
+            title={titles[it.ref.content_id]}
+            itemHref={p.itemHref}
+            userHref={p.userHref}
+            onResolve={reports.resolve}
+            reload={reports.reload}
+            onError={p.onError}
+            onFilterAuthor={onFilterAuthor}
+            onBan={canBan ? setBanning : undefined}
+          />
+        ))}
+      </Listing>
+      {reports.hasMore && !reports.error && (
+        <Button variant="outline" className="justify-self-center" disabled={reports.loadingMore} onClick={() => void reports.loadMore()}>
+          {t("moderation.loadMore")}
+        </Button>
+      )}
+      {banning && <CommentBanDialog open onOpenChange={(o) => !o && setBanning(null)} user={banning} scopes={["global"]} client={p.client} onError={p.onError} />}
+    </div>
+  );
+}
+
+function ReportRow(p: {
+  item: CommentReport;
+  title?: string;
+  itemHref?: Rest["itemHref"];
+  userHref?: Rest["userHref"];
+  onResolve: (item: Pick<CommentReport, "id" | "comment_id">, action: CommentReportAction) => Promise<void>;
+  reload: () => void;
+  onError?: ContentKitErrorHandler;
+  onFilterAuthor?: (id: string) => void;
+  onBan?: (user: { id: string; name: string }) => void;
+}) {
+  const m = useMessages(WORDS);
+  const { t } = m;
+  const report = useErrorReporter(p.onError);
+  const guarded = useGuarded();
+  const { item: it } = p;
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const authorName = it.comment_author?.username ?? it.comment_anon_name ?? it.comment_author_id ?? t("comments.anonymous");
+  const reporterName = it.reporter?.username ?? it.reporter_id ?? t("comments.anonymous");
+  const href = p.itemHref?.({ kind: it.ref.content_kind, id: it.ref.content_id });
+  const reasonLabel = (["spam", "harassment", "spoiler", "illegal", "other"] as readonly string[]).includes(it.reason)
+    ? t(`comments.reportReason_${it.reason as CommentReportReason}`)
+    : it.reason;
+  const resolve = async (action: CommentReportAction) => {
+    setPending(true);
+    setError(null);
+    try {
+      await guarded(() => p.onResolve(it, action));
+    } catch (e) {
+      const err = toContentKitError(e);
+      report(err, "moderation.resolve");
+      if (err.code === "not_found") {
+        setError(t("moderation.stale"));
+        p.reload();
+      } else {
+        setError(contentError(m, err));
+      }
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <li className="grid gap-2 p-3" data-ckui="comment-report-item">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <UserAvatar user={it.comment_author} name={authorName} size="sm" />
+        <UserName user={it.comment_author} name={authorName} href={p.userHref} />
+        {!it.comment_author_id ? (
+          <Badge variant="secondary" data-ckui="guest-badge">{t("moderation.guest")}</Badge>
+        ) : (
+          it.comment_author_id !== authorName && <CopyableUserId id={it.comment_author_id} />
+        )}
+        <RelativeTime at={it.created_at} className="text-xs text-muted-foreground" />
+        <Badge variant="outline">{reasonLabel}</Badge>
+        <span className="text-xs text-muted-foreground">
+          {t("moderation.on")} <ContentTarget kind={it.ref.content_kind} id={it.ref.content_id} title={p.title} href={href} />
+        </span>
+      </div>
+      <p className={cn("line-clamp-6 break-words whitespace-pre-wrap", it.comment_deleted && "text-muted-foreground line-through")}>{it.comment_body}</p>
+      <p className="text-xs text-muted-foreground">
+        {t("moderation.reportedBy", { name: reporterName })} · {t("moderation.reportReasonLabel", { reason: reasonLabel })}
+        {it.details ? ` — ${it.details}` : ""}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" disabled={pending} onClick={() => void resolve("dismiss")}>
+          {t("moderation.dismissReport")}
+        </Button>
+        {!it.comment_deleted && it.comment_moderation !== "held" && (
+          <Button size="sm" variant="secondary" disabled={pending} onClick={() => void resolve("hold")}>
+            {t("moderation.holdComment")}
+          </Button>
+        )}
+        {!it.comment_deleted && (
+          <Button size="sm" variant="destructive" disabled={pending} onClick={() => void resolve("delete")}>
+            {t("moderation.delete")}
+          </Button>
+        )}
+        {it.comment_author_id && p.onFilterAuthor && (
+          <Button size="sm" variant="ghost" onClick={() => p.onFilterAuthor!(it.comment_author_id!)}>
+            {t("moderation.theirComments")}
+          </Button>
+        )}
+        {it.comment_author_id && p.onBan && (
+          <Button size="sm" variant="ghost" onClick={() => p.onBan!({ id: it.comment_author_id!, name: authorName })}>
+            {t("comments.ban")}
+          </Button>
+        )}
+      </div>
+      {error && <ErrorLine>{error}</ErrorLine>}
+    </li>
+  );
 }

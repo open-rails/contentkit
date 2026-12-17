@@ -104,10 +104,11 @@ function splitOnce(s: string, sep: string): [string, string?] {
 }
 
 /** A ContentKit staff area, each behind its own permission. */
-export type StaffArea = "comments" | "queue" | "bans" | "words" | "ips" | "contents" | "entities" | "locations";
+export type StaffArea = "comments" | "reports" | "queue" | "bans" | "words" | "ips" | "contents" | "entities" | "locations";
 
 const PROBES: Record<StaffArea, (c: ContentKitClient, signal: AbortSignal) => Promise<unknown>> = {
   comments: (c, signal) => c.comments.adminList({ limit: 1 }, signal),
+  reports: (c, signal) => c.moderation.commentReports({ limit: 1 }, signal),
   queue: (c, signal) => c.moderation.held({ kind: "comment", limit: 1 }, signal),
   bans: (c, signal) => c.bans.list("global", { limit: 1 }, signal),
   words: (c, signal) => c.moderation.bannedWords(signal),

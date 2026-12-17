@@ -538,25 +538,70 @@ func (c *comments) latest(ctx context.Context, actor access.Actor, language, cur
 	return page, nil
 }
 
+// adminCommentFilter narrows adminList by content kind, target, author, status,
+// or text query.
+type adminCommentFilter struct {
+	contentKind string
+	contentID   string
+	author      string
+	anonName    string
+	status      string
+	query       string
+}
+
+func validAdminCommentStatus(s string) bool {
+	switch s {
+	case "", "published", "held", "rejected", "deleted":
+		return true
+	}
+	return false
+}
+
 // adminList returns comments newest-first for moderation, soft-deleted, held
-// and rejected ones included with their real bodies, optionally only those on
-// one content kind or by one author.
-func (c *comments) adminList(ctx context.Context, kind, author, anonName string, limit, offset int) ([]content.AdminComment, error) {
-	if !textValue(anonName) {
+// and rejected ones included with their real bodies, optionally narrowed by f.
+func (c *comments) adminList(ctx context.Context, f adminCommentFilter, limit, offset int) ([]content.AdminComment, error) {
+	if !textValue(f.anonName) {
 		return nil, badRequest("invalid anon_name")
 	}
+	if !textValue(f.query) {
+		return nil, badRequest("invalid q")
+	}
+	if !textValue(f.contentID) {
+		return nil, badRequest("invalid content_id")
+	}
+	if !validAdminCommentStatus(f.status) {
+		return nil, badRequest("status must be published, held, rejected or deleted")
+	}
 	where, args := "", []any{c.s.tenant, limit, offset}
-	if kind != "" {
-		args = append(args, kind)
+	if f.contentKind != "" {
+		args = append(args, f.contentKind)
 		where += fmt.Sprintf(` AND content_kind = $%d`, len(args))
 	}
-	if author != "" {
-		args = append(args, author)
+	if f.contentID != "" {
+		args = append(args, strings.ToLower(f.contentID))
+		where += fmt.Sprintf(` AND content_id = $%d`, len(args))
+	}
+	if f.author != "" {
+		args = append(args, f.author)
 		where += fmt.Sprintf(` AND user_id = $%d`, len(args))
 	}
-	if anonName != "" {
-		args = append(args, anonName)
+	if f.anonName != "" {
+		args = append(args, f.anonName)
 		where += fmt.Sprintf(` AND user_id IS NULL AND lower(anon_name) = lower($%d)`, len(args))
+	}
+	if f.query != "" {
+		args = append(args, f.query)
+		where += fmt.Sprintf(` AND strpos(lower(body), lower($%d)) > 0`, len(args))
+	}
+	switch f.status {
+	case "deleted":
+		where += ` AND deleted_at IS NOT NULL`
+	case "published":
+		where += ` AND deleted_at IS NULL AND moderation = '` + content.ModerationApproved + `'`
+	case "held":
+		where += ` AND deleted_at IS NULL AND moderation = '` + content.ModerationHeld + `'`
+	case "rejected":
+		where += ` AND deleted_at IS NULL AND moderation = '` + content.ModerationRejected + `'`
 	}
 	rows, err := c.s.pool.Query(ctx, `SELECT `+commentCols+`, content_kind, content_id, content_version_id, author_hidden
 		FROM `+c.s.t.comments+` WHERE tenant_id = $1`+where+`
@@ -1033,7 +1078,7 @@ func commentRoutes() []httpapi.Route[*comments] {
 				Errors: []string{content.CodeCommentBanned, content.CodeCommentTooLong, content.CodeCommentsClosed, content.CodeCommentsLocked, content.CodeForbidden, content.CodeModerationRejected, content.CodeDuplicateComment, content.CodeNotFound, content.CodeRateLimited, content.CodeUnauthorized}},
 				Serve: func(c *comments) http.HandlerFunc { return c.handleCreate(typ) }})
 	}
-	return append(append(out, otherCommentRoutes...), commentModerationRoutes...)
+	return append(append(append(out, otherCommentRoutes...), commentModerationRoutes...), commentReportRoutes...)
 }
 
 var languageParam = httpapi.Text("language", "only this language's comments; every language by default")
@@ -1048,8 +1093,11 @@ var otherCommentRoutes = []httpapi.Route[*comments]{
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/comments/admin", Resource: "comments", Auth: httpapi.Staff, Perm: string(access.CommentsModerate),
 		Doc: "Every comment, newest first, deleted, held and rejected ones with their real bodies.",
 		Query: append([]httpapi.Param{httpapi.Text("content_kind", "only comments on this kind"),
+			httpapi.Text("content_id", "only comments on this content or entity id"),
 			httpapi.Text("author", "only comments by this user id"),
-			httpapi.Text("anon_name", "only anonymous comments with this display name")}, httpapi.Page...),
+			httpapi.Text("anon_name", "only anonymous comments with this display name"),
+			httpapi.Text("status", "only comments in this state: published, held, rejected or deleted"),
+			httpapi.Text("q", "only comments whose text contains this substring (case-insensitive)")}, httpapi.Page...),
 		Responses: []httpapi.Reply{httpapi.OK([]content.AdminComment{})}},
 		Serve: httpapi.H((*comments).handleAdminList)},
 	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/comments/{cid}/restore", Resource: "comments", Auth: httpapi.Staff, Perm: string(access.CommentsModerate),
@@ -1118,7 +1166,14 @@ func (c *comments) handleAdminList(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	q := req.URL.Query()
-	items, err := c.adminList(req.Context(), q.Get("content_kind"), strings.TrimSpace(q.Get("author")), strings.TrimSpace(q.Get("anon_name")), limit, offset)
+	items, err := c.adminList(req.Context(), adminCommentFilter{
+		contentKind: strings.TrimSpace(q.Get("content_kind")),
+		contentID:   strings.TrimSpace(q.Get("content_id")),
+		author:      strings.TrimSpace(q.Get("author")),
+		anonName:    strings.TrimSpace(q.Get("anon_name")),
+		status:      strings.TrimSpace(q.Get("status")),
+		query:       strings.TrimSpace(q.Get("q")),
+	}, limit, offset)
 	if err != nil {
 		writeErr(w, err)
 		return

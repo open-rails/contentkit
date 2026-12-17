@@ -198,10 +198,16 @@ func (c *Client) GetCommentsLatest(ctx context.Context, q GetCommentsLatestQuery
 type GetCommentsAdminQuery struct {
 	// only comments on this kind
 	ContentKind string
+	// only comments on this content or entity id
+	ContentId string
 	// only comments by this user id
 	Author string
 	// only anonymous comments with this display name
 	AnonName string
+	// only comments in this state: published, held, rejected or deleted
+	Status string
+	// only comments whose text contains this substring (case-insensitive)
+	Q string
 	// page size: 20 by default, at most 100
 	Limit int
 	// items to skip
@@ -213,11 +219,20 @@ func (q GetCommentsAdminQuery) values() url.Values {
 	if q.ContentKind != "" {
 		v.Set("content_kind", q.ContentKind)
 	}
+	if q.ContentId != "" {
+		v.Set("content_id", q.ContentId)
+	}
 	if q.Author != "" {
 		v.Set("author", q.Author)
 	}
 	if q.AnonName != "" {
 		v.Set("anon_name", q.AnonName)
+	}
+	if q.Status != "" {
+		v.Set("status", q.Status)
+	}
+	if q.Q != "" {
+		v.Set("q", q.Q)
 	}
 	if q.Limit != 0 {
 		v.Set("limit", fmt.Sprint(q.Limit))
@@ -309,6 +324,13 @@ func (c *Client) PostCommentHold(ctx context.Context, cid string) error {
 // PostCommentRelease is POST /v1/comments/{cid}/release (person). Publishes a held comment, as a reviewer's approval does; never the caller's own. For root:comments:moderate holders and, on a user-owned group or its content, the group's comment moderators (its owner, holders of {kind}:comments:moderate in its AuthKit scope).
 func (c *Client) PostCommentRelease(ctx context.Context, cid string) error {
 	return c.call(ctx, http.MethodPost, expand("/v1/comments/{cid}/release", "{cid}", url.PathEscape(cid)), nil, nil, nil)
+}
+
+// PostCommentReport is POST /v1/comments/{cid}/report (user). Reports a published comment for moderator review. One open report per member per comment.
+func (c *Client) PostCommentReport(ctx context.Context, cid string, body content.CommentReportInput) (content.CommentReport, error) {
+	var out content.CommentReport
+	err := c.call(ctx, http.MethodPost, expand("/v1/comments/{cid}/report", "{cid}", url.PathEscape(cid)), nil, body, &out)
+	return out, err
 }
 
 // PostContentLike is POST /v1/contents/{id}/like (user). Likes a content item.
@@ -731,6 +753,44 @@ func (c *Client) GetModerationHeld(ctx context.Context, q GetModerationHeldQuery
 func (c *Client) PostModerationResolve(ctx context.Context, kind string, id string, body content.ResolveInput) (content.ReviewOutcome, error) {
 	var out content.ReviewOutcome
 	err := c.call(ctx, http.MethodPost, expand("/v1/moderation/{kind}/{id}/resolve", "{kind}", url.PathEscape(kind), "{id}", url.PathEscape(id)), nil, body, &out)
+	return out, err
+}
+
+// GetModerationCommentReportsQuery is the query of GetModerationCommentReports.
+type GetModerationCommentReportsQuery struct {
+	// open (the default), resolved, dismissed or all
+	Status string
+	// the previous page's next
+	Cursor string
+	// page size: 20 by default, at most 100
+	Limit int
+}
+
+func (q GetModerationCommentReportsQuery) values() url.Values {
+	v := url.Values{}
+	if q.Status != "" {
+		v.Set("status", q.Status)
+	}
+	if q.Cursor != "" {
+		v.Set("cursor", q.Cursor)
+	}
+	if q.Limit != 0 {
+		v.Set("limit", fmt.Sprint(q.Limit))
+	}
+	return v
+}
+
+// GetModerationCommentReports is GET /v1/moderation/comment-reports (staff). User-submitted comment reports for moderation review (open reports oldest first).
+func (c *Client) GetModerationCommentReports(ctx context.Context, q GetModerationCommentReportsQuery) (content.CommentReportPage, error) {
+	var out content.CommentReportPage
+	err := c.call(ctx, http.MethodGet, "/v1/moderation/comment-reports", q.values(), nil, &out)
+	return out, err
+}
+
+// PostModerationCommentReportResolve is POST /v1/moderation/comment-reports/{id}/resolve (staff). Resolves an open comment report: dismiss leaves the comment untouched; hold or delete acts on the comment and closes all open reports on it.
+func (c *Client) PostModerationCommentReportResolve(ctx context.Context, id string, body content.ResolveCommentReportInput) (content.ResolveCommentReportOutcome, error) {
+	var out content.ResolveCommentReportOutcome
+	err := c.call(ctx, http.MethodPost, expand("/v1/moderation/comment-reports/{id}/resolve", "{id}", url.PathEscape(id)), nil, body, &out)
 	return out, err
 }
 
@@ -1501,6 +1561,8 @@ type GetEntitiesQuery struct {
 	Letter string
 	// the language names, text and slugs resolve in, counts are scoped to and paths are prefixed with
 	Language string
+	// the language names, text, sort keys and paths resolve in without filtering counts; language by default
+	DisplayLanguage string
 	// count contents of this kind; every kind by default
 	ContentKind string
 	// popular (the default with kind: its popularity on this site over window, then the entities without activity by count), name (the default without kind), count or newest
@@ -1538,6 +1600,9 @@ func (q GetEntitiesQuery) values() url.Values {
 	if q.Language != "" {
 		v.Set("language", q.Language)
 	}
+	if q.DisplayLanguage != "" {
+		v.Set("display_language", q.DisplayLanguage)
+	}
 	if q.ContentKind != "" {
 		v.Set("content_kind", q.ContentKind)
 	}
@@ -1570,12 +1635,17 @@ func (c *Client) GetEntities(ctx context.Context, q GetEntitiesQuery) (entities.
 type GetEntityQuery struct {
 	// the language names, text and slugs resolve in, counts are scoped to and paths are prefixed with
 	Language string
+	// the language names, text, sort keys and paths resolve in without filtering counts; language by default
+	DisplayLanguage string
 }
 
 func (q GetEntityQuery) values() url.Values {
 	v := url.Values{}
 	if q.Language != "" {
 		v.Set("language", q.Language)
+	}
+	if q.DisplayLanguage != "" {
+		v.Set("display_language", q.DisplayLanguage)
 	}
 	return v
 }
@@ -1607,6 +1677,8 @@ type GetManageEntitiesQuery struct {
 	Letter string
 	// the language names, text and slugs resolve in, counts are scoped to and paths are prefixed with
 	Language string
+	// the language names, text, sort keys and paths resolve in without filtering counts; language by default
+	DisplayLanguage string
 	// count contents of this kind
 	ContentKind string
 	// name (the default), count, newest or popular
@@ -1649,6 +1721,9 @@ func (q GetManageEntitiesQuery) values() url.Values {
 	}
 	if q.Language != "" {
 		v.Set("language", q.Language)
+	}
+	if q.DisplayLanguage != "" {
+		v.Set("display_language", q.DisplayLanguage)
 	}
 	if q.ContentKind != "" {
 		v.Set("content_kind", q.ContentKind)
@@ -1723,12 +1798,17 @@ func (c *Client) GetManageEntitiesMatch(ctx context.Context, q GetManageEntities
 type GetManageEntityQuery struct {
 	// the language names, text and slugs resolve in, counts are scoped to and paths are prefixed with
 	Language string
+	// the language names, text, sort keys and paths resolve in without filtering counts; language by default
+	DisplayLanguage string
 }
 
 func (q GetManageEntityQuery) values() url.Values {
 	v := url.Values{}
 	if q.Language != "" {
 		v.Set("language", q.Language)
+	}
+	if q.DisplayLanguage != "" {
+		v.Set("display_language", q.DisplayLanguage)
 	}
 	return v
 }
