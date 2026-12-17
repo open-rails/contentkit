@@ -315,14 +315,17 @@ test("Admin helpers: contentSubtitle, resolveAuthorTarget, AttributeFields hints
   assert.equal(labelOf(undefined, "category", "other"), "Categories");
   assert.equal(labelOf(undefined, "artist", "one"), "Artist");
 
-  // resolveAuthorTarget resolves visible usernames, guest names, and user IDs
+  // resolveAuthorTarget resolves visible usernames, guest names, and user IDs, ignoring erased-account sentinel <Deleted>
   const comments = [
     { user_id: "u-1234", author: { id: "u-1234", username: "SpamBot99" } },
     { anon_name: "GuestViewer" },
+    { anon_name: "<Deleted>" },
   ];
   assert.deepEqual(resolveAuthorTarget("spambot99", comments), { kind: "user", value: "u-1234" });
   assert.deepEqual(resolveAuthorTarget("u-9999", comments), { kind: "user", value: "u-9999" });
   assert.deepEqual(resolveAuthorTarget("guestviewer", comments), { kind: "anon", value: "GuestViewer" });
+  assert.deepEqual(resolveAuthorTarget("<Deleted>", comments), { kind: "unmatched", value: "<Deleted>" });
+  assert.deepEqual(resolveAuthorTarget("<deleted>", comments), { kind: "unmatched", value: "<deleted>" });
   assert.deepEqual(resolveAuthorTarget("3fa85f64-5717-4562-b3fc-2c963f66afa6", comments), { kind: "user", value: "3fa85f64-5717-4562-b3fc-2c963f66afa6" });
   assert.deepEqual(resolveAuthorTarget("UnknownPerson", comments), { kind: "unmatched", value: "UnknownPerson" });
 
@@ -577,26 +580,99 @@ test("Admin helpers: contentSubtitle, resolveAuthorTarget, AttributeFields hints
     });
     assert.ok(container.querySelector('[data-ckui="geoip-unconfigured"]'), "LocationRuleManager warns when GeoIP database is unconfigured");
 
-    // 9. CommentModeration renders h1 heading, Guest badge on anonymous comments, and selection checkboxes
+    // 9. CommentModeration renders h1 heading, Guest vs Deleted account badges, gates Delete visible to concrete user filters,
+    //    and distinguishes author-deleted vs moderator-removed comments (hiding Restore for author-deleted rows).
+    const allAdminComments = [
+      {
+        id: "c-1",
+        anon_name: "AnonFox",
+        body: "Nice episode!",
+        deleted: false,
+        likes: 0,
+        dislikes: 0,
+        mine: 0,
+        reply_count: 0,
+        tenant_id: "t",
+        content_kind: "video",
+        content_id: "vid-1",
+        author_hidden: false,
+      },
+      {
+        id: "c-erased",
+        anon_name: "<Deleted>",
+        body: "Erased account comment",
+        deleted: false,
+        likes: 0,
+        dislikes: 0,
+        mine: 0,
+        reply_count: 0,
+        tenant_id: "t",
+        content_kind: "video",
+        content_id: "vid-1",
+        author_hidden: false,
+      },
+      {
+        id: "c-author-del",
+        user_id: "u-1",
+        author: { id: "u-1", username: "Alice" },
+        body: "Self-deleted comment",
+        deleted: true,
+        deleted_by_author: true,
+        deleted_by: "u-1",
+        restorable: false,
+        likes: 0,
+        dislikes: 0,
+        mine: 0,
+        reply_count: 0,
+        tenant_id: "t",
+        content_kind: "video",
+        content_id: "vid-1",
+        author_hidden: false,
+      },
+      {
+        id: "c-mod-del",
+        user_id: "u-1",
+        author: { id: "u-1", username: "Alice" },
+        body: "Moderator-removed comment",
+        deleted: true,
+        deleted_by_author: false,
+        deleted_by: "mod-42",
+        restorable: true,
+        likes: 0,
+        dislikes: 0,
+        mine: 0,
+        reply_count: 0,
+        tenant_id: "t",
+        content_kind: "video",
+        content_id: "vid-1",
+        author_hidden: false,
+      },
+      {
+        id: "c-restored",
+        user_id: "u-1",
+        author: { id: "u-1", username: "Alice" },
+        body: "Restored comment",
+        deleted: false,
+        restored_by: "mod-42",
+        restored_at: "2026-12-17T00:00:00Z",
+        likes: 0,
+        dislikes: 0,
+        mine: 0,
+        reply_count: 0,
+        tenant_id: "t",
+        content_kind: "video",
+        content_id: "vid-1",
+        author_hidden: false,
+      },
+    ];
     const modClient = {
       ...staffClient,
       comments: {
-        adminList: async () => ([
-          {
-            id: "c-1",
-            anon_name: "AnonFox",
-            body: "Nice episode!",
-            deleted: false,
-            likes: 0,
-            dislikes: 0,
-            mine: 0,
-            reply_count: 0,
-            tenant_id: "t",
-            content_kind: "video",
-            content_id: "vid-1",
-            author_hidden: false,
-          },
-        ]),
+        adminList: async (q: { author?: string; anonName?: string }) => {
+          if (q?.author) return allAdminComments.filter((c) => c.user_id === q.author);
+          if (q?.anonName) return allAdminComments.filter((c) => !c.user_id && c.anon_name?.toLowerCase() === q.anonName!.toLowerCase());
+          return allAdminComments;
+        },
       },
       moderation: {
         held: async () => ({ items: [] }),
@@ -604,12 +680,85 @@ test("Admin helpers: contentSubtitle, resolveAuthorTarget, AttributeFields hints
         ipBans: async () => [],
       },
     } as unknown as ContentKitClient;
+    let modLocation = "/admin/comments";
+    const modNav = {
+      get pathname() { return modLocation.split("?")[0]!; },
+      get search() {
+        const i = modLocation.indexOf("?");
+        return i >= 0 ? modLocation.slice(i) : "";
+      },
+      navigate: (to: string) => { modLocation = to; },
+    };
+    const renderMod = () => root.render(createElement(CommentModeration, { client: modClient, sections: ["comments"], basePath: "/admin/comments", navigation: { pathname: modNav.pathname, search: modNav.search, navigate: modNav.navigate } }));
     await act(async () => {
-      root.render(createElement(CommentModeration, { client: modClient, sections: ["comments"] }));
+      renderMod();
     });
     assert.equal(container.querySelector("h1")?.textContent?.trim(), "Comment moderation", "CommentModeration uses PageHeading h1");
     assert.equal(container.querySelector('[data-ckui="guest-badge"]')?.textContent?.trim(), "Guest", "anonymous comment shows Guest badge");
+    assert.equal(container.querySelector('[data-ckui="deleted-account-badge"]')?.textContent?.trim(), "Deleted account", "erased account shows Deleted account badge");
     assert.ok(container.querySelector('[data-ckui="comments-bulk-bar"] input[type="checkbox"]'), "All comments renders bulk selection checkbox bar");
+
+    const rows = [...container.querySelectorAll<HTMLLIElement>('[data-ckui="admin-comment"]')];
+    const erasedRow = rows.find((r) => r.textContent?.includes("Erased account comment"))!;
+    assert.ok(erasedRow, "erased account row rendered");
+    assert.equal(erasedRow.querySelector('[data-ckui="guest-badge"]'), null, "erased account does not render Guest badge");
+    assert.equal([...erasedRow.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Their comments"), false, "erased account row hides Their comments");
+
+    const authorDelRow = rows.find((r) => r.textContent?.includes("Self-deleted comment"))!;
+    assert.ok(authorDelRow.querySelector('[data-ckui="comment-delete-audit"]')?.textContent?.includes("Deleted by author"), "author-deleted row labels Deleted by author");
+    assert.equal([...authorDelRow.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Restore"), false, "author-deleted row hides Restore");
+
+    const modDelRow = rows.find((r) => r.textContent?.includes("Moderator-removed comment"))!;
+    assert.ok(modDelRow.querySelector('[data-ckui="comment-delete-audit"]')?.textContent?.includes("Removed by moderator (mod-42)"), "moderator-deleted row shows moderator actor");
+    assert.equal([...modDelRow.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Restore"), true, "moderator-deleted row keeps Restore");
+
+    const restoredRow = rows.find((r) => r.textContent?.includes("Restored comment"))!;
+    assert.ok(restoredRow.querySelector('[data-ckui="comment-restore-audit"]')?.textContent?.includes("Restored by moderator (mod-42)"), "restored row shows restoring moderator");
+
+    // Filtering by anon name omits Delete visible and clarifies shared guest display name.
+    modLocation = "/admin/comments?anon=AnonFox";
+    await act(async () => {
+      renderMod();
+    });
+    const anonBanner = container.querySelector('[data-ckui="author-filter"]');
+    assert.ok(anonBanner?.textContent?.includes("shared display name"), "anon banner explains shared guest display name");
+    assert.equal(container.querySelector('[data-ckui="delete-visible"]'), null, "anon filter omits Delete visible button");
+
+    // Filtering by concrete user_id keeps Delete visible.
+    modLocation = "/admin/comments?author=u-1";
+    await act(async () => {
+      renderMod();
+    });
+    assert.ok(container.querySelector('[data-ckui="delete-visible"]'), "concrete user filter keeps Delete visible button");
+
+    // 10. Public Comments thread hides Restore menu for author-deleted tombstones and keeps it for moderator-deleted ones.
+    const { Comments } = await import(new URL("../dist/components/social/comments.js", import.meta.url).href);
+    const threadClient = {
+      subscribe: () => () => {},
+      setReadScope: () => {},
+      comments: {
+        standing: async () => ({
+          user_id: "mod-42",
+          comments: "open",
+          can_comment: true,
+          anonymous: false,
+          moderate: true,
+          ban_scopes: [],
+          max_length: 2000,
+        }),
+        list: async () => [
+          { id: "t-author-del", body: "[deleted]", deleted: true, deleted_by_author: true, restorable: false, likes: 0, dislikes: 0, mine: 0, reply_count: 1 },
+          { id: "t-mod-del", body: "[deleted]", deleted: true, deleted_by_author: false, restorable: true, likes: 0, dislikes: 0, mine: 0, reply_count: 1 },
+        ],
+      },
+    } as unknown as ContentKitClient;
+    await act(async () => {
+      root.render(createElement(Comments, { item: { type: "video", id: "vid-1" }, client: threadClient }));
+    });
+    const authorDelArticle = container.querySelector('[data-comment="t-author-del"]')!;
+    const modDelArticle = container.querySelector('[data-comment="t-mod-del"]')!;
+    assert.equal(authorDelArticle.querySelector('button[aria-label="Comment actions"]'), null, "author-deleted tombstone has no Restore actions menu");
+    assert.ok(modDelArticle.querySelector('button[aria-label="Comment actions"]'), "moderator-deleted tombstone keeps actions menu for Restore");
 
     await act(async () => {
       root.unmount();

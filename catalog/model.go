@@ -186,14 +186,39 @@ type ViewerState struct {
 // ordered, e.g. episode number in a season, matching discovery.Chip.Position).
 // Code and Path are the entity's page, as content's are, when its kind has one.
 type EntitySummary struct {
-	ID       string `json:"id"`
-	Kind     string `json:"kind"`
-	Slug     string `json:"slug"`
-	Name     string `json:"name"`
-	Code     string `json:"code,omitempty"`
-	Path     string `json:"path,omitempty"`
-	Role     string `json:"role,omitempty"`
-	Position *int   `json:"position,omitempty"`
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+	// Names maps language code to the entity's canonical display name in that
+	// language. Populated by Engine.ExportCatalogPage and Engine.ExportCatalogByIDs;
+	// nil on regular HTTP content reads (not an HTTP wire field).
+	Names    map[string]string `json:"-"`
+	Code     string            `json:"code,omitempty"`
+	Path     string            `json:"path,omitempty"`
+	Role     string            `json:"role,omitempty"`
+	Position *int              `json:"position,omitempty"`
+}
+
+// ContentCounts holds content-level interaction totals and the 95% Wilson
+// lower-bound rating score matching discovery top_rated ordering.
+type ContentCounts struct {
+	Likes     int     `json:"likes"`
+	Dislikes  int     `json:"dislikes"`
+	Favorites int     `json:"favorites"`
+	Rating    float64 `json:"rating"`
+}
+
+// UpdatedContentCount is one content item whose content-level interaction
+// counts changed, ordered by (UpdatedAt, ContentID) for cursor-based delta sync.
+type UpdatedContentCount struct {
+	ContentID string    `json:"content_id"`
+	Kind      string    `json:"kind"`
+	Likes     int       `json:"likes"`
+	Dislikes  int       `json:"dislikes"`
+	Favorites int       `json:"favorites"`
+	Rating    float64   `json:"rating"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // Content is a resolved reader response. Text and media fields are read-only
@@ -257,6 +282,11 @@ type Content struct {
 	// Viewer is the signed-in reader's standing with the item, to resume
 	// it; each version carries its own.
 	Viewer *ViewerState `json:"viewer,omitempty"`
+	// Counts carries content-level interaction totals and the 95% Wilson
+	// lower-bound rating score. Populated by Engine.ExportCatalogPage and
+	// Engine.ExportCatalogByIDs; nil on regular HTTP content reads (not an
+	// HTTP wire field).
+	Counts *ContentCounts `json:"-"`
 	// Editor: the viewer may edit it; the fields below are theirs.
 	Editor   bool  `json:"editor"`
 	Revision int64 `json:"revision"`

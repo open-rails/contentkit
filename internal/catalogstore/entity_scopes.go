@@ -3,6 +3,7 @@ package catalogstore
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 
 	catalog "github.com/open-rails/contentkit/catalog"
@@ -49,6 +50,9 @@ func scopedEntities(members []scopedMember, names map[string]catalog.EntitySumma
 			if m.position != nil {
 				p := *m.position
 				n.Position = &p
+			}
+			if len(n.Names) > 0 {
+				n.Names = maps.Clone(n.Names)
 			}
 			out = append(out, n)
 		}

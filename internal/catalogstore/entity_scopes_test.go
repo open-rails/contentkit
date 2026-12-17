@@ -2,6 +2,7 @@ package catalogstore
 
 import (
 	"encoding/json"
+	"maps"
 	"testing"
 
 	catalog "github.com/open-rails/contentkit/catalog"
@@ -11,7 +12,7 @@ func TestScopedEntitiesPosition(t *testing.T) {
 	pos2 := 2
 	pos0 := 0
 	names := map[string]catalog.EntitySummary{
-		"s1": {ID: "s1", Kind: "season", Slug: "season-1", Name: "Season 1"},
+		"s1": {ID: "s1", Kind: "season", Slug: "season-1", Name: "Season 1", Names: map[string]string{"en": "Season 1", "ja": "シーズン1"}},
 		"s0": {ID: "s0", Kind: "season", Slug: "season-0", Name: "Season 0"},
 		"t1": {ID: "t1", Kind: "tag", Slug: "action", Name: "Action"},
 	}
@@ -37,13 +38,18 @@ func TestScopedEntitiesPosition(t *testing.T) {
 		t.Fatalf("got[2] = %+v, want action with nil position", got[2])
 	}
 
-	// Mutating original pointer must not alias the returned EntitySummary.
+	// Mutating original pointer or Names map must not alias the returned EntitySummary.
 	pos2 = 99
+	names["s1"].Names["ja"] = "mutated"
 	if *got[1].Position != 2 {
 		t.Fatalf("got[1].Position aliased input pointer: got %d, want 2", *got[1].Position)
 	}
+	if !maps.Equal(got[1].Names, map[string]string{"en": "Season 1", "ja": "シーズン1"}) {
+		t.Fatalf("got[1].Names aliased input map: %+v", got[1].Names)
+	}
 
-	// Verify JSON serialization omits nil position and keeps 0 / positive positions.
+	// Verify JSON serialization omits nil position, keeps 0 / positive positions,
+	// and never writes export-only Names on the HTTP wire.
 	raw, err := json.Marshal(got)
 	if err != nil {
 		t.Fatalf("json.Marshal: %v", err)
@@ -57,6 +63,9 @@ func TestScopedEntitiesPosition(t *testing.T) {
 	}
 	if v, ok := decoded[1]["position"]; !ok || v != float64(2) {
 		t.Fatalf("decoded[1] position = (%v, %v), want (2, true)", v, ok)
+	}
+	if _, ok := decoded[1]["names"]; ok {
+		t.Fatalf("decoded[1] unexpectedly serialized export-only names field: %+v", decoded[1])
 	}
 	if _, ok := decoded[2]["position"]; ok {
 		t.Fatalf("decoded[2] unexpectedly included position key: %+v", decoded[2])

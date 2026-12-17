@@ -315,6 +315,7 @@ export const base = {
     moderation_rejected: "This was rejected by moderation.",
     comment_banned: "You can't comment here.",
     comment_moderated: "A comment awaiting review or not published can't be edited.",
+    comment_author_deleted: "Comments deleted by their author cannot be restored.",
     comments_closed: "Comments are closed here.",
     comments_locked: "Unlock this to see and write comments.",
     not_joinable: "This group isn't open to join right now.",

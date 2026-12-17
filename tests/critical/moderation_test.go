@@ -97,7 +97,7 @@ CREATE TRIGGER critical_import_owner BEFORE UPDATE OF user_id ON %s.content_comm
 			var query string
 			must(t, w.pool.QueryRow(ctx, "SELECT query FROM pg_stat_activity WHERE pid=$1", waiter).Scan(&query))
 			waitQuery := "ORDER BY id FOR UPDATE"
-			if movedReference && action == "edit" {
+			if movedReference {
 				waitQuery = "pg_advisory_xact_lock"
 			}
 			if !strings.Contains(query, waitQuery) {
@@ -1211,7 +1211,7 @@ func TestDuplicateComments(t *testing.T) {
 			_, err = client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Same text", ReplyToID: parent.ID})
 			requireError(t, err, 422, "duplicate_comment")
 			deleted := postComment(t, client, first.ID, "Delete parent")
-			must(t, client.DeleteComment(t.Context(), deleted.ID))
+			must(t, a.engine.Client().DeleteComment(t.Context(), deleted.ID))
 			_, err = client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Retry after failed save", ReplyToID: deleted.ID})
 			requireError(t, err, 400, "invalid_request")
 			_, err = a.engine.Client().PostCommentRestore(t.Context(), deleted.ID)
@@ -1271,7 +1271,7 @@ func TestDeletedCommentThreads(t *testing.T) {
 		reply, err := client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "An answer", ReplyToID: parent.ID})
 		must(t, err)
 		count(2)
-		must(t, client.DeleteComment(t.Context(), lone.ID))
+		must(t, a.engine.Client().DeleteComment(t.Context(), lone.ID))
 		must(t, client.DeleteComment(t.Context(), parent.ID))
 		assertCommentVisibility(t, public, item.ID, lone.ID, false)
 		assertCommentVisibility(t, public, item.ID, parent.ID, true)

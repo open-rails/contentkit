@@ -156,6 +156,9 @@ function status(c: AdminComment): "deleted" | "held" | "rejected" | "published" 
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const USER_ID_RE = /^(?:u|usr|user)[_-][a-zA-Z0-9_-]+$/i;
+const DELETED_ACCOUNT_NAME = "<deleted>";
+const isDeletedAccountName = (name?: string | null) => name?.trim().toLowerCase() === DELETED_ACCOUNT_NAME;
+const isDeletedAccountRow = (userId?: string | null, anonName?: string | null) => !userId && isDeletedAccountName(anonName);
 
 export type AuthorFilterMatch =
   | { kind: "user"; value: string }
@@ -174,8 +177,10 @@ export function resolveAuthorTarget(
   if (byId?.user_id) return { kind: "user", value: byId.user_id };
   const byUsername = items.find((c) => c.user_id && c.author?.username?.toLowerCase() === lower);
   if (byUsername?.user_id) return { kind: "user", value: byUsername.user_id };
-  const byAnon = items.find((c) => !c.user_id && c.anon_name?.toLowerCase() === lower);
-  if (byAnon?.anon_name) return { kind: "anon", value: byAnon.anon_name };
+  if (lower !== DELETED_ACCOUNT_NAME) {
+    const byAnon = items.find((c) => !c.user_id && !isDeletedAccountName(c.anon_name) && c.anon_name?.toLowerCase() === lower);
+    if (byAnon?.anon_name) return { kind: "anon", value: byAnon.anon_name };
+  }
   if (UUID_RE.test(trimmed) || USER_ID_RE.test(trimmed)) return { kind: "user", value: trimmed };
   return { kind: "unmatched", value: trimmed };
 }
@@ -218,7 +223,8 @@ function AllComments({ loc, view, client, canBan = true, ...p }: SectionProps & 
   const kinds = useMemo(() => (p.contentKinds ?? []).map((k) => (typeof k === "string" ? { value: k, label: k } : k)), [p.contentKinds]);
   const kind = loc.query.get("kind") ?? "";
   const author = loc.query.get("author") ?? "";
-  const anon = loc.query.get("anon") ?? "";
+  const rawAnon = loc.query.get("anon") ?? "";
+  const anon = isDeletedAccountName(rawAnon) ? "" : rawAnon;
   const rawStatus = loc.query.get("status") ?? "";
   const statusFilter: AdminCommentStatus | "" = ADMIN_COMMENT_STATUSES.includes(rawStatus as AdminCommentStatus) ? (rawStatus as AdminCommentStatus) : "";
   const queryText = loc.query.get("q") ?? "";
@@ -294,12 +300,14 @@ function AllComments({ loc, view, client, canBan = true, ...p }: SectionProps & 
       setBulkPending(false);
     }
   };
-  const deleteVisible = () =>
-    deleteBatch(
+  const deleteVisible = () => {
+    if (!author) return;
+    return deleteBatch(
       visibleUndeleted,
       m.plural("moderation.deleteVisibleTitle", visibleUndeleted.length),
-      t("moderation.deleteVisibleBody", { name: byName || author || anon }),
+      t("moderation.deleteVisibleBody", { name: byName || author }),
     );
+  };
   const deleteSelected = () =>
     deleteBatch(
       chosenUndeleted,
@@ -424,28 +432,32 @@ function AllComments({ loc, view, client, canBan = true, ...p }: SectionProps & 
         {authorUnmatched && (
           <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive" data-ckui="author-filter-error">
             <span className="min-w-0 flex-1">{t("moderation.authorNotFound", { name: authorUnmatched })}</span>
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              onClick={() => {
-                const name = authorUnmatched;
-                setAuthorUnmatched(null);
-                filter({ author: "", anon: name, page: undefined });
-              }}
-            >
-              {t("moderation.searchGuest", { name: authorUnmatched })}
-            </Button>
+            {!isDeletedAccountName(authorUnmatched) && (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() => {
+                  const name = authorUnmatched;
+                  setAuthorUnmatched(null);
+                  filter({ author: "", anon: name, page: undefined });
+                }}
+              >
+                {t("moderation.searchGuest", { name: authorUnmatched })}
+              </Button>
+            )}
           </div>
         )}
       </div>
       {(author || anon) && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2" data-ckui="author-filter">
-          <span className="font-medium">{t("moderation.byAuthor", { name: byName })}</span>
+          <span className="font-medium">
+            {author ? t("moderation.byAuthor", { name: byName }) : t("moderation.byGuestName", { name: anon })}
+          </span>
           {anon && <Badge variant="secondary">{t("moderation.guest")}</Badge>}
           {author && byName !== author && <CopyableUserId id={author} />}
           <div className="ms-auto flex flex-wrap items-center gap-1.5">
-            {visibleUndeleted.length > 0 && (
+            {author && visibleUndeleted.length > 0 && (
               <Button size="sm" variant="destructive" disabled={bulkPending} onClick={() => void deleteVisible()} data-ckui="delete-visible">
                 {t("moderation.deleteVisible", { count: visibleUndeleted.length })}
               </Button>
@@ -491,7 +503,9 @@ function AllComments({ loc, view, client, canBan = true, ...p }: SectionProps & 
       <ErrorLine error={error} />
       <Listing loading={list.loading} error={list.error} empty={t("moderation.empty")} count={list.items.length} reload={list.reload}>
         {list.items.map((c) => {
-          const isGuest = !c.user_id;
+          const isDeletedAccount = isDeletedAccountRow(c.user_id, c.anon_name);
+          const isGuest = !c.user_id && !isDeletedAccount;
+          const canRestore = c.deleted && !c.deleted_by_author && (c.restorable ?? true);
           const name = c.author?.username ?? c.anon_name ?? c.user_id ?? t("comments.anonymous");
           const s = status(c);
           const href = p.itemHref?.({ kind: c.content_kind, id: c.content_id });
@@ -509,7 +523,9 @@ function AllComments({ loc, view, client, canBan = true, ...p }: SectionProps & 
                 )}
                 <UserAvatar user={c.author} name={name} size="sm" />
                 <UserName user={c.author} name={name} href={p.userHref} />
-                {isGuest ? (
+                {isDeletedAccount ? (
+                  <Badge variant="secondary" data-ckui="deleted-account-badge">{t("moderation.deletedAccount")}</Badge>
+                ) : isGuest ? (
                   <Badge variant="secondary" data-ckui="guest-badge">{t("moderation.guest")}</Badge>
                 ) : (
                   c.user_id && c.user_id !== name && <CopyableUserId id={c.user_id} />
@@ -522,12 +538,28 @@ function AllComments({ loc, view, client, canBan = true, ...p }: SectionProps & 
                 </span>
               </div>
               <p className={cn("line-clamp-4 break-words whitespace-pre-wrap", c.deleted && "text-muted-foreground line-through")}>{c.body}</p>
+              {c.deleted && (
+                <p className="text-xs text-muted-foreground" data-ckui="comment-delete-audit">
+                  {c.deleted_by_author
+                    ? t("moderation.deletedByAuthor")
+                    : c.deleted_by
+                      ? t("moderation.removedByModeratorActor", { actor: c.deleted_by })
+                      : t("moderation.removedByModerator")}
+                </p>
+              )}
+              {!c.deleted && c.restored_by && (
+                <p className="text-xs text-muted-foreground" data-ckui="comment-restore-audit">
+                  {t("moderation.restoredByModerator", { actor: c.restored_by })}
+                </p>
+              )}
               {c.moderation_reason && <p className="text-xs text-muted-foreground">{t("moderation.heldBecause", { reason: c.moderation_reason })}</p>}
               <div className="flex flex-wrap gap-2">
                 {c.deleted ? (
-                  <Button size="sm" variant="outline" onClick={() => act("comment.restore", () => client.comments.restore(c.id))}>
-                    {t("moderation.restore")}
-                  </Button>
+                  canRestore && (
+                    <Button size="sm" variant="outline" onClick={() => act("comment.restore", () => client.comments.restore(c.id))}>
+                      {t("moderation.restore")}
+                    </Button>
+                  )
                 ) : (
                   <Button size="sm" variant="destructive" onClick={() => act("comment.delete", () => client.comments.delete(c.id))}>
                     {t("moderation.delete")}
@@ -647,7 +679,11 @@ function HeldRow(p: {
         <UserAvatar user={it.author} name={name} size="sm" />
         <UserName user={it.author} name={name} href={p.userHref} />
         {!it.author_id ? (
-          <Badge variant="secondary" data-ckui="guest-badge">{t("moderation.guest")}</Badge>
+          isDeletedAccountRow(it.author_id, it.anon_name) ? (
+            <Badge variant="secondary" data-ckui="deleted-account-badge">{t("moderation.deletedAccount")}</Badge>
+          ) : (
+            <Badge variant="secondary" data-ckui="guest-badge">{t("moderation.guest")}</Badge>
+          )
         ) : (
           it.author_id !== name && <CopyableUserId id={it.author_id} />
         )}
@@ -812,7 +848,11 @@ function ReportRow(p: {
         <UserAvatar user={it.comment_author} name={authorName} size="sm" />
         <UserName user={it.comment_author} name={authorName} href={p.userHref} />
         {!it.comment_author_id ? (
-          <Badge variant="secondary" data-ckui="guest-badge">{t("moderation.guest")}</Badge>
+          isDeletedAccountRow(it.comment_author_id, it.comment_anon_name) ? (
+            <Badge variant="secondary" data-ckui="deleted-account-badge">{t("moderation.deletedAccount")}</Badge>
+          ) : (
+            <Badge variant="secondary" data-ckui="guest-badge">{t("moderation.guest")}</Badge>
+          )
         ) : (
           it.comment_author_id !== authorName && <CopyableUserId id={it.comment_author_id} />
         )}

@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/open-rails/authkit/auth"
 	"github.com/open-rails/contentkit/access"
@@ -28,6 +29,24 @@ type ExportCatalogPage struct {
 	Items      []catalog.Content
 	NextCursor string
 	HasMore    bool
+}
+
+// UpdatedContentCountsQuery configures a keyset-paginated delta query over
+// content-level interaction counts ordered by (UpdatedAt ASC, ContentID ASC).
+type UpdatedContentCountsQuery struct {
+	Since   time.Time // lower-bound timestamp (inclusive when AfterID is empty; zero starts from the beginning)
+	AfterID string    // keyset tie-breaker (last returned ContentID at Since); requires non-zero Since
+	Limit   int       // 1..200 (default 100)
+	Kinds   []string  // optional filter by content kind (e.g. "gallery", "video"); empty = all configured content kinds
+}
+
+// UpdatedContentCountsPage is one keyset-paginated slice of content items
+// whose content-level interaction counts changed at or after the query watermark.
+type UpdatedContentCountsPage struct {
+	Items       []catalog.UpdatedContentCount
+	NextSince   time.Time
+	NextAfterID string
+	HasMore     bool
 }
 
 // ViewerVisibilityInput identifies the visitor, host, and optional reader
@@ -81,6 +100,32 @@ func (e *Engine) ExportCatalogByIDs(ctx context.Context, ids []string) ([]catalo
 		return nil, ErrErasureReplayRequired
 	}
 	return e.catalog.ExportByIDs(ctx, ids)
+}
+
+// ListUpdatedContentCountsSince returns one keyset-paginated page of content
+// items whose content-level interaction counts changed at or after q.Since,
+// ordered by (UpdatedAt ASC, ContentID ASC). Comment, entity, and version-level
+// count rows are excluded; when q.Kinds is empty, all configured content kinds
+// are included.
+func (e *Engine) ListUpdatedContentCountsSince(ctx context.Context, q UpdatedContentCountsQuery) (UpdatedContentCountsPage, error) {
+	if e.erasureRecovery {
+		return UpdatedContentCountsPage{}, ErrErasureReplayRequired
+	}
+	page, err := e.catalog.ListUpdatedContentCountsSince(ctx, catalogstore.UpdatedContentCountsQuery{
+		Since:   q.Since,
+		AfterID: q.AfterID,
+		Limit:   q.Limit,
+		Kinds:   q.Kinds,
+	})
+	if err != nil {
+		return UpdatedContentCountsPage{}, err
+	}
+	return UpdatedContentCountsPage{
+		Items:       page.Items,
+		NextSince:   page.NextSince,
+		NextAfterID: page.NextAfterID,
+		HasMore:     page.HasMore,
+	}, nil
 }
 
 // ViewerVisibility evaluates domain policy, reader preference overrides, and

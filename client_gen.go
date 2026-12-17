@@ -250,7 +250,7 @@ func (c *Client) GetCommentsAdmin(ctx context.Context, q GetCommentsAdminQuery) 
 	return out, err
 }
 
-// PostCommentRestore is POST /v1/comments/{cid}/restore (staff). Restores a deleted comment.
+// PostCommentRestore is POST /v1/comments/{cid}/restore (staff). Restores a moderator-deleted comment; refuses comments deleted by their author.
 func (c *Client) PostCommentRestore(ctx context.Context, cid string) (content.Restored, error) {
 	var out content.Restored
 	err := c.call(ctx, http.MethodPost, expand("/v1/comments/{cid}/restore", "{cid}", url.PathEscape(cid)), nil, nil, &out)

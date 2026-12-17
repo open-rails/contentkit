@@ -315,6 +315,7 @@ export const ja: ContentKitUiMessageBundle = {
     moderation_rejected: "モデレーションにより拒否されました。",
     comment_banned: "ここではコメントできません。",
     comment_moderated: "確認中または非公開のコメントは編集できません。",
+    comment_author_deleted: "投稿者自身が削除したコメントは復元できません。",
     comments_closed: "ここのコメントは締め切られています。",
     comments_locked: "コメントを見たり書いたりするにはロックを解除してください。",
     not_joinable: "現在このグループには参加できません。",

@@ -150,10 +150,22 @@ func (rt *Runtime) banCommenter(ctx context.Context, actor access.Actor, scope, 
 }
 
 // liftCommentBan removes userID's ban in scope, expired or not; idempotent.
-func (rt *Runtime) liftCommentBan(ctx context.Context, scope, userID string) error {
-	_, err := rt.store.pool.Exec(ctx, `DELETE FROM `+rt.store.t.commentBans+` WHERE tenant_id = $1 AND scope = $2 AND user_id = $3`,
-		rt.tenant, scope, strings.TrimSpace(userID))
-	return err
+func (rt *Runtime) liftCommentBan(ctx context.Context, actor access.Actor, scope, userID string) error {
+	target := strings.TrimSpace(userID)
+	tag, err := rt.store.pool.Exec(ctx, `DELETE FROM `+rt.store.t.commentBans+` WHERE tenant_id = $1 AND scope = $2 AND user_id = $3`,
+		rt.tenant, scope, target)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() > 0 && rt.log != nil {
+		rt.log.InfoContext(ctx, "content: comment ban lifted",
+			"tenant", rt.tenant,
+			"scope", scope,
+			"user_id", target,
+			"actor", actor.ID,
+		)
+	}
+	return nil
 }
 
 // commentBan is userID's ban in scope, expired or not; ErrNotFound when none.
@@ -312,8 +324,8 @@ func (rt *Runtime) handleBan(global bool) http.HandlerFunc {
 
 func (rt *Runtime) handleLiftBan(global bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		_, scope := rt.banScope(req.Context(), global)
-		if err := rt.liftCommentBan(req.Context(), scope, req.PathValue("user")); err != nil {
+		actor, scope := rt.banScope(req.Context(), global)
+		if err := rt.liftCommentBan(req.Context(), actor, scope, req.PathValue("user")); err != nil {
 			writeErr(w, err)
 			return
 		}

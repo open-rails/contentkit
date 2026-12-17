@@ -274,6 +274,8 @@ VALUES ($1,$2,false) ON CONFLICT (tenant_id,actor_id) DO NOTHING`, rt.tenant, ac
 			`UPDATE ` + s.t.comments + ` SET user_id=NULL,anon_name='<Deleted>' WHERE tenant_id=$1 AND user_id=$2`,
 			`DELETE FROM ` + rt.hiddenAuthorsTable() + ` WHERE tenant_id=$1 AND actor_id=$2`,
 			`UPDATE ` + s.t.comments + ` SET moderated_by=NULL WHERE tenant_id=$1 AND moderated_by=$2`,
+			`UPDATE ` + s.t.comments + ` SET deleted_by=NULL WHERE tenant_id=$1 AND deleted_by=$2`,
+			`UPDATE ` + s.t.comments + ` SET restored_by=NULL WHERE tenant_id=$1 AND restored_by=$2`,
 			`DELETE FROM ` + s.t.commentBans + ` WHERE tenant_id=$1 AND (user_id=$2 OR scope='owner:' || $2)`,
 			`UPDATE ` + s.t.commentBans + ` SET banned_by='' WHERE tenant_id=$1 AND banned_by=$2`,
 			`DELETE FROM ` + s.t.commentReports + ` WHERE tenant_id=$1 AND reporter_id=$2`,

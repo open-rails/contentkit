@@ -1,6 +1,7 @@
 package contentkit
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/internal/locationpolicy"
 )
 
@@ -20,8 +22,38 @@ func TestExportAndVisibilityErasureRecoveryRefused(t *testing.T) {
 	if _, err := e.ExportCatalogByIDs(t.Context(), []string{"item-1"}); !errors.Is(err, ErrErasureReplayRequired) {
 		t.Fatalf("ExportCatalogByIDs err = %v, want ErrErasureReplayRequired", err)
 	}
+	if _, err := e.ListUpdatedContentCountsSince(t.Context(), UpdatedContentCountsQuery{}); !errors.Is(err, ErrErasureReplayRequired) {
+		t.Fatalf("ListUpdatedContentCountsSince err = %v, want ErrErasureReplayRequired", err)
+	}
 	if _, err := e.ViewerVisibility(t.Context(), ViewerVisibilityInput{Host: "main.invalid"}); !errors.Is(err, ErrErasureReplayRequired) {
 		t.Fatalf("ViewerVisibility err = %v, want ErrErasureReplayRequired", err)
+	}
+}
+
+func TestExportOnlyCatalogFieldsStayOffHTTPWire(t *testing.T) {
+	item := catalog.Content{
+		ID:     "item-1",
+		Kind:   "video",
+		Counts: &catalog.ContentCounts{Likes: 10, Dislikes: 1, Favorites: 5, Rating: 0.6},
+		Entities: []catalog.EntitySummary{
+			{ID: "e1", Kind: "tag", Slug: "action", Name: "Action", Names: map[string]string{"en": "Action", "ja": "アクション"}},
+		},
+	}
+	raw, err := json.Marshal(item)
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("json.Unmarshal: %v", err)
+	}
+	if _, ok := decoded["counts"]; ok {
+		t.Fatalf("catalog.Content unexpectedly serialized export-only counts: %s", string(raw))
+	}
+	ents := decoded["entities"].([]any)
+	first := ents[0].(map[string]any)
+	if _, ok := first["names"]; ok {
+		t.Fatalf("catalog.EntitySummary unexpectedly serialized export-only names: %s", string(raw))
 	}
 }
 

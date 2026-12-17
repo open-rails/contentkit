@@ -55,6 +55,8 @@ export interface AdminComment {
   language?: string;
   body: string;
   deleted: boolean;
+  deleted_by_author?: boolean;
+  restorable?: boolean;
   likes: number;
   dislikes: number;
   mine: number;
@@ -69,6 +71,9 @@ export interface AdminComment {
   content_id: string;
   content_version_id?: string;
   deleted_at?: string;
+  deleted_by?: string;
+  restored_by?: string;
+  restored_at?: string;
   author_hidden: boolean;
 }
 
@@ -353,6 +358,8 @@ export interface Comment {
   language?: string;
   body: string;
   deleted: boolean;
+  deleted_by_author?: boolean;
+  restorable?: boolean;
   likes: number;
   dislikes: number;
   mine: number;
@@ -983,6 +990,8 @@ export interface FeedItem {
   language?: string;
   body: string;
   deleted: boolean;
+  deleted_by_author?: boolean;
+  restorable?: boolean;
   likes: number;
   dislikes: number;
   mine: number;

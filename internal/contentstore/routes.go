@@ -29,7 +29,17 @@ var sortParam = httpapi.Text("sort", "likes (most liked), best (Wilson lower bou
 // most once per request.
 func (rt *Runtime) Handler() http.Handler {
 	mux := http.NewServeMux()
-	g := rt.guard.Guard
+	g := func(s httpapi.Spec, next http.Handler) http.Handler {
+		staff := s.Auth == httpapi.Staff || s.Auth == httpapi.Person || (s.Auth == httpapi.Editor && !s.Reader)
+		return rt.guard.Guard(s, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if staff {
+				if a := rt.actor(r.Context()); !a.Anonymous && a.ID != "" {
+					httpapi.SetActor(w, a.ID, true)
+				}
+			}
+			next.ServeHTTP(w, r)
+		}))
+	}
 	httpapi.Mount(mux, g, rt, configRoutes)
 	httpapi.Mount(mux, g, rt.comments, commentRoutes())
 	httpapi.Mount(mux, g, rt.reactions, reactionRoutes())
