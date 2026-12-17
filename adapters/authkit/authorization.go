@@ -124,7 +124,9 @@ type requestMemo struct {
 }
 
 func (a authorization) WithRequest(ctx context.Context) context.Context {
-	// TODO(authkit#521): also attach verify.WithRequestMemo(ctx) once authkit v1.74.0 is tagged.
+	// AuthKit v1.74.0's checkingVerified preserves its own request-scoped memo
+	// across Can/CanBatch/AssignedScopes (and verify.WithRequestMemo shares it
+	// across HTTP middleware); attach ContentKit's adapter memo here.
 	return context.WithValue(ctx, requestMemoKey{}, &requestMemo{})
 }
 
@@ -534,6 +536,31 @@ func (a authorization) AuthorizeBatch(ctx context.Context, scope contentkit.Scop
 		if err := a.currentGroup(ctx, a.cfg.TenantAdminScope, "tenant"); err != nil {
 			return nil, err
 		}
+	}
+	if batcher, ok := v.(auth.BatchPermissionChecker); ok {
+		checks := make([]auth.PermissionCheck, 0, len(resolved))
+		indices := make([]int, 0, len(resolved))
+		for i, rt := range resolved {
+			if !rt.valid {
+				continue
+			}
+			checks = append(checks, auth.PermissionCheck{Scope: rt.scope, Permission: rt.perm})
+			indices = append(indices, i)
+		}
+		if len(checks) == 0 {
+			return out, nil
+		}
+		allowed, err := batcher.CanBatch(ctx, checks)
+		if err != nil {
+			return nil, err
+		}
+		if len(allowed) != len(indices) {
+			return nil, auth.ErrUnavailable
+		}
+		for j, idx := range indices {
+			out[idx] = allowed[j]
+		}
+		return out, nil
 	}
 	for i, rt := range resolved {
 		if !rt.valid {

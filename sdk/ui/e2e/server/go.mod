@@ -8,10 +8,10 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/microcosm-cc/bluemonday v1.0.27
-	github.com/open-rails/authkit v1.71.1
+	github.com/open-rails/authkit v1.74.0
 	github.com/open-rails/contentkit v0.165.0
 	github.com/open-rails/contentkit/adapters/authkit v0.14.0
-	github.com/open-rails/helpers v1.28.0
+	github.com/open-rails/helpers v1.31.0
 )
 
 require (
