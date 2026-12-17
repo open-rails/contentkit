@@ -104,6 +104,48 @@ func TestExpiredEventPositionResyncs(t *testing.T) {
 	})
 }
 
+func TestPruneEventsDrainsExpiredBacklog(t *testing.T) {
+	w := newWorld(t)
+	a := w.apps[0]
+	ctx := t.Context()
+	scope := a.cfg.Scope.AppID.String()
+	store, err := catalogstore.New(ctx, catalogstore.Options{
+		Pool: w.pool, Schema: w.schema, Tenant: scope, Kinds: a.cfg.Content, Auth: a.deps.Auth, Now: w.clock.now,
+	})
+	must(t, err)
+	t.Cleanup(store.Close)
+
+	streams := pgx.Identifier{w.schema, "eventlog_streams"}.Sanitize()
+	events := pgx.Identifier{w.schema, "eventlog_events"}.Sanitize()
+	now := w.clock.now()
+	const expired = 10_001
+	tag, err := w.pool.Exec(ctx, `WITH seeded AS (
+ UPDATE `+streams+` SET position=$2::bigint+1, head_id='prune-' || ($2::bigint+1), recorded_at=$3
+ WHERE source='contentkit' AND scope=$1 RETURNING scope
+)
+INSERT INTO `+events+` (source, scope, position, id, boundary, event_source, event_type, version,
+ occurred_at, recorded_at, subject_type, subject_id, data)
+SELECT 'contentkit', scope, n, 'prune-' || n, 'prune-' || n, 'contentkit', 'critical.prune', 1,
+ stamp, stamp, '', '', '{}'::jsonb
+FROM seeded CROSS JOIN generate_series(1, $2::bigint+1) AS series(n)
+CROSS JOIN LATERAL (SELECT CASE WHEN n <= $2 THEN $4::timestamptz ELSE $3 END AS stamp) AS times`,
+		scope, expired, now, now.Add(-15*24*time.Hour))
+	must(t, err)
+	if tag.RowsAffected() != expired+1 {
+		t.Fatalf("seeded %d events, want %d", tag.RowsAffected(), expired+1)
+	}
+
+	pruned, err := store.PruneEvents(ctx)
+	must(t, err)
+
+	var old, kept int
+	must(t, w.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE recorded_at < $2), count(*) FILTER (WHERE recorded_at >= $2)
+ FROM `+events+` WHERE source='contentkit' AND scope=$1`, scope, now.Add(-14*24*time.Hour)).Scan(&old, &kept))
+	if pruned != expired || old != 0 || kept != 1 {
+		t.Fatalf("pruned %d events, leaving %d expired and %d unexpired, want %d pruned, 0 expired and 1 unexpired", pruned, old, kept, expired)
+	}
+}
+
 // runContentPurge runs one content purge, which also prunes the event log.
 func runContentPurge(t *testing.T, w *world, a *application) {
 	t.Helper()
