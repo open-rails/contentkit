@@ -95,10 +95,10 @@ func (e *Engine) ViewerVisibility(ctx context.Context, in ViewerVisibilityInput)
 	if e.geo != nil {
 		loc = e.geo.Lookup(ctx, ip)
 	}
-	ctx = locationpolicy.WithCache(locationpolicy.WithLocation(ctx, loc), e.locationCache)
+	ctx = locationpolicy.WithLocation(ctx, loc)
 	domain, _ := e.cfg.Content.DomainFor(in.Host)
 	domainName := locationpolicy.DomainName(domain.Name)
-	block, err := locationpolicy.Resolve(ctx, e.readerPool(), e.schema, e.cfg.Scope.AppID.String(), domainName, ipText)
+	block, err := e.locationCache.Resolve(ctx, e.readerPool(), e.schema, e.cfg.Scope.AppID.String(), domainName, ipText)
 	if err != nil {
 		return ViewerVisibility{}, err
 	}

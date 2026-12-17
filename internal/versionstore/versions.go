@@ -49,9 +49,10 @@ type Others interface {
 
 // Options configure a Service.
 type Options struct {
-	Tenant string // the content tables' tenant
-	Schema string // ContentKit's schema
-	Pool   *pgxpool.Pool
+	Tenant   string // the content tables' tenant
+	Schema   string // ContentKit's schema
+	Pool     *pgxpool.Pool
+	ReadPool *pgxpool.Pool // optional read-only replica pool for public reads
 	// Locks takes the source locks; nil dials them with Pool's configuration.
 	Locks *pglock.Locks
 	Kinds kinds.Config       // the site's content and entity kinds
@@ -157,6 +158,14 @@ func isSystem(a access.Actor) bool { return a.Kind == system.Kind && a.ID == sys
 // ref is the media ref of a target of kind: its version's item.
 func (s *Service) ref(kind string, t versions.Target) (contentref.ContentRef, error) {
 	return s.reg.Ref(kind, t.Version)
+}
+
+// readPool returns the read-only replica pool when configured, else Pool.
+func (s *Service) readPool() *pgxpool.Pool {
+	if s.o.ReadPool != nil {
+		return s.o.ReadPool
+	}
+	return s.o.Pool
 }
 
 // targetOf is the version vid names, with its parent read from the catalog:

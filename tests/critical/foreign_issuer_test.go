@@ -8,7 +8,6 @@ import (
 
 	"github.com/open-rails/authkit/auth"
 	"github.com/open-rails/authkit/authtest"
-	ck "github.com/open-rails/contentkit"
 	ckauth "github.com/open-rails/contentkit/adapters/authkit"
 )
 
@@ -45,26 +44,24 @@ func TestForeignIssuerTenantClaim(t *testing.T) {
 	must(t, err)
 	t.Run("CK-J02-S31_foreign_user_with_the_apps_tenant_claim_is_its_subject", func(t *testing.T) {
 		v := remoteDirectory{verified, foreign, scope.TenantID.String()}
-		actor, err := policy.ResolveActor(ctx, scope, v)
+		resolved, err := policy.ResolveScopedActor(ctx, scope, v)
 		must(t, err)
-		account, member, err := policy.(ck.TenantAccountAuthorization).ResolveTenantAccount(ctx, scope, v)
-		must(t, err)
-		if actor != user.ID || account != user.ID || !member {
-			t.Fatalf("foreign tenant member resolved as %q / %q member=%v", actor, account, member)
+		if resolved.ActorID != user.ID || resolved.AccountID != user.ID {
+			t.Fatalf("foreign tenant member resolved as %+v", resolved)
 		}
 	})
 	t.Run("CK-J02-S31_foreign_user_of_another_tenant_or_without_a_claim_is_refused", func(t *testing.T) {
 		for _, tenant := range []string{w.apps[2].cfg.Scope.TenantID.String(), ""} {
-			if _, err := policy.ResolveActor(ctx, scope, remoteDirectory{verified, foreign, tenant}); !errors.Is(err, auth.ErrForbidden) {
+			if _, err := policy.ResolveScopedActor(ctx, scope, remoteDirectory{verified, foreign, tenant}); !errors.Is(err, auth.ErrForbidden) {
 				t.Fatalf("foreign user claiming tenant %q was admitted: %v", tenant, err)
 			}
 		}
 	})
 	t.Run("CK-J02-S31_native_users_keep_their_live_ownership", func(t *testing.T) {
-		actor, err := a.deps.Authorization.ResolveActor(ctx, scope, verified)
+		resolved, err := a.deps.Authorization.ResolveScopedActor(ctx, scope, verified)
 		must(t, err)
-		if actor != user.ID {
-			t.Fatalf("native user resolved as %q", actor)
+		if resolved.ActorID != user.ID || resolved.AccountID != user.ID {
+			t.Fatalf("native user resolved as %+v", resolved)
 		}
 	})
 }

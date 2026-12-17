@@ -136,6 +136,14 @@ type Store struct {
 	as            *writer
 }
 
+// Logger returns the store's configured logger.
+func (s *Store) Logger() *slog.Logger {
+	if s.log != nil {
+		return s.log
+	}
+	return slog.Default()
+}
+
 // New validates the options and returns the store.
 func New(opts Options) (*Store, error) {
 	if opts.Pool == nil {

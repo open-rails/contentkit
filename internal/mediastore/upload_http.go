@@ -2,7 +2,6 @@ package mediastore
 
 import (
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"math"
@@ -26,6 +25,11 @@ type UploadHandlerOptions struct {
 	// ak.Authenticator()): every route takes a signed-in person. Required.
 	Auth   auth.Authenticator
 	Logger *slog.Logger // 5xx causes; default slog.Default()
+	// ForwardPresign and ForwardCommit intercept already-decoded requests for
+	// forwarded kinds (such as secondary-site avatars) after authentication
+	// and single-pass JSON decoding. Returning true means the hook handled it.
+	ForwardPresign func(w http.ResponseWriter, r *http.Request, actor access.Actor, b media.PresignBody) bool
+	ForwardCommit  func(w http.ResponseWriter, r *http.Request, actor access.Actor, b media.CommitBody) bool
 }
 
 // UploadHandler serves the upload API the browser SDK calls (uploadRoutes).
@@ -55,6 +59,9 @@ func (h uploadHandler) presign(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if h.o.ForwardPresign != nil && h.o.ForwardPresign(w, r, actor, b) {
+		return
+	}
 	sum, ok := h.digest(w, b.SHA256)
 	if !ok {
 		return
@@ -75,7 +82,7 @@ func (h uploadHandler) presign(w http.ResponseWriter, r *http.Request) {
 	if m := p.Multipart; m != nil {
 		out.Multipart = &media.MultipartReply{Ticket: m.Ticket, MinPartSize: m.MinPartSize, MaxPartSize: m.MaxPartSize, MaxParts: m.MaxParts}
 	}
-	writeJSON(w, http.StatusOK, out)
+	httpapi.WriteJSON(w, http.StatusOK, out)
 }
 
 func (h uploadHandler) copy(w http.ResponseWriter, r *http.Request) {
@@ -93,7 +100,7 @@ func (h uploadHandler) copy(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, media.CopyReply{Files: staged})
+	httpapi.WriteJSON(w, http.StatusOK, media.CopyReply{Files: staged})
 }
 
 func (h uploadHandler) parts(w http.ResponseWriter, r *http.Request) {
@@ -118,7 +125,7 @@ func (h uploadHandler) parts(w http.ResponseWriter, r *http.Request) {
 	for i, p := range signed {
 		out.Parts[i] = media.PartReply{Number: p.Number, Request: request(p.PresignedRequest)}
 	}
-	writeJSON(w, http.StatusOK, out)
+	httpapi.WriteJSON(w, http.StatusOK, out)
 }
 
 func (h uploadHandler) listParts(w http.ResponseWriter, r *http.Request) {
@@ -136,7 +143,7 @@ func (h uploadHandler) listParts(w http.ResponseWriter, r *http.Request) {
 	for i, p := range parts {
 		out.Parts[i] = media.PartReply{Number: p.Number, Size: p.Size, SHA256: hex.EncodeToString(p.SHA256)}
 	}
-	writeJSON(w, http.StatusOK, out)
+	httpapi.WriteJSON(w, http.StatusOK, out)
 }
 
 func (h uploadHandler) complete(w http.ResponseWriter, r *http.Request) {
@@ -150,7 +157,7 @@ func (h uploadHandler) complete(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, media.CompleteReply(done))
+	httpapi.WriteJSON(w, http.StatusOK, media.CompleteReply(done))
 }
 
 func (h uploadHandler) abort(w http.ResponseWriter, r *http.Request) {
@@ -172,6 +179,9 @@ func (h uploadHandler) commit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if h.o.ForwardCommit != nil && h.o.ForwardCommit(w, r, actor, b) {
+		return
+	}
 	ref, err := h.ref(b.Ref)
 	var man *Manifest
 	if err == nil {
@@ -188,7 +198,7 @@ func (h uploadHandler) commit(w http.ResponseWriter, r *http.Request) {
 			out.Files = append(out.Files, uploadInfo(f, kind))
 		}
 	}
-	writeJSON(w, http.StatusOK, out)
+	httpapi.WriteJSON(w, http.StatusOK, out)
 }
 
 // uploadInfo is an upload as an editor reads it, without URLs.
@@ -197,20 +207,14 @@ func uploadInfo(f media.File, k *RegisteredKind) media.FileInfo {
 	if statusArchivePending(k, f) {
 		pending = append(pending, "extract")
 	}
-	failed := f.Fail()
-	if k.audioOriginal(f) {
-		failed = nil
-	}
 	return media.FileInfo{Path: f.Path, Type: f.Type, Size: f.Size, W: f.W, H: f.H, Dur: f.Dur, Upload: true,
-		PageID: k.PageID(f), CreateID: f.CreateID, Staged: f.Staged != "", Edit: f.Edit, Frame: f.Frame, Meta: f.Meta, Unattached: f.Unattached, Dir: f.Dir, Pending: pending, Failed: failed}
+		PageID: k.PageID(f), CreateID: f.CreateID, Staged: f.Staged != "", Edit: f.Edit, Frame: f.Frame, Meta: f.Meta, Unattached: f.Unattached, Dir: f.Dir, Pending: pending, Failed: f.Fail()}
 }
 
 func (h uploadHandler) read(w http.ResponseWriter, r *http.Request, v any) (access.Actor, bool) {
 	actor := gate.Actor(r.Context())
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		writeJSON(w, http.StatusBadRequest, media.ErrorReply{Error: httpapi.BodyError(err), Code: media.CodeInvalid})
+	if err := httpapi.DecodeJSON(w, r, 1<<20, v); err != nil {
+		httpapi.WriteError(w, http.StatusBadRequest, media.CodeInvalid, err.Error())
 		return actor, false
 	}
 	return actor, true
@@ -219,7 +223,7 @@ func (h uploadHandler) read(w http.ResponseWriter, r *http.Request, v any) (acce
 func (h uploadHandler) digest(w http.ResponseWriter, s string) ([]byte, bool) {
 	b, err := hex.DecodeString(s)
 	if err != nil || len(b) != 32 {
-		writeJSON(w, http.StatusBadRequest, media.ErrorReply{Error: "sha256 must be 64 hex characters", Code: media.CodeInvalid})
+		httpapi.WriteError(w, http.StatusBadRequest, media.CodeInvalid, "sha256 must be 64 hex characters")
 		return nil, false
 	}
 	return b, true
@@ -253,7 +257,7 @@ func (h uploadHandler) fail(w http.ResponseWriter, r *http.Request, err error) {
 			ue = &media.UploadError{Code: media.CodeNotFound, Message: "media not found"}
 		default:
 			h.o.Logger.ErrorContext(r.Context(), "media upload", "method", r.Method, "path", r.URL.Path, "error", err)
-			writeJSON(w, http.StatusInternalServerError, media.ErrorReply{Error: "internal error", Code: "internal_error"})
+			httpapi.WriteError(w, http.StatusInternalServerError, httpapi.CodeInternal, "internal error")
 			return
 		}
 	}
@@ -262,7 +266,7 @@ func (h uploadHandler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		out.RetryAfter = int(math.Ceil(ue.RetryAfter.Seconds()))
 		w.Header().Set("Retry-After", strconv.Itoa(out.RetryAfter))
 	}
-	writeJSON(w, ue.Status(), out)
+	httpapi.WriteErrorBody(w, ue.Status(), out)
 }
 
 func request(p media.PresignedRequest) *media.RequestReply {
@@ -271,10 +275,4 @@ func request(p media.PresignedRequest) *media.RequestReply {
 		h[k] = p.Header.Get(k)
 	}
 	return &media.RequestReply{Method: p.Method, URL: p.URL, Headers: h, Expires: p.Expires}
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }

@@ -70,14 +70,28 @@ func (s *Service) repostContext(ctx context.Context, q *sel, channel string, car
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	if len(refs) == 0 {
+		return nil
+	}
 	writer := q.viewer.Editors(ctx, []string{channel})[channel]
-	canPost, err := q.viewer.CanPostToChannel(ctx, channel)
-	if err != nil {
-		return err
+	canPost := false
+	if !writer && q.reader.Actor.AccountID != "" {
+		hasOwnRepost := false
+		for _, rp := range refs {
+			if rp.ActorID == q.reader.Actor.AccountID {
+				hasOwnRepost = true
+				break
+			}
+		}
+		if hasOwnRepost {
+			if canPost, err = q.viewer.CanPostToChannel(ctx, channel); err != nil {
+				return err
+			}
+		}
 	}
 	for i := range cards {
 		if rp, ok := refs[cards[i].ID]; ok {
-			rp.CanRemove = writer || canPost && rp.ActorID != "" && rp.ActorID == q.reader.Actor.AccountID()
+			rp.CanRemove = writer || canPost && rp.ActorID != "" && rp.ActorID == q.reader.Actor.AccountID
 			cards[i].Repost = &rp
 		}
 	}

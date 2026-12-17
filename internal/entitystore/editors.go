@@ -107,11 +107,11 @@ func (s *Store) creator(ctx context.Context, inputs []entities.EntityInput) (str
 			return "", fmt.Errorf("%w: %s groups are the site's", ErrForbidden, kind)
 		case in.ID != "" || in.Internal:
 			return "", fmt.Errorf("%w: only staff choose a group's id or internal classification", ErrForbidden)
-		case in.OwnerUserID != "" && in.OwnerUserID != a.AccountID():
+		case in.OwnerUserID != "" && in.OwnerUserID != a.AccountID:
 			return "", fmt.Errorf("%w: a person creates only groups of their own", ErrForbidden)
 		}
 	}
-	return a.AccountID(), nil
+	return a.AccountID, nil
 }
 
 // mayLink refuses a non-staff writer's parent or scope it does not edit.

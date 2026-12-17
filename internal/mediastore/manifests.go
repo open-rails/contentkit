@@ -323,25 +323,12 @@ func (m *Manifests) EditItem(ctx context.Context, item Item, o EditOptions, fn f
 // try makes one attempt; retry asks for a fresh read.
 func (m *Manifests) try(ctx context.Context, item Item, o EditOptions, fn func(*Manifest) error) (out *Manifest, etag string, retry bool, err error) {
 	key := item.ManifestKey()
-	cur, etag, err := m.get(ctx, key)
-	switch {
-	case errors.Is(err, ErrNotFound) && o.Existing:
-		return nil, "", false, err
-	case errors.Is(err, ErrNotFound):
-		cur, etag = &Manifest{V: media.ManifestVersion, Files: []media.File{}}, ""
-	case err != nil:
+	cur, etag, err := m.loadOrInitManifest(ctx, key, o.Existing)
+	if err != nil {
 		return nil, "", false, err
 	}
-	if o.Sum != "" {
-		for _, r := range cur.Ops {
-			if r.ID == o.Op && r.Sum == o.Sum {
-				return cur, etag, false, nil // an earlier attempt landed
-			} else if r.ID == o.Op {
-				return nil, "", false, ErrOpReused
-			}
-		}
-	} else if cur.Op == o.Op {
-		return cur, etag, false, nil // an earlier attempt landed
+	if landed, err := checkOpReceipt(cur, o); err != nil || landed {
+		return cur, etag, false, err
 	}
 	if cur.Deleted != nil && !o.Lifecycle {
 		return nil, "", false, ErrNotFound
@@ -366,44 +353,9 @@ func (m *Manifests) try(ctx context.Context, item Item, o EditOptions, fn func(*
 	if etag != "" && unchanged(cur, next) {
 		return cur, etag, false, nil
 	}
-	if err := next.Validate(); err != nil {
-		return nil, "", false, err
-	}
-	next.Rev, next.Op, next.WrittenAt = cur.Rev+1, o.Op, now
-	if o.Sum != "" {
-		receipt := OpReceipt{ID: o.Op, Sum: o.Sum}
-		if o.Paths != nil && (o.Paths.changed() || o.Paths.CancelsPending) {
-			paths := *o.Paths
-			receipt.Paths = &paths
-		}
-		next.Ops = append(next.Ops, receipt)
-		if n := len(next.Ops); n > maxReceipts {
-			next.Ops = next.Ops[n-maxReceipts:]
-		}
-	}
-	body, err := encodeManifest(next)
+	body, err := prepareManifestWrite(cur, next, o, now)
 	if err != nil {
 		return nil, "", false, err
-	}
-	limit := int64(media.MaxManifestBytes)
-	if o.Lifecycle {
-		limit = maxStoredBytes // GC's stamps and drops may use the slack
-	}
-	for range 3 {
-		if next.size <= limit || !spill(next, next.size-limit) {
-			break
-		}
-		if body, err = encodeManifest(next); err != nil {
-			return nil, "", false, err
-		}
-	}
-	if next.size > limit {
-		return nil, "", false, fmt.Errorf("%w: %d bytes, at most %d", ErrManifestTooLarge, next.size, limit)
-	}
-	if o.Reserve != nil {
-		if projected := next.size + o.Reserve(next); projected > media.MaxManifestBytes && projected > cur.size+o.Reserve(cur) {
-			return nil, "", false, fmt.Errorf("%w: %d bytes once processed and released, at most %d", ErrManifestTooLarge, projected, media.MaxManifestBytes)
-		}
 	}
 	if err := m.present(ctx, item, fresh); err != nil {
 		return nil, "", false, err
@@ -430,6 +382,76 @@ func (m *Manifests) try(ctx context.Context, item Item, o EditOptions, fn func(*
 	next.reindex()
 	m.cache.put(key, obj.ETag, next)
 	return next, obj.ETag, false, nil
+}
+
+func (m *Manifests) loadOrInitManifest(ctx context.Context, key string, existing bool) (*Manifest, string, error) {
+	cur, etag, err := m.get(ctx, key)
+	switch {
+	case errors.Is(err, ErrNotFound) && existing:
+		return nil, "", err
+	case errors.Is(err, ErrNotFound):
+		return &Manifest{V: media.ManifestVersion, Files: []media.File{}}, "", nil
+	case err != nil:
+		return nil, "", err
+	}
+	return cur, etag, nil
+}
+
+func checkOpReceipt(cur *Manifest, o EditOptions) (landed bool, err error) {
+	if o.Sum != "" {
+		for _, r := range cur.Ops {
+			if r.ID == o.Op && r.Sum == o.Sum {
+				return true, nil // an earlier attempt landed
+			} else if r.ID == o.Op {
+				return false, ErrOpReused
+			}
+		}
+		return false, nil
+	}
+	return cur.Op == o.Op, nil
+}
+
+func prepareManifestWrite(cur, next *Manifest, o EditOptions, now time.Time) ([]byte, error) {
+	if err := next.Validate(); err != nil {
+		return nil, err
+	}
+	next.Rev, next.Op, next.WrittenAt = cur.Rev+1, o.Op, now
+	if o.Sum != "" {
+		receipt := OpReceipt{ID: o.Op, Sum: o.Sum}
+		if o.Paths != nil && (o.Paths.changed() || o.Paths.CancelsPending) {
+			paths := *o.Paths
+			receipt.Paths = &paths
+		}
+		next.Ops = append(next.Ops, receipt)
+		if n := len(next.Ops); n > maxReceipts {
+			next.Ops = next.Ops[n-maxReceipts:]
+		}
+	}
+	body, err := encodeManifest(next)
+	if err != nil {
+		return nil, err
+	}
+	limit := int64(media.MaxManifestBytes)
+	if o.Lifecycle {
+		limit = maxStoredBytes // GC's stamps and drops may use the slack
+	}
+	for range 3 {
+		if next.size <= limit || !spill(next, next.size-limit) {
+			break
+		}
+		if body, err = encodeManifest(next); err != nil {
+			return nil, err
+		}
+	}
+	if next.size > limit {
+		return nil, fmt.Errorf("%w: %d bytes, at most %d", ErrManifestTooLarge, next.size, limit)
+	}
+	if o.Reserve != nil {
+		if projected := next.size + o.Reserve(next); projected > media.MaxManifestBytes && projected > cur.size+o.Reserve(cur) {
+			return nil, fmt.Errorf("%w: %d bytes once processed and released, at most %d", ErrManifestTooLarge, projected, media.MaxManifestBytes)
+		}
+	}
+	return body, nil
 }
 
 // retire records what next stops referencing in Retired and un-retires

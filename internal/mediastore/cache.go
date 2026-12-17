@@ -37,14 +37,9 @@ type CacheOptions struct {
 	// ReadPool is an optional read-only replica pool for cache reads.
 	// Nil falls back to the primary pool.
 	ReadPool *pgxpool.Pool
-	// Lock runs first in every recording transaction, before the item's row
-	// is locked: the catalog's rows are always locked before the cache's, as
-	// catalog writers lock them. Optional.
-	Lock func(ctx context.Context, tx pgx.Tx, item Item, m *Manifest) error
-	// Recorded runs in the transaction that advanced an item's row, with the
-	// manifest just recorded: the catalog's own facts (a version's pages,
-	// cover and release) follow it there.
-	Recorded func(ctx context.Context, tx pgx.Tx, item Item, m *Manifest) error
+	// Catalog locks the catalog rows before the cache row is locked and
+	// returns a callback that writes catalog facts once the cache row advances.
+	Catalog CatalogHook
 	// Processes is told about items with work to do: a rebuild's, as commits
 	// and processing jobs enqueue their own. Optional.
 	Processes ProcessQueue
@@ -55,11 +50,12 @@ type CacheOptions struct {
 	Now    func() time.Time
 }
 
-// CatalogHook is the catalog's part of recording a manifest
-// (CacheOptions.Lock and Recorded).
+// CatalogHook is the catalog's part of recording a manifest.
 type CatalogHook struct {
-	Lock     func(ctx context.Context, tx pgx.Tx, item Item, m *Manifest) error
-	Recorded func(ctx context.Context, tx pgx.Tx, item Item, m *Manifest) error
+	// Prepare runs first in every recording transaction, before the item's row
+	// is locked, and returns an optional callback invoked in the same
+	// transaction if the item's revision advances.
+	Prepare func(ctx context.Context, tx pgx.Tx, item Item, m *Manifest) (func(context.Context, pgx.Tx) error, error)
 }
 
 // NewPGCache caches items of reg in schema.
@@ -124,6 +120,17 @@ func (c *PGCache) Record(ctx context.Context, item Item, m *Manifest, etag strin
 		return nil
 	}
 	c = c.forTenant(item.Ref().TenantID)
+	ref := item.Ref()
+	// Most writes find the row current (an unchanged edit, a retry): check
+	// rev before computing status, public images, or marshaling JSON.
+	var rev int64
+	err := c.pool.QueryRow(ctx, `SELECT rev FROM `+c.table+` WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3`,
+		ref.TenantID, ref.ContentKind, ref.ContentID).Scan(&rev)
+	if err == nil && rev >= m.Rev {
+		return nil
+	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
 	status := statusOf(k, m, media.EncodeStatus{})
 	cached := k.publicImages(m)
 	if defaults {
@@ -133,23 +140,14 @@ func (c *PGCache) Record(ctx context.Context, item Item, m *Manifest, etag strin
 	if err != nil {
 		return err
 	}
-	ref := item.Ref()
-	// Most writes find the row current (an unchanged edit, a retry): no
-	// transaction and no lock then.
-	var rev int64
-	err = c.pool.QueryRow(ctx, `SELECT rev FROM `+c.table+` WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3`,
-		ref.TenantID, ref.ContentKind, ref.ContentID).Scan(&rev)
-	if err == nil && rev >= m.Rev {
-		return nil
-	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return err
-	}
 	fact := media.ProcessingEvent{Kind: ref.ContentKind, ContentID: ref.ContentID, State: status.State,
 		Uploads: status.Uploads, Archives: status.Archives, Presets: status.Presets, FailureCount: status.FailureCount}
 	var advanced bool
 	err = pgx.BeginFunc(ctx, c.pool, func(tx pgx.Tx) error {
-		if c.o.Lock != nil && !defaults {
-			if err := c.o.Lock(ctx, tx, item, m); err != nil {
+		var onRecorded func(context.Context, pgx.Tx) error
+		if c.o.Catalog.Prepare != nil && !defaults {
+			var err error
+			if onRecorded, err = c.o.Catalog.Prepare(ctx, tx, item, m); err != nil {
 				return err
 			}
 		}
@@ -194,8 +192,8 @@ WHERE t.rev < EXCLUDED.rev`, ref.TenantID, ref.ContentKind, ref.ContentID, m.Rev
 		if defaults {
 			return nil
 		}
-		if c.o.Recorded != nil {
-			if err := c.o.Recorded(ctx, tx, item, m); err != nil {
+		if onRecorded != nil {
+			if err := onRecorded(ctx, tx); err != nil {
 				return err
 			}
 		}
@@ -329,8 +327,12 @@ func (c *PGCache) ETag(ctx context.Context, item Item) (string, error) {
 		return "", nil
 	}
 	q := c.forTenant(ref.TenantID)
+	p := q.readPool
+	if p == nil || resolve.EditorRead(ctx) {
+		p = q.pool
+	}
 	var etag string
-	err := q.pool.QueryRow(ctx, `SELECT etag FROM `+q.table+` WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3`,
+	err := p.QueryRow(ctx, `SELECT etag FROM `+q.table+` WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3`,
 		ref.TenantID, ref.ContentKind, ref.ContentID).Scan(&etag)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil

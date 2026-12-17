@@ -40,10 +40,12 @@ type Viewer struct {
 	staff          bool
 	staffWrite     bool
 	ownRead        ownAccess
+	ownReadScoped  bool // true when ownRead.entities was populated via user-first enumeration
 	ownWrite       ownAccess
 	ownWriteLoaded bool
 	management     bool
 	export         bool
+	meta           bool
 	filter         *entitlement.Filter
 	policies       domainpolicy.Policies
 	locations      locationpolicy.Block
@@ -82,32 +84,42 @@ func (s *Store) newViewer(ctx context.Context, o catalog.ViewerOptions, loadFilt
 		}
 	}
 	v.domain, _ = s.cfg.DomainFor(o.Host)
-	rights, err := s.staffRights(ctx, o.Actor)
+	root, err := s.viewerRootRights(ctx, o.Actor)
 	if err != nil {
 		// A read shows what the rule shows anyone; staff extras wait.
 		s.log.WarnContext(ctx, "catalog: staff check failed; reading as a non-staff viewer", "err", err)
 	}
-	v.staff = rights.view || rights.write
-	v.staffWrite = rights.write
-	if !v.staffWrite {
-		v.ownRead, err = s.ownAccess(ctx, o.Actor, false)
-		if err != nil {
-			s.log.WarnContext(ctx, "catalog: own-read authority unavailable", "err", err)
-			v.ownRead = ownAccess{}
+	v.staff = root.staff.view || root.staff.write
+	v.staffWrite = root.staff.write
+	if !v.staff {
+		if loadFilters {
+			v.ownRead, err = s.ownAccess(ctx, o.Actor, false)
+			if err != nil {
+				s.log.WarnContext(ctx, "catalog: own-read authority unavailable", "err", err)
+				v.ownRead = ownAccess{}
+			}
+			v.ownReadScoped = true
+		} else {
+			// Direct reads use target-first channel checks in decide() instead of
+			// enumerating every channel in the tenant up front.
+			v.ownRead = ownAccess{app: root.ownEdit || root.ownCreate}
+			v.ownWrite = ownAccess{app: root.ownEdit}
 		}
+		f, err := s.accessG.Filter(ctx, o.Actor)
+		if err != nil && !errors.Is(err, entitlement.ErrUnavailable) {
+			return nil, err
+		}
+		v.filter = f
+	} else if !v.staffWrite && !loadFilters {
+		v.ownWrite = ownAccess{app: root.ownEdit}
 	}
-	f, err := s.accessG.Filter(ctx, o.Actor)
-	if err != nil && !errors.Is(err, entitlement.ErrUnavailable) {
-		return nil, err
-	}
-	v.filter = f
-	v.policies, err = domainpolicy.Resolve(domainpolicy.WithCache(ctx, s.domainCache), s.reader(ctx), s.t.entities, s.tenant, v.domain, s.cfg.ContentFilters.AppliesTo)
+	v.policies, err = s.domainCache.Resolve(ctx, s.reader(ctx), s.t.entities, s.tenant, v.domain, s.cfg.ContentFilters.AppliesTo)
 	if err != nil {
 		return nil, err
 	}
 	// Management lifts location rules only for the item's editors, so every
 	// viewer's rules are read.
-	v.locations, err = locationpolicy.Resolve(locationpolicy.WithCache(ctx, s.locationCache), s.reader(ctx), s.schema, s.tenant, locationpolicy.DomainName(v.domain.Name), o.Actor.IP)
+	v.locations, err = s.locationCache.Resolve(ctx, s.reader(ctx), s.schema, s.tenant, locationpolicy.DomainName(v.domain.Name), o.Actor.IP)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +172,7 @@ func (s *Store) hiddenFilters(ctx context.Context, actor access.Actor, policies 
 	if actor.Member() {
 		if len(allowed) > 0 {
 			var raw []byte
-			err := s.reader(ctx).QueryRow(ctx, `SELECT overrides FROM `+s.t.prefs+` WHERE tenant_id=$1 AND user_id=$2`, s.tenant, actor.AccountID()).Scan(&raw)
+			err := s.reader(ctx).QueryRow(ctx, `SELECT overrides FROM `+s.t.prefs+` WHERE tenant_id=$1 AND user_id=$2`, s.tenant, actor.AccountID).Scan(&raw)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return nil, err
 			}
@@ -198,7 +210,7 @@ func (s *Store) hiddenFilters(ctx context.Context, actor access.Actor, policies 
 // host: what public entity listings leave out.
 func (s *Store) HiddenEntities(ctx context.Context, actor access.Actor, host string) ([]string, error) {
 	domain, _ := s.cfg.DomainFor(host)
-	policies, err := domainpolicy.Resolve(domainpolicy.WithCache(ctx, s.domainCache), s.reader(ctx), s.t.entities, s.tenant, domain, s.cfg.ContentFilters.AppliesTo)
+	policies, err := s.domainCache.Resolve(ctx, s.reader(ctx), s.t.entities, s.tenant, domain, s.cfg.ContentFilters.AppliesTo)
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +244,7 @@ type DomainVisibility struct {
 func (s *Store) DomainVisibility(ctx context.Context, actor access.Actor, host string) (DomainVisibility, error) {
 	domain, _ := s.cfg.DomainFor(host)
 	domainName := locationpolicy.DomainName(domain.Name)
-	policies, err := domainpolicy.Resolve(domainpolicy.WithCache(ctx, s.domainCache), s.reader(ctx), s.t.entities, s.tenant, domain, s.cfg.ContentFilters.AppliesTo)
+	policies, err := s.domainCache.Resolve(ctx, s.reader(ctx), s.t.entities, s.tenant, domain, s.cfg.ContentFilters.AppliesTo)
 	if err != nil {
 		return DomainVisibility{}, err
 	}
@@ -312,6 +324,116 @@ func (v *Viewer) CanPostToChannel(ctx context.Context, id string) (bool, error) 
 // root:content:write: they see everything inside the domain boundary.
 func (v *Viewer) Staff() bool { return v.staff }
 
+// OwnRead returns the viewer's own-content read authority (app-level and
+// channel-level), matching the rule used by Listed and decide.
+func (v *Viewer) OwnRead() (app bool, channels []string) {
+	if v.ownRead.entities == nil {
+		return v.ownRead.app, []string{}
+	}
+	return v.ownRead.app, slices.Clone(v.ownRead.entities)
+}
+
+// OwnAuthorSQL returns the SQL predicate matching content_items rows aliased
+// alias that were created by userParam with own-content read authority.
+func (v *Viewer) OwnAuthorSQL(alias, userParam, appParam, channelsParam string) string {
+	return ownAuthorSQL(alias, userParam, appParam, channelsParam)
+}
+
+// SettledItem describes one version whose access verdict Settle computes.
+type SettledItem struct {
+	VersionID   string
+	Rule        access.Rule
+	OwnerEntity string
+	OwnRead     bool
+}
+
+// SettledAccess is the settled and internal-entity-redacted public access
+// verdict for one SettledItem.
+type SettledAccess struct {
+	Decision catalog.Decision
+	Level    access.Level
+	Tiers    []string
+}
+
+// Settle computes access decisions for items using the same authority rules
+// and internal-entity redaction as catalog direct reads. Staff, own-read
+// authors, and already-known channel editors short-circuit without firing
+// entitlement Gate RPCs.
+func (v *Viewer) Settle(ctx context.Context, items []SettledItem) ([]SettledAccess, error) {
+	out := make([]SettledAccess, len(items))
+	if len(items) == 0 {
+		return out, nil
+	}
+	now := v.now
+	var toDecide []access.Item
+	var decideIdx []int
+	for i, it := range items {
+		out[i].Level = access.Public
+		if !it.Rule.Free(now) {
+			out[i].Level, out[i].Tiers = it.Rule.Level, it.Rule.AudienceTiers(now)
+		}
+		if v.staff || it.OwnRead || v.editable(it.OwnerEntity) {
+			out[i].Decision = catalog.Decision{Allowed: true}
+			continue
+		}
+		toDecide = append(toDecide, access.Item{Version: it.VersionID, Rule: it.Rule})
+		decideIdx = append(decideIdx, i)
+	}
+	if len(toDecide) > 0 {
+		ds, err := v.gateDecide(ctx, toDecide)
+		if err != nil {
+			return nil, err
+		}
+		var lockedOwners []string
+		for j, d := range ds {
+			i := decideIdx[j]
+			out[i].Decision = decision(d)
+			if !d.Allowed {
+				if owner := items[i].OwnerEntity; owner != "" && !slices.Contains(lockedOwners, owner) {
+					lockedOwners = append(lockedOwners, owner)
+				}
+			}
+		}
+		if len(lockedOwners) > 0 {
+			editors := v.Editors(ctx, lockedOwners)
+			for _, i := range decideIdx {
+				if !out[i].Decision.Allowed && editors[items[i].OwnerEntity] {
+					out[i].Decision = catalog.Decision{Allowed: true}
+				}
+			}
+		}
+	}
+	var ids []string
+	add := func(id string) {
+		if id != "" {
+			ids = append(ids, id)
+		}
+	}
+	for i, it := range items {
+		if it.Rule.ChannelID != "" && (out[i].Level == access.ChannelLevel || out[i].Level == access.ChannelPPV) {
+			add(it.Rule.ChannelID)
+		}
+		if !out[i].Decision.Allowed {
+			collectDecisionEntityIDs(out[i].Decision, add)
+		}
+	}
+	internal, err := v.s.internalEntities(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	if len(internal) > 0 {
+		for i, it := range items {
+			if internal[it.Rule.ChannelID] && (out[i].Level == access.ChannelLevel || out[i].Level == access.ChannelPPV) {
+				out[i].Level = access.PPV
+			}
+			if !out[i].Decision.Allowed {
+				redactDecision(&out[i].Decision, internal)
+			}
+		}
+	}
+	return out, nil
+}
+
 // KnownEditors returns the sorted owner entity IDs this request already knows
 // the viewer edits (without issuing any external check).
 func (v *Viewer) KnownEditors() []string {
@@ -366,16 +488,8 @@ func (v *Viewer) Shown(alias string) (string, pgx.NamedArgs) { return v.listed(a
 
 func (v *Viewer) listed(alias string, language bool) (string, pgx.NamedArgs) {
 	f := func(col string) string { return alias + "." + col }
-	opens, accessArgs, err := v.filter.SQL(alias, access.Hide)
-	if err != nil {
-		// alias is the caller's constant; a bad one lists nothing.
-		opens, accessArgs = "false", nil
-	}
 	args := pgx.NamedArgs{"cv_now": v.now, "cv_language": v.language, "cv_user": viewerID(v.actor), "cv_editors": v.editorEntities,
 		"cv_own_app": v.ownRead.app, "cv_own_channels": v.ownRead.entities}
-	for k, a := range accessArgs {
-		args[k] = a
-	}
 	live := edition.Open(alias, "@cv_now::timestamptz")
 	scope, scopeArgs := v.policies.SQL(alias, "cv_domain")
 	location, locationArgs := v.locations.SQL(alias, "cv_location")
@@ -408,6 +522,14 @@ func (v *Viewer) listed(alias string, language bool) (string, pgx.NamedArgs) {
 	}
 	opensPred := ""
 	if v.mode == access.Hide {
+		opens, accessArgs, err := v.filter.SQL(alias, access.Hide)
+		if err != nil {
+			// alias is the caller's constant; a bad one lists nothing.
+			opens, accessArgs = "false", nil
+		}
+		for k, a := range accessArgs {
+			args[k] = a
+		}
 		opensPred = opens
 	}
 	// When the viewer has no channel-editor or own-content read authority,
@@ -469,7 +591,8 @@ func (v *Viewer) channelReady(alias string) string {
 // viewer edits or whose content they created.
 func (v *Viewer) privileged(alias string) string {
 	return "(" + alias + ".owner_entity_id = ANY(@cv_editors::text[]) OR (@cv_user <> '' AND EXISTS (SELECT 1 FROM " + v.s.t.items +
-		" authored WHERE authored.tenant_id = " + alias + ".tenant_id AND authored.id = " + alias + ".content_id AND authored.created_by = @cv_user AND ((authored.owner_entity_id IS NULL AND @cv_own_app::boolean) OR authored.owner_entity_id=ANY(@cv_own_channels::text[])))))"
+		" authored WHERE authored.tenant_id = " + alias + ".tenant_id AND authored.id = " + alias + ".content_id AND " +
+		ownAuthorSQL("authored", "@cv_user", "@cv_own_app", "@cv_own_channels") + ")))"
 }
 
 // Indexable is a boolean SQL predicate over the content_facets row aliased
@@ -570,15 +693,51 @@ func (v *Viewer) decide(ctx context.Context, ids []string, every bool) (map[stri
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	// Target-first own-content channel checks for direct reads: only check
+	// channels of items the viewer actually authored instead of scanning every
+	// channel in the tenant.
+	var ownReadCh, ownWriteCh map[string]bool
+	if !v.staffWrite && !v.ownReadScoped && v.actor.Member() {
+		var authoredChannels []string
+		for id, rs := range byID {
+			if creator[id] && rs[0].ownerEntity != "" && !slices.Contains(authoredChannels, rs[0].ownerEntity) {
+				authoredChannels = append(authoredChannels, rs[0].ownerEntity)
+			}
+		}
+		if len(authoredChannels) > 0 {
+			var err error
+			if ownReadCh, err = s.entityOwnAllowed(ctx, s.pool, v.actor, authoredChannels, false); err != nil {
+				s.log.WarnContext(ctx, "catalog: own-read channel authority unavailable", "err", err)
+				ownReadCh = nil
+			}
+			if ownWriteCh, err = s.entityOwnAllowed(ctx, s.pool, v.actor, authoredChannels, true); err != nil {
+				s.log.WarnContext(ctx, "catalog: own-edit channel authority unavailable", "err", err)
+				ownWriteCh = nil
+			}
+		}
+	}
 	// Live versions are decided by their rule.
 	personal := func(id string, write bool) bool {
 		if !creator[id] {
 			return false
 		}
-		if write {
-			return v.loadOwnWrite(ctx).allows(byID[id][0].ownerEntity)
+		ch := byID[id][0].ownerEntity
+		if !v.ownReadScoped {
+			if ch == "" {
+				if write {
+					return v.ownWrite.app
+				}
+				return v.ownRead.app
+			}
+			if write {
+				return ownWriteCh[ch]
+			}
+			return ownReadCh[ch]
 		}
-		return v.ownRead.allows(byID[id][0].ownerEntity)
+		if write {
+			return v.loadOwnWrite(ctx).allows(ch)
+		}
+		return v.ownRead.allows(ch)
 	}
 	known := func(id string) bool { return v.staff || personal(id, false) || v.editable(byID[id][0].ownerEntity) }
 	var live []facetRow
@@ -751,7 +910,7 @@ type ownership struct {
 }
 
 func (s *Store) owners(ctx context.Context, ids []string) (map[string]ownership, error) {
-	rows, err := s.reader(ctx).Query(ctx, `SELECT c.id, c.comments, CASE WHEN c.owner_entity_id IS NULL THEN coalesce(c.created_by, '') ELSE '' END, coalesce(g.id, ''), coalesce(g.kind, ''), coalesce(g.owner_user_id, ''), coalesce(g.auth_scope, '')
+	rows, err := s.reader(ctx).Query(ctx, `SELECT c.id, c.comments, CASE WHEN c.owner_entity_id IS NULL THEN coalesce(c.created_by, '') ELSE '' END, coalesce(g.id, ''), coalesce(g.kind, ''), coalesce(g.auth_scope, '')
  FROM `+s.t.items+` c LEFT JOIN `+s.t.entities+` g ON g.tenant_id = c.tenant_id AND g.id = c.owner_entity_id AND g.state = 'active'
  WHERE c.tenant_id = $1 AND c.id = ANY($2)`, s.tenant, ids)
 	if err != nil {
@@ -763,14 +922,10 @@ func (s *Store) owners(ctx context.Context, ids []string) (map[string]ownership,
 		var id string
 		var o ownership
 		var g resolve.Channel
-		if err := rows.Scan(&id, &o.comments, &o.creator, &g.ID, &g.Kind, &g.Owner, &g.Scope); err != nil {
+		if err := rows.Scan(&id, &o.comments, &o.creator, &g.ID, &g.Kind, &g.Scope); err != nil {
 			return nil, err
 		}
 		if g.ID != "" && g.Kind == "channel" {
-			if g.Scope == "" {
-				// Keep the channel ban boundary while refusing the owner fallback.
-				g.Owner = ""
-			}
 			o.entity = &g
 		}
 		out[id] = o

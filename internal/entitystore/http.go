@@ -2,15 +2,11 @@ package entitystore
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/open-rails/authkit/auth"
 	"github.com/open-rails/contentkit/access"
@@ -35,11 +31,7 @@ func (s *Store) Handler(a auth.Authenticator) (http.Handler, error) {
 		return nil, fmt.Errorf("entities: Handler: %w", err)
 	}
 	mux := http.NewServeMux()
-	g := &gate.Gate{Auth: a, Log: s.log, Then: func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			next.ServeHTTP(w, r.WithContext(entitlement.WithMemo(r.Context())))
-		})
-	}}
+	g := &gate.Gate{Auth: a, Log: s.log}
 	httpapi.Mount(mux, func(spec httpapi.Spec, next http.Handler) http.Handler {
 		if strings.HasPrefix(spec.Path, "/entities/{id}") || strings.HasPrefix(spec.Path, "/manage/entities/{id}") || strings.HasPrefix(spec.Path, "/contents/{id}") || strings.HasPrefix(spec.Path, "/versions/{id}") {
 			handler := next
@@ -53,7 +45,7 @@ func (s *Store) Handler(a auth.Authenticator) (http.Handler, error) {
 		}
 		return g.Guard(spec, next)
 	}, handler{s: s, auth: a}, routes)
-	return accessLog(s.log, mux), nil
+	return httpapi.AccessLog(s.log, "groups", mux), nil
 }
 
 func init() { httpapi.Register(httpapi.Entities, routes) }
@@ -93,20 +85,20 @@ var routes = []httpapi.Route[handler]{
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/entities/{id}", Resource: "entities", Auth: httpapi.Public,
 		Doc:   "An active entity with its names, text, attributes, parent, scope, children, cover, avatar, counts and membership standing; a merged entity answers with its survivor.",
 		Query: []httpapi.Param{language}, Responses: []httpapi.Reply{httpapi.OK(entities.EntityDetail{})}, Errors: notFound}, Serve: httpapi.H(handler.detail)},
-	staff(httpapi.GET, "/manage/entities", "Lists active (or deleted) entities for administration, including internal classifications that are never exposed by public reads. With ids it resolves those entities in every state, deleted and merged ones included, each with its state and a merged one's final survivor (merged_into); unknown ids are absent.", nil, httpapi.OK(entities.EntityPage{}), httpapi.H(handler.manageList), nil,
+	staffManage(httpapi.GET, "/manage/entities", "Lists active (or deleted) entities for administration, including internal classifications that are never exposed by public reads. With ids it resolves those entities in every state, deleted and merged ones included, each with its state and a merged one's final survivor (merged_into); unknown ids are absent.", nil, httpapi.OK(entities.EntityPage{}), httpapi.H(handler.manageList), nil,
 		httpapi.List("ids", "only these entity ids (at most 100), in every state; one page, without state, cursor or page"),
 		httpapi.Text("state", "active (the default) or deleted, the restorable ones"), httpapi.Text("kind", "only entities of this kind"), httpapi.Text("parent", "only children of this entity"), httpapi.Text("scope", "only entities scoped by this entity"),
 		httpapi.Text("slug", "only the entity with this slug"), httpapi.Text("q", "match a canonical name, alias or slug; sorted by name, the exact matches come first"), httpapi.Text("letter", "only sort names starting with this letter"), language,
 		httpapi.Text("content_kind", "count contents of this kind"), httpapi.Text("sort", "name (the default), count, newest or popular"),
 		httpapi.Text("window", "the popular sort's window, as for the public listing"), httpapi.Text("cursor", "the previous page's next_cursor"),
 		httpapi.Int("page", "a numbered page from 1 instead of cursor, with the total; page × limit is at most 10,000"), httpapi.Int("limit", "page size: at most 200")),
-	staff(httpapi.GET, "/manage/entities/match", "Resolves names to active, public entities of one kind within one scope whose canonical name or alias equals each name, literally or normalized: one result per name in order, each with at most two ids, two meaning ambiguous. Merged and deleted entities never match; nothing is created or reserved.",
+	staffManage(httpapi.GET, "/manage/entities/match", "Resolves names to active, public entities of one kind within one scope whose canonical name or alias equals each name, literally or normalized: one result per name in order, each with at most two ids, two meaning ambiguous. Merged and deleted entities never match; nothing is created or reserved.",
 		nil, httpapi.OK([]entities.NameMatch{}), httpapi.H(handler.match), nil,
 		httpapi.Text("kind", "required: the entity kind"), httpapi.Text("scope", "the entity the names are unique within; unscoped entities by default"),
 		httpapi.Text("language", "match names in this language only; every language by default"),
 		httpapi.Bool("normalized", "compare ContentKit's normalized forms, folding case, accents and whitespace; exact text by default"),
 		httpapi.Repeated("name", "required: 1-100 whole names; repeat for each")),
-	staff(httpapi.GET, "/manage/entities/{id}", "An entity's administration view, including internal classifications and their relationships.", nil, httpapi.OK(entities.EntityDetail{}), httpapi.H(handler.manageDetail), notFound, language),
+	staffManage(httpapi.GET, "/manage/entities/{id}", "An entity's administration view, including internal classifications and their relationships.", nil, httpapi.OK(entities.EntityDetail{}), httpapi.H(handler.manageDetail), notFound, language),
 
 	editor(httpapi.POST, "/entities", "Creates entities with their names and text; an auth_scope kind's gets its AuthKit scope. At most 100 entities per create and 100 names per entity."+editors, []entities.EntityInput{}, httpapi.Created([]entities.Entity{}),
 		httpapi.H(handler.create), creates),
@@ -147,6 +139,12 @@ func staff(method, path, doc string, request any, reply httpapi.Reply, serve fun
 		Perm: string(access.EntitiesWrite), Query: query, Request: request, Responses: []httpapi.Reply{reply}, Errors: errs}, Serve: serve}
 }
 
+func staffManage(method, path, doc string, request any, reply httpapi.Reply, serve func(handler) http.HandlerFunc, errs []string, query ...httpapi.Param) httpapi.Route[handler] {
+	r := staff(method, path, doc, request, reply, serve, errs, query...)
+	r.Management = true
+	return r
+}
+
 type handler struct {
 	s    *Store
 	auth auth.Authenticator
@@ -155,69 +153,17 @@ type handler struct {
 // as is the store acting as the request's actor.
 func (h handler) as(r *http.Request) *Store { return h.s.As(h.auth, gate.Actor(r.Context())) }
 
-// statusWriter records the status and the cause fail() withheld from the
-// wire, for accessLog.
-type statusWriter struct {
-	http.ResponseWriter
-	status int
-	cause  error
-}
-
-func (w *statusWriter) WriteHeader(code int) {
-	w.status = code
-	w.ResponseWriter.WriteHeader(code)
-}
-
-// Unwrap lets http.ResponseController reach the connection (deadlines, flush).
-func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
-
-// accessLog logs each request at DEBUG and a 5xx at ERROR, both with the
-// captured cause: the only place a constraint name or internal error appears.
-func accessLog(log *slog.Logger, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
-		start := time.Now()
-		next.ServeHTTP(sw, r)
-		attrs := []any{"method", r.Method, "path", r.URL.Path, "status", sw.status, "duration", time.Since(start)}
-		if sw.cause != nil {
-			attrs = append(attrs, "err", sw.cause.Error())
-		}
-		if sw.status >= http.StatusInternalServerError {
-			log.Error("groups request failed", attrs...)
-			return
-		}
-		log.Debug("groups request", attrs...)
-	})
-}
-
 const maxBody = 4 << 20
 
 func decode(r *http.Request, v any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, maxBody))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		return fmt.Errorf("%w: %s", entities.ErrInvalid, httpapi.BodyError(err))
-	}
-	var extra json.RawMessage
-	if err := dec.Decode(&extra); err != io.EOF {
-		return fmt.Errorf("%w: the body holds more than one JSON value", entities.ErrInvalid)
+	if err := httpapi.DecodeJSON(nil, r, maxBody, v); err != nil {
+		return fmt.Errorf("%w: %s", entities.ErrInvalid, err)
 	}
 	return nil
 }
 
-func write(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-type errorBody struct {
-	Error string `json:"error"`
-	Code  string `json:"code"`
-}
-
 // fail answers the mapped status and stable code with a message that carries
-// nothing internal; the full cause goes to accessLog.
+// nothing internal; the full cause goes to httpapi.AccessLog.
 func fail(w http.ResponseWriter, err error) {
 	status, code := http.StatusInternalServerError, httpapi.CodeInternal
 	switch {
@@ -249,10 +195,8 @@ func fail(w http.ResponseWriter, err error) {
 	if code == httpapi.CodeInvalidRequest && !errors.As(err, &ce) {
 		msg = httpapi.Rule(err, code)
 	}
-	if sw, ok := httpapi.Writer[*statusWriter](w); ok {
-		sw.cause = err
-	}
-	write(w, status, errorBody{Error: msg, Code: code})
+	httpapi.SetCause(w, err)
+	httpapi.WriteError(w, status, code, msg)
 }
 
 func reply(w http.ResponseWriter, status int, v any, err error) {
@@ -260,7 +204,7 @@ func reply(w http.ResponseWriter, status int, v any, err error) {
 		fail(w, err)
 		return
 	}
-	write(w, status, v)
+	httpapi.WriteJSON(w, status, v)
 }
 
 func pathID(r *http.Request) entities.EntityID { return entities.EntityID(r.PathValue("id")) }
@@ -324,14 +268,6 @@ func (h handler) match(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, out, err)
 }
 
-func (h handler) mine(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	page, err := h.as(r).Mine(r.Context(), ListOptions{Kind: q.Get("kind"), Language: q.Get("language"), Sort: entities.Sort(q.Get("sort")),
-		Cursor: q.Get("cursor"), Limit: limit})
-	reply(w, http.StatusOK, page, err)
-}
-
 func (h handler) detail(w http.ResponseWriter, r *http.Request) {
 	d, err := h.as(r).Detail(r.Context(), pathID(r), r.URL.Query().Get("language"))
 	reply(w, http.StatusOK, d, err)
@@ -379,7 +315,7 @@ func (h handler) one(w http.ResponseWriter, fn func() ([]entities.Entity, error)
 		fail(w, err)
 		return
 	}
-	write(w, http.StatusOK, out[0])
+	httpapi.WriteJSON(w, http.StatusOK, out[0])
 }
 
 func (h handler) names(op func(context.Context, []entities.EntityNames) error) http.HandlerFunc {
@@ -418,7 +354,7 @@ func (h handler) merge(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	write(w, http.StatusOK, reports[0])
+	httpapi.WriteJSON(w, http.StatusOK, reports[0])
 }
 
 func (h handler) members(w http.ResponseWriter, r *http.Request) {
@@ -541,12 +477,12 @@ func (s *Store) contentMemberships(ctx context.Context, contentID, language stri
 		})
 	}
 	cardOpts := ListOptions{Language: language, Limit: 200, IncludeInternal: true}
-	c, err := s.compile(cardOpts, ids, readScope{}, false)
+	validated, err := s.validateListOptions(cardOpts, ids, readScope{}, false)
 	if err != nil {
 		return out, err
 	}
 	err = s.read(ctx, func(q Querier) error {
-		qCompiled, err := s.resolveCompiled(ctx, q, cardOpts, ids, readScope{}, c)
+		qCompiled, err := s.compileForRead(ctx, q, validated)
 		if err != nil {
 			return err
 		}

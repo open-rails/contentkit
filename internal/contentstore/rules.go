@@ -361,12 +361,7 @@ func ruleRoute(method, path, doc string, request any, reply httpapi.Reply, serve
 		Doc: doc, Request: request, Responses: []httpapi.Reply{reply}},
 		Serve: func(rt *Runtime) http.HandlerFunc {
 			return func(w http.ResponseWriter, req *http.Request) {
-				actor := rt.actor(req.Context())
-				if err := rt.requirePerm(req.Context(), actor, access.CommentsModerate); err != nil {
-					writeErr(w, err)
-					return
-				}
-				out, err := serve(rt, actor, req)
+				out, err := serve(rt, rt.actor(req.Context()), req)
 				if err != nil {
 					writeErr(w, err)
 					return

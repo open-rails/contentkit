@@ -69,7 +69,17 @@ func (s *Store) popular(ctx context.Context, opts ListOptions, scope readScope) 
 		}
 		skip = (opts.Page - 1) * limit
 	}
-	l := &entityLister{s: s, opts: opts, scope: scope, cards: map[string]entities.EntityCard{}}
+	futureLive := false
+	if s.usesRollupFor(opts, scope) {
+		if err := s.read(ctx, func(q Querier) error {
+			var err error
+			futureLive, err = s.hasFutureLive(ctx, q)
+			return err
+		}); err != nil {
+			return empty, err
+		}
+	}
+	l := &entityLister{s: s, opts: opts, scope: scope, futureLive: futureLive, cards: map[string]entities.EntityCard{}}
 	ids, next, err := rankings.Page(ctx, r, l, cur, limit, skip)
 	if err != nil {
 		return empty, err
@@ -78,18 +88,14 @@ func (s *Store) popular(ctx context.Context, opts ListOptions, scope readScope) 
 	if opts.Page > 0 {
 		next = nil
 		o := opts
-		o.Sort, o.Cursor, o.chunk = entities.SortCount, "", false
-		c, err := s.compile(o, nil, scope, false)
+		o.Sort, o.Cursor, o.chunk, o.countOnly = entities.SortCount, "", false, true
+		c, err := s.compile(o, nil, scope, futureLive)
 		if err != nil {
 			return empty, err
 		}
 		var total int
 		if err := s.read(ctx, func(q Querier) error {
-			qCompiled, err := s.resolveCompiled(ctx, q, o, nil, scope, c)
-			if err != nil {
-				return err
-			}
-			return q.QueryRow(ctx, qCompiled.count, qCompiled.args).Scan(&total)
+			return q.QueryRow(ctx, c.count, c.args).Scan(&total)
 		}); err != nil {
 			return empty, err
 		}
@@ -115,25 +121,22 @@ func (s *Store) popular(ctx context.Context, opts ListOptions, scope readScope) 
 // entityLister reads a popular listing's chunks and rest with its filters,
 // keeping the cards it read for the page.
 type entityLister struct {
-	s     *Store
-	opts  ListOptions
-	scope readScope
-	cards map[string]entities.EntityCard
+	s          *Store
+	opts       ListOptions
+	scope      readScope
+	futureLive bool
+	cards      map[string]entities.EntityCard
 }
 
 func (l *entityLister) query(ctx context.Context, opts ListOptions, ids []string) ([]entities.EntityCard, error) {
 	opts.Sort, opts.Page, opts.chunk = entities.SortCount, 0, true
-	c, err := l.s.compile(opts, ids, l.scope, false)
+	c, err := l.s.compile(opts, ids, l.scope, l.futureLive)
 	if err != nil {
 		return nil, err
 	}
 	var page entities.EntityPage
 	err = l.s.read(ctx, func(q Querier) error {
-		qCompiled, err := l.s.resolveCompiled(ctx, q, opts, ids, l.scope, c)
-		if err != nil {
-			return err
-		}
-		page, err = l.s.cards(ctx, q, qCompiled)
+		page, err = l.s.cards(ctx, q, c)
 		return err
 	})
 	for _, g := range page.Entities {

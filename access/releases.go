@@ -29,10 +29,13 @@ func (r Release) key() string {
 
 // ValidateReleases checks r's scheduled releases against cfg's tiers.
 func (r Rule) ValidateReleases(cfg kinds.Config) error {
+	if len(r.Releases) == 0 {
+		return nil
+	}
 	if len(r.Releases) > 32 {
 		return fmt.Errorf("%w: at most 32 releases", ErrRule)
 	}
-	seen := map[string]bool{}
+	seen := make(map[string]bool, len(r.Releases))
 	for _, release := range r.Releases {
 		if release.At.IsZero() {
 			return fmt.Errorf("%w: release needs at", ErrRule)

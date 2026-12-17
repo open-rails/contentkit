@@ -51,21 +51,25 @@ func (s *Store) publicScope(ctx context.Context) (readScope, error) {
 	var b readScope
 	domain, _ := s.cfg.DomainFor(gate.Domain(ctx))
 	var err error
-	b.locations, err = locationpolicy.Resolve(locationpolicy.WithCache(ctx, s.locationCache), s.reader(ctx), s.schema, s.tenant, locationpolicy.DomainName(domain.Name), gate.Actor(ctx).IP)
+	b.locations, err = s.locationCache.Resolve(ctx, s.reader(ctx), s.schema, s.tenant, locationpolicy.DomainName(domain.Name), gate.Actor(ctx).IP)
 	if err != nil || len(domain.Filters) == 0 && len(domain.RequireEntities) == 0 {
 		return b, err
 	}
 	err = s.read(ctx, func(q Querier) error {
-		policies, err := domainpolicy.Resolve(domainpolicy.WithCache(ctx, s.domainCache), q, s.table("content_entities"), s.tenant, domain, s.cfg.ContentFilters.AppliesTo)
+		policies, err := s.domainCache.Resolve(ctx, q, s.table("content_entities"), s.tenant, domain, s.cfg.ContentFilters.AppliesTo)
 		if err != nil {
 			return err
 		}
+		var filtered domainpolicy.Policies
 		for kind, policy := range policies {
-			if len(policy.Required) == 0 && len(policy.Blocked) == 0 && !policy.MissingRequired && !policy.MissingHard {
-				delete(policies, kind)
+			if len(policy.Required) > 0 || len(policy.Blocked) > 0 || policy.MissingRequired || policy.MissingHard {
+				if filtered == nil {
+					filtered = make(domainpolicy.Policies, len(policies))
+				}
+				filtered[kind] = policy
 			}
 		}
-		b.domain = policies
+		b.domain = filtered
 		return nil
 	})
 	return b, err

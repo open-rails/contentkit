@@ -14,13 +14,12 @@ import (
 )
 
 // AuthorizationConfig selects existing grants; startup never creates groups
-// or assigns their roles. Local identity uses AuthKit's verified tenant account
-// ownership. A remote identity issuer's users must carry a verified tenant_id
-// equal to engine.scope.tenant_id.
+// or assigns their roles. App and tenant group IDs are derived directly from
+// engine.scope (app_id and tenant_id). Local identity uses AuthKit's verified
+// tenant account ownership. A remote identity issuer's users must carry a
+// verified tenant_id equal to engine.scope.tenant_id.
 type AuthorizationConfig struct {
-	Issuer        string `yaml:"issuer"`
-	AppGroupID    string `yaml:"app_group_id"`
-	TenantGroupID string `yaml:"tenant_group_id"`
+	Issuer string `yaml:"issuer"`
 }
 
 func validateAuthorizationConfig(cfg Config, ak authkit.Config) error {
@@ -31,27 +30,18 @@ func validateAuthorizationConfig(cfg Config, ak authkit.Config) error {
 		return err
 	}
 	a := cfg.Authorization
-	if a == nil || a.Issuer == "" || strings.TrimSpace(a.Issuer) != a.Issuer || a.AppGroupID == "" || strings.TrimSpace(a.AppGroupID) != a.AppGroupID {
-		return errors.New("server: engine.scope requires authorization.issuer and authorization.app_group_id")
+	if a == nil || a.Issuer == "" || strings.TrimSpace(a.Issuer) != a.Issuer {
+		return errors.New("server: engine.scope requires authorization.issuer")
 	}
 	if ak.Issuer == "" || strings.TrimSpace(ak.Issuer) != ak.Issuer {
 		return errors.New("server: scoped authorization requires explicit auth.issuer permission authority")
 	}
-	if cfg.UsersIssuer != "" && cfg.UsersIssuer != a.Issuer {
-		return errors.New("server: users_issuer must match authorization.issuer in scoped mode")
-	}
-	if a.AppGroupID != cfg.Engine.Scope.AppID.String() || a.TenantGroupID != "" && a.TenantGroupID != cfg.Engine.Scope.TenantID.String() {
-		return errors.New("server: authorization group IDs must match the canonical engine tenant and app IDs")
-	}
 	if ak.DefaultTenantID.String() != cfg.Engine.Scope.TenantID.String() {
 		return errors.New("server: AuthKit and ContentKit must use the same canonical tenant ID")
 	}
-	if strings.TrimSpace(a.TenantGroupID) != a.TenantGroupID {
-		return errors.New("server: authorization.tenant_group_id must be an exact group ID")
-	}
 	for _, remote := range ak.RemoteApplications {
 		if remote.Issuer == a.Issuer {
-			return errors.New("server: scoped identity issuer must be provisioned in authorization.app_group_id; auth.remote_applications declares root applications")
+			return errors.New("server: scoped identity issuer must be provisioned in engine.scope.app_id; auth.remote_applications declares root applications")
 		}
 	}
 	return nil
@@ -86,21 +76,23 @@ func serverRoles(engine contentkit.Config) *authkit.Roles {
 
 func (s *Server) scopedAuthorization(ctx context.Context, cfg Config, ak authkit.Config, deps *contentkit.Deps) error {
 	a := cfg.Authorization
-	app, err := s.auth.Scope(ctx, iam.GroupByID(a.AppGroupID))
+	appGroupID := cfg.Engine.Scope.AppID.String()
+	tenantGroupID := cfg.Engine.Scope.TenantID.String()
+	app, err := s.auth.Scope(ctx, iam.GroupByID(appGroupID))
 	if err != nil {
 		return fmt.Errorf("server: authorization app group must be provisioned before startup: %w", err)
 	}
+	tenant, err := s.auth.Scope(ctx, iam.GroupByID(tenantGroupID))
+	if err != nil {
+		return fmt.Errorf("server: authorization tenant group must be provisioned before startup: %w", err)
+	}
 	policy := ckauthkit.AuthorizationConfig{
 		Scope: *cfg.Engine.Scope, Issuer: a.Issuer, PermissionAuthority: ak.Issuer,
-		AppScope: app,
-	}
-	if a.TenantGroupID != "" {
-		if policy.TenantAdminScope, err = s.auth.Scope(ctx, iam.GroupByID(a.TenantGroupID)); err != nil {
-			return fmt.Errorf("server: authorization tenant group must be provisioned before startup: %w", err)
-		}
+		AppScope:         app,
+		TenantAdminScope: tenant,
 	}
 	if a.Issuer == ak.Issuer {
-		tenantID, err := iam.ParseTenantID(cfg.Engine.Scope.TenantID.String())
+		tenantID, err := iam.ParseTenantID(tenantGroupID)
 		if err != nil {
 			return err
 		}
@@ -111,10 +103,10 @@ func (s *Server) scopedAuthorization(ctx context.Context, cfg Config, ak authkit
 		deps.Users = accounts.UserInfo()
 	} else {
 		remote, err := s.auth.RemoteApps().Get(ctx, iam.AppByIssuer(a.Issuer))
-		if err != nil || !remote.Enabled || remote.GroupID != a.AppGroupID {
-			return fmt.Errorf("server: identity issuer must have a live remote application in authorization.app_group_id: %w", errors.Join(err, errors.New("missing or mismatched remote application binding")))
+		if err != nil || !remote.Enabled || remote.GroupID != appGroupID {
+			return fmt.Errorf("server: identity issuer must have a live remote application in engine.scope.app_id: %w", errors.Join(err, errors.New("missing or mismatched remote application binding")))
 		}
-		deps.Users = s.auth.RemoteUserInfo(iam.GroupByID(a.AppGroupID), a.Issuer)
+		deps.Users = s.auth.RemoteUserInfo(iam.GroupByID(appGroupID), a.Issuer)
 	}
 	if deps.Authorization, err = ckauthkit.NewAuthorization(ctx, s.auth, policy); err != nil {
 		return fmt.Errorf("server: scoped authorization: %w", err)

@@ -20,7 +20,6 @@ import (
 	"github.com/open-rails/contentkit/internal/gate"
 	"github.com/open-rails/contentkit/internal/httpapi"
 	"github.com/open-rails/contentkit/internal/pglock"
-	"github.com/open-rails/contentkit/internal/resolve"
 	versionstore "github.com/open-rails/contentkit/internal/versionstore"
 )
 
@@ -56,7 +55,7 @@ var routes = []httpapi.Route[*Store]{
 		Doc:   "A version by its id: its parent content's detail with only this version selected, including shared and version-specific entities. The same visibility and access rules apply as on the parent's page; a hidden version never falls back to a sibling.",
 		Query: []httpapi.Param{languageParam}, Responses: []httpapi.Reply{httpapi.OK(catalog.Content{})}, Errors: []string{httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handleLookupVersion)},
-	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/manage", Resource: "contents", Auth: httpapi.Public,
+	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/manage", Resource: "contents", Auth: httpapi.Editor, Perm: access.ContentWrite.String(), Management: true,
 		Doc: "Content items to manage, newest first: drafts, scheduled, held and live ones; deleted ones on their own. App content:write holders see all; others see their own posts with current edit-own permission, or a channel's original posts when they currently edit that channel.",
 		Query: append([]httpapi.Param{httpapi.Text("state", "draft, scheduled, published (live) or deleted; every state but deleted by default"),
 			httpapi.Text("channel_id", "only this primary channel's content, which the caller edits"),
@@ -65,7 +64,7 @@ var routes = []httpapi.Route[*Store]{
 			httpapi.List("ids", "only these content ids (at most 100), in every state unless state narrows it"), languageParam}, httpapi.Page...),
 		Responses: []httpapi.Reply{httpapi.OK([]catalog.Content{})}},
 		Serve: httpapi.H((*Store).handleManage)},
-	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/manage/{kind}", Resource: "contents", Auth: httpapi.Public,
+	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/manage/{kind}", Resource: "contents", Auth: httpapi.Editor, Perm: access.ContentWrite.String(), Management: true,
 		Doc: "Content items to manage for one configured kind. Uses the same permissions and filters as the cross-kind /manage listing. Unknown kinds return not_found.",
 		Query: append([]httpapi.Param{httpapi.Text("state", "draft, scheduled, published or deleted"),
 			httpapi.Text("channel_id", "only this primary channel's content, which the caller edits"),
@@ -74,60 +73,60 @@ var routes = []httpapi.Route[*Store]{
 			httpapi.List("ids", "only these content ids (at most 100), in every state unless state narrows it"), languageParam}, httpapi.Page...),
 		Responses: []httpapi.Reply{httpapi.OK([]catalog.Content{})}, Errors: []string{httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handleManage)},
-	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/manage/{kind}/count", Resource: "contents", Auth: httpapi.Public,
+	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/manage/{kind}/count", Resource: "contents", Auth: httpapi.Editor, Perm: access.ContentWrite.String(), Management: true,
 		Doc: "How many items of one kind the caller manages under the /manage/{kind} filters: exact up to 10,000; beyond that, truncated marks a lower bound.",
 		Query: []httpapi.Param{httpapi.Text("state", "draft, scheduled, published or deleted"), httpapi.Text("channel_id", "only this primary channel's content, which the caller edits"),
 			httpapi.Text("access", "only items whose own rule has this level: public, tier, group, ppv or group_ppv"), httpapi.Text("tier", "only items whose rule names this configured tier"),
 			httpapi.Text("q", "only items whose title, description or body contains this text, ignoring case")},
 		Responses: []httpapi.Reply{httpapi.OK(catalog.ManageCount{})}, Errors: []string{httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handleManageCount)},
-	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/contents", Resource: "contents", Auth: httpapi.Public,
+	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/contents", Resource: "contents", Auth: httpapi.Editor, Perm: access.ContentWrite.String(), Management: true,
 		Doc:     "Creates a content item as a draft, with one version serving its text's languages when it names none. Staff with root:content:write may create anywhere. Signed-in people with root:content:create may create their own unowned posts; channel posts require that channel's owner or {kind}:content:create/write grant. Creator credits are attribution, not editorship. At most 100 versions and 50 creators; a version takes at most 1,000 segments, a sort_key at most 512 characters, and a string attribute at most 10,000 characters.",
 		Request: catalog.ContentInput{}, Responses: []httpapi.Reply{httpapi.Created(catalog.Content{})}, Errors: []string{httpapi.CodeForbidden}},
 		Serve: httpapi.H((*Store).handleCreate)},
-	{Spec: httpapi.Spec{Method: httpapi.PATCH, Path: "/contents/{id}", Resource: "contents", Auth: httpapi.Public,
+	{Spec: httpapi.Spec{Method: httpapi.PATCH, Path: "/contents/{id}", Resource: "contents", Auth: httpapi.Editor, Perm: access.ContentWrite.String(), Management: true,
 		Doc:     "Edits a content item's access, restrictions, attributes or creators. At most 50 creators; a string attribute takes at most 10,000 characters." + editorsDoc,
 		Request: catalog.ContentPatch{}, Responses: []httpapi.Reply{httpapi.OK(catalog.Content{})},
 		Errors: []string{httpapi.CodeConflict, httpapi.CodeForbidden, httpapi.CodeNotFound, "not_configured"}},
 		Serve: httpapi.H((*Store).handleUpdate)},
-	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/contents/{id}/restore", Resource: "contents", Auth: httpapi.Public,
+	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/contents/{id}/restore", Resource: "contents", Auth: httpapi.Editor, Perm: access.ContentWrite.String(), Management: true,
 		Doc:       "Restores an independently deleted content item as it was. A parent deleted with its last version is restored by restoring a version instead." + editorsDoc,
 		Responses: []httpapi.Reply{httpapi.OK(catalog.Content{})}, Errors: []string{httpapi.CodeConflict, httpapi.CodeForbidden, httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handleRestore)},
-	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/contents/{id}/publish", Resource: "contents", Auth: httpapi.Public,
+	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/contents/{id}/publish", Resource: "contents", Auth: httpapi.Editor, Perm: access.ContentWrite.String(), Management: true,
 		Doc:     "Accepts durable publication now, or schedules it for publish_at. Processing and publication may continue in the background; live becomes true only after completed publication." + editorsDoc,
 		Request: catalog.PublishInput{}, Responses: []httpapi.Reply{httpapi.OK(catalog.Content{})},
 		Errors: []string{httpapi.CodeConflict, httpapi.CodeForbidden, httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handlePublish)},
-	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/contents/{id}/unpublish", Resource: "contents", Auth: httpapi.Public,
+	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/contents/{id}/unpublish", Resource: "contents", Auth: httpapi.Editor, Perm: access.ContentWrite.String(), Management: true,
 		Doc:       "Returns a published or scheduled content item to a draft." + editorsDoc,
 		Responses: []httpapi.Reply{httpapi.OK(catalog.Content{})}, Errors: []string{httpapi.CodeConflict, httpapi.CodeForbidden, httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handleUnpublish)},
-	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/contents/{id}/creators", Resource: "contents", Auth: httpapi.Public,
+	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/contents/{id}/creators", Resource: "contents", Auth: httpapi.Editor, Perm: access.ContentWrite.String(), Management: true,
 		Doc:     "Replaces a content item's creators: at most 50." + editorsDoc,
 		Request: catalog.CreatorsInput{}, Responses: []httpapi.Reply{httpapi.OK(catalog.Content{})}, Errors: []string{httpapi.CodeForbidden, httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handlePutCreators)},
-	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/versions/{id}/images", Resource: "contents", Auth: httpapi.Public,
+	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/versions/{id}/images", Resource: "contents", Auth: httpapi.Editor, Perm: access.ContentWrite.String(), Management: true,
 		Doc:     "Returns a reference and editor preview for an inline image uploaded to the version. No sibling version is changed." + editorsDoc,
 		Request: catalog.BodyImageInput{}, Responses: []httpapi.Reply{httpapi.OK(catalog.InlineImage{})}, Errors: []string{httpapi.CodeForbidden, httpapi.CodeNotFound, "not_configured"}},
 		Serve: httpapi.H((*Store).handleImage)},
-	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/contents/{id}/versions", Resource: "contents", Auth: httpapi.Public,
+	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/contents/{id}/versions", Resource: "contents", Auth: httpapi.Editor, Perm: access.ContentWrite.String(), Management: true,
 		Doc:     "Adds a version after the others, a draft unless state says otherwise. A version takes at most 1,000 segments, a sort_key at most 512 characters and a string attribute at most 10,000 characters." + editorsDoc,
 		Request: catalog.VersionInput{}, Responses: []httpapi.Reply{httpapi.Created(catalog.Version{})}, Errors: []string{httpapi.CodeForbidden, httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handleCreateVersion)},
-	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/contents/{id}/versions/order", Resource: "contents", Auth: httpapi.Public,
+	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/contents/{id}/versions/order", Resource: "contents", Auth: httpapi.Editor, Perm: access.ContentWrite.String(), Management: true,
 		Doc:     "Orders a content item's versions: ids lists each version that is not deleted, first first." + editorsDoc,
 		Request: catalog.OrderInput{}, Responses: []httpapi.Reply{httpapi.OK(catalog.Content{})}, Errors: []string{httpapi.CodeForbidden, httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handleOrderVersions)},
-	{Spec: httpapi.Spec{Method: httpapi.PATCH, Path: "/versions/{id}", Resource: "contents", Auth: httpapi.Public,
+	{Spec: httpapi.Spec{Method: httpapi.PATCH, Path: "/versions/{id}", Resource: "contents", Auth: httpapi.Editor, Perm: access.ContentWrite.String(), Management: true,
 		Doc:     "Edits a version: languages, traits, label, state and schedule, access, attributes, text, segments and cover; a hidden version takes its cover, own access policy or state=published to restore it. Publication is durably accepted and remains pending while its media is processing. With revision, an edit of a version changed since is 409 conflict. A version takes at most 1,000 segments, a sort_key at most 512 characters and a string attribute at most 10,000 characters." + editorsDoc,
 		Request: catalog.VersionInput{}, Responses: []httpapi.Reply{httpapi.OK(catalog.Version{})}, Errors: []string{httpapi.CodeConflict, httpapi.CodeForbidden, httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handleUpdateVersion)},
-	{Spec: httpapi.Spec{Method: httpapi.DELETE, Path: "/versions/{id}", Resource: "contents", Auth: httpapi.Public,
+	{Spec: httpapi.Spec{Method: httpapi.DELETE, Path: "/versions/{id}", Resource: "contents", Auth: httpapi.Editor, Perm: access.ContentWrite.String(), Management: true,
 		Doc:       "Soft-deletes a version, including a kind's single hidden version. Deleting the last undeleted version also soft-deletes its parent. Restoring a version restores an automatically deleted parent. Deleted content and its media are unavailable to everyone, buyers included, until restored; restoring reopens it to the same purchases. Purge erases its media after the deletion retention. Billing products and purchase history remain." + editorsDoc,
 		Responses: []httpapi.Reply{httpapi.NoContent}, Errors: []string{httpapi.CodeConflict, httpapi.CodeForbidden, httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handleDeleteVersion)},
-	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/versions/{id}/segments", Resource: "contents", Auth: httpapi.Public,
+	{Spec: httpapi.Spec{Method: httpapi.PUT, Path: "/versions/{id}/segments", Resource: "contents", Auth: httpapi.Editor, Perm: access.ContentWrite.String(), Management: true,
 		Doc:     "Replaces a version's chapters: ordered start markers naming virtual manifest files, with optional publication schedules. A chapter becomes released only after its durable publication completes. At most 1,000 chapters." + editorsDoc,
 		Request: catalog.SegmentsInput{}, Responses: []httpapi.Reply{httpapi.OK(catalog.Version{})}, Errors: []string{httpapi.CodeForbidden, httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handlePutSegments)},
@@ -152,56 +151,13 @@ func (s *Store) Handler() http.Handler {
 		}
 		return s.guard.Guard(spec, next)
 	}, s, routes)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
-		start := time.Now()
-		mux.ServeHTTP(sw, r.WithContext(entitlement.WithMemo(r.Context())))
-		attrs := []any{"method", r.Method, "path", r.URL.Path, "status", sw.status, "duration", time.Since(start)}
-		if sw.cause != nil {
-			attrs = append(attrs, "err", sw.cause.Error())
-		}
-		if sw.status >= http.StatusInternalServerError {
-			s.log.Error("catalog request failed", attrs...)
-			return
-		}
-		s.log.Debug("catalog request", attrs...)
-	})
-}
-
-// statusWriter records the status and the cause writeErr kept off the wire.
-type statusWriter struct {
-	http.ResponseWriter
-	status int
-	cause  error
-}
-
-func (w *statusWriter) WriteHeader(code int) {
-	w.status = code
-	w.ResponseWriter.WriteHeader(code)
-}
-
-// Unwrap lets http.ResponseController reach the connection (deadlines, flush).
-func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
-
-type errorBody struct {
-	Error string `json:"error"`
-	Code  string `json:"code"`
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if v != nil {
-		_ = json.NewEncoder(w).Encode(v)
-	}
+	return httpapi.AccessLog(s.log, "catalog", mux)
 }
 
 func writeErr(w http.ResponseWriter, err error) {
 	status, code, msg := classify(err)
-	if sw, ok := httpapi.Writer[*statusWriter](w); ok {
-		sw.cause = err
-	}
-	writeJSON(w, status, errorBody{Error: msg, Code: code})
+	httpapi.SetCause(w, err)
+	httpapi.WriteError(w, status, code, msg)
 }
 
 func classify(err error) (int, string, string) {
@@ -212,8 +168,6 @@ func classify(err error) (int, string, string) {
 			return http.StatusUnauthorized, httpapi.CodeUnauthorized, "authentication required"
 		}
 		return http.StatusServiceUnavailable, httpapi.CodeUnavailable, "authentication is unavailable; retry"
-	case errors.Is(err, errUnauthenticated):
-		return http.StatusUnauthorized, httpapi.CodeUnauthorized, "authentication required"
 	case errors.Is(err, ErrEventCursorExpired):
 		return http.StatusGone, httpapi.CodeEventCursorExpired, httpapi.Message(httpapi.CodeEventCursorExpired)
 	case errors.Is(err, ErrEventCursorInvalid):
@@ -238,24 +192,11 @@ func classify(err error) (int, string, string) {
 	return http.StatusInternalServerError, httpapi.CodeInternal, "internal error"
 }
 
-var errUnauthenticated = errors.New("catalog: authentication required")
-
 func decode(r *http.Request, dst any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 4<<20))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
-		return invalid("%s", httpapi.BodyError(err))
+	if err := httpapi.DecodeJSON(nil, r, 4<<20, dst); err != nil {
+		return invalid("%s", err)
 	}
 	return nil
-}
-
-// writer is the request's actor, which must be signed in to write.
-func writer(ctx context.Context) (access.Actor, error) {
-	a := gate.Actor(ctx)
-	if a.Anonymous || a.ID == "" {
-		return a, errUnauthenticated
-	}
-	return a, nil
 }
 
 // viewer builds the request's Viewer: its host's site, its language.
@@ -265,11 +206,7 @@ func (s *Store) viewer(r *http.Request, o catalog.ViewerOptions) (*Viewer, error
 	if o.Language == "" {
 		o.Language = s.requestLanguage(r)
 	}
-	ctx := r.Context()
-	if (r.Method != http.MethodGet && r.Method != http.MethodHead) || r.URL.Path == "/manage" || strings.HasPrefix(r.URL.Path, "/manage/") {
-		ctx = resolve.WithEditorRead(ctx)
-	}
-	return s.directViewer(ctx, o)
+	return s.directViewer(r.Context(), o)
 }
 
 // requestLanguage is the language query parameter, else the first site
@@ -288,7 +225,6 @@ func (s *Store) respond(w http.ResponseWriter, r *http.Request, status int, id s
 		writeErr(w, err)
 		return
 	}
-	v.management = r.Method != http.MethodGet && r.Method != http.MethodHead
 	if r.Method == http.MethodGet {
 		v.prefer = r.URL.Query().Get("v")
 	}
@@ -307,15 +243,11 @@ func (s *Store) respond(w http.ResponseWriter, r *http.Request, status int, id s
 			return
 		}
 	}
-	writeJSON(w, status, got[0])
+	httpapi.WriteJSON(w, status, got[0])
 }
 
 func (s *Store) handleEvents(w http.ResponseWriter, r *http.Request) {
 	values := r.URL.Query()
-	if values.Has("types") {
-		writeErr(w, invalid("types was removed: use type, once per event type"))
-		return
-	}
 	if len(values["after"]) > 1 || len(values["limit"]) > 1 {
 		writeErr(w, ErrEventCursorInvalid)
 		return
@@ -334,8 +266,8 @@ func (s *Store) handleEvents(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	w.Header().Set("Cache-Control", "private, no-store")
-	writeJSON(w, http.StatusOK, page)
+	w.Header().Set("Cache-Control", httpapi.NoStore)
+	httpapi.WriteJSON(w, http.StatusOK, page)
 }
 
 func (s *Store) handleTotals(w http.ResponseWriter, r *http.Request) {
@@ -361,12 +293,10 @@ func (s *Store) handleTotals(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrInvalid):
 		writeErr(w, err)
 	case err != nil:
-		if sw, ok := httpapi.Writer[*statusWriter](w); ok {
-			sw.cause = err
-		}
-		writeJSON(w, http.StatusServiceUnavailable, errorBody{Error: "catalog totals are unavailable", Code: httpapi.CodeUnavailable})
+		httpapi.SetCause(w, err)
+		httpapi.WriteError(w, http.StatusServiceUnavailable, httpapi.CodeUnavailable, "catalog totals are unavailable")
 	default:
-		writeJSON(w, http.StatusOK, t)
+		httpapi.WriteJSON(w, http.StatusOK, t)
 	}
 }
 
@@ -387,7 +317,7 @@ func (s *Store) handleLookupVersion(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, item)
+	httpapi.WriteJSON(w, http.StatusOK, item)
 }
 
 func (s *Store) handleVersionStatuses(w http.ResponseWriter, r *http.Request) {
@@ -402,15 +332,13 @@ func (s *Store) handleVersionStatuses(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	httpapi.WriteJSON(w, http.StatusOK, out)
 }
 
 func (s *Store) handleCreate(w http.ResponseWriter, r *http.Request) {
-	actor, err := writer(r.Context())
+	actor := gate.Actor(r.Context())
 	var in catalog.ContentInput
-	if err == nil {
-		err = decode(r, &in)
-	}
+	err := decode(r, &in)
 	var ids []string
 	if err == nil {
 		ids, err = s.Create(r.Context(), actor, []catalog.ContentInput{in})
@@ -423,11 +351,9 @@ func (s *Store) handleCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Store) handleUpdate(w http.ResponseWriter, r *http.Request) {
-	actor, err := writer(r.Context())
+	actor := gate.Actor(r.Context())
 	var in catalog.ContentPatch
-	if err == nil {
-		err = decode(r, &in)
-	}
+	err := decode(r, &in)
 	if err == nil {
 		err = s.Update(r.Context(), actor, []catalog.Update{{ID: r.PathValue("id"), ContentPatch: in}})
 	}
@@ -439,11 +365,7 @@ func (s *Store) handleUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Store) handleRestore(w http.ResponseWriter, r *http.Request) {
-	actor, err := writer(r.Context())
-	if err == nil {
-		err = s.Restore(r.Context(), actor, []string{r.PathValue("id")})
-	}
-	if err != nil {
+	if err := s.Restore(r.Context(), gate.Actor(r.Context()), []string{r.PathValue("id")}); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -451,9 +373,10 @@ func (s *Store) handleRestore(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Store) handlePublish(w http.ResponseWriter, r *http.Request) {
-	actor, err := writer(r.Context())
+	actor := gate.Actor(r.Context())
 	var in catalog.PublishInput
-	if err == nil && r.ContentLength != 0 {
+	var err error
+	if r.ContentLength != 0 {
 		err = decode(r, &in)
 	}
 	if err == nil {
@@ -467,11 +390,7 @@ func (s *Store) handlePublish(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Store) handleUnpublish(w http.ResponseWriter, r *http.Request) {
-	actor, err := writer(r.Context())
-	if err == nil {
-		err = s.Unpublish(r.Context(), actor, []string{r.PathValue("id")})
-	}
-	if err != nil {
+	if err := s.Unpublish(r.Context(), gate.Actor(r.Context()), []string{r.PathValue("id")}); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -479,11 +398,9 @@ func (s *Store) handleUnpublish(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Store) handlePutCreators(w http.ResponseWriter, r *http.Request) {
-	actor, err := writer(r.Context())
+	actor := gate.Actor(r.Context())
 	var in catalog.CreatorsInput
-	if err == nil {
-		err = decode(r, &in)
-	}
+	err := decode(r, &in)
 	if err == nil {
 		cs := orEmpty(in.Creators)
 		err = s.Update(r.Context(), actor, []catalog.Update{{ID: r.PathValue("id"), ContentPatch: catalog.ContentPatch{Creators: &cs}}})
@@ -496,11 +413,9 @@ func (s *Store) handlePutCreators(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Store) handleImage(w http.ResponseWriter, r *http.Request) {
-	actor, err := writer(r.Context())
+	actor := gate.Actor(r.Context())
 	var in catalog.BodyImageInput
-	if err == nil {
-		err = decode(r, &in)
-	}
+	err := decode(r, &in)
 	var out catalog.InlineImage
 	if err == nil {
 		out, err = s.BodyImage(r.Context(), actor, r.PathValue("id"), in)
@@ -509,15 +424,13 @@ func (s *Store) handleImage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	httpapi.WriteJSON(w, http.StatusOK, out)
 }
 
 func (s *Store) handleCreateVersion(w http.ResponseWriter, r *http.Request) {
-	actor, err := writer(r.Context())
+	actor := gate.Actor(r.Context())
 	var in catalog.VersionInput
-	if err == nil {
-		err = decode(r, &in)
-	}
+	err := decode(r, &in)
 	var ids []string
 	if err == nil {
 		ids, err = s.PutVersions(r.Context(), actor, []catalog.VersionPut{{ContentID: r.PathValue("id"), VersionInput: in}})
@@ -530,11 +443,9 @@ func (s *Store) handleCreateVersion(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Store) handleUpdateVersion(w http.ResponseWriter, r *http.Request) {
-	actor, err := writer(r.Context())
+	actor := gate.Actor(r.Context())
 	var in catalog.VersionInput
-	if err == nil {
-		err = decode(r, &in)
-	}
+	err := decode(r, &in)
 	if err == nil {
 		_, err = s.PutVersions(r.Context(), actor, []catalog.VersionPut{{VersionID: r.PathValue("id"), VersionInput: in}})
 	}
@@ -546,11 +457,9 @@ func (s *Store) handleUpdateVersion(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Store) handlePutSegments(w http.ResponseWriter, r *http.Request) {
-	actor, err := writer(r.Context())
+	actor := gate.Actor(r.Context())
 	var in catalog.SegmentsInput
-	if err == nil {
-		err = decode(r, &in)
-	}
+	err := decode(r, &in)
 	if err == nil {
 		segs := orEmpty(in.Segments)
 		_, err = s.PutVersions(r.Context(), actor, []catalog.VersionPut{{VersionID: r.PathValue("id"), VersionInput: catalog.VersionInput{Segments: &segs}}})
@@ -568,13 +477,17 @@ func (s *Store) respondVersion(w http.ResponseWriter, r *http.Request, status in
 		writeErr(w, err)
 		return
 	}
-	v.management = true
 	parents, err := s.versionParents(r.Context(), []string{vid})
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	got, err := s.Contents(r.Context(), v, []string{parents[vid]})
+	parent := parents[vid]
+	if parent == "" {
+		writeErr(w, ErrNotFound)
+		return
+	}
+	got, err := s.contents(r.Context(), v, []string{parent}, vid)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -582,7 +495,7 @@ func (s *Store) respondVersion(w http.ResponseWriter, r *http.Request, status in
 	if got[0] != nil {
 		for _, ver := range got[0].Versions {
 			if ver.ID == vid {
-				writeJSON(w, status, ver)
+				httpapi.WriteJSON(w, status, ver)
 				return
 			}
 		}
@@ -591,23 +504,17 @@ func (s *Store) respondVersion(w http.ResponseWriter, r *http.Request, status in
 }
 
 func (s *Store) handleDeleteVersion(w http.ResponseWriter, r *http.Request) {
-	actor, err := writer(r.Context())
-	if err == nil {
-		err = s.DeleteVersions(r.Context(), actor, []string{r.PathValue("id")})
-	}
-	if err != nil {
+	if err := s.DeleteVersions(r.Context(), gate.Actor(r.Context()), []string{r.PathValue("id")}); err != nil {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusNoContent, nil)
+	httpapi.WriteJSON(w, http.StatusNoContent, nil)
 }
 
 func (s *Store) handleOrderVersions(w http.ResponseWriter, r *http.Request) {
-	actor, err := writer(r.Context())
+	actor := gate.Actor(r.Context())
 	var in catalog.OrderInput
-	if err == nil {
-		err = decode(r, &in)
-	}
+	err := decode(r, &in)
 	if err == nil {
 		err = s.OrderVersions(r.Context(), actor, r.PathValue("id"), in.IDs)
 	}
@@ -619,13 +526,11 @@ func (s *Store) handleOrderVersions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Store) handleManage(w http.ResponseWriter, r *http.Request) {
-	actor, err := writer(r.Context())
+	actor := gate.Actor(r.Context())
 	q := r.URL.Query()
 	kind := r.PathValue("kind")
-	if err == nil && q.Has("kind") {
-		err = invalid("select the content kind in the path")
-	}
-	if kind != "" && err == nil {
+	var err error
+	if kind != "" {
 		if _, ok := s.cfg.Kinds[kind]; !ok {
 			err = ErrNotFound
 		}
@@ -642,12 +547,18 @@ func (s *Store) handleManage(w http.ResponseWriter, r *http.Request) {
 		ids, err = s.Manage(r.Context(), actor, catalog.ManageQuery{Kind: kind, State: q.Get("state"), Channel: q.Get("channel_id"),
 			Text: q.Get("q"), Code: q.Get("code"), Access: q.Get("access"), Tier: q.Get("tier"), IDs: only, Limit: limit, Offset: offset})
 	}
+	if err == nil && len(ids) == 0 {
+		if lang := s.requestLanguage(r); lang != "" {
+			err = s.checkLanguage(lang)
+		}
+		if err == nil {
+			httpapi.WriteJSON(w, http.StatusOK, []catalog.Content{})
+			return
+		}
+	}
 	var v *Viewer
 	if err == nil {
 		v, err = s.viewer(r, catalog.ViewerOptions{})
-		if v != nil {
-			v.management = true
-		}
 	}
 	var got []*catalog.Content
 	if err == nil {
@@ -663,7 +574,7 @@ func (s *Store) handleManage(w http.ResponseWriter, r *http.Request) {
 			out = append(out, *c)
 		}
 	}
-	writeJSON(w, http.StatusOK, out)
+	httpapi.WriteJSON(w, http.StatusOK, out)
 }
 
 func page(r *http.Request) (limit, offset int) {
@@ -712,24 +623,28 @@ func (s *Store) manageSelection(ctx context.Context, actor access.Actor, q catal
 	if !textValue(q.Channel) {
 		return "", nil, invalid("channel_id must be valid UTF-8 without NUL")
 	}
-	rights, err := s.staffRights(ctx, actor)
+	writeStaff, err := s.staffWrite(ctx, actor)
 	if err != nil {
 		return "", nil, err
 	}
-	own, err := s.ownAccess(ctx, actor, false)
-	if err != nil {
-		return "", nil, err
-	}
+	own := ownAccess{entities: []string{}}
 	entity := false
-	if q.Channel != "" && !rights.write {
-		editors, err := s.entityEditor(ctx, s.pool, actor, []string{q.Channel})
-		if err != nil {
-			return "", nil, err
+	if !writeStaff {
+		if q.Channel != "" {
+			editors, err := s.entityEditor(ctx, s.pool, actor, []string{q.Channel})
+			if err != nil {
+				return "", nil, err
+			}
+			if !editors[q.Channel] {
+				return "", nil, ErrForbidden
+			}
+			entity = true
+		} else {
+			own, err = s.ownAccess(ctx, actor, false)
+			if err != nil {
+				return "", nil, err
+			}
 		}
-		if !editors[q.Channel] {
-			return "", nil, ErrForbidden
-		}
-		entity = true
 	}
 	var code string
 	if q.Code != "" {
@@ -771,23 +686,24 @@ func (s *Store) manageSelection(ctx context.Context, actor access.Actor, q catal
 	state += cond
 	return `SELECT c.id FROM ` + s.t.items + ` c WHERE c.tenant_id = $1 AND ` + state + `
  AND ($2 = '' OR c.kind = $2) AND ($3 = '' OR c.owner_entity_id = $3)
- AND ($4 OR $5 OR (c.created_by=$6 AND $6<>'' AND ((c.owner_entity_id IS NULL AND $12::boolean) OR c.owner_entity_id=ANY($13::text[]))))
+ AND ($4 OR $5 OR ` + ownAuthorSQL("c", "$6", "$12", "$13") + `)
  AND ($7='' OR EXISTS (SELECT 1 FROM ` + s.t.versions + ` v LEFT JOIN ` + s.t.versionText + ` t ON t.tenant_id=v.tenant_id AND t.version_id=v.id
  WHERE v.tenant_id=c.tenant_id AND v.content_id=c.id AND v.state<>'deleted' AND
  (strpos(lower(coalesce(v.original_title,'')),lower($7))>0 OR strpos(lower(coalesce(t.title,'')),lower($7))>0
  OR strpos(lower(coalesce(t.description,'')),lower($7))>0 OR strpos(lower(coalesce(t.body,'')),lower($7))>0)))
  AND ($10 = '' OR EXISTS (SELECT 1 FROM ` + s.qs + `.content_codes k WHERE k.tenant_id = c.tenant_id AND k.content_kind = c.kind AND k.content_id = c.id AND k.code = $10))
  AND (cardinality($11::text[]) = 0 OR c.id = ANY($11::text[]))`,
-		[]any{s.tenant, q.Kind, q.Channel, rights.write, entity, viewerID(actor), strings.TrimSpace(q.Text), q.Limit, q.Offset, code, orEmpty(q.IDs), own.app, own.entities}, nil
+		[]any{s.tenant, q.Kind, q.Channel, writeStaff, entity, viewerID(actor), strings.TrimSpace(q.Text), q.Limit, q.Offset, code, orEmpty(q.IDs), own.app, own.entities}, nil
 }
 
 // manageCountBound caps a count: no numbered list needs an exact total past it.
 const manageCountBound = 10000
 
 func (s *Store) handleManageCount(w http.ResponseWriter, r *http.Request) {
-	actor, err := writer(r.Context())
+	actor := gate.Actor(r.Context())
 	kind := r.PathValue("kind")
-	if _, ok := s.cfg.Kinds[kind]; err == nil && !ok {
+	var err error
+	if _, ok := s.cfg.Kinds[kind]; !ok {
 		err = ErrNotFound
 	}
 	var out catalog.ManageCount
@@ -800,7 +716,7 @@ func (s *Store) handleManageCount(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	httpapi.WriteJSON(w, http.StatusOK, out)
 }
 
 // CountManaged counts what Manage selects for q, exactly up to manageCountBound.

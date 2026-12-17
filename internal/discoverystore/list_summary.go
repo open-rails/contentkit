@@ -36,31 +36,14 @@ func (s *Service) listingSummary(ctx context.Context, filter Filter, selected *s
 	return out, err
 }
 
-// settledListingSummary is listingSummary, and whether some access went
-// unsettled (billing unavailable).
-func (s *Service) settledListingSummary(ctx context.Context, filter Filter, selected *sel, sort order, candidates *summaryCandidates) (*discovery.ListingSummary, bool, error) {
-	out := &discovery.ListingSummary{FilteredEntities: []discovery.ReleaseFilteredEntity{}}
-	reader := selected.reader
-	var knownHidden *bool
-	if selected.hiddenKnown {
-		h := selected.hasHidden
-		knownHidden = &h
-	}
-	visible, err := s.compileWithViewerHidden(ctx, reader, filter, selected.viewer, knownHidden)
-	if err != nil {
-		return nil, false, err
-	}
-	if candidates != nil {
-		if candidates.selection != nil {
-			visible = candidates.selection(visible)
-		}
-		visible = summaryCandidateSelection(visible, "summary_visible_candidates", candidates.visible)
-		out.Truncated = candidates.truncated
-	}
+// hiddenFilterEntities loads the display cards (with covers stripped) for the
+// optional content-filter entities hidden by visible for kind (all kinds when
+// kind == ""), sorted by name then ID.
+func (s *Service) hiddenFilterEntities(ctx context.Context, visible *sel, filterKind string) (map[string][]string, []discovery.ReleaseFilteredEntity, error) {
 	hidden := visible.viewer.HiddenContentFilters()
 	var ids []entities.EntityID
 	for kind, entries := range hidden {
-		if filter.Kind != "" && kind != filter.Kind {
+		if filterKind != "" && kind != filterKind {
 			continue
 		}
 		for _, id := range entries {
@@ -69,26 +52,49 @@ func (s *Service) settledListingSummary(ctx context.Context, filter Filter, sele
 			}
 		}
 	}
+	if len(ids) == 0 {
+		return hidden, []discovery.ReleaseFilteredEntity{}, nil
+	}
+	cards, err := s.o.Entities.Cards(ctx, ids, entitystore.CardOptions{Language: visible.display, NamesOnly: true})
+	if err != nil {
+		return nil, nil, err
+	}
+	entries := make([]discovery.ReleaseFilteredEntity, 0, len(cards))
+	for _, entity := range cards {
+		// A directory cover can identify an omitted member. Filter explanations
+		// expose the entity and counts, never a member selected as its cover.
+		entity.Cover = nil
+		entries = append(entries, discovery.ReleaseFilteredEntity{Entity: entity})
+	}
+	slices.SortFunc(entries, func(a, b discovery.ReleaseFilteredEntity) int {
+		if n := strings.Compare(strings.ToLower(a.Entity.Name), strings.ToLower(b.Entity.Name)); n != 0 {
+			return n
+		}
+		return strings.Compare(string(a.Entity.ID), string(b.Entity.ID))
+	})
+	return hidden, entries, nil
+}
+
+// settledListingSummary is listingSummary, and whether some access went
+// unsettled (billing unavailable).
+func (s *Service) settledListingSummary(ctx context.Context, filter Filter, selected *sel, sort order, candidates *summaryCandidates) (*discovery.ListingSummary, bool, error) {
+	out := &discovery.ListingSummary{FilteredEntities: []discovery.ReleaseFilteredEntity{}}
+	visible := selected
+	if candidates != nil {
+		if candidates.selection != nil {
+			visible = candidates.selection(visible)
+		}
+		visible = summaryCandidateSelection(visible, "summary_visible_candidates", candidates.visible)
+		out.Truncated = candidates.truncated
+	}
+	hidden, filteredEntities, err := s.hiddenFilterEntities(ctx, visible, filter.Kind)
+	if err != nil {
+		return nil, false, err
+	}
+	out.FilteredEntities = filteredEntities
 	var relaxed *sel
-	if len(ids) > 0 {
-		cards, err := s.o.Entities.Cards(ctx, ids, entitystore.CardOptions{Language: visible.display, NamesOnly: true})
-		if err != nil {
-			return nil, false, err
-		}
-		for _, entity := range cards {
-			entity.Cover = nil
-			out.FilteredEntities = append(out.FilteredEntities, discovery.ReleaseFilteredEntity{Entity: entity})
-		}
-		slices.SortFunc(out.FilteredEntities, func(a, b discovery.ReleaseFilteredEntity) int {
-			if n := strings.Compare(strings.ToLower(a.Entity.Name), strings.ToLower(b.Entity.Name)); n != 0 {
-				return n
-			}
-			return strings.Compare(string(a.Entity.ID), string(b.Entity.ID))
-		})
-		relaxed, err = s.compileWithViewerHidden(ctx, reader, filter, selected.viewer.WithoutContentFilters(), knownHidden)
-		if err != nil {
-			return nil, false, err
-		}
+	if len(filteredEntities) > 0 {
+		relaxed = selected.withViewer(selected.viewer.WithoutContentFilters())
 		if candidates != nil {
 			if candidates.selection != nil {
 				relaxed = candidates.selection(relaxed)
@@ -186,8 +192,11 @@ func (s *Service) sqlListingSummary(ctx context.Context, visible, relaxed *sel, 
 	slices.Sort(showEntitiesKinds)
 
 	knownEditors := visible.viewer.KnownEditors()
+	ownApp, ownChannels := visible.viewer.OwnRead()
 	args["summary_tenant"] = s.o.Tenant
 	args["summary_user"] = person(visible.reader.Actor)
+	args["summary_own_app"] = ownApp
+	args["summary_own_channels"] = ownChannels
 	args["summary_staff"] = visible.viewer.Staff()
 	args["summary_hide"] = visible.reader.Mode == access.Hide
 	args["summary_now"] = s.o.Now()
@@ -215,6 +224,7 @@ func (s *Service) sqlListingSummary(ctx context.Context, visible, relaxed *sel, 
 		args["summary_hidden_entities"] = hiddenEntities
 	}
 
+	ownAuthored := visible.viewer.OwnAuthorSQL("authored", "@summary_user", "@summary_own_app", "@summary_own_channels")
 	allowedSQL := fmt.Sprintf(`(@summary_staff::boolean
  OR p.access_level = 'public'
  OR EXISTS (SELECT 1 FROM jsonb_array_elements(p.access_releases) release
@@ -225,19 +235,21 @@ func (s *Service) sqlListingSummary(ctx context.Context, visible, relaxed *sel, 
  OR (p.access_level = 'tier' AND p.access_tiers && @summary_tiers::text[])
  OR (p.access_level = 'group' AND p.access_entity_id = ANY(@summary_groups::text[]))
  OR p.version_id = ANY(@summary_versions::text[])
- OR (@summary_user <> '' AND EXISTS (SELECT 1 FROM %s cc WHERE cc.tenant_id = @summary_tenant AND cc.content_id = p.content_id AND cc.user_id = @summary_user))
- OR (p.owner_entity_id IS NOT NULL AND p.owner_entity_id = ANY(@summary_editors::text[])))`, s.t.creators)
+ OR (@summary_user <> '' AND EXISTS (SELECT 1 FROM %s authored WHERE authored.tenant_id = @summary_tenant AND authored.id = p.content_id AND %s))
+ OR (p.owner_entity_id IS NOT NULL AND p.owner_entity_id = ANY(@summary_editors::text[])))`, s.t.items, ownAuthored)
 
-	var querySQL string
-	if relaxed == nil {
-		querySQL = fmt.Sprintf(`WITH vis_picked AS MATERIALIZED (
+	visCTEs := fmt.Sprintf(`WITH vis_picked AS MATERIALIZED (
  SELECT DISTINCT ON (f.content_id) f.content_id, f.version_id, f.access_level, f.access_tiers, f.access_entity_id, f.access_releases, f.owner_entity_id
  FROM %[1]s f WHERE %[2]s ORDER BY f.content_id, %[3]s LIMIT @summary_limit
 ),
-vis_eval AS (
- SELECT p.access_level, p.owner_entity_id, (%[4]s) AS allowed
+vis_eval AS MATERIALIZED (
+ SELECT p.content_id, p.access_level, p.owner_entity_id, (%[4]s) AS allowed
  FROM (SELECT * FROM vis_picked ORDER BY content_id LIMIT @summary_cap) p
-)
+)`, s.t.facets, visible.predicate(), preference, allowedSQL)
+
+	var querySQL string
+	if relaxed == nil {
+		querySQL = visCTEs + `
 SELECT
  (SELECT count(*) > @summary_cap FROM vis_picked),
  count(*) FILTER (WHERE NOT @summary_hide::boolean OR allowed)::int,
@@ -245,25 +257,18 @@ SELECT
  0::int,
  '{}'::jsonb,
  coalesce(array_agg(DISTINCT owner_entity_id) FILTER (WHERE NOT allowed AND owner_entity_id IS NOT NULL), '{}'::text[])
-FROM vis_eval`, s.t.facets, visible.predicate(), preference, allowedSQL)
+FROM vis_eval`
 	} else {
-		querySQL = fmt.Sprintf(`WITH vis_picked AS MATERIALIZED (
- SELECT DISTINCT ON (f.content_id) f.content_id, f.version_id, f.access_level, f.access_tiers, f.access_entity_id, f.access_releases, f.owner_entity_id
- FROM %[1]s f WHERE %[2]s ORDER BY f.content_id, %[4]s LIMIT @summary_limit
-),
-vis_eval AS MATERIALIZED (
- SELECT p.content_id, p.access_level, p.owner_entity_id, (%[5]s) AS allowed
- FROM (SELECT * FROM vis_picked ORDER BY content_id LIMIT @summary_cap) p
-),
+		querySQL = visCTEs + fmt.Sprintf(`,
 vis_kept AS (
  SELECT content_id FROM vis_eval WHERE NOT @summary_hide::boolean OR allowed
 ),
 rel_picked AS MATERIALIZED (
  SELECT DISTINCT ON (f.content_id) f.content_id, f.version_id, f.kind, f.access_level, f.access_tiers, f.access_entity_id, f.access_releases, f.owner_entity_id, f.entity_ids
- FROM %[1]s f WHERE %[3]s ORDER BY f.content_id, %[4]s LIMIT @summary_limit
+ FROM %[1]s f WHERE %[2]s ORDER BY f.content_id, %[3]s LIMIT @summary_limit
 ),
 rel_eval AS MATERIALIZED (
- SELECT p.content_id, p.kind, p.owner_entity_id, p.entity_ids, (%[5]s) AS allowed
+ SELECT p.content_id, p.kind, p.owner_entity_id, p.entity_ids, (%[4]s) AS allowed
  FROM (SELECT * FROM rel_picked ORDER BY content_id LIMIT @summary_cap) p
 ),
 rel_only AS MATERIALIZED (
@@ -290,7 +295,7 @@ SELECT
   SELECT owner_entity_id FROM vis_eval WHERE NOT allowed AND owner_entity_id IS NOT NULL
   UNION
   SELECT owner_entity_id FROM rel_eval WHERE NOT allowed AND owner_entity_id IS NOT NULL
- ) lo), '{}'::text[])`, s.t.facets, visible.predicate(), relaxed.predicate(), preference, allowedSQL)
+ ) lo), '{}'::text[])`, s.t.facets, relaxed.predicate(), preference, allowedSQL)
 	}
 
 	var deadline time.Time
@@ -385,7 +390,9 @@ func (s *Service) summaryRows(ctx context.Context, q *sel, sort order, counted [
 		args["summary_limit"] = limit + 1
 	}
 	// One read of the selection; access is then settled a batch at a time.
+	ownApp, ownChannels := q.viewer.OwnRead()
 	args["summary_tenant"], args["summary_user"] = s.o.Tenant, person(q.reader.Actor)
+	args["summary_own_app"], args["summary_own_channels"] = ownApp, ownChannels
 	// Descriptive associations only support filter counts; they never open content.
 	args["summary_entities"] = counted
 	entityIDs := "ARRAY(SELECT e FROM unnest(f.entity_ids) e WHERE e = ANY(@summary_entities::text[]))"
@@ -406,13 +413,14 @@ func (s *Service) summaryRows(ctx context.Context, q *sel, sort order, counted [
 		}
 		query = tx.Query
 	}
+	ownPred := q.viewer.OwnAuthorSQL("c", "@summary_user", "@summary_own_app", "@summary_own_channels")
 	rows, err := query(queryCtx, fmt.Sprintf(`SELECT c.id, c.kind, c.access, CASE WHEN v.released THEN v.released_access ELSE v.access END, v.id, %[6]s, coalesce(f.owner_entity_id, ''), f.published_at,
- @summary_user <> '' AND EXISTS (SELECT 1 FROM %[4]s cc WHERE cc.tenant_id = c.tenant_id AND cc.content_id = c.id AND cc.user_id = @summary_user)
+ %[4]s
  FROM (%[5]s) p
  JOIN %[3]s v ON v.tenant_id = @summary_tenant AND v.id = p.version_id
  JOIN %[1]s f ON f.tenant_id = v.tenant_id AND f.version_id = v.id
  JOIN %[2]s c ON c.tenant_id = f.tenant_id AND c.id = f.content_id
- ORDER BY p.content_id`, s.t.facets, s.t.items, s.t.versions, s.t.creators, pickSQL, entityIDs), args)
+ ORDER BY p.content_id`, s.t.facets, s.t.items, s.t.versions, ownPred, pickSQL, entityIDs), args)
 	if err != nil {
 		if timeout {
 			err = search.Timeout(ctx, queryCtx, err)

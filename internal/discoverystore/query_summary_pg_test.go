@@ -25,6 +25,7 @@ import (
 	catalogstore "github.com/open-rails/contentkit/internal/catalogstore"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	entitystore "github.com/open-rails/contentkit/internal/entitystore"
+	"github.com/open-rails/contentkit/internal/gate"
 	"github.com/open-rails/contentkit/internal/migrations"
 	"github.com/open-rails/contentkit/internal/search"
 	"github.com/open-rails/contentkit/kinds"
@@ -32,17 +33,18 @@ import (
 
 type pgSummaryAuth struct {
 	staffUsers    map[string]bool
-	channelScopes map[string]map[string]bool // userID -> scope -> allowed
+	channelScopes map[string]map[string]map[string]bool // userID -> scope -> perm -> allowed
 }
 
 func (a pgSummaryAuth) Authenticate(*http.Request) (auth.Verified, error) {
 	return nil, auth.ErrUnauthenticated
 }
-func (a pgSummaryAuth) ResolveActor(_ context.Context, v auth.Verified) (string, error) {
+func (a pgSummaryAuth) ResolveScopedActor(_ context.Context, v auth.Verified) (gate.ScopedActor, error) {
 	if v == nil {
-		return "", nil
+		return gate.ScopedActor{}, nil
 	}
-	return v.Identity().Subject, nil
+	sub := v.Identity().Subject
+	return gate.ScopedActor{ActorID: sub, AccountID: sub}, nil
 }
 func (a pgSummaryAuth) Authorize(_ context.Context, v auth.Verified, scope, perm string) (bool, error) {
 	if v == nil {
@@ -55,7 +57,27 @@ func (a pgSummaryAuth) Authorize(_ context.Context, v auth.Verified, scope, perm
 	if a.staffUsers[uid] {
 		return true, nil
 	}
-	return a.channelScopes[uid][scope], nil
+	return a.channelScopes[uid][scope][perm], nil
+}
+
+type pgSummaryScopes struct {
+	tenant        string
+	channelScopes map[string]map[string]map[string]bool
+}
+
+func (s pgSummaryScopes) Provision(context.Context, []entities.Scope) error { return nil }
+func (s pgSummaryScopes) ContentKitScope() (string, string)                 { return s.tenant, s.tenant }
+func (s pgSummaryScopes) Retire(context.Context, []string) error            { return nil }
+func (s pgSummaryScopes) HoldingScopes(_ context.Context, user string, _, scopeIDs []string) (map[string][]string, error) {
+	out := map[string][]string{}
+	for _, id := range scopeIDs {
+		for perm, ok := range s.channelScopes[user][id] {
+			if ok {
+				out[id] = append(out[id], perm)
+			}
+		}
+	}
+	return out, nil
 }
 
 type pgSummaryVerified struct{ id string }
@@ -168,6 +190,7 @@ func newTestDiscoveryHarness(t *testing.T, pool *pgxpool.Pool, schema string, te
 		Tenant: tenant.String(),
 		Kinds:  cfg,
 		Gate:   entGate,
+		Scopes: pgSummaryScopes{tenant: tenant.String(), channelScopes: authz.channelScopes},
 	})
 	if err != nil {
 		t.Fatalf("new entitystore: %v", err)
@@ -363,14 +386,14 @@ func TestSortTitleAndListingSummaryPostgresParity(t *testing.T) {
   ($1, $3, 'en', 'name', 'Hidden Tag'),
   ($1, $4, 'en', 'name', 'Channel One')`, qs), tenant.String(), tagA, tagHidden, chan1)
 	chanAccess := fmt.Sprintf(`{"level":"group","group_id":"%s"}`, chan1)
-	exec(fmt.Sprintf(`INSERT INTO %s.content_items (tenant_id, id, kind, state, published, published_at, access, owner_entity_id) VALUES
-  ($1, $2, 'gallery', 'published', true, '2026-01-01T00:00:00Z', '{"level":"public"}', NULL),
-  ($1, $3, 'gallery', 'published', true, '2026-01-02T00:00:00Z', '{"level":"tier","tiers":["gold"]}', NULL),
-  ($1, $4, 'gallery', 'published', true, '2026-01-03T00:00:00Z', '{"level":"ppv"}', $9),
-  ($1, $5, 'gallery', 'published', true, '2026-01-04T00:00:00Z', '{"level":"tier","tiers":["gold"],"releases":[{"level":"public","at":"2026-05-01T00:00:00Z"}]}', NULL),
-  ($1, $6, 'article', 'published', true, '2026-01-05T00:00:00Z', '{"level":"tier","tiers":["gold"]}', NULL),
-  ($1, $7, 'article', 'published', true, '2026-01-06T00:00:00Z', '{"level":"public"}', NULL),
-  ($1, $8, 'gallery', 'published', true, '2026-01-07T00:00:00Z', $10::jsonb, $9)`, qs), tenant.String(), c1, c2, c3, c4, c5, c6, c7, chan1, chanAccess)
+	exec(fmt.Sprintf(`INSERT INTO %s.content_items (tenant_id, id, kind, state, published, published_at, access, owner_entity_id, created_by) VALUES
+  ($1, $2, 'gallery', 'published', true, '2026-01-01T00:00:00Z', '{"level":"public"}', NULL, NULL),
+  ($1, $3, 'gallery', 'published', true, '2026-01-02T00:00:00Z', '{"level":"tier","tiers":["gold"]}', NULL, NULL),
+  ($1, $4, 'gallery', 'published', true, '2026-01-03T00:00:00Z', '{"level":"ppv"}', $9, 'user-creator'),
+  ($1, $5, 'gallery', 'published', true, '2026-01-04T00:00:00Z', '{"level":"tier","tiers":["gold"],"releases":[{"level":"public","at":"2026-05-01T00:00:00Z"}]}', NULL, NULL),
+  ($1, $6, 'article', 'published', true, '2026-01-05T00:00:00Z', '{"level":"tier","tiers":["gold"]}', NULL, NULL),
+  ($1, $7, 'article', 'published', true, '2026-01-06T00:00:00Z', '{"level":"public"}', NULL, NULL),
+  ($1, $8, 'gallery', 'published', true, '2026-01-07T00:00:00Z', $10::jsonb, $9, NULL)`, qs), tenant.String(), c1, c2, c3, c4, c5, c6, c7, chan1, chanAccess)
 	exec(fmt.Sprintf(`INSERT INTO %s.content_versions (tenant_id, id, content_id, position, languages, state, published, released, access, released_access, published_at, original_title) VALUES
   ($1, $9,  $2, 0, ARRAY['en','ja'], 'published', true, true, '{"level":"public"}', '{"level":"public"}', '2026-01-01T00:00:00Z', 'Bbb Orig One'),
   ($1, $10, $2, 1, ARRAY['de'],      'published', true, true, '{"level":"public"}', '{"level":"public"}', '2026-01-01T00:00:00Z', 'Aaa Sibling'),
@@ -402,7 +425,7 @@ func TestSortTitleAndListingSummaryPostgresParity(t *testing.T) {
   ($1, $7, $15, 'article', true, '2026-01-06T00:00:00Z', false, ARRAY['en','de'], 'public', '{}', NULL, '[]', ARRAY[$17::text,$18::text], NULL, 0, '2026-01-06T00:00:00Z'),
   ($1, $8, $16, 'gallery', true, '2026-01-07T00:00:00Z', false, ARRAY['en'],      'group', '{}', $19, '[]', ARRAY[$17::text], $19, 0, '2026-01-07T00:00:00Z')`, qs),
 		tenant.String(), c1, c2, c3, c4, c5, c6, c7, v1a, v1b, v2a, v3a, v4a, v5a, v6a, v7a, tagA, tagHidden, chan1)
-	exec(fmt.Sprintf(`INSERT INTO %s.content_creators (tenant_id, content_id, user_id, role) VALUES ($1, $2, 'user-creator', 'author')`, qs), tenant.String(), c3)
+	exec(fmt.Sprintf(`INSERT INTO %s.content_creators (tenant_id, content_id, user_id, role) VALUES ($1, $2, 'user-credited', 'author')`, qs), tenant.String(), c3)
 
 	// Populate sort keys via the migration helper (simulating RefreshFacets on initial seed).
 	exec(fmt.Sprintf(`SELECT %s.contentkit_sync_facet_sort_keys(array_agg(tenant_id), array_agg(version_id)) FROM %s.content_facets WHERE tenant_id = $1`, qs, qs), tenant.String())
@@ -417,17 +440,19 @@ func TestSortTitleAndListingSummaryPostgresParity(t *testing.T) {
 	}
 	authz := pgSummaryAuth{
 		staffUsers: map[string]bool{"user-staff": true},
-		channelScopes: map[string]map[string]bool{
-			"user-editor": {chan1: true},
+		channelScopes: map[string]map[string]map[string]bool{
+			"user-creator": {chan1: {access.ChannelContentEditOwn: true}},
+			"user-editor":  {chan1: {access.ChannelContentWrite: true}},
 		},
 	}
 	billing := pgSummaryBilling{
 		held: map[string][]string{
-			"user-gold":    {"gold"},
-			"user-buyer":   {ppvKey.String(), chanKey.String()},
-			"user-creator": {},
-			"user-editor":  {},
-			"user-staff":   {},
+			"user-gold":     {"gold"},
+			"user-buyer":    {ppvKey.String(), chanKey.String()},
+			"user-creator":  {},
+			"user-credited": {},
+			"user-editor":   {},
+			"user-staff":    {},
 		},
 	}
 	svc := newTestDiscoveryHarness(t, pool, schema, tenant, cfg, authz, billing, nowFn)
@@ -515,11 +540,12 @@ SELECT c.content_id FROM (
 			actor access.Actor
 		}{
 			{"anon", access.Actor{Anonymous: true}},
-			{"gold", access.Actor{ID: "user-gold", Verified: pgSummaryVerified{id: "user-gold"}}},
-			{"buyer", access.Actor{ID: "user-buyer", Verified: pgSummaryVerified{id: "user-buyer"}}},
-			{"creator", access.Actor{ID: "user-creator", Verified: pgSummaryVerified{id: "user-creator"}}},
-			{"editor", access.Actor{ID: "user-editor", Verified: pgSummaryVerified{id: "user-editor"}}},
-			{"staff", access.Actor{ID: "user-staff", Verified: pgSummaryVerified{id: "user-staff"}}},
+			{"gold", access.Actor{ID: "user-gold", AccountID: "user-gold", Verified: pgSummaryVerified{id: "user-gold"}}},
+			{"buyer", access.Actor{ID: "user-buyer", AccountID: "user-buyer", Verified: pgSummaryVerified{id: "user-buyer"}}},
+			{"creator", access.Actor{ID: "user-creator", AccountID: "user-creator", Verified: pgSummaryVerified{id: "user-creator"}}},
+			{"credited", access.Actor{ID: "user-credited", AccountID: "user-credited", Verified: pgSummaryVerified{id: "user-credited"}}},
+			{"editor", access.Actor{ID: "user-editor", AccountID: "user-editor", Verified: pgSummaryVerified{id: "user-editor"}}},
+			{"staff", access.Actor{ID: "user-staff", AccountID: "user-staff", Verified: pgSummaryVerified{id: "user-staff"}}},
 		}
 		for _, a := range actors {
 			for _, mode := range []access.Mode{access.Lock, access.Hide} {
@@ -652,14 +678,14 @@ SELECT c.content_id FROM (
 			}
 		}
 
-		// Verify timeout=true returns search.ErrTimeout when content_creators is locked.
+		// Verify timeout=true returns search.ErrTimeout when content_items is locked.
 		lockTx, err := pool.Begin(t.Context())
 		if err != nil {
 			t.Fatalf("begin lock tx: %v", err)
 		}
 		defer lockTx.Rollback(context.Background())
-		if _, err := lockTx.Exec(t.Context(), "LOCK TABLE "+svc.t.creators+" IN ACCESS EXCLUSIVE MODE"); err != nil {
-			t.Fatalf("lock content_creators: %v", err)
+		if _, err := lockTx.Exec(t.Context(), "LOCK TABLE "+svc.t.items+" IN ACCESS EXCLUSIVE MODE"); err != nil {
+			t.Fatalf("lock content_items: %v", err)
 		}
 		ctx := entitlement.WithMemo(t.Context())
 		reader := discovery.Reader{Actor: access.Actor{Anonymous: true}, Host: "main.invalid", Mode: access.Lock}
@@ -673,7 +699,7 @@ SELECT c.content_id FROM (
 		}
 		_, _, err = svc.settledListingSummary(ctx, Filter{Kind: "gallery"}, selected, sort, &summaryCandidates{timeout: true})
 		if !errors.Is(err, search.ErrTimeout) {
-			t.Fatalf("expected search.ErrTimeout when content_creators locked, got %v", err)
+			t.Fatalf("expected search.ErrTimeout when content_items locked, got %v", err)
 		}
 		_ = lockTx.Rollback(t.Context())
 	})

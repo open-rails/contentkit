@@ -122,7 +122,7 @@ type channelState struct {
 // retryable conflict. Neither an unavailable provider nor a stale acknowledgment
 // grants a pending/deleted channel local authority.
 func (s *Store) finishChannelScope(ctx context.Context, id string) error {
-	for attempt := 0; attempt < 4; attempt++ {
+	for range 4 {
 		var before channelState
 		err := s.pool.QueryRow(ctx, "SELECT state,coalesce(owner_user_id,''),coalesce(auth_scope,''),revision FROM "+s.table("content_entities")+" WHERE tenant_id=$1 AND id=$2 AND kind='channel'", s.tenant, id).Scan(&before.state, &before.owner, &before.scope, &before.revision)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -134,60 +134,8 @@ func (s *Store) finishChannelScope(ctx context.Context, id string) error {
 		if before.state == entities.StateActive && before.scope != "" {
 			return nil
 		}
-		if before.state == entities.StateActive {
-			err = s.scopes.Provision(ctx, []entities.Scope{{ID: id, Kind: "channel", Owner: before.owner, Restore: true}})
-		} else {
-			// Retire even a locally pending ID: a prior provider call may have
-			// committed before its response was lost.
-			target := before.scope
-			if target == "" {
-				target = id
-			}
-			err = s.scopes.Retire(ctx, []string{target})
-		}
-		// Provider errors can be lost acknowledgements after the remote write.
-		// Still inspect concurrent state before returning the original error.
-		providerErr := err
-		done := false
-		staleActive := false
-		err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-			var after channelState
-			err := tx.QueryRow(ctx, "SELECT state,coalesce(owner_user_id,''),coalesce(auth_scope,''),revision FROM "+s.table("content_entities")+" WHERE tenant_id=$1 AND id=$2 AND kind='channel' FOR UPDATE", s.tenant, id).Scan(&after.state, &after.owner, &after.scope, &after.revision)
-			if errors.Is(err, pgx.ErrNoRows) {
-				done = true
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			if after != before {
-				// A late retirement may have invalidated a concurrent restore.
-				// Commit a pending marker, then report conflict outside this tx.
-				if after.state == entities.StateActive {
-					if after.scope != "" {
-						if _, err := tx.Exec(ctx, "UPDATE "+s.table("content_entities")+" SET auth_scope=NULL,revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2", s.tenant, id); err != nil {
-							return err
-						}
-					}
-					staleActive = true
-				}
-				return nil
-			}
-			if providerErr != nil {
-				return nil
-			}
-			desired := ""
-			if after.state == entities.StateActive {
-				desired = id
-			}
-			if after.scope != desired {
-				if _, err := tx.Exec(ctx, "UPDATE "+s.table("content_entities")+" SET auth_scope=nullif($3,''),revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2", s.tenant, id, desired); err != nil {
-					return err
-				}
-			}
-			done = true
-			return nil
-		})
+		providerErr := s.applyChannelScopeProvider(ctx, id, before)
+		done, staleActive, err := s.commitChannelScope(ctx, id, before, providerErr)
 		if providerErr != nil {
 			return errors.Join(fmt.Errorf("channels: apply authorization group for %s: %w", id, providerErr), err)
 		}
@@ -202,6 +150,62 @@ func (s *Store) finishChannelScope(ctx context.Context, id string) error {
 		}
 	}
 	return fmt.Errorf("%w: channel changed while applying authorization; retry", ErrConflict)
+}
+
+func (s *Store) applyChannelScopeProvider(ctx context.Context, id string, before channelState) error {
+	if before.state == entities.StateActive {
+		return s.scopes.Provision(ctx, []entities.Scope{{ID: id, Kind: "channel", Owner: before.owner, Restore: true}})
+	}
+	// Retire even a locally pending ID: a prior provider call may have
+	// committed before its response was lost.
+	target := before.scope
+	if target == "" {
+		target = id
+	}
+	return s.scopes.Retire(ctx, []string{target})
+}
+
+func (s *Store) commitChannelScope(ctx context.Context, id string, before channelState, providerErr error) (done, staleActive bool, err error) {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var after channelState
+		err := tx.QueryRow(ctx, "SELECT state,coalesce(owner_user_id,''),coalesce(auth_scope,''),revision FROM "+s.table("content_entities")+" WHERE tenant_id=$1 AND id=$2 AND kind='channel' FOR UPDATE", s.tenant, id).Scan(&after.state, &after.owner, &after.scope, &after.revision)
+		if errors.Is(err, pgx.ErrNoRows) {
+			done = true
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if after != before {
+			// A late retirement may have invalidated a concurrent restore.
+			// Commit a pending marker, then report conflict outside this tx.
+			if after.state != entities.StateActive {
+				return nil
+			}
+			if after.scope != "" {
+				if _, err := tx.Exec(ctx, "UPDATE "+s.table("content_entities")+" SET auth_scope=NULL,revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2", s.tenant, id); err != nil {
+					return err
+				}
+			}
+			staleActive = true
+			return nil
+		}
+		if providerErr != nil {
+			return nil
+		}
+		desired := ""
+		if after.state == entities.StateActive {
+			desired = id
+		}
+		if after.scope != desired {
+			if _, err := tx.Exec(ctx, "UPDATE "+s.table("content_entities")+" SET auth_scope=nullif($3,''),revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2", s.tenant, id, desired); err != nil {
+				return err
+			}
+		}
+		done = true
+		return nil
+	})
+	return done, staleActive, err
 }
 
 func (s *Store) userKinds() []string {
@@ -355,8 +359,9 @@ func (s *Store) checkMediaRestorable(ctx context.Context, tx pgx.Tx, ref entitie
 
 // heldScopes is, per live scope of user-owned auth_scope kinds (of kind,
 // when set), the entity permissions the actor can exercise: directory grants
-// narrowed to its credential's ceilings.
-func (s *Store) heldScopes(ctx context.Context, actor access.Actor, kind string) (map[string][]string, error) {
+// narrowed to its credential's ceilings. When filterPerms is non-empty, only
+// those permissions are checked against the credential.
+func (s *Store) heldScopes(ctx context.Context, actor access.Actor, kind string, filterPerms ...string) (map[string][]string, error) {
 	if s.scopes == nil || s.as == nil {
 		return nil, nil
 	}
@@ -370,52 +375,76 @@ func (s *Store) heldScopes(ctx context.Context, actor access.Actor, kind string)
 		return nil, nil
 	}
 	slices.Sort(kinds)
-	if local, ok := s.scopes.(entities.LocalScopes); ok {
-		var scopeIDs []string
-		err := s.read(ctx, func(q Querier) error {
-			rows, err := q.Query(ctx, fmt.Sprintf(`SELECT auth_scope FROM %s WHERE tenant_id=$1 AND state='active' AND auth_scope IS NOT NULL AND kind=ANY($2::text[]) ORDER BY auth_scope`, s.table("content_entities")), s.tenant, kinds)
-			if err != nil {
+	var scopeIDs []string
+	err := s.read(ctx, func(q Querier) error {
+		rows, err := q.Query(ctx, fmt.Sprintf(`SELECT auth_scope FROM %s WHERE tenant_id=$1 AND state='active' AND auth_scope IS NOT NULL AND kind=ANY($2::text[]) ORDER BY auth_scope`, s.table("content_entities")), s.tenant, kinds)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
 				return err
 			}
-			defer rows.Close()
-			for rows.Next() {
-				var id string
-				if err := rows.Scan(&id); err != nil {
-					return err
-				}
-				scopeIDs = append(scopeIDs, id)
-			}
-			return rows.Err()
-		})
-		if err != nil {
-			return nil, err
+			scopeIDs = append(scopeIDs, id)
 		}
-		held, err := local.HoldingScopes(ctx, actor.AccountID(), kinds, scopeIDs)
-		if err != nil {
-			return nil, err
-		}
-		return s.credentialScopes(ctx, actor, held)
-	}
-	held, err := s.scopes.Holding(ctx, actor.AccountID(), kinds)
+		return rows.Err()
+	})
 	if err != nil {
 		return nil, err
+	}
+	return s.heldScopesFor(ctx, actor, kinds, scopeIDs, filterPerms...)
+}
+
+// heldScopesFor narrows directory grants on scopeIDs to filterPerms (when
+// non-empty) and then to the request credential's ceilings in one CanBatch.
+func (s *Store) heldScopesFor(ctx context.Context, actor access.Actor, kinds, scopeIDs []string, filterPerms ...string) (map[string][]string, error) {
+	if s.scopes == nil || s.as == nil || len(scopeIDs) == 0 {
+		return map[string][]string{}, nil
+	}
+	held, err := s.scopes.HoldingScopes(ctx, actor.AccountID, kinds, scopeIDs)
+	if err != nil {
+		return nil, err
+	}
+	if len(filterPerms) > 0 && len(held) > 0 {
+		filtered := make(map[string][]string, len(held))
+		for scope, perms := range held {
+			for _, perm := range perms {
+				if slices.Contains(filterPerms, perm) {
+					filtered[scope] = append(filtered[scope], perm)
+				}
+			}
+		}
+		held = filtered
 	}
 	return s.credentialScopes(ctx, actor, held)
 }
 
 // credentialScopes keeps the directory grants the request's credential can
-// exercise.
+// exercise, evaluated in one batched gate.CanBatch call.
 func (s *Store) credentialScopes(ctx context.Context, actor access.Actor, candidates map[string][]string) (map[string][]string, error) {
 	held := make(map[string][]string)
+	if len(candidates) == 0 {
+		return held, nil
+	}
+	var checks []gate.ScopedCheck
 	for scope, permissions := range candidates {
 		for _, permission := range permissions {
-			allowed, err := gate.ChannelEditor(ctx, s.as.auth, actor, scope, permission)
-			if err != nil {
-				return nil, err
-			}
-			if allowed {
-				held[scope] = append(held[scope], permission)
-			}
+			checks = append(checks, gate.ScopedCheck{Channel: scope, Permission: permission})
+		}
+	}
+	if len(checks) == 0 {
+		return held, nil
+	}
+	res, err := gate.CanBatch(ctx, s.as.auth, actor, checks)
+	if err != nil {
+		return nil, err
+	}
+	for i, allowed := range res {
+		if allowed {
+			c := checks[i]
+			held[c.Channel] = append(held[c.Channel], c.Permission)
 		}
 	}
 	return held, nil

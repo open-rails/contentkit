@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
-	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -15,7 +14,6 @@ import (
 	"github.com/open-rails/contentkit/access"
 	"github.com/open-rails/contentkit/contentref"
 	"github.com/open-rails/contentkit/internal/clientaddr"
-	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	"github.com/open-rails/contentkit/internal/gate"
 	"github.com/open-rails/contentkit/internal/httpapi"
 	"github.com/open-rails/contentkit/internal/ratelimit"
@@ -62,13 +60,7 @@ func (r *Reader) Handler(o HandlerOptions) http.Handler {
 	mux := http.NewServeMux()
 	g := &gate.Gate{Auth: o.Auth, Log: log, Then: limited(o, r.reg.Config().Avatars.Kind, log)}
 	httpapi.Mount(mux, g.Guard, readHandler{r: r, o: o, log: log, streams: newProgressLimiter(maxProgressStreamsPerActor, maxProgressStreamsGlobal)}, readRoutes)
-	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if acceptsProgress(req) {
-			mux.ServeHTTP(w, req)
-			return
-		}
-		mux.ServeHTTP(w, req.WithContext(entitlement.WithMemo(req.Context())))
-	})
+	return mux
 }
 
 type readHandler struct {
@@ -94,7 +86,7 @@ func (h readHandler) read(w http.ResponseWriter, req *http.Request) {
 	if res.Cookie != nil {
 		http.SetCookie(w, res.Cookie)
 	}
-	writeJSON(w, http.StatusOK, res)
+	httpapi.WriteJSON(w, http.StatusOK, res)
 	if g != nil {
 		g.logIssued(req, h.log)
 	}
@@ -104,7 +96,7 @@ func (h readHandler) read(w http.ResponseWriter, req *http.Request) {
 // presets lists the preset rules with their default images: the same for
 // every viewer, so cacheable.
 func (h readHandler) presets(w http.ResponseWriter, req *http.Request) {
-	writeJSON(w, http.StatusOK, h.r.reg.PresetRulesWithDefaults(req.Context()))
+	httpapi.WriteJSON(w, http.StatusOK, h.r.reg.PresetRulesWithDefaults(req.Context()))
 }
 
 func (h readHandler) playlist(w http.ResponseWriter, req *http.Request) {
@@ -178,26 +170,24 @@ func (r *Reader) requestRef(req *http.Request, o HandlerOptions) (contentref.Con
 }
 
 func fail(w http.ResponseWriter, req *http.Request, log *slog.Logger, err error) {
-	status, code, msg := http.StatusInternalServerError, "internal_error", "internal error"
 	var limit *media.LimitError
 	switch {
 	case errors.As(err, &limit):
 		log.Warn("media issuance rate limited", "path", req.URL.Path, "retry_after", limit.RetryAfter.String())
-		w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(limit.RetryAfter.Seconds())))))
-		status, code, msg = http.StatusTooManyRequests, "rate_limited", "too many items opened; try again later"
+		httpapi.WriteErrorRetry(w, http.StatusTooManyRequests, httpapi.CodeRateLimited, "too many items opened; try again later", limit.RetryAfter)
+		return
 	case errors.Is(err, ErrNotVisible), errors.Is(err, ErrNotAllowed):
-		status, code, msg = http.StatusNotFound, "not_found", "not found"
+		httpapi.WriteError(w, http.StatusNotFound, httpapi.CodeNotFound, "not found")
 	case errors.Is(err, ErrInvalidRequest):
-		status, code, msg = http.StatusBadRequest, "invalid_request", "invalid request"
+		httpapi.WriteError(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, "invalid request")
 	case errors.Is(err, media.ErrUnavailable):
-		status, code, msg = http.StatusServiceUnavailable, "unavailable", "media storage is unavailable"
+		httpapi.WriteError(w, http.StatusServiceUnavailable, httpapi.CodeUnavailable, "media storage is unavailable")
 	case errors.Is(err, ErrEditorReadUnsupported):
-		status, code, msg = http.StatusServiceUnavailable, "unavailable", "editor media delivery is unavailable"
+		httpapi.WriteError(w, http.StatusServiceUnavailable, httpapi.CodeUnavailable, "editor media delivery is unavailable")
 	default:
 		log.Error("media read failed", "path", req.URL.Path, "err", err.Error())
+		httpapi.WriteError(w, http.StatusInternalServerError, httpapi.CodeInternal, "internal error")
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, status, media.ErrorReply{Error: msg, Code: code})
 }
 
 // limited applies HandlerOptions.Limit to every route, inside its gate.
@@ -226,9 +216,7 @@ func limit(lim *ratelimit.Limiter, next http.Handler, authn auth.Authenticator, 
 		}
 		if ok, wait := lim.Allow(req.Context(), viewerKey(actor)); !ok {
 			log.Warn("media read rate limited", "viewer", actor.ID, "anonymous", actor.Anonymous, "path", req.URL.Path)
-			w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(wait.Seconds())))))
-			w.Header().Set("Cache-Control", "no-store")
-			writeJSON(w, http.StatusTooManyRequests, media.ErrorReply{Error: "too many requests", Code: media.CodeRate})
+			httpapi.WriteErrorRetry(w, http.StatusTooManyRequests, media.CodeRate, "too many requests", wait)
 			return
 		}
 		next.ServeHTTP(w, req)
@@ -253,7 +241,7 @@ func (g *Grant) logIssued(req *http.Request, log *slog.Logger) {
 	access := media.AccessNone
 	if g.Full() {
 		access = media.AccessFull
-	} else if g.inspectionRead {
+	} else if g.mode == readInspection {
 		access = media.AccessPartial
 	}
 	if access == media.AccessNone {

@@ -46,6 +46,9 @@ func TestLoadRefusesRetiredConfigAndEnv(t *testing.T) {
 		{"engine.interactions.anonymous.votes", "engine:\n  interactions:\n    anonymous: {votes: true}\n", "user-intelligence"},
 		{"engine.interactions.limits.poll_vote", "engine:\n  interactions:\n    limits: {poll_vote: []}\n", "user-intelligence"},
 		{"engine.interactions.limits.anonymous_reaction", "engine:\n  interactions:\n    limits: {anonymous_reaction: []}\n", "user-intelligence"},
+		{"users_issuer", "users_issuer: https://accounts.example.test\n", "authorization.issuer"},
+		{"authorization.app_group_id", "authorization:\n  issuer: https://accounts.example.test\n  app_group_id: 22222222-2222-4222-8222-222222222222\n", "engine.scope.app_id"},
+		{"authorization.tenant_group_id", "authorization:\n  issuer: https://accounts.example.test\n  tenant_group_id: 11111111-1111-4111-8111-111111111111\n", "engine.scope.tenant_id"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := Load([]byte(tc.yaml), func(string) string { return "" })
@@ -100,8 +103,8 @@ openrails: {base_url: https://openrails.example, merchant_id: `+merchant+`}
 func TestSecureEndpoint(t *testing.T) {
 	for raw, ok := range map[string]bool{"https://openrails.example": true, "http://127.0.0.1:8080": true, "http://localhost": true, "http://[::1]:1": true,
 		"http://openrails.example": false, "ftp://openrails.example": false, "openrails.example": false} {
-		if err := secureEndpoint(raw); (err == nil) != ok {
-			t.Errorf("secureEndpoint(%q) = %v", raw, err)
+		if err := contentkit.SecureEndpoint(raw); (err == nil) != ok {
+			t.Errorf("SecureEndpoint(%q) = %v", raw, err)
 		}
 	}
 }

@@ -86,14 +86,7 @@ func applyChapterPaths(ctx context.Context, tx pgx.Tx, table, tenant, version st
 	for i, m := range markers {
 		ids[i], paths[i] = m.ID, m.Path
 	}
-	// Release marker-name uniqueness within this transaction so a batch can
-	// swap names without creating a transient duplicate. Numeric bounds are
-	// only a temporary valid storage shape; authored markers remain paths.
-	if _, err := tx.Exec(ctx, `UPDATE `+table+` SET start_page=NULL,start_index=0,end_index=1
- WHERE tenant_id=$1 AND version_id=$2 AND id=ANY($3)`, tenant, version, ids); err != nil {
-		return err
-	}
-	_, err = tx.Exec(ctx, `UPDATE `+table+` c SET start_page=r.path,start_index=NULL,end_index=NULL
+	_, err = tx.Exec(ctx, `UPDATE `+table+` c SET start_page=r.path
  FROM unnest($3::text[],$4::text[]) AS r(id,path)
  WHERE c.tenant_id=$1 AND c.version_id=$2 AND c.id=r.id`, tenant, version, ids, paths)
 	return err

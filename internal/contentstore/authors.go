@@ -20,7 +20,7 @@ func (rt *Runtime) authors(ctx context.Context, ids []string) map[string]content
 	if len(ids) == 0 {
 		return out
 	}
-	rows, err := rt.store.pool.Query(ctx, `SELECT actor_id FROM `+rt.accountLifecycleTable()+` WHERE tenant_id=$1 AND actor_id=ANY($2)`, rt.tenant, ids)
+	rows, err := rt.store.readPool.Query(ctx, `SELECT actor_id FROM `+rt.accountLifecycleTable()+` WHERE tenant_id=$1 AND actor_id=ANY($2)`, rt.tenant, ids)
 	if err != nil {
 		rt.log.WarnContext(ctx, "content: author lifecycle lookup failed", "err", err.Error())
 		return out

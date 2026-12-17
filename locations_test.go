@@ -50,7 +50,7 @@ func TestLocationRequestReaderBoundary(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/contents/item", nil))
-	if w.Code != http.StatusInternalServerError || w.Header().Get("Content-Type") != "application/json" || w.Header().Get("Cache-Control") != "no-store" {
+	if w.Code != http.StatusInternalServerError || w.Header().Get("Content-Type") != "application/json" || w.Header().Get("Cache-Control") != httpapi.NoStore {
 		t.Fatalf("reader refusal: status %d, headers %v", w.Code, w.Header())
 	}
 	var body struct {

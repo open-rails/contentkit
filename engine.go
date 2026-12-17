@@ -96,6 +96,7 @@ type Engine struct {
 	discover *discoverystore.Service
 	rankings *rankings.Engine
 	importer *importstore.Service
+	urls     *urlstore.Router
 	media    *engineMedia
 	avatars  *engineAvatars
 	modules  map[httpapi.Module]http.Handler
@@ -408,7 +409,7 @@ func (e *Engine) newCatalog(ctx context.Context, deps Deps, now func() time.Time
 
 // newVersions binds the one publication service before optional media storage.
 func (e *Engine) newVersions(deps Deps, now func() time.Time) error {
-	opts := versionstore.Options{Tenant: e.cfg.Scope.AppID.String(), Schema: e.schema, Pool: e.pool, Locks: e.locks,
+	opts := versionstore.Options{Tenant: e.cfg.Scope.AppID.String(), Schema: e.schema, Pool: e.pool, ReadPool: e.readPool, Locks: e.locks,
 		Kinds: e.cfg.Content, Auth: e.auth, AccountExists: e.accountExists(deps),
 		Resolver: e.catalog.Resolver(), Gate: e.gate, Facets: e.catalog, Editions: e.catalog, Others: siteMedia{e},
 		Policy: deps.Downloads, Logger: e.log, Now: now, MediaConfigured: e.cfg.Media != nil}
@@ -451,7 +452,7 @@ func (e *Engine) newMedia(ctx context.Context, deps Deps, now func() time.Time) 
 		return nil, err
 	}
 	// Commits enqueue their own processing; the cache wakes releases and GC.
-	cacheOptions := mediastore.CacheOptions{ReadPool: e.readPool, Lock: recorded.Lock, Recorded: recorded.Recorded, GC: mediastore.RiverGC{Client: host}, Now: now}
+	cacheOptions := mediastore.CacheOptions{ReadPool: e.readPool, Catalog: recorded, GC: mediastore.RiverGC{Client: host}, Now: now}
 	if m.cache, err = mediastore.NewPGCache(e.pool, e.schema, m.reg, cacheOptions); err != nil {
 		return nil, err
 	}
@@ -567,10 +568,14 @@ func (e *Engine) mount(deps Deps) error {
 	var err error
 	e.modules = map[httpapi.Module]http.Handler{httpapi.Content: e.content.Handler()}
 	if m := e.media; m != nil {
-		e.modules[httpapi.Upload] = mediastore.UploadHandler(m.uploads, mediastore.UploadHandlerOptions{Auth: e.auth, Logger: e.log})
+		uploadOpts := mediastore.UploadHandlerOptions{Auth: e.auth, Logger: e.log}
+		if a := e.avatars; a != nil && a.forward != nil {
+			uploadOpts.ForwardPresign = a.forward.forwardPresign
+			uploadOpts.ForwardCommit = a.forward.forwardCommit
+		}
+		e.modules[httpapi.Upload] = mediastore.UploadHandler(m.uploads, uploadOpts)
 		e.modules[httpapi.Media] = m.reader.Handler(mediastore.HandlerOptions{Auth: e.auth, Logger: e.log, Limit: m.limit, Events: e.mediaEvents})
 		if a := e.avatars; a != nil && a.forward != nil {
-			e.modules[httpapi.Upload] = a.forward.wrap(httpapi.Upload, e.modules[httpapi.Upload])
 			e.modules[httpapi.Media] = a.forward.wrap(httpapi.Media, e.modules[httpapi.Media])
 		}
 		if e.modules[httpapi.Versions], err = m.versions.Handler(e.auth, e.log); err != nil {
@@ -607,10 +612,13 @@ func (e *Engine) mount(deps Deps) error {
 		return err
 	}
 	router, err := urlstore.NewRouter(urls, contenturl.RouterOptions{Routes: c.Routes(), Languages: c.Languages, Logger: e.log,
-		Visibility: e.codeVisibility})
+		Visibility: func(req *http.Request, links []contenturl.Link) ([]contenturl.Visibility, error) {
+			return e.codeVisibility(req.Context(), req.Host, gate.Actor(req.Context()), links)
+		}})
 	if err != nil {
 		return err
 	}
+	e.urls = router
 	e.modules[httpapi.Codes] = router.Handler((&gate.Gate{Auth: e.auth, Log: e.log}).Guard)
 	e.inproc = e.dispatch("", e.modules, nil)
 	return nil

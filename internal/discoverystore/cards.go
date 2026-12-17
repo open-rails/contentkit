@@ -2,7 +2,6 @@ package discoverystore
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"github.com/open-rails/contentkit/contenturl"
 	discovery "github.com/open-rails/contentkit/discovery"
 	"github.com/open-rails/contentkit/entities"
+	catalogstore "github.com/open-rails/contentkit/internal/catalogstore"
 	"github.com/open-rails/contentkit/internal/edition"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
 	entitystore "github.com/open-rails/contentkit/internal/entitystore"
@@ -124,13 +124,15 @@ func (s *Service) cardRows(ctx context.Context, q *sel, picks []pick, withStatus
 	// The page opens the version its language does by default among those
 	// the reader may see; another one needs ?v=.
 	listed, largs := q.viewer.Shown("g")
+	ownApp, ownChannels := q.viewer.OwnRead()
 	titleKinds := []string{}
 	for kind, spec := range s.o.Kinds.Kinds {
 		if spec.TitlePolicy == kinds.TitleOriginalAndVersion {
 			titleKinds = append(titleKinds, kind)
 		}
 	}
-	args := pgx.NamedArgs{"d_title_kinds": titleKinds, "d_vids": vids, "d_tenant": s.o.Tenant, "d_display": q.display, "d_langs": s.languages(), "d_user": person(q.reader.Actor)}
+	args := pgx.NamedArgs{"d_title_kinds": titleKinds, "d_vids": vids, "d_tenant": s.o.Tenant, "d_display": q.display, "d_langs": s.languages(), "d_user": person(q.reader.Actor),
+		"d_own_app": ownApp, "d_own_channels": ownChannels}
 	for k, v := range largs {
 		args[k] = v
 	}
@@ -141,12 +143,13 @@ func (s *Service) cardRows(ctx context.Context, q *sel, picks []pick, withStatus
   AND o.state = 'published' AND o.published_at > coalesce(v.published_at, f.published_at)),
  CASE WHEN v.pages_added_at > coalesce(v.published_at, f.published_at) THEN v.pages_added_at END)`, s.t.versions)
 	}
+	ownPred := q.viewer.OwnAuthorSQL("c", "@d_user", "@d_own_app", "@d_own_channels")
 	rows, err := s.readPool().Query(ctx, fmt.Sprintf(`SELECT c.id, c.kind, c.access, CASE WHEN v.released THEN v.released_access ELSE v.access END, f.languages, f.traits, f.entity_ids, coalesce(counts.likes, 0), coalesce(counts.dislikes, 0), coalesce(counts.favorites, 0),
  f.published_at, f.attributes, v.id, v.code, v.label, v.pages, v.duration_ms, v.has_audio, coalesce(v.cover->>'image', ''),
  coalesce(cd.code, ''), coalesce(cd.slugs->>@d_display, cd.slug, ''), coalesce(nullif(vt.title, ''), CASE WHEN c.kind=ANY(@d_title_kinds::text[]) THEN nullif(v.original_title,'') END, ''),
  coalesce(vt.language,v.languages[1],''),
  coalesce(vt.description,''),coalesce(vt.body_excerpt,''),
- coalesce(f.owner_entity_id, ''), @d_user <> '' AND EXISTS (SELECT 1 FROM %[7]s cc WHERE cc.tenant_id = c.tenant_id AND cc.content_id = c.id AND cc.user_id = @d_user),
+ coalesce(f.owner_entity_id, ''), %[7]s,
  coalesce((SELECT g.version_id FROM %[1]s g WHERE g.tenant_id = f.tenant_id AND g.content_id = f.content_id AND %[8]s
   ORDER BY %[9]s LIMIT 1) = f.version_id, true),
  %[11]s
@@ -159,7 +162,7 @@ LEFT JOIN %[4]s cd ON cd.tenant_id = c.tenant_id AND cd.content_kind = c.kind AN
 LEFT JOIN LATERAL (SELECT x.title,left(x.description,600) description,x.language,x.body_excerpt FROM %[5]s x
  WHERE x.tenant_id=v.tenant_id AND x.version_id=v.id
  ORDER BY x.language=@d_display DESC,array_position(v.languages,x.language),x.language LIMIT 1) vt ON true
-ORDER BY p.ord`, s.t.facets, s.t.items, s.t.versions, s.t.codes, s.t.versionText, s.t.versionText, s.t.creators, listed, edition.Order("g", "@d_display::text"), s.t.counts, statusCols),
+ORDER BY p.ord`, s.t.facets, s.t.items, s.t.versions, s.t.codes, s.t.versionText, s.t.versionText, ownPred, listed, edition.Order("g", "@d_display::text"), s.t.counts, statusCols),
 		args)
 	if err != nil {
 		return nil, err
@@ -225,10 +228,14 @@ func (s *Service) cards(ctx context.Context, q *sel, picks []pick, o cardOptions
 		return nil, err
 	}
 	if !o.lean {
-		if err := s.chips(ctx, q, got, o.chips); err != nil {
+		named, err := s.namedCardEntities(ctx, q, got)
+		if err != nil {
 			return nil, err
 		}
-		if err := s.fallbackCovers(ctx, q, got); err != nil {
+		if err := s.chips(ctx, got, o.chips, named); err != nil {
+			return nil, err
+		}
+		if err := s.fallbackCovers(ctx, q, got, named); err != nil {
 			return nil, err
 		}
 		if err := s.owners(ctx, q, got); err != nil {
@@ -245,58 +252,59 @@ func (s *Service) cards(ctx context.Context, q *sel, picks []pick, o cardOptions
 	return out, nil
 }
 
-// settle asks the Gate for every card's version in one call. Editors open
-// what they edit (staff, its creators, its owner entity's editors):
-// owner-entity editorship is asked only of cards the rule leaves locked, once
-// per owner entity.
+// namedCardEntities fetches every unique entity referenced by rows once (NamesOnly),
+// so chips and fallbackCovers share a single Entities.Cards round-trip.
+func (s *Service) namedCardEntities(ctx context.Context, q *sel, rows []cardRow) (map[string]entities.EntityCard, error) {
+	var ids []entities.EntityID
+	seen := map[string]bool{}
+	for _, c := range rows {
+		for _, g := range c.entityIDs {
+			if !seen[g] {
+				seen[g] = true
+				ids = append(ids, entities.EntityID(g))
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	cards, err := s.o.Entities.Cards(ctx, ids, entitystore.CardOptions{Language: q.display, NamesOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]entities.EntityCard, len(cards))
+	for _, g := range cards {
+		byID[string(g.ID)] = g
+	}
+	return byID, nil
+}
+
+// settle delegates access evaluation, staff/author/editor override, and
+// internal-entity redaction to catalogstore.Viewer.Settle.
 func (s *Service) settle(ctx context.Context, q *sel, rows []cardRow) error {
-	items := make([]access.Item, len(rows))
+	items := make([]catalogstore.SettledItem, len(rows))
 	for i, c := range rows {
-		items[i] = access.Item{Version: c.Version.ID, Rule: entitlement.Effective(c.contentRule, c.override).Previewed(s.o.Kinds.Kinds[c.Kind])}
+		items[i] = catalogstore.SettledItem{
+			VersionID:   c.Version.ID,
+			Rule:        entitlement.Effective(c.contentRule, c.override).Previewed(s.o.Kinds.Kinds[c.Kind]),
+			OwnerEntity: c.owner,
+			OwnRead:     c.creator,
+		}
 	}
-	ds, err := s.o.Gate.Decide(ctx, q.reader.Actor, items)
-	if err != nil && (ds == nil || !errors.Is(err, entitlement.ErrUnavailable)) {
-		return err
-	}
-	internal, err := s.internalAccessEntities(ctx, items, ds)
+	settled, err := q.viewer.Settle(ctx, items)
 	if err != nil {
 		return err
 	}
-	now := s.o.Now()
-	for i, d := range ds {
-		a := discovery.CardAccess{Allowed: d.Allowed, Unknown: d.Unknown, Preview: d.Preview, Releases: d.Releases, Level: access.Public}
-		a.Releases = slices.DeleteFunc(slices.Clone(a.Releases), func(r access.Release) bool { return internal[r.ChannelID] })
-		if r := items[i].Rule; !r.Free(now) {
-			a.Level, a.Tiers = r.Level, r.AudienceTiers(now)
-		}
-		for _, k := range d.Sell {
-			if k.Kind() != access.KeyChannel || !internal[k.Channel()] {
-				a.Sell = append(a.Sell, k.String())
-			}
-		}
-		if d.Requires != nil {
-			if d.Requires.Kind() == access.KeyChannel && internal[d.Requires.Channel()] {
-				a.Sell = nil
-			} else {
-				a.Requires = d.Requires.String()
-			}
-		}
-		if internal[items[i].Rule.ChannelID] && (a.Level == access.ChannelLevel || a.Level == access.ChannelPPV) {
-			a.Level = access.PPV
-		}
-		rows[i].Access = a
-	}
-	var locked []string
-	for _, c := range rows {
-		if !c.Access.Allowed && !c.creator && c.owner != "" {
-			locked = append(locked, c.owner)
-		}
-	}
-	editors := q.viewer.Editors(ctx, locked)
-	for i := range rows {
-		c := &rows[i]
-		if !c.Access.Allowed && (q.viewer.Staff() || c.creator || editors[c.owner]) {
-			c.Access = discovery.CardAccess{Allowed: true, Level: c.Access.Level, Tiers: c.Access.Tiers}
+	for i, sa := range settled {
+		rows[i].Access = discovery.CardAccess{
+			Allowed:  sa.Decision.Allowed,
+			Unknown:  sa.Decision.Unknown,
+			Level:    sa.Level,
+			Tiers:    sa.Tiers,
+			Sell:     sa.Decision.Sell,
+			Requires: sa.Decision.Requires,
+			Preview:  sa.Decision.Preview,
+			Releases: sa.Decision.Releases,
 		}
 	}
 	return nil
@@ -335,35 +343,11 @@ func (s *Service) cardMedia(ctx context.Context, rows []cardRow) error {
 
 // fallbackCovers gives each video card without a cover its series' cover:
 // the first by name of its entities of its kind's path entity, else the
-// parent of one of a kind under that kind (a season's series). Two entity
-// reads per page, only when such a card is on it.
-func (s *Service) fallbackCovers(ctx context.Context, q *sel, rows []cardRow) error {
-	if s.o.Media == nil {
+// parent of one of a kind under that kind (a season's series), reusing named
+// entities already fetched for chips.
+func (s *Service) fallbackCovers(ctx context.Context, q *sel, rows []cardRow, byID map[string]entities.EntityCard) error {
+	if s.o.Media == nil || len(byID) == 0 {
 		return nil
-	}
-	var ids []entities.EntityID
-	seen := map[string]bool{}
-	for i := range rows {
-		if !s.wantsFallback(&rows[i]) {
-			continue
-		}
-		for _, g := range rows[i].entityIDs {
-			if !seen[g] {
-				seen[g] = true
-				ids = append(ids, entities.EntityID(g))
-			}
-		}
-	}
-	if len(ids) == 0 {
-		return nil
-	}
-	named, err := s.o.Entities.Cards(ctx, ids, entitystore.CardOptions{Language: q.display, NamesOnly: true})
-	if err != nil {
-		return err
-	}
-	byID := make(map[string]entities.EntityCard, len(named))
-	for _, g := range named {
-		byID[string(g.ID)] = g
 	}
 	series := make([]string, len(rows))
 	var want []entities.EntityID
@@ -429,33 +413,20 @@ func (s *Service) wantsFallback(c *cardRow) bool {
 	return len(c.Cover) == 0 && k.Presentation == "player" && k.PathEntity != "" && s.shows(c, kinds.ShowCover)
 }
 
-// chips names the cards' entities of the kinds asked, by name.
-func (s *Service) chips(ctx context.Context, q *sel, rows []cardRow, kinds []string) error {
-	var ids []entities.EntityID
-	seen := map[string]bool{}
-	for _, c := range rows {
-		for _, g := range c.entityIDs {
-			if !seen[g] {
-				seen[g] = true
-				ids = append(ids, entities.EntityID(g))
-			}
-		}
-	}
-	if len(ids) == 0 {
+// chips names the cards' entities of the kinds asked, by name, reusing named
+// entities fetched once for the page.
+func (s *Service) chips(ctx context.Context, rows []cardRow, kinds []string, named map[string]entities.EntityCard) error {
+	if len(named) == 0 {
 		return nil
 	}
-	cards, err := s.o.Entities.Cards(ctx, ids, entitystore.CardOptions{Language: q.display, NamesOnly: true})
-	if err != nil {
-		return err
-	}
-	byID := make(map[string]entities.EntityCard, len(cards))
-	for _, g := range cards {
+	byID := make(map[string]entities.EntityCard, len(named))
+	for id, g := range named {
 		shown := slices.Contains(kinds, g.Kind)
 		if kinds == nil {
 			shown = s.o.Kinds.EntityKinds[g.Kind].Route != ""
 		}
 		if shown {
-			byID[string(g.ID)] = g
+			byID[id] = g
 		}
 	}
 	positions, err := s.positions(ctx, rows, byID)
@@ -548,7 +519,7 @@ func (s *Service) owners(ctx context.Context, q *sel, rows []cardRow) error {
 // person is a signed-in person's id, else "".
 func person(a access.Actor) string {
 	if a.Member() {
-		return a.AccountID()
+		return a.AccountID
 	}
 	return ""
 }
@@ -587,6 +558,98 @@ func applyReadingState(v *catalog.ViewerState, seen *time.Time, outcome int16, f
 	}
 }
 
+type standingTarget struct {
+	kind, id, version string
+	length            int64
+}
+
+// memberStanding fetches a signed-in member's favorites, reactions and reading
+// state in one query. When loadVersionLength is false, targets[i].length is
+// reused directly without joining content_versions.
+func (s *Service) memberStanding(ctx context.Context, actor access.Actor, targets []standingTarget, loadVersionLength bool) ([]catalog.ViewerState, error) {
+	out := make([]catalog.ViewerState, len(targets))
+	if !actor.Member() || len(targets) == 0 {
+		return out, nil
+	}
+	account := actor.AccountID
+	userUUID := parseUUIDPtr(account)
+	var subjectUUID *uuid.UUID
+	if who, ok := subject.Account(account); ok {
+		subjectUUID = &who
+	}
+	kinds := make([]string, len(targets))
+	ids := make([]string, len(targets))
+	versions := make([]string, len(targets))
+	idUUIDs := make([]*uuid.UUID, len(targets))
+	verUUIDs := make([]*uuid.UUID, len(targets))
+	verValid := make([]bool, len(targets))
+	for i, t := range targets {
+		kinds[i], ids[i], versions[i] = t.kind, t.id, t.version
+		idUUIDs[i] = parseUUIDPtr(t.id)
+		if t.version == "" {
+			verValid[i] = true
+		} else if u := parseUUIDPtr(t.version); u != nil {
+			verUUIDs[i], verValid[i] = u, true
+		}
+	}
+	lenExpr := "0::bigint"
+	verJoin := ""
+	if loadVersionLength {
+		lenExpr = "coalesce(CASE WHEN r.kind = ANY($12::text[]) THEN v.duration_ms / 1000 ELSE v.pages END, 0)::bigint"
+		verJoin = `LEFT JOIN ` + s.t.versions + ` v ON st.content_id IS NOT NULL AND v.tenant_id = $1 AND v.content_id = r.id AND v.id = nullif(r.version, '')`
+	}
+	args := []any{s.o.Tenant, userUUID, account, kinds, ids, versions, idUUIDs, verUUIDs, verValid, s.app(), subjectUUID}
+	if loadVersionLength {
+		args = append(args, s.playerKinds())
+	}
+	qRows, err := s.readPool().Query(ctx, `SELECT r.n,
+ ($2::uuid IS NOT NULL AND r.id_uuid IS NOT NULL AND r.ver_valid AND EXISTS (
+  SELECT 1 FROM `+s.t.favorites+` f
+  WHERE f.app_id = $1::uuid AND f.user_id = $2::uuid AND f.content_kind = r.kind
+   AND f.content_id = r.id_uuid AND f.content_version_id IS NOT DISTINCT FROM r.ver_uuid AND f.value = 1
+ )),
+ coalesce(rx.value, 0),
+ st.last_seen_at, st.best_outcome, st.furthest, st."position", st.hidden,
+ `+lenExpr+`
+FROM unnest($4::text[], $5::text[], $6::text[], $7::uuid[], $8::uuid[], $9::bool[]) WITH ORDINALITY AS r(kind, id, version, id_uuid, ver_uuid, ver_valid, n)
+LEFT JOIN LATERAL (
+ SELECT a.value FROM `+s.t.reactions+` a
+ WHERE a.tenant_id = $1 AND a.user_id = $3 AND a.content_kind = r.kind AND a.content_id = r.id
+  AND a.value <> 0 AND (a.content_version_id IS NULL OR a.content_version_id = nullif(r.version, ''))
+ ORDER BY a.content_version_id IS NULL, a.updated_at DESC NULLS LAST LIMIT 1
+) rx ON true
+LEFT JOIN `+s.t.reading+` st ON $11::uuid IS NOT NULL AND st.app_id = $10 AND st.subject = $11::uuid AND st.content_id = r.id_uuid
+`+verJoin, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer qRows.Close()
+	for qRows.Next() {
+		var n int64
+		var fav bool
+		var reaction int64
+		var seen *time.Time
+		var outcome *int16
+		var furthest *int32
+		var position *int32
+		var hidden *bool
+		var length int64
+		if err := qRows.Scan(&n, &fav, &reaction, &seen, &outcome, &furthest, &position, &hidden, &length); err != nil {
+			return nil, err
+		}
+		v := &out[n-1]
+		v.Favorited = fav
+		v.Reaction = int(reaction)
+		if outcome != nil && furthest != nil && hidden != nil {
+			if !loadVersionLength {
+				length = targets[n-1].length
+			}
+			applyReadingState(v, seen, *outcome, *furthest, position, *hidden, length)
+		}
+	}
+	return out, qRows.Err()
+}
+
 // viewerState fills the reader's standing with the cards' items in one query
 // per page: a signed-in reader's favorites, reactions and reading state, or a
 // signed-out one's reading state by its anonymous id, reusing the lengths
@@ -596,63 +659,23 @@ func (s *Service) viewerState(ctx context.Context, reader discovery.Reader, rows
 	if !known || len(rows) == 0 {
 		return nil
 	}
-	got := make([]catalog.ViewerState, len(rows))
-	idUUIDs := make([]*uuid.UUID, len(rows))
-	for i, c := range rows {
-		idUUIDs[i] = parseUUIDPtr(c.ID)
-	}
+	var got []catalog.ViewerState
 	if reader.Actor.Member() {
-		kinds := make([]string, len(rows))
-		ids := make([]string, len(rows))
+		targets := make([]standingTarget, len(rows))
 		for i, c := range rows {
-			kinds[i], ids[i] = c.Kind, c.ID
+			targets[i] = standingTarget{kind: c.Kind, id: c.ID, length: c.length}
 		}
-		account := reader.Actor.AccountID()
-		userUUID := parseUUIDPtr(account)
-		qRows, err := s.readPool().Query(ctx, `SELECT r.n,
- ($2::uuid IS NOT NULL AND r.id_uuid IS NOT NULL AND EXISTS (
-  SELECT 1 FROM `+s.t.favorites+` f
-  WHERE f.app_id = $1::uuid AND f.user_id = $2::uuid AND f.content_kind = r.kind
-   AND f.content_id = r.id_uuid AND f.content_version_id IS NULL AND f.value = 1
- )),
- coalesce(rx.value, 0),
- st.last_seen_at, st.best_outcome, st.furthest, st."position", st.hidden
-FROM unnest($4::text[], $5::text[], $6::uuid[]) WITH ORDINALITY AS r(kind, id, id_uuid, n)
-LEFT JOIN LATERAL (
- SELECT a.value FROM `+s.t.reactions+` a
- WHERE a.tenant_id = $1 AND a.user_id = $3 AND a.content_kind = r.kind AND a.content_id = r.id
-  AND a.value <> 0 AND a.content_version_id IS NULL
- ORDER BY a.updated_at DESC NULLS LAST LIMIT 1
-) rx ON true
-LEFT JOIN `+s.t.reading+` st ON st.app_id = $7 AND st.subject = $8 AND st.content_id = r.id_uuid`,
-			s.o.Tenant, userUUID, account, kinds, ids, idUUIDs, s.app(), who)
+		var err error
+		got, err = s.memberStanding(ctx, reader.Actor, targets, false)
 		if err != nil {
 			return err
 		}
-		defer qRows.Close()
-		for qRows.Next() {
-			var n int64
-			var fav bool
-			var reaction int64
-			var seen *time.Time
-			var outcome *int16
-			var furthest *int32
-			var position *int32
-			var hidden *bool
-			if err := qRows.Scan(&n, &fav, &reaction, &seen, &outcome, &furthest, &position, &hidden); err != nil {
-				return err
-			}
-			v := &got[n-1]
-			v.Favorited = fav
-			v.Reaction = int(reaction)
-			if outcome != nil && furthest != nil && hidden != nil {
-				applyReadingState(v, seen, *outcome, *furthest, position, *hidden, rows[n-1].length)
-			}
-		}
-		if err := qRows.Err(); err != nil {
-			return err
-		}
 	} else {
+		got = make([]catalog.ViewerState, len(rows))
+		idUUIDs := make([]*uuid.UUID, len(rows))
+		for i, c := range rows {
+			idUUIDs[i] = parseUUIDPtr(c.ID)
+		}
 		qRows, err := s.readPool().Query(ctx, `SELECT r.n, st.last_seen_at, st.best_outcome, st.furthest, st."position", st.hidden
 FROM unnest($1::uuid[]) WITH ORDINALITY AS r(id_uuid, n)
 JOIN `+s.t.reading+` st ON st.app_id = $2 AND st.subject = $3 AND st.content_id = r.id_uuid`,
@@ -686,75 +709,14 @@ JOIN `+s.t.reading+` st ON st.app_id = $2 AND st.subject = $3 AND st.content_id 
 // Standing is a signed-in person's standing with content items and versions,
 // per ref in order: their favorites, reactions and reading state in one query.
 func (s *Service) Standing(ctx context.Context, actor access.Actor, refs []contentref.ContentRef) ([]catalog.ViewerState, error) {
-	out := make([]catalog.ViewerState, len(refs))
 	if !actor.Member() || len(refs) == 0 {
-		return out, nil
+		return make([]catalog.ViewerState, len(refs)), nil
 	}
-	account := actor.AccountID()
-	userUUID := parseUUIDPtr(account)
-	var subjectUUID *uuid.UUID
-	if who, ok := subject.Account(account); ok {
-		subjectUUID = &who
-	}
-	kinds := make([]string, len(refs))
-	ids := make([]string, len(refs))
-	versions := make([]string, len(refs))
-	idUUIDs := make([]*uuid.UUID, len(refs))
-	verUUIDs := make([]*uuid.UUID, len(refs))
-	verValid := make([]bool, len(refs))
+	targets := make([]standingTarget, len(refs))
 	for i, r := range refs {
-		kinds[i], ids[i], versions[i] = r.ContentKind, r.ContentID, r.Version()
-		idUUIDs[i] = parseUUIDPtr(r.ContentID)
-		if r.Version() == "" {
-			verValid[i] = true
-		} else if u := parseUUIDPtr(r.Version()); u != nil {
-			verUUIDs[i], verValid[i] = u, true
-		}
+		targets[i] = standingTarget{kind: r.ContentKind, id: r.ContentID, version: r.Version()}
 	}
-	qRows, err := s.readPool().Query(ctx, `SELECT r.n,
- ($2::uuid IS NOT NULL AND r.id_uuid IS NOT NULL AND r.ver_valid AND EXISTS (
-  SELECT 1 FROM `+s.t.favorites+` f
-  WHERE f.app_id = $1::uuid AND f.user_id = $2::uuid AND f.content_kind = r.kind
-   AND f.content_id = r.id_uuid AND f.content_version_id IS NOT DISTINCT FROM r.ver_uuid AND f.value = 1
- )),
- coalesce(rx.value, 0),
- st.last_seen_at, st.best_outcome, st.furthest, st."position", st.hidden,
- coalesce(CASE WHEN r.kind = ANY($12::text[]) THEN v.duration_ms / 1000 ELSE v.pages END, 0)
-FROM unnest($4::text[], $5::text[], $6::text[], $7::uuid[], $8::uuid[], $9::bool[]) WITH ORDINALITY AS r(kind, id, version, id_uuid, ver_uuid, ver_valid, n)
-LEFT JOIN LATERAL (
- SELECT a.value FROM `+s.t.reactions+` a
- WHERE a.tenant_id = $1 AND a.user_id = $3 AND a.content_kind = r.kind AND a.content_id = r.id
-  AND a.value <> 0 AND (a.content_version_id IS NULL OR a.content_version_id = nullif(r.version, ''))
- ORDER BY a.content_version_id IS NULL, a.updated_at DESC NULLS LAST LIMIT 1
-) rx ON true
-LEFT JOIN `+s.t.reading+` st ON $11::uuid IS NOT NULL AND st.app_id = $10 AND st.subject = $11::uuid AND st.content_id = r.id_uuid
-LEFT JOIN `+s.t.versions+` v ON st.content_id IS NOT NULL AND v.tenant_id = $1 AND v.content_id = r.id AND v.id = nullif(r.version, '')`,
-		s.o.Tenant, userUUID, account, kinds, ids, versions, idUUIDs, verUUIDs, verValid, s.app(), subjectUUID, s.playerKinds())
-	if err != nil {
-		return nil, err
-	}
-	defer qRows.Close()
-	for qRows.Next() {
-		var n int64
-		var fav bool
-		var reaction int64
-		var seen *time.Time
-		var outcome *int16
-		var furthest *int32
-		var position *int32
-		var hidden *bool
-		var length int64
-		if err := qRows.Scan(&n, &fav, &reaction, &seen, &outcome, &furthest, &position, &hidden, &length); err != nil {
-			return nil, err
-		}
-		v := &out[n-1]
-		v.Favorited = fav
-		v.Reaction = int(reaction)
-		if outcome != nil && furthest != nil && hidden != nil {
-			applyReadingState(v, seen, *outcome, *furthest, position, *hidden, length)
-		}
-	}
-	return out, qRows.Err()
+	return s.memberStanding(ctx, actor, targets, true)
 }
 
 // playerKinds are the kinds whose points are seconds of video.

@@ -131,45 +131,97 @@ func (m *Manifests) ingestArchive(ctx context.Context, item Item, source media.F
 		return uploadErr(media.CodeForbidden, "archive destination changed after upload admission; recommit the ZIP")
 	}
 	rule := k.Uploads[target]
-	key, err := item.Blob(source.Blob)
+	zipPath, expected, err := m.downloadAndVerifyArchive(ctx, item, source, tempDir)
 	if err != nil {
 		return err
 	}
-	rc, obj, err := m.store.Get(ctx, key, media.GetOptions{})
+	defer os.Remove(zipPath)
+	zr, err := openValidatedArchive(zipPath)
 	if err != nil {
 		return err
+	}
+	defer zr.Close()
+	pages, folders, cleaned, err := collectArchivePages(zr, rule, source)
+	if err != nil {
+		return err
+	}
+	digest := hex.EncodeToString(expected)
+	// Load current manifest once: check upload/folder caps before decompressing
+	// up to 2 GiB, and index already-imported pages for alias reuse.
+	current, _, err := m.Get(ctx, item.Ref())
+	if err != nil {
+		return err
+	}
+	retained := indexArchiveRetained(k, current, target, digest)
+	if current.uploads()+max(0, len(pages)-len(retained)) > media.MaxUploads {
+		return tooManyFiles(media.MaxUploads, "archive exceeds item upload limit")
+	}
+	if err := fitFolders(current.Directories, source.Dir, folders); err != nil {
+		return err
+	}
+	if err := validateArchiveEntries(ctx, pages, cleaned, rule, retained); err != nil {
+		return err
+	}
+	operation := uuidv7.Name(item.at(), uuid.NameSpaceOID, "contentkit:archive-ingest:v2:"+item.Ref().String()+":"+source.Blob+":"+source.Path+":"+admission.Generation)
+	for batchStart := 0; batchStart < len(pages); batchStart += archiveCommitBatch {
+		batchEnd := min(batchStart+archiveCommitBatch, len(pages))
+		if err := m.commitArchiveBatch(ctx, item, source, admission, destination, target, rule, digest, operation, tempDir, folders, pages, batchStart, batchEnd); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (m *Manifests) downloadAndVerifyArchive(ctx context.Context, item Item, source media.File, tempDir string) (string, []byte, error) {
+	key, err := item.Blob(source.Blob)
+	if err != nil {
+		return "", nil, err
+	}
+	rc, obj, err := m.store.Get(ctx, key, media.GetOptions{})
+	if err != nil {
+		return "", nil, err
 	}
 	zipFile, err := os.CreateTemp(tempDir, "contentkit-archive-*")
 	if err != nil {
 		rc.Close()
-		return err
+		return "", nil, err
 	}
-	defer os.Remove(zipFile.Name())
+	zipPath := zipFile.Name()
 	rawHash := sha256.New()
 	n, copyErr := io.Copy(io.MultiWriter(zipFile, rawHash), io.LimitReader(archiveContextReader{ctx, rc}, source.Size+1))
 	closeErr := errors.Join(rc.Close(), zipFile.Close())
 	if copyErr != nil {
-		return copyErr
+		_ = os.Remove(zipPath)
+		return "", nil, copyErr
 	}
 	if closeErr != nil {
-		return closeErr
+		_ = os.Remove(zipPath)
+		return "", nil, closeErr
 	}
 	expected, valid := layout.BlobDigest(source.Blob)
 	if !valid || n != source.Size || obj.Size != source.Size || !bytes.Equal(rawHash.Sum(nil), expected) {
-		return uploadErr(media.CodeInvalid, "archive source checksum or size differs from its manifest")
+		_ = os.Remove(zipPath)
+		return "", nil, uploadErr(media.CodeInvalid, "archive source checksum or size differs from its manifest")
 	}
-	if err := validateArchiveDirectory(zipFile.Name()); err != nil {
-		return err
+	return zipPath, expected, nil
+}
+
+func openValidatedArchive(zipPath string) (*zip.ReadCloser, error) {
+	if err := validateArchiveDirectory(zipPath); err != nil {
+		return nil, err
 	}
-	zr, err := zip.OpenReader(zipFile.Name())
+	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
 		var disk *os.PathError
 		if errors.As(err, &disk) {
-			return err
+			return nil, err
 		}
-		return uploadErr(media.CodeInvalid, "invalid ZIP archive: %v", err)
+		return nil, uploadErr(media.CodeInvalid, "invalid ZIP archive: %v", err)
 	}
-	defer zr.Close()
+	return zr, nil
+}
+
+func collectArchivePages(zr *zip.ReadCloser, rule media.Upload, source media.File) ([]archivePageSource, [][]string, []string, error) {
 	pages := []archivePageSource{}
 	var declared uint64
 	for _, entry := range zr.File {
@@ -178,25 +230,28 @@ func (m *Manifests) ingestArchive(ctx context.Context, item Item, source media.F
 			continue
 		}
 		if rule.MaxBytes > 0 && entry.UncompressedSize64 > uint64(rule.MaxBytes) {
-			return uploadErr(media.CodeTooLarge, "ZIP entry %s exceeds %d-byte limit", entry.Name, rule.MaxBytes)
+			return nil, nil, nil, uploadErr(media.CodeTooLarge, "ZIP entry %s exceeds %d-byte limit", entry.Name, rule.MaxBytes)
 		}
 		if len(pages) >= archiveImageLimit || entry.UncompressedSize64 > uint64(archiveExpandedLimit)-declared {
-			return uploadErr(media.CodeTooLarge, "ZIP exceeds %d images or %d expanded bytes", archiveImageLimit, archiveExpandedLimit)
+			return nil, nil, nil, uploadErr(media.CodeTooLarge, "ZIP exceeds %d images or %d expanded bytes", archiveImageLimit, archiveExpandedLimit)
 		}
 		declared += entry.UncompressedSize64
 		pages = append(pages, archivePageSource{entry: entry, uploadIndex: len(pages) + 1})
 	}
 	if len(pages) == 0 {
-		return uploadErr(media.CodeInvalid, "ZIP contains no supported images")
+		return nil, nil, nil, uploadErr(media.CodeInvalid, "ZIP contains no supported images")
 	}
 	uploaded, _ := source.Meta["source_name"].(string)
 	if err := archiveFolders(pages, uploaded); err != nil {
-		return err
+		return nil, nil, nil, err
 	}
 	// Folders become directories in the order the archive first lists them.
+	seenFolders := map[string]bool{}
 	var folders [][]string
 	for _, page := range pages {
-		if !slices.ContainsFunc(folders, func(f []string) bool { return folderKey(f) == folderKey(page.folder) }) {
+		fk := folderKey(page.folder)
+		if !seenFolders[fk] {
+			seenFolders[fk] = true
 			folders = append(folders, page.folder)
 		}
 	}
@@ -210,70 +265,27 @@ func (m *Manifests) ingestArchive(ctx context.Context, item Item, source media.F
 		return strings.Compare(a.entry.Name, b.entry.Name)
 	})
 	// Names are cleaned per folder: each folder is its own batch of pages.
+	byFolder := make(map[string][]int, len(folders))
+	for i := range pages {
+		fk := folderKey(pages[i].folder)
+		byFolder[fk] = append(byFolder[fk], i)
+	}
 	cleaned := make([]string, len(pages))
 	for _, folder := range folders {
-		var at []int
-		var names []string
-		for i := range pages {
-			if folderKey(pages[i].folder) == folderKey(folder) {
-				at, names = append(at, i), append(names, path.Base(pages[i].entry.Name))
-			}
+		at := byFolder[folderKey(folder)]
+		names := make([]string, len(at))
+		for j, idx := range at {
+			names[j] = path.Base(pages[idx].entry.Name)
 		}
 		for j, name := range CleanPageBatchNames(names) {
 			cleaned[at[j]] = name
 		}
 	}
-	digest := hex.EncodeToString(expected)
-	// Pre-check upload count and folder limits before decompressing up to 2 GiB
-	// of archive entries.
-	current, _, err := m.Get(ctx, item.Ref())
-	if err != nil {
-		return err
-	}
-	retainedBefore := 0
-	for _, file := range current.Files {
-		if !file.IsUpload() {
-			continue
-		}
-		g, _, _, _, ok := k.upload(file.Path)
-		if !ok || g != target {
-			continue
-		}
-		pm, _ := pageMetadata(file.Meta)
-		if pm["archive_sha256"] == digest {
-			retainedBefore++
-		}
-	}
-	if current.uploads()+max(0, len(pages)-retainedBefore) > media.MaxUploads {
-		return tooManyFiles(media.MaxUploads, "archive exceeds item upload limit")
-	}
-	if err := fitFolders(current.Directories, source.Dir, folders); err != nil {
-		return err
-	}
+	return pages, folders, cleaned, nil
+}
 
-	var expanded int64
-	// Complete validation precedes every blob write and manifest edit. One
-	// streaming pass hashes each image, detecting a late CRC/type failure,
-	// without writing it: scratch stays at about the ZIP's size.
-	for i := range pages {
-		decoded, err := readArchiveEntry(ctx, pages[i].entry, io.Discard, min(rule.MaxBytes, archiveExpandedLimit-expanded))
-		if err != nil {
-			return err
-		}
-		if err := allows(rule, decoded.typ, decoded.size); err != nil {
-			return err
-		}
-		pages[i].sum, pages[i].size, pages[i].typ = decoded.sum, decoded.size, decoded.typ
-		pages[i].name = cleaned[i]
-		expanded += decoded.size
-	}
-
-	// A second alias of the same archive reuses already attached originals.
-	// Their identities are checked again in the atomic edit before completion.
-	current, _, err = m.Get(ctx, item.Ref())
-	if err != nil {
-		return err
-	}
+func indexArchiveRetained(k *RegisteredKind, current *Manifest, target int, digest string) map[int]media.File {
+	retained := map[int]media.File{}
 	for _, file := range current.Files {
 		if !file.IsUpload() {
 			continue
@@ -286,182 +298,244 @@ func (m *Manifests) ingestArchive(ctx context.Context, item Item, source media.F
 		if pm["archive_sha256"] != digest {
 			continue
 		}
-		index := 0
-		switch n := pm["source_index"].(type) {
-		case int:
-			index = n
-		case float64:
-			index = int(n)
-		}
-		if index < 1 || index > len(pages) {
-			continue
-		}
-		page := &pages[index-1]
-		if sourceDigest(file) != hex.EncodeToString(page.sum) || pm["source_entry"] != page.entry.Name {
-			return uploadErr(media.CodeConflict, "previous imported archive page changed")
-		}
-		page.retainedPath, page.retainedBlob = file.Path, file.Blob
-	}
-	newPages := 0
-	for _, page := range pages {
-		if page.retainedPath == "" {
-			newPages++
+		if index := archiveSourceIndex(pm); index >= 1 {
+			retained[index] = file
 		}
 	}
-	if current.uploads()+newPages > media.MaxUploads {
-		return tooManyFiles(media.MaxUploads, "archive exceeds item upload limit")
-	}
-	if err := fitFolders(current.Directories, source.Dir, folders); err != nil {
-		return err
-	}
-	operation := uuidv7.Name(item.at(), uuid.NameSpaceOID, "contentkit:archive-ingest:v2:"+item.Ref().String()+":"+source.Blob+":"+source.Path+":"+admission.Generation)
-	for batchStart := 0; batchStart < len(pages); batchStart += archiveCommitBatch {
-		batchEnd := min(batchStart+archiveCommitBatch, len(pages))
-		// Pages are written under their hash before the manifest names them;
-		// a page a crash leaves unnamed is an orphan the next GC removes.
-		for i := batchStart; i < batchEnd; i++ {
-			if pages[i].retainedPath != "" {
-				continue
-			}
-			pages[i].blob = layout.BlobRef(k.Area(""), pages[i].sum)
-			if err := m.putArchivePage(ctx, item, pages[i], tempDir); err != nil {
-				return err
-			}
-		}
-		_, err = m.EditWith(ctx, item.Ref(), EditOptions{Existing: true, Op: uuidv7.Child(operation, strconv.Itoa(batchStart)).String(), Reserve: k.Unwritten}, func(cur *Manifest) error {
-			i := cur.Find(source.Path)
-			if i < 0 || cur.Files[i].Source() != source.Source() {
-				return errArchiveChanged
-			}
-			if cur.Files[i].Admission == nil || *cur.Files[i].Admission != admission {
-				return errArchiveChanged
-			}
-			archiveUnattached, dir := cur.Files[i].Unattached, cur.Files[i].Dir
-			objects := map[string]media.Object{}
-			for _, page := range pages[batchStart:batchEnd] {
-				if page.retainedPath != "" {
-					if old, ok := cur.Get(page.retainedPath); !ok || old.Blob != page.retainedBlob {
-						return errArchiveChanged
-					}
-					continue
-				}
-				objects[page.blob] = media.Object{Size: page.size, ContentType: page.typ}
-			}
-			runner := &opRun{k: k, m: cur, ref: item.Ref(), objects: objects, trusted: true}
-			within := map[string]string{} // folder key: directory id
-			for _, folder := range folders {
-				id, err := runner.folder(operation, dir, folder)
-				if err != nil {
-					return err
-				}
-				within[folderKey(folder)] = id
-			}
-			taken := map[string]bool{}
-			named := map[string]map[string]bool{} // directory: its pages' names
-			existing := map[int]media.File{}
-			for _, file := range cur.Files {
-				if !file.IsUpload() {
-					continue
-				}
-				g, _, _, _, ok := k.upload(file.Path)
-				if !ok || g != target {
-					continue
-				}
-				taken[k.NameOf(file.Path)] = true
-				if named[file.Dir] == nil {
-					named[file.Dir] = map[string]bool{}
-				}
-				named[file.Dir][pageDisplayName(k, file)] = true
-				pm, _ := pageMetadata(file.Meta)
-				if name, ok := pm["name"].(string); ok {
-					taken[name] = true
-				}
-				if pm["archive_sha256"] == digest {
-					switch index := pm["source_index"].(type) {
-					case int:
-						existing[index] = file
-					case float64:
-						existing[int(index)] = file
-					}
-				}
-			}
-			for n, page := range pages[batchStart:batchEnd] {
-				n += batchStart
-				if old, ok := existing[n+1]; ok {
-					if sourceDigest(old) != hex.EncodeToString(page.sum) {
-						return uploadErr(media.CodeConflict, "previous imported archive page changed")
-					}
-					if old.Unattached && !archiveUnattached {
-						if err := runner.apply(-1, media.Op{Op: media.OpAttach, Path: old.Path}); err != nil {
-							return err
-						}
-					}
-					continue
-				}
-				if page.blob == "" {
-					return errArchiveChanged
-				}
-				// Its name is unique in its directory; its path, in the version.
-				in := within[folderKey(page.folder)]
-				if named[in] == nil {
-					named[in] = map[string]bool{}
-				}
-				name := UniquePageName(strings.TrimSuffix(page.name, path.Ext(page.name)), named[in])
-				stem := UniquePageName(name, taken)
-				named[in][name], taken[stem] = true, true
-				createID := uuidv7.Child(operation, strconv.Itoa(n)+":"+page.entry.Name).String()
-				if rule.Named {
-					stem = media.NamedPrefix + createID
-					name = stem
-				}
-				targetPath := strings.TrimSuffix(destination, "{name}") + stem + strings.ToLower(path.Ext(page.name))
-				meta := withPageSource(nil, name, page.entry.Name)
-				pm, _ := pageMetadata(meta)
-				if _, from, to, ok := CanonicalPageName(page.name); ok {
-					pm["span"] = map[string]int{"from": from, "to": to}
-					delete(pm, "flags")
-				}
-				if name != CleanName(strings.TrimSuffix(page.name, path.Ext(page.name))) {
-					flags, _ := pm["flags"].([]string)
-					pm["flags"] = append(flags, "duplicate_source_name")
-				}
+	return retained
+}
 
-				pm["archive_sha256"], pm["source_entry"], pm["source_sha256"] = digest, page.entry.Name, hex.EncodeToString(page.sum)
-				pm["source_index"], pm["upload_index"] = n+1, page.uploadIndex
-				if page.name != path.Base(page.entry.Name) {
-					flags, _ := pm["flags"].([]string)
-					pm["flags"] = append(flags, "source_name_cleaned")
-				}
-				meta["page"] = pm
-				appendAt := media.MaxUploads
-				if err := runner.apply(-1, media.Op{Op: media.OpPut, Path: targetPath, Blob: page.blob, SourceName: path.Base(page.entry.Name), CreateID: createID, Meta: meta, Index: &appendAt, Unattached: archiveUnattached, Dir: &in}); err != nil {
-					return err
-				}
-				if j := cur.Find(targetPath); j >= 0 {
-					copy := admission
-					cur.Files[j].Admission = &copy
-				}
-			}
-			i = cur.Find(source.Path)
-			meta := maps.Clone(cur.Files[i].Meta)
-			if meta == nil {
-				meta = map[string]any{}
-			}
-			meta["archive_pages_total"] = len(pages)
-			if batchEnd == len(pages) {
-				meta["archive_completed_sha256"] = digest
-			}
-			cur.Files[i].Meta = meta
-			if cur.uploads() > media.MaxUploads {
-				return tooManyFiles(media.MaxUploads, "archive exceeds item upload limit")
-			}
-			return nil
-		})
+func archiveSourceIndex(pm map[string]any) int {
+	switch n := pm["source_index"].(type) {
+	case int:
+		return n
+	case float64:
+		return int(n)
+	default:
+		return 0
+	}
+}
+
+// validateArchiveEntries hashes every entry in one streaming pass without
+// writing blobs and binds already-attached retained pages to their entries.
+func validateArchiveEntries(ctx context.Context, pages []archivePageSource, cleaned []string, rule media.Upload, retained map[int]media.File) error {
+	var expanded int64
+	for i := range pages {
+		decoded, err := readArchiveEntry(ctx, pages[i].entry, io.Discard, min(rule.MaxBytes, archiveExpandedLimit-expanded))
 		if err != nil {
 			return err
 		}
+		if err := allows(rule, decoded.typ, decoded.size); err != nil {
+			return err
+		}
+		pages[i].sum, pages[i].size, pages[i].typ = decoded.sum, decoded.size, decoded.typ
+		pages[i].name = cleaned[i]
+		expanded += decoded.size
+		if file, ok := retained[i+1]; ok {
+			pm, _ := pageMetadata(file.Meta)
+			if sourceDigest(file) != hex.EncodeToString(decoded.sum) || pm["source_entry"] != pages[i].entry.Name {
+				return uploadErr(media.CodeConflict, "previous imported archive page changed")
+			}
+			pages[i].retainedPath, pages[i].retainedBlob = file.Path, file.Blob
+		}
 	}
+	return nil
+}
 
+func (m *Manifests) commitArchiveBatch(
+	ctx context.Context,
+	item Item,
+	source media.File,
+	admission media.SourceAdmission,
+	destination string,
+	target int,
+	rule media.Upload,
+	digest string,
+	operation uuid.UUID,
+	tempDir string,
+	folders [][]string,
+	pages []archivePageSource,
+	batchStart, batchEnd int,
+) error {
+	k := item.Kind()
+	// Pages are written under their hash before the manifest names them;
+	// a page a crash leaves unnamed is an orphan the next GC removes.
+	for i := batchStart; i < batchEnd; i++ {
+		if pages[i].retainedPath != "" {
+			continue
+		}
+		pages[i].blob = layout.BlobRef(k.Area(""), pages[i].sum)
+		if err := m.putArchivePage(ctx, item, pages[i], tempDir); err != nil {
+			return err
+		}
+	}
+	_, err := m.EditWith(ctx, item.Ref(), EditOptions{Existing: true, Op: uuidv7.Child(operation, strconv.Itoa(batchStart)).String(), Reserve: k.Unwritten}, func(cur *Manifest) error {
+		return applyArchiveBatch(cur, item, source, admission, destination, target, rule, digest, operation, folders, pages, batchStart, batchEnd)
+	})
+	return err
+}
+
+func applyArchiveBatch(
+	cur *Manifest,
+	item Item,
+	source media.File,
+	admission media.SourceAdmission,
+	destination string,
+	target int,
+	rule media.Upload,
+	digest string,
+	operation uuid.UUID,
+	folders [][]string,
+	pages []archivePageSource,
+	batchStart, batchEnd int,
+) error {
+	k := item.Kind()
+	i := cur.Find(source.Path)
+	if i < 0 || cur.Files[i].Source() != source.Source() {
+		return errArchiveChanged
+	}
+	if cur.Files[i].Admission == nil || *cur.Files[i].Admission != admission {
+		return errArchiveChanged
+	}
+	archiveUnattached, dir := cur.Files[i].Unattached, cur.Files[i].Dir
+	objects := make(map[string]media.Object, batchEnd-batchStart)
+	for _, page := range pages[batchStart:batchEnd] {
+		if page.retainedPath != "" {
+			if old, ok := cur.Get(page.retainedPath); !ok || old.Blob != page.retainedBlob {
+				return errArchiveChanged
+			}
+			continue
+		}
+		objects[page.blob] = media.Object{Size: page.size, ContentType: page.typ}
+	}
+	runner := &opRun{k: k, m: cur, ref: item.Ref(), objects: objects, trusted: true}
+	within := make(map[string]string, len(folders))
+	for _, folder := range folders {
+		id, err := runner.folder(operation, dir, folder)
+		if err != nil {
+			return err
+		}
+		within[folderKey(folder)] = id
+	}
+	taken, named, existing := indexBatchTarget(k, cur, target, digest)
+	for n, page := range pages[batchStart:batchEnd] {
+		idx := batchStart + n
+		if old, ok := existing[idx+1]; ok {
+			if sourceDigest(old) != hex.EncodeToString(page.sum) {
+				return uploadErr(media.CodeConflict, "previous imported archive page changed")
+			}
+			if old.Unattached && !archiveUnattached {
+				if err := runner.apply(-1, media.Op{Op: media.OpAttach, Path: old.Path}); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		if page.blob == "" {
+			return errArchiveChanged
+		}
+		if err := putArchivePageOp(runner, cur, admission, destination, rule, digest, operation, within[folderKey(page.folder)], idx, page, archiveUnattached, taken, named); err != nil {
+			return err
+		}
+	}
+	i = cur.Find(source.Path)
+	meta := maps.Clone(cur.Files[i].Meta)
+	if meta == nil {
+		meta = map[string]any{}
+	}
+	meta["archive_pages_total"] = len(pages)
+	if batchEnd == len(pages) {
+		meta["archive_completed_sha256"] = digest
+	}
+	cur.Files[i].Meta = meta
+	if cur.uploads() > media.MaxUploads {
+		return tooManyFiles(media.MaxUploads, "archive exceeds item upload limit")
+	}
+	return nil
+}
+
+func indexBatchTarget(k *RegisteredKind, cur *Manifest, target int, digest string) (taken map[string]bool, named map[string]map[string]bool, existing map[int]media.File) {
+	taken = map[string]bool{}
+	named = map[string]map[string]bool{}
+	existing = map[int]media.File{}
+	for _, file := range cur.Files {
+		if !file.IsUpload() {
+			continue
+		}
+		g, _, _, _, ok := k.upload(file.Path)
+		if !ok || g != target {
+			continue
+		}
+		taken[k.NameOf(file.Path)] = true
+		if named[file.Dir] == nil {
+			named[file.Dir] = map[string]bool{}
+		}
+		named[file.Dir][pageDisplayName(k, file)] = true
+		pm, _ := pageMetadata(file.Meta)
+		if name, ok := pm["name"].(string); ok {
+			taken[name] = true
+		}
+		if pm["archive_sha256"] == digest {
+			if idx := archiveSourceIndex(pm); idx > 0 {
+				existing[idx] = file
+			}
+		}
+	}
+	return taken, named, existing
+}
+
+func putArchivePageOp(
+	runner *opRun,
+	cur *Manifest,
+	admission media.SourceAdmission,
+	destination string,
+	rule media.Upload,
+	digest string,
+	operation uuid.UUID,
+	in string,
+	idx int,
+	page archivePageSource,
+	archiveUnattached bool,
+	taken map[string]bool,
+	named map[string]map[string]bool,
+) error {
+	if named[in] == nil {
+		named[in] = map[string]bool{}
+	}
+	name := UniquePageName(strings.TrimSuffix(page.name, path.Ext(page.name)), named[in])
+	stem := UniquePageName(name, taken)
+	named[in][name], taken[stem] = true, true
+	createID := uuidv7.Child(operation, strconv.Itoa(idx)+":"+page.entry.Name).String()
+	if rule.Named {
+		stem = media.NamedPrefix + createID
+		name = stem
+	}
+	targetPath := strings.TrimSuffix(destination, "{name}") + stem + strings.ToLower(path.Ext(page.name))
+	meta := withPageSource(nil, name, page.entry.Name)
+	pm, _ := pageMetadata(meta)
+	if _, from, to, ok := CanonicalPageName(page.name); ok {
+		pm["span"] = map[string]int{"from": from, "to": to}
+		delete(pm, "flags")
+	}
+	if name != CleanName(strings.TrimSuffix(page.name, path.Ext(page.name))) {
+		flags, _ := pm["flags"].([]string)
+		pm["flags"] = append(flags, "duplicate_source_name")
+	}
+	pm["archive_sha256"], pm["source_entry"], pm["source_sha256"] = digest, page.entry.Name, hex.EncodeToString(page.sum)
+	pm["source_index"], pm["upload_index"] = idx+1, page.uploadIndex
+	if page.name != path.Base(page.entry.Name) {
+		flags, _ := pm["flags"].([]string)
+		pm["flags"] = append(flags, "source_name_cleaned")
+	}
+	meta["page"] = pm
+	appendAt := media.MaxUploads
+	if err := runner.apply(-1, media.Op{Op: media.OpPut, Path: targetPath, Blob: page.blob, SourceName: path.Base(page.entry.Name), CreateID: createID, Meta: meta, Index: &appendAt, Unattached: archiveUnattached, Dir: &in}); err != nil {
+		return err
+	}
+	if j := cur.Find(targetPath); j >= 0 {
+		adm := admission
+		cur.Files[j].Admission = &adm
+	}
 	return nil
 }
 

@@ -203,19 +203,9 @@ func (e *Encoder) measure(ctx context.Context, item mediastore.Item, v media.Fil
 			return v, err
 		}
 	}
-	pr, err := probeRemote(ctx, url)
+	_, pl, err := probeRemotePlan(ctx, url)
 	if err != nil {
-		if ctx.Err() != nil {
-			return v, ctx.Err()
-		}
-		if storageRead(err) {
-			return v, err
-		}
-		return v, invalidSource(err)
-	}
-	pl, err := newPlan(pr)
-	if err != nil {
-		return v, invalidSource(err)
+		return v, err
 	}
 	limits := media.DefaultVideoLimits
 	if u, ok := item.Kind().UploadOf(v.Path); ok {
@@ -235,19 +225,9 @@ func (e *Encoder) measure(ctx context.Context, item mediastore.Item, v media.Fil
 
 // sourceToSDR is the tone mapping of the HDR source at url, from its color.
 func sourceToSDR(ctx context.Context, url string) (string, error) {
-	pr, err := probeRemote(ctx, url)
+	_, pl, err := probeRemotePlan(ctx, url)
 	if err != nil {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		if storageRead(err) {
-			return "", err
-		}
-		return "", invalidSource(err)
-	}
-	pl, err := newPlan(pr)
-	if err != nil {
-		return "", invalidSource(err)
+		return "", err
 	}
 	return pl.color.toSDR(), nil
 }

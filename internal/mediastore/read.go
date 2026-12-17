@@ -131,19 +131,28 @@ func NewReader(o ReaderOptions) (*Reader, error) {
 		indexes: newIndexCache(o.IndexCacheBytes), issue: newIssuance(o.Issuance, o.Now, slog.Default())}, nil
 }
 
+// readMode classifies how a Grant authorizes files: ordinary viewer delivery,
+// explicit editor management read, or derivative-only restricted inspection.
+type readMode uint8
+
+const (
+	readViewer readMode = iota
+	readEditor
+	readInspection
+)
+
 // Grant is one viewer's resolved access to one item: reads and playlists
 // sign every URL through it.
 type Grant struct {
-	Item           Item
-	Resolution     resolve.Resolution
-	Manifest       *Manifest
-	Expires        time.Time
-	item           string // whole-item token only
-	actor          access.Actor
-	editorRead     bool // explicit management read, after current editor authorization
-	inspectionRead bool // explicit management read of ready derivatives by a read-only auditor
-	ctx            context.Context
-	r              *Reader
+	Item       Item
+	Resolution resolve.Resolution
+	Manifest   *Manifest
+	Expires    time.Time
+	item       string // whole-item token only
+	actor      access.Actor
+	mode       readMode
+	ctx        context.Context
+	r          *Reader
 }
 
 // Grant resolves ref for actor exactly once and loads its manifest. A
@@ -161,34 +170,57 @@ func (r *Reader) Grant(ctx context.Context, ref contentref.ContentRef, actor acc
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrResolve, err)
 	}
+	return r.grantWithManifest(ctx, item, ref, actor, res, nil)
+}
+
+// GrantResolved builds a Grant from an already-resolved visibility verdict and
+// optional manifest, avoiding a redundant resolver round-trip or manifest fetch.
+func (r *Reader) GrantResolved(ctx context.Context, ref contentref.ContentRef, actor access.Actor, res resolve.Resolution, man *Manifest) (*Grant, error) {
+	item, err := r.reg.Item(ref)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrNotVisible, err)
+	}
+	return r.grantWithManifest(ctx, item, ref, actor, res, man)
+}
+
+func (r *Reader) grantWithManifest(ctx context.Context, item Item, ref contentref.ContentRef, actor access.Actor, res resolve.Resolution, man *Manifest) (*Grant, error) {
 	if !res.Visible {
 		return nil, ErrNotVisible
 	}
 	scope := token.ItemScope(r.bucket, item.Prefix())
-	editorRead := res.Editor && resolve.EditorRead(ctx)
-	inspectionRead := !res.Editor && res.ReadRestricted && resolve.EditorRead(ctx)
+	mode := readViewer
+	if resolve.EditorRead(ctx) {
+		if res.Editor {
+			mode = readEditor
+		} else if res.ReadRestricted {
+			mode = readInspection
+		}
+	}
 	if res.Full() || res.Editor || res.ReadRestricted {
 		if err := r.issue.allow(ctx, actor, res.Editor, scope); err != nil {
 			return nil, err
 		}
 	}
-	// Readers list what the manifest has released into served areas;
-	// unreleased files stay in internal/, which no grant opens.
-	man, _, err := r.o.Manifests.Get(ctx, ref)
-	if errors.Is(err, ErrNotFound) {
-		man = &Manifest{V: media.ManifestVersion}
-	} else if err != nil {
-		return nil, err
+	if man == nil {
+		// Readers list what the manifest has released into served areas;
+		// unreleased files stay in internal/, which no grant opens.
+		var err error
+		man, _, err = r.o.Manifests.Get(ctx, ref)
+		if errors.Is(err, ErrNotFound) {
+			man = &Manifest{V: media.ManifestVersion}
+		} else if err != nil {
+			return nil, err
+		}
 	}
-	g := &Grant{Item: item, Resolution: res, Manifest: man, actor: actor, editorRead: editorRead, inspectionRead: inspectionRead, ctx: ctx, r: r,
+	g := &Grant{Item: item, Resolution: res, Manifest: man, actor: actor, mode: mode, ctx: ctx, r: r,
 		Expires: token.Expiry(r.o.Now(), r.o.Delivery.TTL, r.o.Delivery.Window)}
-	if editorRead || inspectionRead {
+	if mode != readViewer {
 		if limit := r.o.Now().Add(5 * time.Minute); limit.Before(g.Expires) {
 			g.Expires = limit
 		}
 		g.Expires = g.Expires.Truncate(time.Second)
 	}
-	if inspectionRead {
+	if mode == readInspection {
 		// Inspection issues only exact, short-lived derivative previews. It
 		// never becomes an editor grant or a reusable private-folder cookie.
 		return g, nil
@@ -216,10 +248,10 @@ func (g *Grant) Allowed(f media.File) bool {
 	if !ok {
 		return false
 	}
-	if g.editorRead {
+	switch g.mode {
+	case readEditor:
 		return true
-	}
-	if g.inspectionRead {
+	case readInspection:
 		return g.inspectionFile(f)
 	}
 	if area != layout.AreaPublic && area != layout.AreaPrivate {
@@ -228,7 +260,7 @@ func (g *Grant) Allowed(f media.File) bool {
 	if area == layout.AreaPublic {
 		return g.listed(f)
 	}
-	return g.Full() && f.Blob != "" && g.listed(f)
+	return g.Full() && g.listed(f)
 }
 
 func (g *Grant) inspectionFile(f media.File) bool {
@@ -269,7 +301,11 @@ func (g *Grant) URL(f media.File, dl bool) (string, error) {
 	if !g.Allowed(f) {
 		return "", ErrNotAllowed
 	}
-	if g.inspectionRead {
+	return g.allowedURL(f, dl)
+}
+
+func (g *Grant) allowedURL(f media.File, dl bool) (string, error) {
+	if g.mode == readInspection {
 		key, err := g.Item.Blob(f.Blob)
 		if err != nil {
 			return "", err
@@ -284,7 +320,7 @@ func (g *Grant) URL(f media.File, dl bool) (string, error) {
 // Unserved originals/internal objects use a separate short-lived exact-key
 // storage capability; reader gateway tokens never open those areas.
 func (g *Grant) editorSourceURL(f media.File) (string, error) {
-	if !g.editorRead || !f.IsUpload() || f.Gone {
+	if g.mode != readEditor || !f.IsUpload() || f.Gone {
 		return "", ErrNotAllowed
 	}
 	if f.Blob != "" {
@@ -300,7 +336,7 @@ func (g *Grant) editorSourceURL(f media.File) (string, error) {
 // editorURL never falls back to the gateway or the worker's internal S3 URL.
 // The initial grant must have verified current editor authority explicitly.
 func (g *Grant) editorURL(blob string) (string, error) {
-	if !g.editorRead {
+	if g.mode != readEditor {
 		return "", ErrNotAllowed
 	}
 	key, err := g.Item.Blob(blob)
@@ -311,7 +347,7 @@ func (g *Grant) editorURL(blob string) (string, error) {
 }
 
 func (g *Grant) editorObjectURL(key string) (string, error) {
-	if !g.editorRead {
+	if g.mode != readEditor {
 		return "", ErrNotAllowed
 	}
 	return g.previewObjectURL(key)
@@ -320,7 +356,7 @@ func (g *Grant) editorObjectURL(key string) (string, error) {
 // previewObjectURL is reached only after an editor source check or the
 // derivative-only inspection predicate. The store never decides authority.
 func (g *Grant) previewObjectURL(key string) (string, error) {
-	if !g.editorRead && !g.inspectionRead {
+	if g.mode == readViewer {
 		return "", ErrNotAllowed
 	}
 	store, ok := g.r.o.Manifests.store.(EditorReadStore)
@@ -353,7 +389,7 @@ func (g *Grant) url(blob, download string, dl, cookie bool) (string, error) {
 		return "", ErrNotAllowed
 	}
 	if area != layout.AreaPublic && area != layout.AreaPrivate {
-		if g.editorRead {
+		if g.mode == readEditor {
 			return g.editorURL(blob)
 		}
 		return "", ErrNotAllowed
@@ -438,17 +474,37 @@ func (r *Registry) editorViews(m *Manifest) map[string]bool {
 // and every name for a viewer the item does not open to, are absent. The URLs
 // carry the item token as ?t= in either delivery mode.
 func (r *Reader) NamedURLs(ctx context.Context, ref contentref.ContentRef, actor access.Actor, names []string) (map[string]string, error) {
-	out := map[string]string{}
 	if len(names) == 0 {
-		return out, nil
+		return map[string]string{}, nil
 	}
 	g, err := r.Grant(ctx, ref, actor)
 	if errors.Is(err, ErrNotVisible) {
-		return out, nil
+		return map[string]string{}, nil
 	}
 	if err != nil {
-		return out, err
+		return nil, err
 	}
+	return namedURLsForGrant(g, names)
+}
+
+// NamedURLsForResolution is NamedURLs for callers that already resolved ref's
+// visibility and access, avoiding a duplicate resolve.One round-trip.
+func (r *Reader) NamedURLsForResolution(ctx context.Context, ref contentref.ContentRef, actor access.Actor, res resolve.Resolution, names []string) (map[string]string, error) {
+	if len(names) == 0 || !res.Visible {
+		return map[string]string{}, nil
+	}
+	g, err := r.GrantResolved(ctx, ref, actor, res, nil)
+	if errors.Is(err, ErrNotVisible) {
+		return map[string]string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return namedURLsForGrant(g, names)
+}
+
+func namedURLsForGrant(g *Grant, names []string) (map[string]string, error) {
+	out := map[string]string{}
 	k := g.Item.Kind()
 	for _, f := range g.Manifest.Files {
 		if f.IsUpload() || !g.Allowed(f) {
@@ -463,6 +519,7 @@ func (r *Reader) NamedURLs(ctx context.Context, ref contentref.ContentRef, actor
 		if _, done := out[name]; done || !slices.Contains(names, name) {
 			continue
 		}
+		var err error
 		if out[name], err = g.url(f.Blob, "", false, false); err != nil {
 			return nil, err
 		}
@@ -486,7 +543,29 @@ func (r *Reader) ReadIssued(req *http.Request, log *slog.Logger, ref contentref.
 	return res, err
 }
 
+// ReadIssuedResolved is ReadIssued when the caller has already resolved ref
+// and loaded its manifest.
+func (r *Reader) ReadIssuedResolved(req *http.Request, log *slog.Logger, ref contentref.ContentRef, actor access.Actor, resolved resolve.Resolution, man *Manifest, o media.ReadOptions) (*media.ReadResult, error) {
+	ctx := req.Context()
+	if o.Editor {
+		ctx = resolve.WithEditorRead(ctx)
+	}
+	g, err := r.GrantResolved(ctx, ref, actor, resolved, man)
+	if err != nil {
+		return nil, err
+	}
+	res, g, err := r.readWithGrant(ctx, ref, actor, o, g)
+	if err == nil && g != nil {
+		g.logIssued(req, log)
+	}
+	return res, err
+}
+
 func (r *Reader) read(ctx context.Context, ref contentref.ContentRef, actor access.Actor, o media.ReadOptions) (*media.ReadResult, *Grant, error) {
+	return r.readWithGrant(ctx, ref, actor, o, nil)
+}
+
+func (r *Reader) readWithGrant(ctx context.Context, ref contentref.ContentRef, actor access.Actor, o media.ReadOptions, preGranted *Grant) (*media.ReadResult, *Grant, error) {
 	if o.Offset < 0 || o.Limit < 0 {
 		return nil, nil, fmt.Errorf("%w: negative offset or limit", ErrInvalidRequest)
 	}
@@ -519,24 +598,29 @@ func (r *Reader) read(ctx context.Context, ref contentref.ContentRef, actor acce
 	if o.Editor {
 		ctx = resolve.WithEditorRead(ctx)
 	}
-	g, err := r.Grant(ctx, ref, actor)
-	if err != nil {
-		return nil, nil, err
+	g := preGranted
+	var err error
+	if g == nil {
+		g, err = r.Grant(ctx, ref, actor)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
-	editor := o.Editor && g.Editor()
-	out := &media.ReadResult{Access: media.AccessNone, Inspection: editor || g.inspectionRead, Offset: o.Offset, Limit: o.Limit, Expires: g.Expires.Unix(), Files: []media.FileInfo{}, Cookie: g.Cookie()}
+	editor := o.Editor && g.mode == readEditor
+	out := &media.ReadResult{Access: media.AccessNone, Inspection: editor || g.mode == readInspection, Offset: o.Offset, Limit: o.Limit, Expires: g.Expires.Unix(), Files: []media.FileInfo{}, Cookie: g.Cookie()}
 	if g.Full() {
 		out.Access, out.Meta = media.AccessFull, g.Manifest.Meta
-	} else if g.inspectionRead {
+	} else if g.mode == readInspection {
 		out.Access = media.AccessPartial
 	}
 	k := g.Item.Kind()
-	out.Public = r.reg.PublicImages(g.Item, g.Manifest)
 	if editor && k.Versions {
 		out.Public, err = g.editorPublicImages()
 		if err != nil {
 			return nil, nil, err
 		}
+	} else {
+		out.Public = r.reg.PublicImages(g.Item, g.Manifest)
 	}
 	if editor {
 		out.State, out.Uploads, out.Directories = k.Readiness(g.Manifest).State, k.UploadRules(), g.Manifest.Directories
@@ -549,9 +633,10 @@ func (r *Reader) read(ctx context.Context, ref contentref.ContentRef, actor acce
 		if !strings.HasPrefix(f.Path, o.Prefix) || !f.IsUpload() && k.public(f.Preset) != nil {
 			continue // public preset outputs are the read's Public
 		}
+		allowed := g.Allowed(f)
 		// A viewer is listed only what it opens: without access nothing, so
 		// no path, size or count tells what the item holds.
-		if !editor && !g.Allowed(f) {
+		if !editor && !allowed {
 			out.Locked = out.Locked || f.Blob != "" && g.listed(f)
 			continue
 		}
@@ -571,10 +656,10 @@ func (r *Reader) read(ctx context.Context, ref contentref.ContentRef, actor acce
 			switch {
 			case editor && f.IsUpload() && (f.Blob != "" || f.Staged != "") && !f.Gone:
 				fi.URL, err = g.editorSourceURL(f)
-			case editor && !strings.HasPrefix(f.Type, "image/") && g.Allowed(f):
+			case editor && !strings.HasPrefix(f.Type, "image/") && allowed:
 				fi.URL, err = g.url(f.Blob, cmpOr(f.Download, path.Base(f.Path)), true, g.cookie())
-			case g.Allowed(f):
-				fi.URL, err = g.URL(f, o.Download)
+			case allowed:
+				fi.URL, err = g.allowedURL(f, o.Download)
 			}
 			if err != nil {
 				return nil, nil, err
@@ -585,7 +670,7 @@ func (r *Reader) read(ctx context.Context, ref contentref.ContentRef, actor acce
 				return nil, nil, err
 			}
 		}
-		if f.Track != nil && (f.Track.Kind == media.TrackVideo || f.Track.Kind == media.TrackAudio) && g.Allowed(f) {
+		if f.Track != nil && (f.Track.Kind == media.TrackVideo || f.Track.Kind == media.TrackAudio) && allowed {
 			if dir := path.Dir(f.Path) + "/"; len(out.HLS) == 0 || out.HLS[len(out.HLS)-1] != dir {
 				out.HLS = append(out.HLS, dir)
 			}

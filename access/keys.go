@@ -54,7 +54,7 @@ func ChannelKey(tenant, id string) (Key, error) { return makeKey(KeyChannel, ten
 
 // TierKey is a tier's key, its bare name: ^[a-z][a-z0-9_-]{0,62}$.
 func TierKey(name string) (Key, error) {
-	if !validTier(name) {
+	if !ValidTier(name) {
 		return Key{}, fmt.Errorf("%w: tier %q must match [a-z][a-z0-9_-]{0,62}", ErrNotContentKey, name)
 	}
 	return Key{kind: KeyTier, id: name}, nil
@@ -172,6 +172,7 @@ func ValidTenant(s string) bool {
 	return true
 }
 
-func validTier(s string) bool {
+// ValidTier reports a tier name usable in keys: [a-z][a-z0-9_-]{0,62}.
+func ValidTier(s string) bool {
 	return len(s) <= 63 && s != "" && s[0] >= 'a' && s[0] <= 'z' && ValidTenant(s)
 }

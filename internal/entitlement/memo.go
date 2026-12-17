@@ -3,16 +3,21 @@ package entitlement
 import (
 	"context"
 	"sync"
+
+	"github.com/open-rails/contentkit/internal/httpapi"
 )
 
 type memoCtxKey struct{}
 
-// requestMemo holds, per gate and viewer, the Filter and the exact keys one
-// request has read.
-type requestMemo struct {
+// Memo holds, per gate and viewer, the Filter and the exact keys one request
+// has read. Its internal map is allocated lazily on the first entitlement lookup.
+type Memo struct {
 	mu      sync.Mutex
 	entries map[memoSlot]*memoEntry
 }
+
+// NewMemo returns an empty request Memo.
+func NewMemo() *Memo { return &Memo{} }
 
 type memoSlot struct {
 	gate    *Gate
@@ -28,22 +33,38 @@ type memoEntry struct {
 // WithMemo returns ctx with a request memo: within it a viewer's Filter is
 // read once and Decide answers from it (or from keys already read), so
 // Filter then Decide is one billing read. The engine installs it on every
-// request. A ctx that already has one is returned unchanged.
+// request via httpapi.RequestState. A ctx that already has one is returned unchanged.
 func WithMemo(ctx context.Context) context.Context {
-	if _, ok := ctx.Value(memoCtxKey{}).(*requestMemo); ok {
+	if memoFrom(ctx) != nil {
 		return ctx
 	}
-	return context.WithValue(ctx, memoCtxKey{}, &requestMemo{entries: map[memoSlot]*memoEntry{}})
+	return context.WithValue(ctx, memoCtxKey{}, &Memo{})
+}
+
+func memoFrom(ctx context.Context) *Memo {
+	if rs := httpapi.RequestStateFrom(ctx); rs != nil {
+		if m, ok := rs.Memo.(*Memo); ok && m != nil {
+			return m
+		}
+	}
+	if ctx == nil {
+		return nil
+	}
+	m, _ := ctx.Value(memoCtxKey{}).(*Memo)
+	return m
 }
 
 // memoFor returns the memo entry of (g, subject), nil without a memo.
 func memoFor(ctx context.Context, g *Gate, subject string) *memoEntry {
-	m, ok := ctx.Value(memoCtxKey{}).(*requestMemo)
-	if !ok {
+	m := memoFrom(ctx)
+	if m == nil {
 		return nil
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.entries == nil {
+		m.entries = map[memoSlot]*memoEntry{}
+	}
 	slot := memoSlot{gate: g, subject: subject}
 	e := m.entries[slot]
 	if e == nil {

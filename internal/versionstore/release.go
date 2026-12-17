@@ -15,6 +15,7 @@ import (
 	"github.com/open-rails/contentkit/contentref"
 	mediastore "github.com/open-rails/contentkit/internal/mediastore"
 	"github.com/open-rails/contentkit/internal/uuidv7"
+	"github.com/open-rails/contentkit/kinds"
 	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/layout"
 	versions "github.com/open-rails/contentkit/media/versions"
@@ -261,16 +262,15 @@ type releaseView struct {
 // released upload's master of its own goes to private/ (downloads keep
 // their quota); an original never moves, so the identity recipe's masters
 // stay where they are. Everything else is internal.
-func (s *Service) planRelease(ctx context.Context, q querier, k *mediastore.RegisteredKind, t versions.Target, st releaseState, m *mediastore.Manifest) (*releasePlan, error) {
+func (s *Service) planRelease(ctx context.Context, q querier, k *mediastore.RegisteredKind, t versions.Target, st releaseState, m *mediastore.Manifest, countBefore bool) (*releasePlan, error) {
 	now := s.o.Now()
-	plan := &releasePlan{Want: map[string]string{}}
+	plan := &releasePlan{}
 	plan.Access, plan.Next = st.timing(now)
 	itemDue := st.due(now)
 	live := st.published() && m.Deleted == nil && !itemDue.After(now)
-	wake := func(at time.Time) {
-		if st.published() && at.After(now) && (plan.Next == nil || at.Before(*plan.Next)) {
-			plan.Next = &at
-		}
+	// A release without a required upload is withdrawn before planning pages or chapters.
+	if live && len(k.Missing(m)) > 0 {
+		live = false
 	}
 	area := layout.AreaPrivate
 	if st.Rule.Free(now) {
@@ -278,94 +278,21 @@ func (s *Service) planRelease(ctx context.Context, q querier, k *mediastore.Regi
 	}
 	served := map[string]bool{} // upload paths released
 	kept := map[string]bool{}   // renditions served while their page's replacement processes
+	sourceCount := 0
 	if live && k.Publish != nil {
-		groups, err := s.segments(ctx, q, []string{t.Version})
+		pr, err := s.planPublishedPages(ctx, q, k, t, m, itemDue, now, countBefore)
 		if err != nil {
 			return nil, err
 		}
-		current := m.Clone()
-		guardSegmentedPages(k, current, legacyPageRanges(groups[t.Version]))
-		persistPageSelection(k, current)
-		var ordering []page
-		for _, f := range sourcePages(k, current) {
-			if media.PageIncluded(f) {
-				ordering = append(ordering, page{Path: f.Path, Source: f.Key(), SourceHash: k.PageID(f)})
-			}
-		}
-		holds := standIns(groups[t.Version], sourcePages(k, current))
-		chapters, err := resolveChapterStarts(readableStarts(groups[t.Version], sourcePages(k, current)), ordering)
-		if err != nil {
-			return nil, err
-		}
-		dueOf := func(chapter *segment) time.Time {
-			if chapter != nil && chapter.ReleasedAt == nil && chapter.ReleaseAt != nil && chapter.ReleaseAt.After(itemDue) {
-				return *chapter.ReleaseAt
-			}
-			return itemDue
-		}
-		currentByPage := filesByPage(current)
-		byPage := filesByPage(m)
-		for _, span := range spans(chapters, len(ordering)) {
-			var chapter *segment
-			if span.Segment != nil {
-				for i := range chapters {
-					if chapters[i].Position == *span.Segment {
-						chapter = &chapters[i]
-						break
-					}
-				}
-			}
-			if due := dueOf(chapter); due.After(now) {
-				wake(due)
-				continue
-			}
-			var pages []page
-			for _, p := range ordering[span.Start:span.End] {
-				held := false
-				for _, h := range holds[p.Path] {
-					if at := dueOf(&h); at.After(now) {
-						held = true
-						wake(at)
-					}
-				}
-				if held {
-					continue
-				}
-				// Each page releases once its renditions are ready; until
-				// then, what an earlier release served of it stays served.
-				part := current.WithFiles(currentByPage[p.Path])
-				ready, err := pagesOf(k, part)
-				if err != nil && !errors.Is(err, ErrNotReady) && !errors.Is(err, errFailed) {
-					return nil, err
-				}
-				if err == nil && len(ready) == 1 {
-					pages = append(pages, ready[0])
-					served[p.Path] = true
-				} else if was, ok := servedPage(k, m, byPage[p.Path]); ok {
-					pages = append(pages, was)
-					for _, r := range was.Files {
-						kept[r.Path] = true
-					}
-				}
-			}
-			start := len(plan.View.Pages.Pages)
-			plan.View.Pages.Pages = append(plan.View.Pages.Pages, pages...)
-			if chapter != nil && len(pages) > 0 {
-				g := *chapter
-				g.Start, g.End = start, len(plan.View.Pages.Pages)
-				if g.ReleasedAt == nil {
-					g.ReleasedAt = &now
-					plan.Chapters = append(plan.Chapters, chapter.ID)
-				}
-				plan.View.Pages.Segments = append(plan.View.Pages.Segments, g)
-			}
+		plan.View.Pages = pr.pages
+		plan.Chapters = pr.chapters
+		plan.Before = pr.before
+		served, kept, sourceCount = pr.served, pr.kept, pr.sourceCount
+		if pr.next != nil && (plan.Next == nil || pr.next.Before(*plan.Next)) {
+			plan.Next = pr.next
 		}
 	}
-	initial := live && (k.Publish == nil || len(plan.View.Pages.Pages) > 0 || len(sourcePages(k, m)) == 0 && len(imports(k, m)) == 0)
-	if live && !k.Readiness(m).Ready() && len(k.Missing(m)) > 0 {
-		// A release without a required upload is withdrawn, not kept.
-		initial, served, kept, plan.View, plan.Want = false, map[string]bool{}, map[string]bool{}, releaseView{}, map[string]string{}
-	}
+	initial := live && (k.Publish == nil || len(plan.View.Pages.Pages) > 0 || sourceCount == 0 && len(imports(k, m)) == 0)
 	if initial {
 		for _, f := range m.Files {
 			if f.IsUpload() && !f.Unattached && !f.Gone && f.Blob != "" && f.Fail() == nil && !k.IsPageUpload(f) && len(f.Pending) == 0 {
@@ -373,64 +300,9 @@ func (s *Service) planRelease(ctx context.Context, q querier, k *mediastore.Regi
 			}
 		}
 	}
-	previewed := map[string]bool{}
-	if p := st.Rule.Previewed(s.o.Kinds.Kinds[st.Kind]).Preview; live && area == layout.AreaPrivate && p != nil {
-		plan.View.Preview = min(p.Pages, len(plan.View.Pages.Pages))
-		for _, pg := range plan.View.Pages.Pages[:plan.View.Preview] {
-			for _, r := range pg.Files {
-				previewed[r.Path] = true
-			}
-		}
-	}
-	// A kept page stays served, in the area the version's access gives it
-	// now: a page served free does not stay public once the version locks.
-	for path := range kept {
-		plan.Want[path] = area
-		if previewed[path] {
-			plan.Want[path] = layout.AreaPublic
-		}
-	}
-	// Areas are decided per file, not per blob: pages with identical bytes
-	// in different chapters reference the same hash in different areas.
-	want := func(key, blob, to string) {
-		if blob == "" {
-			return
-		}
-		if _, set := plan.Want[key]; !set {
-			plan.Want[key] = to
-		}
-	}
-	for _, f := range m.Files {
-		if f.IsUpload() && !f.Gone && f.Master != nil && !f.Master.IsOriginal() {
-			if served[f.Path] {
-				want(wantMaster(f.Path), f.Master.Blob, layout.AreaPrivate)
-			}
-			want(wantMaster(f.Path), f.Master.Blob, layout.AreaInternal)
-		}
-		switch {
-		case f.Gone || f.Blob == "":
-		case k.Area(f.Preset) == layout.AreaPublic && !f.IsUpload():
-			want(f.Path, f.Blob, layout.AreaPublic) // a cover is always visible
-		case f.IsUpload() && served[f.Path] && k.AudioUpload(f):
-			want(f.Path, f.Blob, area)
-		case !f.IsUpload() && served[f.From] && f.Fail() == nil && k.ReaderOutput(m, f):
-			to := area
-			if previewed[f.Path] {
-				to = layout.AreaPublic
-			}
-			want(f.Path, f.Blob, to)
-			if f.Track != nil {
-				want(wantTrack(f.Path), f.Track.Index, to)
-			}
-		}
-		want(f.Path, f.Blob, layout.AreaInternal)
-		if f.Track != nil {
-			want(wantTrack(f.Path), f.Track.Index, layout.AreaInternal)
-		}
-		if f.Editor != nil {
-			want(wantEditor(f.Path), f.Editor.Blob, layout.AreaInternal)
-		}
-	}
+	var previewed map[string]bool
+	plan.View.Preview, previewed = planPreviews(st, s.o.Kinds.Kinds[st.Kind], live, area, plan.View.Pages.Pages)
+	plan.Want = assignWantAreas(k, m, area, served, kept, previewed)
 	if k.Publish != nil && k.Publish.Playback != "" && initial {
 		if tracks, err := tracksOf(k, m); err == nil {
 			plan.View.Playback.Tracks = tracks
@@ -439,6 +311,219 @@ func (s *Service) planRelease(ctx context.Context, q querier, k *mediastore.Regi
 	plan.Released = initial || len(plan.View.Pages.Pages) > 0
 	plan.View.Served = served
 	return plan, nil
+}
+
+type plannedPages struct {
+	pages       pagesSnapshot
+	chapters    []string
+	served      map[string]bool
+	kept        map[string]bool
+	next        *time.Time
+	before      int
+	sourceCount int
+}
+
+func (s *Service) planPublishedPages(ctx context.Context, q querier, k *mediastore.RegisteredKind, t versions.Target, m *mediastore.Manifest, itemDue, now time.Time, countBefore bool) (plannedPages, error) {
+	groups, err := s.segments(ctx, q, []string{t.Version})
+	if err != nil {
+		return plannedPages{}, err
+	}
+	current := m.Clone()
+	persistPageSelection(k, current)
+	src := sourcePages(k, current)
+	ordering := make([]page, 0, len(src))
+	for _, f := range src {
+		if media.PageIncluded(f) {
+			ordering = append(ordering, page{Path: f.Path, Source: f.Key(), SourceHash: k.PageID(f)})
+		}
+	}
+	segs := groups[t.Version]
+	holds := standIns(segs, src)
+	chapters, err := resolveChapterStarts(readableStarts(segs, src), ordering)
+	if err != nil {
+		return plannedPages{}, err
+	}
+	chapterByPos := make(map[int]*segment, len(chapters))
+	for i := range chapters {
+		chapterByPos[chapters[i].Position] = &chapters[i]
+	}
+	currentByPage := filesByPage(current)
+	byPage := filesByPage(m)
+	res := plannedPages{
+		served:      map[string]bool{},
+		kept:        map[string]bool{},
+		sourceCount: len(src),
+	}
+	var beforePages map[string]page
+	if countBefore {
+		beforePages = make(map[string]page, len(src))
+		for _, f := range src {
+			if was, ok := servedPage(k, m, byPage[f.Path]); ok {
+				beforePages[f.Path] = was
+				res.before++
+			}
+		}
+	}
+	wake := func(at time.Time) {
+		if at.After(now) && (res.next == nil || at.Before(*res.next)) {
+			res.next = &at
+		}
+	}
+	dueOf := func(chapter *segment) time.Time {
+		if chapter != nil && chapter.ReleasedAt == nil && chapter.ReleaseAt != nil && chapter.ReleaseAt.After(itemDue) {
+			return *chapter.ReleaseAt
+		}
+		return itemDue
+	}
+	for _, span := range spans(chapters, len(ordering)) {
+		var chapter *segment
+		if span.Segment != nil {
+			chapter = chapterByPos[*span.Segment]
+		}
+		if due := dueOf(chapter); due.After(now) {
+			wake(due)
+			continue
+		}
+		pages, err := planSpanPages(k, m, current, ordering[span.Start:span.End], holds, currentByPage, byPage, beforePages, dueOf, now, wake, res.served, res.kept)
+		if err != nil {
+			return plannedPages{}, err
+		}
+		start := len(res.pages.Pages)
+		res.pages.Pages = append(res.pages.Pages, pages...)
+		if chapter != nil && len(pages) > 0 {
+			g := *chapter
+			g.Start, g.End = start, len(res.pages.Pages)
+			if g.ReleasedAt == nil {
+				g.ReleasedAt = &now
+				res.chapters = append(res.chapters, chapter.ID)
+			}
+			res.pages.Segments = append(res.pages.Segments, g)
+		}
+	}
+	return res, nil
+}
+
+func planSpanPages(
+	k *mediastore.RegisteredKind,
+	m, current *mediastore.Manifest,
+	spanPages []page,
+	holds map[string][]segment,
+	currentByPage, byPage map[string][]media.File,
+	beforePages map[string]page,
+	dueOf func(*segment) time.Time,
+	now time.Time,
+	wake func(time.Time),
+	served, kept map[string]bool,
+) ([]page, error) {
+	pages := make([]page, 0, len(spanPages))
+	for _, p := range spanPages {
+		held := false
+		for _, h := range holds[p.Path] {
+			if at := dueOf(&h); at.After(now) {
+				held = true
+				wake(at)
+			}
+		}
+		if held {
+			continue
+		}
+		// Each page releases once its renditions are ready; until
+		// then, what an earlier release served of it stays served.
+		part := current.WithFiles(currentByPage[p.Path])
+		ready, err := pagesOf(k, part)
+		if err != nil && !errors.Is(err, ErrNotReady) && !errors.Is(err, errFailed) {
+			return nil, err
+		}
+		if err == nil && len(ready) == 1 {
+			pages = append(pages, ready[0])
+			served[p.Path] = true
+			continue
+		}
+		was, ok := beforePages[p.Path]
+		if !ok && beforePages == nil {
+			was, ok = servedPage(k, m, byPage[p.Path])
+		}
+		if ok {
+			pages = append(pages, was)
+			for _, r := range was.Files {
+				kept[r.Path] = true
+			}
+		}
+	}
+	return pages, nil
+}
+
+func planPreviews(st releaseState, kind kinds.Kind, live bool, area string, pages []page) (int, map[string]bool) {
+	previewed := map[string]bool{}
+	p := st.Rule.Previewed(kind).Preview
+	if !live || area != layout.AreaPrivate || p == nil {
+		return 0, previewed
+	}
+	count := min(p.Pages, len(pages))
+	for _, pg := range pages[:count] {
+		for _, r := range pg.Files {
+			previewed[r.Path] = true
+		}
+	}
+	return count, previewed
+}
+
+// targetArea decides the storage area of f's main blob. Areas are decided per
+// file, not per blob: pages with identical bytes in different chapters
+// reference the same hash in different areas.
+func targetArea(k *mediastore.RegisteredKind, m *mediastore.Manifest, f media.File, area string, served, kept, previewed map[string]bool) string {
+	// A kept page stays served, in the area the version's access gives it
+	// now: a page served free does not stay public once the version locks.
+	if kept[f.Path] {
+		if previewed[f.Path] {
+			return layout.AreaPublic
+		}
+		return area
+	}
+	if f.Gone || f.Blob == "" {
+		return layout.AreaInternal
+	}
+	switch {
+	case !f.IsUpload() && k.Area(f.Preset) == layout.AreaPublic:
+		return layout.AreaPublic // a cover is always visible
+	case f.IsUpload() && served[f.Path] && k.AudioUpload(f):
+		return area
+	case !f.IsUpload() && served[f.From] && f.Fail() == nil && k.ReaderOutput(m, f):
+		if previewed[f.Path] {
+			return layout.AreaPublic
+		}
+		return area
+	default:
+		return layout.AreaInternal
+	}
+}
+
+func assignWantAreas(k *mediastore.RegisteredKind, m *mediastore.Manifest, area string, served, kept, previewed map[string]bool) map[string]string {
+	want := make(map[string]string, len(m.Files))
+	for _, f := range m.Files {
+		if f.IsUpload() && !f.Gone && f.Master != nil && !f.Master.IsOriginal() && f.Master.Blob != "" {
+			if served[f.Path] {
+				want[wantMaster(f.Path)] = layout.AreaPrivate
+			} else {
+				want[wantMaster(f.Path)] = layout.AreaInternal
+			}
+		}
+		to := targetArea(k, m, f, area, served, kept, previewed)
+		if f.Blob != "" {
+			want[f.Path] = to
+		}
+		if f.Track != nil && f.Track.Index != "" {
+			if !f.Gone && f.Blob != "" && !f.IsUpload() && served[f.From] && f.Fail() == nil && k.ReaderOutput(m, f) {
+				want[wantTrack(f.Path)] = to
+			} else {
+				want[wantTrack(f.Path)] = layout.AreaInternal
+			}
+		}
+		if f.Editor != nil && f.Editor.Blob != "" {
+			want[wantEditor(f.Path)] = layout.AreaInternal
+		}
+	}
+	return want
 }
 
 // filesByPage groups m's files by page: an upload under its path, a
@@ -525,20 +610,12 @@ func (s *Service) release(ctx context.Context, t versions.Target, retry bool) (t
 			// processing wakes this job again.
 			return time.Time{}, nil
 		}
-		if plan, err = s.planRelease(ctx, s.o.Pool, k, t, st, m); err != nil {
+		if plan, err = s.planRelease(ctx, s.o.Pool, k, t, st, m, true); err != nil {
 			return time.Time{}, err
 		}
 		// Another job of this version may be releasing meanwhile: Before
 		// compares only once a completed release preceded its manifest read.
 		plan.Prior = st.Released
-		if k.Publish != nil {
-			byPage := filesByPage(m)
-			for _, f := range sourcePages(k, m) {
-				if _, ok := servedPage(k, m, byPage[f.Path]); ok {
-					plan.Before++
-				}
-			}
-		}
 		if retry {
 			if err := s.collectOrphans(ctx, ref); err != nil {
 				return time.Time{}, err
@@ -786,7 +863,7 @@ func (s *Service) releasedView(ctx context.Context, k *mediastore.RegisteredKind
 	} else if err != nil {
 		return nil, nil, err
 	}
-	plan, err := s.planRelease(ctx, s.o.Pool, k, t, st, m)
+	plan, err := s.planRelease(ctx, s.o.Pool, k, t, st, m, false)
 	if err != nil {
 		return nil, nil, err
 	}

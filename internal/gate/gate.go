@@ -7,7 +7,6 @@ package gate
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -24,6 +23,7 @@ import (
 	"github.com/open-rails/contentkit/internal/httpapi"
 	"github.com/open-rails/contentkit/internal/locationpolicy"
 	"github.com/open-rails/contentkit/internal/readerprefs"
+	"github.com/open-rails/contentkit/internal/resolve"
 	"github.com/open-rails/contentkit/internal/subject"
 )
 
@@ -33,20 +33,37 @@ type Gate struct {
 	// Then wraps each route inside the gate, after the actor is bound.
 	Then func(http.Handler) http.Handler
 	Log  *slog.Logger
+
+	headersOnce    sync.Once
+	allowedHeaders []string
+}
+
+// ScopedActor is the resolved source actor and target-tenant audience account
+// for a verified credential.
+type ScopedActor struct {
+	ActorID   string
+	AccountID string
+}
+
+// ScopedCheck identifies one permission check in app scope (Channel == "")
+// or a channel's stored authorization scope.
+type ScopedCheck struct {
+	Channel    string
+	Permission string
 }
 
 // ScopedAuthorization is the fixed app policy every engine Authenticator
 // carries. It receives the provider's original verified credential, never an
 // identity reconstructed from request data.
 type ScopedAuthorization interface {
-	ResolveActor(context.Context, auth.Verified) (string, error)
+	ResolveScopedActor(context.Context, auth.Verified) (ScopedActor, error)
 	Authorize(context.Context, auth.Verified, string, string) (bool, error)
 }
 
-// ScopedAccounts is the optional tenant-membership part of app authorization.
-// It never substitutes an operator's source account for a target-tenant member.
-type ScopedAccounts interface {
-	ResolveTenantAccount(context.Context, auth.Verified, string) (string, bool, error)
+// BatchScopedAuthorization is optionally implemented by ScopedAuthorization
+// providers to evaluate multiple checks in one batched round-trip.
+type BatchScopedAuthorization interface {
+	AuthorizeBatch(context.Context, auth.Verified, []ScopedCheck) ([]bool, error)
 }
 
 // RequestScoper is an optional capability on an Authenticator to attach
@@ -72,6 +89,27 @@ func policy(a auth.Authenticator) (ScopedAuthorization, error) {
 	return nil, errors.Join(auth.ErrUnavailable, fault(fmt.Sprintf("%T carries no app authorization", a)))
 }
 
+// CanBatch evaluates checks for actor in one batched round-trip for all
+// uncached (channel, permission) pairs, caching every resolved result on the
+// request's lazy memo. An error never grants.
+func CanBatch(ctx context.Context, a auth.Authenticator, actor access.Actor, checks []ScopedCheck) ([]bool, error) {
+	out := make([]bool, len(checks))
+	if len(checks) == 0 || actor.Anonymous {
+		return out, nil
+	}
+	if _, ok := actor.Verified.(hostVerified); ok {
+		for i, c := range checks {
+			out[i] = c.Permission != ""
+		}
+		return out, nil
+	}
+	p, err := policy(a)
+	if err != nil {
+		return nil, err
+	}
+	return authorizeBatch(ctx, p, actor.Verified, checks)
+}
+
 // Can reports whether actor holds perm, an access.Permission's name, as
 // staff of the app. It is the one place a staff permission is checked. An
 // error never grants.
@@ -79,30 +117,31 @@ func Can(ctx context.Context, a auth.Authenticator, actor access.Actor, perm str
 	if perm == "" || actor.Anonymous {
 		return false, nil
 	}
-	if _, ok := actor.Verified.(hostVerified); ok {
-		return true, nil
-	}
-	p, err := policy(a)
+	res, err := CanBatch(ctx, a, actor, []ScopedCheck{{Permission: perm}})
 	if err != nil {
 		return false, err
 	}
-	return authorize(ctx, p, actor.Verified, "", perm)
+	return res[0], nil
 }
 
-// ChannelEditor checks current capabilities in a channel AuthKit group.
-// Owner attribution and a missing group never grant authority. Staff are the
-// caller's to admit. An error never grants.
+// ChannelEditor checks current capabilities in a channel AuthKit group in one
+// batched call. Owner attribution and a missing group never grant authority.
+// Staff are the caller's to admit. An error never grants.
 func ChannelEditor(ctx context.Context, a auth.Authenticator, actor access.Actor, scope string, perms ...string) (bool, error) {
-	if actor.Anonymous || scope == "" {
+	if actor.Anonymous || scope == "" || len(perms) == 0 {
 		return false, nil
 	}
-	p, err := policy(a)
+	checks := make([]ScopedCheck, len(perms))
+	for i, perm := range perms {
+		checks[i] = ScopedCheck{Channel: scope, Permission: perm}
+	}
+	res, err := CanBatch(ctx, a, actor, checks)
 	if err != nil {
 		return false, err
 	}
-	for _, perm := range perms {
-		if ok, err := authorize(ctx, p, actor.Verified, scope, perm); err != nil || ok {
-			return ok, err
+	for _, ok := range res {
+		if ok {
+			return true, nil
 		}
 	}
 	return false, nil
@@ -177,23 +216,56 @@ func Actor(ctx context.Context) access.Actor {
 	return access.Actor{Anonymous: true}
 }
 
+// WithDirectRequest binds host and actor to ctx for direct in-process Engine
+// read calls so downstream stores apply the same domain and location
+// boundaries as HTTP requests.
+func WithDirectRequest(ctx context.Context, host string, actor access.Actor) context.Context {
+	ctx = context.WithValue(ctx, actorKey{}, actor)
+	ctx = context.WithValue(ctx, domainKey{}, host)
+	return ctx
+}
+
+var defaultCredentialHeaders = []string{"Authorization"}
+
+func (g *Gate) credentialHeaders() []string {
+	g.headersOnce.Do(func() {
+		if h, ok := g.Auth.(auth.Headers); ok {
+			g.allowedHeaders = h.AllowedHeaders()
+		} else {
+			g.allowedHeaders = defaultCredentialHeaders
+		}
+	})
+	return g.allowedHeaders
+}
+
 // Guard is an httpapi.Guard: it binds the request's actor and admits it by
 // s's tier before next serves it.
 func (g *Gate) Guard(s httpapi.Spec, next http.Handler) http.Handler {
 	if g.Then != nil {
 		next = g.Then(next)
 	}
+	scoper, hasScoper := g.Auth.(RequestScoper)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if scoper, ok := g.Auth.(RequestScoper); ok {
-			r = r.WithContext(scoper.WithRequest(r.Context()))
-		}
-		a := anonymous(r)
-		if s.Auth != httpapi.Open {
+		var a access.Actor
+		var presented bool
+		if s.Auth == httpapi.Open {
+			a = anonymous(r)
+			if s.Cache.Public() {
+				presented = g.presented(r)
+			}
+		} else {
+			if hasScoper {
+				r = r.WithContext(scoper.WithRequest(r.Context()))
+			}
 			var err error
 			if a, err = g.actor(r); err != nil {
 				g.refuse(w, r, s, err)
 				return
 			}
+			// On non-Open routes, an anonymous actor was returned only when
+			// g.actor already proved !g.presented(r); a signed-in actor has
+			// a.Anonymous == false.
+			presented = !a.Anonymous
 		}
 		if (s.Auth == httpapi.User || s.Auth == httpapi.Person || s.Auth == httpapi.Staff || s.Auth == httpapi.Editor) && a.Anonymous {
 			g.refuse(w, r, s, auth.ErrUnauthenticated)
@@ -221,11 +293,14 @@ func (g *Gate) Guard(s httpapi.Spec, next http.Handler) http.Handler {
 			}
 		}
 		ctx := context.WithValue(context.WithValue(r.Context(), actorKey{}, a), domainKey{}, r.Host)
+		if s.Management && !resolve.EditorRead(ctx) {
+			ctx = resolve.WithEditorRead(ctx)
+		}
 		if a.Anonymous {
 			ctx = readerprefs.WithHeader(ctx, r.Header.Values(readerprefs.Header))
 			ctx = subject.WithBrowser(ctx, r.Header.Get(subject.Header))
 		}
-		cw := &cacheWriter{ResponseWriter: w, ctx: ctx, shared: s.Cache.Public() && a.Anonymous && !g.presented(r)}
+		cw := &cacheWriter{ResponseWriter: w, ctx: ctx, shared: s.Cache.Public() && a.Anonymous && !presented}
 		directive := httpapi.NoStore
 		if cw.shared {
 			directive = s.Cache.Directive()
@@ -256,7 +331,11 @@ type cacheWriter struct {
 func (w *cacheWriter) decide(status int) {
 	w.wrote = true
 	h := w.Header()
-	cc := strings.ToLower(h.Get("Cache-Control"))
+	raw := h.Get("Cache-Control")
+	if raw == httpapi.NoStore {
+		return
+	}
+	cc := strings.ToLower(raw)
 	if strings.Contains(cc, "private") || strings.Contains(cc, "no-store") {
 		return
 	}
@@ -303,9 +382,12 @@ func anonymous(r *http.Request) access.Actor {
 	return access.Actor{Anonymous: true, IP: clientIP(r)}
 }
 
-// clientIP is the client's address: RemoteAddr, which the engine's dispatch
-// resolved behind Config.TrustedProxies or the host rewrote.
+// clientIP is the client's address: the parsed IP from Engine.dispatch's
+// RequestState, falling back to RemoteAddr when invoked standalone.
 func clientIP(r *http.Request) string {
+	if rs := httpapi.RequestStateFrom(r.Context()); rs != nil && rs.ClientIP != "" {
+		return rs.ClientIP
+	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
@@ -320,7 +402,7 @@ type fault string
 func (f fault) Error() string { return string(f) }
 
 // actor asks the Authenticator who r is: anonymous when it carries no
-// credential, else the Verified's subject.
+// credential, else the Verified's subject and target-tenant account.
 func (g *Gate) actor(r *http.Request) (access.Actor, error) {
 	if host, _ := r.Context().Value(hostKey{}).(bool); host {
 		return Host(), nil
@@ -350,25 +432,19 @@ func (g *Gate) actor(r *http.Request) (access.Actor, error) {
 		return access.Actor{}, errors.Join(auth.ErrUnavailable, fault("scoped identity names no issuer"))
 	}
 	m := &memo{v: v}
-	a := access.Actor{Kind: id.SubjectKind, IP: clientIP(r), Verified: m}
-	if a.ID, err = resolveActor(r.Context(), p, m); err != nil {
+	resolved, err := resolveScopedActor(r.Context(), p, m)
+	if err != nil {
 		return access.Actor{}, err
 	}
-	if strings.TrimSpace(a.ID) == "" {
+	if strings.TrimSpace(resolved.ActorID) == "" {
 		return access.Actor{}, errors.Join(auth.ErrUnavailable, fault("app authorization returned an empty actor ID"))
 	}
-	if accounts, ok := g.Auth.(ScopedAccounts); ok {
-		account, member, err := resolveTenantAccount(r.Context(), accounts, m, a.ID)
-		if err != nil {
-			return access.Actor{}, err
-		}
-		a.Account = &access.AccountMembership{}
-		if member {
-			if strings.TrimSpace(account) == "" {
-				return access.Actor{}, errors.Join(auth.ErrUnavailable, fault("tenant membership returned an empty account ID"))
-			}
-			a.Account.ID = account
-		}
+	a := access.Actor{
+		ID:        resolved.ActorID,
+		AccountID: resolved.AccountID,
+		Kind:      id.SubjectKind,
+		IP:        clientIP(r),
+		Verified:  m,
 	}
 	if id.Invoker != (auth.Invoker{}) && !id.SelfInvoked() {
 		a.Invoker = id.Invoker
@@ -376,101 +452,145 @@ func (g *Gate) actor(r *http.Request) (access.Actor, error) {
 	return a, nil
 }
 
-func resolveTenantAccount(ctx context.Context, a ScopedAccounts, v auth.Verified, actorID string) (id string, member bool, err error) {
-	var memoized *memo
-	if m, wrapped := v.(*memo); wrapped {
-		memoized = m
-		m.mu.Lock()
-		if m.accountOK {
-			id, member = m.accountID, m.accountMember
-			m.mu.Unlock()
-			return id, member, nil
-		}
-		m.mu.Unlock()
-		v = m.v
-	}
-	defer func() {
-		if p := recover(); p != nil {
-			id, member, err = "", false, errors.Join(auth.ErrUnavailable, fault(fmt.Sprintf("app authorization ResolveTenantAccount panicked: %v", p)))
-		}
-	}()
-	id, member, err = a.ResolveTenantAccount(ctx, v, actorID)
-	if err == nil && memoized != nil {
-		memoized.mu.Lock()
-		memoized.accountID, memoized.accountMember, memoized.accountOK = id, member, true
-		memoized.mu.Unlock()
-	}
-	return id, member, err
-}
-
-func resolveActor(ctx context.Context, a ScopedAuthorization, v auth.Verified) (id string, err error) {
+func resolveScopedActor(ctx context.Context, a ScopedAuthorization, v auth.Verified) (resolved ScopedActor, err error) {
 	var memoized *memo
 	if m, wrapped := v.(*memo); wrapped {
 		memoized = m
 		m.mu.Lock()
 		if m.actorOK {
-			id = m.actorID
+			resolved = m.actor
 			m.mu.Unlock()
-			return id, nil
+			return resolved, nil
 		}
 		m.mu.Unlock()
 		v = m.v
 	}
 	defer func() {
 		if p := recover(); p != nil {
-			id, err = "", errors.Join(auth.ErrUnavailable, fault(fmt.Sprintf("app authorization ResolveActor panicked: %v", p)))
+			resolved, err = ScopedActor{}, errors.Join(auth.ErrUnavailable, fault(fmt.Sprintf("app authorization ResolveScopedActor panicked: %v", p)))
 		}
 	}()
-	id, err = a.ResolveActor(ctx, v)
+	resolved, err = a.ResolveScopedActor(ctx, v)
 	if err == nil && memoized != nil {
 		memoized.mu.Lock()
-		memoized.actorID, memoized.actorOK = id, true
+		memoized.actor, memoized.actorOK = resolved, true
 		memoized.mu.Unlock()
 	}
-	return id, err
+	return resolved, err
 }
 
-func authorize(ctx context.Context, a ScopedAuthorization, v auth.Verified, group, permission string) (ok bool, err error) {
+func authorizeBatch(ctx context.Context, a ScopedAuthorization, v auth.Verified, checks []ScopedCheck) (out []bool, err error) {
+	out = make([]bool, len(checks))
 	var memoized *memo
-	key := canKey{scope: auth.Scope{ID: group}, perm: permission}
 	if m, wrapped := v.(*memo); wrapped {
 		memoized = m
-		m.mu.Lock()
-		cached, hit := m.scoped[key]
-		m.mu.Unlock()
-		if hit {
-			return cached, nil
-		}
 		v = m.v
 	}
-	defer func() {
-		if p := recover(); p != nil {
-			ok, err = false, errors.Join(auth.ErrUnavailable, fault(fmt.Sprintf("app authorization Authorize panicked: %v", p)))
+	// Resolve cached hits and deduplicate uncached (channel, perm) keys.
+	var uncached []ScopedCheck
+	var uncachedKeyIdx map[scopedKey]int
+	pendingAt := make([]int, len(checks)) // index into uncached, or -1 if already resolved
+
+	if memoized != nil {
+		memoized.mu.Lock()
+		for i, c := range checks {
+			if c.Permission == "" {
+				pendingAt[i] = -1
+				continue
+			}
+			key := scopedKey{channel: c.Channel, perm: c.Permission}
+			if cached, hit := memoized.scoped[key]; hit {
+				out[i] = cached
+				pendingAt[i] = -1
+				continue
+			}
+			if idx, dup := uncachedKeyIdx[key]; dup {
+				pendingAt[i] = idx
+				continue
+			}
+			if uncachedKeyIdx == nil {
+				uncachedKeyIdx = make(map[scopedKey]int, len(checks))
+			}
+			idx := len(uncached)
+			uncachedKeyIdx[key] = idx
+			uncached = append(uncached, c)
+			pendingAt[i] = idx
+		}
+		memoized.mu.Unlock()
+	} else {
+		for i, c := range checks {
+			if c.Permission == "" {
+				pendingAt[i] = -1
+				continue
+			}
+			key := scopedKey{channel: c.Channel, perm: c.Permission}
+			if idx, dup := uncachedKeyIdx[key]; dup {
+				pendingAt[i] = idx
+				continue
+			}
+			if uncachedKeyIdx == nil {
+				uncachedKeyIdx = make(map[scopedKey]int, len(checks))
+			}
+			idx := len(uncached)
+			uncachedKeyIdx[key] = idx
+			uncached = append(uncached, c)
+			pendingAt[i] = idx
+		}
+	}
+
+	if len(uncached) == 0 {
+		return out, nil
+	}
+
+	var results []bool
+	func() {
+		defer func() {
+			if p := recover(); p != nil {
+				results, err = nil, errors.Join(auth.ErrUnavailable, fault(fmt.Sprintf("app authorization Authorize panicked: %v", p)))
+			}
+		}()
+		if ba, ok := a.(BatchScopedAuthorization); ok {
+			results, err = ba.AuthorizeBatch(ctx, v, uncached)
+			return
+		}
+		results = make([]bool, len(uncached))
+		for i, c := range uncached {
+			var ok bool
+			ok, err = a.Authorize(ctx, v, c.Channel, c.Permission)
+			if err != nil {
+				return
+			}
+			results[i] = ok
 		}
 	}()
-	ok, err = a.Authorize(ctx, v, group, permission)
 	if err != nil {
-		return false, err
+		return nil, err
+	}
+	if len(results) != len(uncached) {
+		return nil, errors.Join(auth.ErrUnavailable, fault("app authorization AuthorizeBatch returned mismatched length"))
 	}
 	if memoized != nil {
 		memoized.mu.Lock()
 		if memoized.scoped == nil {
-			memoized.scoped = make(map[canKey]bool)
+			memoized.scoped = make(map[scopedKey]bool, len(uncached))
 		}
-		memoized.scoped[key] = ok
+		for i, c := range uncached {
+			memoized.scoped[scopedKey{channel: c.Channel, perm: c.Permission}] = results[i]
+		}
 		memoized.mu.Unlock()
 	}
-	return ok, nil
+	for i, idx := range pendingAt {
+		if idx >= 0 {
+			out[i] = results[idx]
+		}
+	}
+	return out, nil
 }
 
 // presented reports a credential in r: any header the Authenticator's
 // credentials travel in (auth.Headers), else Authorization.
 func (g *Gate) presented(r *http.Request) bool {
-	names := []string{"Authorization"}
-	if h, ok := g.Auth.(auth.Headers); ok {
-		names = h.AllowedHeaders()
-	}
-	for _, n := range names {
+	for _, n := range g.credentialHeaders() {
 		if r.Header.Get(n) != "" {
 			return true
 		}
@@ -528,40 +648,25 @@ func (g *Gate) refuse(w http.ResponseWriter, r *http.Request, s httpapi.Spec, er
 	default:
 		log.DebugContext(r.Context(), "contentkit: route gate refused", attrs...)
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(ref.Status)
-	_ = json.NewEncoder(w).Encode(struct {
-		Error string `json:"error"`
-		Code  string `json:"code"`
-	}{msg, code})
+	httpapi.WriteError(w, ref.Status, code, msg)
 }
 
-// memo is the request's Verified, remembering each Can, ResolveActor and
-// ResolveTenantAccount it answered, so the gate and handler ask once.
+// memo is the request's Verified, lazily remembering each resolved ScopedActor
+// and (channel, perm) authorization check so the gate and handlers ask once.
 type memo struct {
-	v             auth.Verified
-	mu            sync.Mutex
-	can           map[canKey]bool
-	scoped        map[canKey]bool
-	actorID       string
-	actorOK       bool
-	accountID     string
-	accountMember bool
-	accountOK     bool
+	v       auth.Verified
+	mu      sync.Mutex
+	scoped  map[scopedKey]bool
+	actor   ScopedActor
+	actorOK bool
 }
 
-type canKey struct {
-	scope auth.Scope
-	perm  string
+type scopedKey struct {
+	channel string
+	perm    string
 }
 
-var (
-	_ auth.PermissionChecker   = (*memo)(nil)
-	_ auth.RecentSignInChecker = (*memo)(nil)
-	_ auth.Bound               = (*memo)(nil)
-	_ access.Entitled          = (*memo)(nil)
-)
+var _ access.Entitled = (*memo)(nil)
 
 func (m *memo) Identity() auth.Identity { return m.v.Identity() }
 
@@ -571,48 +676,4 @@ func (m *memo) Entitlements() []string {
 		return e.Entitlements()
 	}
 	return nil
-}
-
-func (m *memo) Can(ctx context.Context, scope auth.Scope, permission string) (ok bool, err error) {
-	key := canKey{scope, permission}
-	m.mu.Lock()
-	ok, hit := m.can[key]
-	m.mu.Unlock()
-	if hit {
-		return ok, nil
-	}
-	pc, has := m.v.(auth.PermissionChecker)
-	if !has {
-		return false, nil
-	}
-	defer func() {
-		if p := recover(); p != nil {
-			ok, err = false, errors.Join(auth.ErrUnavailable, fault(fmt.Sprintf("%T.Can panicked: %v", m.v, p)))
-		}
-	}()
-	if ok, err = pc.Can(ctx, scope, permission); err != nil {
-		return false, err
-	}
-	m.mu.Lock()
-	if m.can == nil {
-		m.can = map[canKey]bool{}
-	}
-	m.can[key] = ok
-	m.mu.Unlock()
-	return ok, nil
-}
-
-func (m *memo) CheckRecentSignIn(ctx context.Context) error {
-	rs, ok := m.v.(auth.RecentSignInChecker)
-	if !ok {
-		return auth.ErrForbidden
-	}
-	return rs.CheckRecentSignIn(ctx)
-}
-
-func (m *memo) BoundScope() auth.Scope {
-	if b, ok := m.v.(auth.Bound); ok {
-		return b.BoundScope()
-	}
-	return auth.Scope{}
 }

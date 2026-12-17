@@ -66,7 +66,7 @@ func TestViewerListedOmitsPrivilegedAndDuplicatesForPublicViewer(t *testing.T) {
 }
 
 func TestViewerListedKeepsPrivilegedForEditorsAndOwnRead(t *testing.T) {
-	v := testViewer(access.Actor{ID: "u-1"}, []string{"ch-1"}, ownAccess{}, "en")
+	v := testViewer(access.Actor{ID: "u-1", AccountID: "u-1"}, []string{"ch-1"}, ownAccess{}, "en")
 	sql, _ := v.Listed("f")
 	if !strings.Contains(sql, "@cv_editors") {
 		t.Fatalf("expected editor viewer Listed to retain privileged branch; got %q", sql)
@@ -78,9 +78,29 @@ func TestViewerListedKeepsPrivilegedForEditorsAndOwnRead(t *testing.T) {
 		t.Fatalf("expected direct language predicate in %q", sql)
 	}
 
-	vOwn := testViewer(access.Actor{ID: "u-2"}, nil, ownAccess{app: true}, "")
+	vOwn := testViewer(access.Actor{ID: "u-2", AccountID: "u-2"}, nil, ownAccess{app: true}, "")
 	sqlOwn, _ := vOwn.Listed("f")
 	if !strings.Contains(sqlOwn, "authored") {
 		t.Fatalf("expected own-read viewer Listed to retain privileged branch; got %q", sqlOwn)
+	}
+}
+
+func TestViewerStaffSkipsFilterAndSettlesWithoutGate(t *testing.T) {
+	v := testViewer(access.Actor{ID: "staff-1", AccountID: "staff-1"}, nil, ownAccess{}, "")
+	v.staff = true
+	v.filter = nil // staff viewers do not call accessG.Filter
+	sql, _ := v.Listed("f")
+	if strings.Contains(sql, "access_level") {
+		t.Fatalf("staff Listed should not apply entitlement filter; got %q", sql)
+	}
+	v.s.accessG = nil // Settle must short-circuit before touching accessG for staff
+	settled, err := v.Settle(context.Background(), []SettledItem{
+		{VersionID: "v-1", Rule: access.Rule{Level: access.TierLevel, Tiers: []string{"gold"}}},
+	})
+	if err != nil {
+		t.Fatalf("Settle for staff failed: %v", err)
+	}
+	if len(settled) != 1 || !settled[0].Decision.Allowed || settled[0].Level != access.TierLevel {
+		t.Fatalf("unexpected staff settlement: %+v", settled)
 	}
 }

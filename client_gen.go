@@ -268,14 +268,14 @@ func (c *Client) GetCommentReplies(ctx context.Context, cid string, q GetComment
 	return out, err
 }
 
-// PatchComment is PATCH /v1/comments/{cid} (public). Edits a comment: its author, or a root:comments:moderate holder. 202 when the moderator holds the new text. Its author can't edit it while it is held or rejected.
+// PatchComment is PATCH /v1/comments/{cid} (editor). Edits a comment: its author, or a root:comments:moderate holder. 202 when the moderator holds the new text. Its author can't edit it while it is held or rejected.
 func (c *Client) PatchComment(ctx context.Context, cid string, body content.CommentEdit) (content.Comment, error) {
 	var out content.Comment
 	err := c.call(ctx, http.MethodPatch, expand("/v1/comments/{cid}", "{cid}", url.PathEscape(cid)), nil, body, &out)
 	return out, err
 }
 
-// DeleteComment is DELETE /v1/comments/{cid} (public). Deletes a comment, leaving a tombstone: its author, or a root:comments:moderate holder.
+// DeleteComment is DELETE /v1/comments/{cid} (editor). Deletes a comment, leaving a tombstone: its author, or a root:comments:moderate holder.
 func (c *Client) DeleteComment(ctx context.Context, cid string) error {
 	return c.call(ctx, http.MethodDelete, expand("/v1/comments/{cid}", "{cid}", url.PathEscape(cid)), nil, nil, nil)
 }
@@ -1091,7 +1091,7 @@ func (q GetManageQuery) values() url.Values {
 	return v
 }
 
-// GetManage is GET /v1/manage (public). Content items to manage, newest first: drafts, scheduled, held and live ones; deleted ones on their own. App content:write holders see all; others see their own posts with current edit-own permission, or a channel's original posts when they currently edit that channel.
+// GetManage is GET /v1/manage (editor). Content items to manage, newest first: drafts, scheduled, held and live ones; deleted ones on their own. App content:write holders see all; others see their own posts with current edit-own permission, or a channel's original posts when they currently edit that channel.
 func (c *Client) GetManage(ctx context.Context, q GetManageQuery) ([]catalog.Content, error) {
 	var out []catalog.Content
 	err := c.call(ctx, http.MethodGet, "/v1/manage", q.values(), nil, &out)
@@ -1157,7 +1157,7 @@ func (q GetManageKindQuery) values() url.Values {
 	return v
 }
 
-// GetManageKind is GET /v1/manage/{kind} (public). Content items to manage for one configured kind. Uses the same permissions and filters as the cross-kind /manage listing. Unknown kinds return not_found.
+// GetManageKind is GET /v1/manage/{kind} (editor). Content items to manage for one configured kind. Uses the same permissions and filters as the cross-kind /manage listing. Unknown kinds return not_found.
 func (c *Client) GetManageKind(ctx context.Context, kind string, q GetManageKindQuery) ([]catalog.Content, error) {
 	var out []catalog.Content
 	err := c.call(ctx, http.MethodGet, expand("/v1/manage/{kind}", "{kind}", url.PathEscape(kind)), q.values(), nil, &out)
@@ -1198,89 +1198,89 @@ func (q GetManageCountQuery) values() url.Values {
 	return v
 }
 
-// GetManageCount is GET /v1/manage/{kind}/count (public). How many items of one kind the caller manages under the /manage/{kind} filters: exact up to 10,000; beyond that, truncated marks a lower bound.
+// GetManageCount is GET /v1/manage/{kind}/count (editor). How many items of one kind the caller manages under the /manage/{kind} filters: exact up to 10,000; beyond that, truncated marks a lower bound.
 func (c *Client) GetManageCount(ctx context.Context, kind string, q GetManageCountQuery) (catalog.ManageCount, error) {
 	var out catalog.ManageCount
 	err := c.call(ctx, http.MethodGet, expand("/v1/manage/{kind}/count", "{kind}", url.PathEscape(kind)), q.values(), nil, &out)
 	return out, err
 }
 
-// PostContents is POST /v1/contents (public). Creates a content item as a draft, with one version serving its text's languages when it names none. Staff with root:content:write may create anywhere. Signed-in people with root:content:create may create their own unowned posts; channel posts require that channel's owner or {kind}:content:create/write grant. Creator credits are attribution, not editorship. At most 100 versions and 50 creators; a version takes at most 1,000 segments, a sort_key at most 512 characters, and a string attribute at most 10,000 characters.
+// PostContents is POST /v1/contents (editor). Creates a content item as a draft, with one version serving its text's languages when it names none. Staff with root:content:write may create anywhere. Signed-in people with root:content:create may create their own unowned posts; channel posts require that channel's owner or {kind}:content:create/write grant. Creator credits are attribution, not editorship. At most 100 versions and 50 creators; a version takes at most 1,000 segments, a sort_key at most 512 characters, and a string attribute at most 10,000 characters.
 func (c *Client) PostContents(ctx context.Context, body catalog.ContentInput) (catalog.Content, error) {
 	var out catalog.Content
 	err := c.call(ctx, http.MethodPost, "/v1/contents", nil, body, &out)
 	return out, err
 }
 
-// PatchContent is PATCH /v1/contents/{id} (public). Edits a content item's access, restrictions, attributes or creators. At most 50 creators; a string attribute takes at most 10,000 characters. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
+// PatchContent is PATCH /v1/contents/{id} (editor). Edits a content item's access, restrictions, attributes or creators. At most 50 creators; a string attribute takes at most 10,000 characters. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
 func (c *Client) PatchContent(ctx context.Context, id string, body catalog.ContentPatch) (catalog.Content, error) {
 	var out catalog.Content
 	err := c.call(ctx, http.MethodPatch, expand("/v1/contents/{id}", "{id}", url.PathEscape(id)), nil, body, &out)
 	return out, err
 }
 
-// PostContentRestore is POST /v1/contents/{id}/restore (public). Restores an independently deleted content item as it was. A parent deleted with its last version is restored by restoring a version instead. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
+// PostContentRestore is POST /v1/contents/{id}/restore (editor). Restores an independently deleted content item as it was. A parent deleted with its last version is restored by restoring a version instead. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
 func (c *Client) PostContentRestore(ctx context.Context, id string) (catalog.Content, error) {
 	var out catalog.Content
 	err := c.call(ctx, http.MethodPost, expand("/v1/contents/{id}/restore", "{id}", url.PathEscape(id)), nil, nil, &out)
 	return out, err
 }
 
-// PostContentPublish is POST /v1/contents/{id}/publish (public). Accepts durable publication now, or schedules it for publish_at. Processing and publication may continue in the background; live becomes true only after completed publication. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
+// PostContentPublish is POST /v1/contents/{id}/publish (editor). Accepts durable publication now, or schedules it for publish_at. Processing and publication may continue in the background; live becomes true only after completed publication. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
 func (c *Client) PostContentPublish(ctx context.Context, id string, body catalog.PublishInput) (catalog.Content, error) {
 	var out catalog.Content
 	err := c.call(ctx, http.MethodPost, expand("/v1/contents/{id}/publish", "{id}", url.PathEscape(id)), nil, body, &out)
 	return out, err
 }
 
-// PostContentUnpublish is POST /v1/contents/{id}/unpublish (public). Returns a published or scheduled content item to a draft. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
+// PostContentUnpublish is POST /v1/contents/{id}/unpublish (editor). Returns a published or scheduled content item to a draft. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
 func (c *Client) PostContentUnpublish(ctx context.Context, id string) (catalog.Content, error) {
 	var out catalog.Content
 	err := c.call(ctx, http.MethodPost, expand("/v1/contents/{id}/unpublish", "{id}", url.PathEscape(id)), nil, nil, &out)
 	return out, err
 }
 
-// PutContentCreators is PUT /v1/contents/{id}/creators (public). Replaces a content item's creators: at most 50. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
+// PutContentCreators is PUT /v1/contents/{id}/creators (editor). Replaces a content item's creators: at most 50. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
 func (c *Client) PutContentCreators(ctx context.Context, id string, body catalog.CreatorsInput) (catalog.Content, error) {
 	var out catalog.Content
 	err := c.call(ctx, http.MethodPut, expand("/v1/contents/{id}/creators", "{id}", url.PathEscape(id)), nil, body, &out)
 	return out, err
 }
 
-// PostVersionImages is POST /v1/versions/{id}/images (public). Returns a reference and editor preview for an inline image uploaded to the version. No sibling version is changed. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
+// PostVersionImages is POST /v1/versions/{id}/images (editor). Returns a reference and editor preview for an inline image uploaded to the version. No sibling version is changed. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
 func (c *Client) PostVersionImages(ctx context.Context, id string, body catalog.BodyImageInput) (catalog.InlineImage, error) {
 	var out catalog.InlineImage
 	err := c.call(ctx, http.MethodPost, expand("/v1/versions/{id}/images", "{id}", url.PathEscape(id)), nil, body, &out)
 	return out, err
 }
 
-// PostContentVersions is POST /v1/contents/{id}/versions (public). Adds a version after the others, a draft unless state says otherwise. A version takes at most 1,000 segments, a sort_key at most 512 characters and a string attribute at most 10,000 characters. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
+// PostContentVersions is POST /v1/contents/{id}/versions (editor). Adds a version after the others, a draft unless state says otherwise. A version takes at most 1,000 segments, a sort_key at most 512 characters and a string attribute at most 10,000 characters. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
 func (c *Client) PostContentVersions(ctx context.Context, id string, body catalog.VersionInput) (catalog.Version, error) {
 	var out catalog.Version
 	err := c.call(ctx, http.MethodPost, expand("/v1/contents/{id}/versions", "{id}", url.PathEscape(id)), nil, body, &out)
 	return out, err
 }
 
-// PutContentVersionsOrder is PUT /v1/contents/{id}/versions/order (public). Orders a content item's versions: ids lists each version that is not deleted, first first. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
+// PutContentVersionsOrder is PUT /v1/contents/{id}/versions/order (editor). Orders a content item's versions: ids lists each version that is not deleted, first first. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
 func (c *Client) PutContentVersionsOrder(ctx context.Context, id string, body catalog.OrderInput) (catalog.Content, error) {
 	var out catalog.Content
 	err := c.call(ctx, http.MethodPut, expand("/v1/contents/{id}/versions/order", "{id}", url.PathEscape(id)), nil, body, &out)
 	return out, err
 }
 
-// PatchVersion is PATCH /v1/versions/{id} (public). Edits a version: languages, traits, label, state and schedule, access, attributes, text, segments and cover; a hidden version takes its cover, own access policy or state=published to restore it. Publication is durably accepted and remains pending while its media is processing. With revision, an edit of a version changed since is 409 conflict. A version takes at most 1,000 segments, a sort_key at most 512 characters and a string attribute at most 10,000 characters. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
+// PatchVersion is PATCH /v1/versions/{id} (editor). Edits a version: languages, traits, label, state and schedule, access, attributes, text, segments and cover; a hidden version takes its cover, own access policy or state=published to restore it. Publication is durably accepted and remains pending while its media is processing. With revision, an edit of a version changed since is 409 conflict. A version takes at most 1,000 segments, a sort_key at most 512 characters and a string attribute at most 10,000 characters. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
 func (c *Client) PatchVersion(ctx context.Context, id string, body catalog.VersionInput) (catalog.Version, error) {
 	var out catalog.Version
 	err := c.call(ctx, http.MethodPatch, expand("/v1/versions/{id}", "{id}", url.PathEscape(id)), nil, body, &out)
 	return out, err
 }
 
-// DeleteVersion is DELETE /v1/versions/{id} (public). Soft-deletes a version, including a kind's single hidden version. Deleting the last undeleted version also soft-deletes its parent. Restoring a version restores an automatically deleted parent. Deleted content and its media are unavailable to everyone, buyers included, until restored; restoring reopens it to the same purchases. Purge erases its media after the deletion retention. Billing products and purchase history remain. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
+// DeleteVersion is DELETE /v1/versions/{id} (editor). Soft-deletes a version, including a kind's single hidden version. Deleting the last undeleted version also soft-deletes its parent. Restoring a version restores an automatically deleted parent. Deleted content and its media are unavailable to everyone, buyers included, until restored; restoring reopens it to the same purchases. Purge erases its media after the deletion retention. Billing products and purchase history remain. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
 func (c *Client) DeleteVersion(ctx context.Context, id string) error {
 	return c.call(ctx, http.MethodDelete, expand("/v1/versions/{id}", "{id}", url.PathEscape(id)), nil, nil, nil)
 }
 
-// PutVersionSegments is PUT /v1/versions/{id}/segments (public). Replaces a version's chapters: ordered start markers naming virtual manifest files, with optional publication schedules. A chapter becomes released only after its durable publication completes. At most 1,000 chapters. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
+// PutVersionSegments is PUT /v1/versions/{id}/segments (editor). Replaces a version's chapters: ordered start markers naming virtual manifest files, with optional publication schedules. A chapter becomes released only after its durable publication completes. At most 1,000 chapters. The authenticated author with current edit-own permission in the relevant app/channel, current channel content:write holders, or app content:write holders only. Author credits do not grant authority.
 func (c *Client) PutVersionSegments(ctx context.Context, id string, body catalog.SegmentsInput) (catalog.Version, error) {
 	var out catalog.Version
 	err := c.call(ctx, http.MethodPut, expand("/v1/versions/{id}/segments", "{id}", url.PathEscape(id)), nil, body, &out)

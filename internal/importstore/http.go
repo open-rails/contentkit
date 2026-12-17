@@ -1,10 +1,8 @@
 package importstore
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 
 	"github.com/open-rails/authkit/auth"
@@ -66,14 +64,8 @@ func (s *Service) handleExternalIDs(w http.ResponseWriter, r *http.Request) {
 
 // decode reads one JSON value into v, or answers 400.
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		reply(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, httpapi.BodyError(err))
-		return false
-	}
-	if _, extra := dec.Token(); extra != io.EOF {
-		reply(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, "the body holds more than one JSON value")
+	if err := httpapi.DecodeJSON(w, r, maxBody, v); err != nil {
+		httpapi.WriteError(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, err.Error())
 		return false
 	}
 	return true
@@ -82,18 +74,11 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 func (s *Service) answer(w http.ResponseWriter, r *http.Request, res any, err error) {
 	switch {
 	case errors.Is(err, ErrInvalid):
-		reply(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, httpapi.Rule(err, httpapi.CodeInvalidRequest))
+		httpapi.WriteError(w, http.StatusBadRequest, httpapi.CodeInvalidRequest, httpapi.Rule(err, httpapi.CodeInvalidRequest))
 	case err != nil:
 		s.o.Logger.ErrorContext(r.Context(), "contentkit: import failed", "err", err)
-		reply(w, http.StatusInternalServerError, httpapi.CodeInternal, "internal error")
+		httpapi.WriteError(w, http.StatusInternalServerError, httpapi.CodeInternal, "internal error")
 	default:
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(res)
+		httpapi.WriteJSON(w, http.StatusOK, res)
 	}
-}
-
-func reply(w http.ResponseWriter, status int, code, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg, "code": code})
 }

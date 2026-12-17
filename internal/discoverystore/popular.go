@@ -197,23 +197,3 @@ func (l contentLister) Rest(ctx context.Context, after string, n int) ([]ranking
 	})
 	return out, err
 }
-
-// popularScores scores ids by their place in kind's pushed ranking snapshot on
-// the reader's site, higher first; ids absent from the snapshot are omitted.
-func (s *Service) popularScores(ctx context.Context, r discovery.Reader, kind string, window string, ids []string) (map[string]float64, error) {
-	w, err := rankings.ParseWindow(window)
-	if err != nil {
-		return nil, err
-	}
-	rk, err := s.o.Rankings.Ranking(ctx, s.site(ctx, r, ""), w, rankings.List{Kind: kind}, "")
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]float64{}
-	for _, id := range ids {
-		if p, ok := rk.Position(id); ok {
-			out[id] = 1 / float64(p+1)
-		}
-	}
-	return out, nil
-}

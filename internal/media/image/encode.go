@@ -546,12 +546,16 @@ type rendition struct {
 // the same transform as every rendering. dims is the oriented source's (one
 // frame's) size once known. Animations stay animated.
 func encodePublic(src []byte, contentType string, p *media.Public, names []string, edit *media.Edit, r rules) (map[string]rendition, media.Dims, error) {
-	var dims media.Dims
 	info, err := probe(src, contentType, r)
 	if err != nil {
-		return nil, dims, err
+		return nil, media.Dims{}, err
 	}
-	dims = info.dims()
+	return encodePublicInfo(src, contentType, info, p, names, edit, r)
+}
+
+func encodePublicInfo(src []byte, contentType string, info source, p *media.Public, names []string, edit *media.Edit, r rules) (map[string]rendition, media.Dims, error) {
+	dims := info.dims()
+	var err error
 	if edit, err = p.Image.Resolve(edit, dims.W, dims.H); err != nil {
 		return nil, dims, permanentError{fmt.Errorf("edit: %w", err)}
 	}

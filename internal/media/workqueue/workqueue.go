@@ -355,61 +355,82 @@ func (s *progressSource) EncodeProgress(ctx context.Context, ref contentref.Cont
 	if err != nil {
 		return st, err
 	}
-	rows, err := s.pool.Query(ctx, s.sql, ProcessingKinds, match)
-	if err != nil {
+	now := s.now()
+	if err := s.loadJobProgress(ctx, match, now, &st); err != nil {
 		return st, err
 	}
+	if err := s.loadRunProgress(ctx, ref, match, now, &st); err != nil {
+		return st, err
+	}
+	return st, nil
+}
+
+func (s *progressSource) loadJobProgress(ctx context.Context, match []byte, now time.Time, st *media.EncodeStatus) error {
+	rows, err := s.pool.Query(ctx, s.sql, ProcessingKinds, match)
+	if err != nil {
+		return err
+	}
 	defer rows.Close()
-	now := s.now()
 	for rows.Next() {
 		var state string
 		var raw []byte
 		var position *int64
 		if err := rows.Scan(&state, &raw, &position); err != nil {
-			return st, err
+			return err
 		}
 		if state == "running" {
-			// Duplicate video jobs may be running; each
-			// reports its own files.
-			var files map[string]media.EncodeProgress
-			if len(raw) > 0 && json.Unmarshal(raw, &files) == nil {
-				for n, p := range files {
-					if now.Sub(time.UnixMilli(p.At)) > stalledAfter {
-						p.Stalled, p.ETA, p.Speed = true, 0, 0
-					}
-					if n == media.ItemProgressKey {
-						if st.Item == nil {
-							st.Item = &p
-						}
-					} else if _, ok := st.Files[n]; !ok {
-						if st.Files == nil {
-							st.Files = map[string]media.EncodeProgress{}
-						}
-						st.Files[n] = p
-					}
-				}
+			mergeRunningProgress(st, raw, now)
+			continue
+		}
+		mergeQueuedProgress(st, position, now)
+	}
+	return rows.Err()
+}
+
+func mergeRunningProgress(st *media.EncodeStatus, raw []byte, now time.Time) {
+	// Duplicate video jobs may be running; each reports its own files.
+	var files map[string]media.EncodeProgress
+	if len(raw) == 0 || json.Unmarshal(raw, &files) != nil {
+		return
+	}
+	for n, p := range files {
+		if now.Sub(time.UnixMilli(p.At)) > stalledAfter {
+			p.Stalled, p.ETA, p.Speed = true, 0, 0
+		}
+		if n == media.ItemProgressKey {
+			if st.Item == nil {
+				st.Item = &p
 			}
 			continue
 		}
-		q := media.EncodeProgress{Phase: media.PhaseQueued, At: now.UnixMilli()}
-		if position != nil {
-			q.QueuePosition = int(*position)
+		if _, ok := st.Files[n]; ok {
+			continue
 		}
-		if st.Queued == nil || q.QueuePosition > 0 && (st.Queued.QueuePosition == 0 || q.QueuePosition < st.Queued.QueuePosition) {
-			st.Queued = &q
+		if st.Files == nil {
+			st.Files = map[string]media.EncodeProgress{}
 		}
+		st.Files[n] = p
 	}
-	if err := rows.Err(); err != nil {
-		return st, err
+}
+
+func mergeQueuedProgress(st *media.EncodeStatus, position *int64, now time.Time) {
+	q := media.EncodeProgress{Phase: media.PhaseQueued, At: now.UnixMilli()}
+	if position != nil {
+		q.QueuePosition = int(*position)
 	}
-	rows.Close()
+	if st.Queued == nil || q.QueuePosition > 0 && (st.Queued.QueuePosition == 0 || q.QueuePosition < st.Queued.QueuePosition) {
+		st.Queued = &q
+	}
+}
+
+func (s *progressSource) loadRunProgress(ctx context.Context, ref contentref.ContentRef, match []byte, now time.Time, st *media.EncodeStatus) error {
 	refJSON, err := json.Marshal(ref)
 	if err != nil {
-		return st, err
+		return err
 	}
 	runs, err := s.pool.Query(ctx, s.runSQL, refJSON, (DerivativeArgs{}).Kind(), match)
 	if err != nil {
-		return st, err
+		return err
 	}
 	defer runs.Close()
 	for runs.Next() {
@@ -417,41 +438,50 @@ func (s *progressSource) EncodeProgress(ctx context.Context, ref contentref.Cont
 		var stage, stages, doneMS, totalMS int64
 		var running bool
 		if err := runs.Scan(&name, &state, &stage, &stages, &doneMS, &totalMS, &running); err != nil {
-			return st, err
+			return err
 		}
-		phase := media.PhaseQueued
-		switch {
-		case state == "assembling":
-			phase = media.PhasePublishing
-		case running:
-			phase = media.PhaseEncoding
-		}
-		p := media.EncodeProgress{Phase: phase, At: now.UnixMilli(), Stage: int(stage), Stages: int(stages)}
-		if totalMS > 0 {
-			p.SegmentsTotal = int((totalMS + 3999) / 4000)
-			p.SegmentsDone = min(p.SegmentsTotal, int(doneMS/4000))
-			p.Percent = min(99, 100*float64(doneMS)/float64(totalMS))
-		}
-		if live, ok := st.Files[name]; ok {
-			p.Phase, p.At, p.Speed, p.ETA, p.Stalled = live.Phase, live.At, live.Speed, live.ETA, live.Stalled
-			if totalMS > 0 {
-				activeMS := min(max(0, totalMS-doneMS), int64(live.SegmentsDone)*4000)
-				p.SegmentsDone = min(p.SegmentsTotal, int((doneMS+activeMS)/4000))
-				if doneMS+activeMS == totalMS {
-					p.SegmentsDone = p.SegmentsTotal
-				}
-				p.Percent = min(99, 100*float64(doneMS+activeMS)/float64(totalMS))
-				if live.Phase == media.PhaseEncoding && live.Speed > 0 {
-					p.ETA = math.Ceil(float64(totalMS-doneMS-activeMS) / 1000 / live.Speed)
-				}
-			}
-		}
-		if st.Files == nil {
-			st.Files = make(map[string]media.EncodeProgress)
-		}
-		st.Files[name] = p
+		mergeRunProgress(st, name, state, stage, stages, doneMS, totalMS, running, now)
 	}
-	return st, runs.Err()
+	return runs.Err()
+}
+
+func mergeRunProgress(st *media.EncodeStatus, name, state string, stage, stages, doneMS, totalMS int64, running bool, now time.Time) {
+	phase := media.PhaseQueued
+	switch {
+	case state == "assembling":
+		phase = media.PhasePublishing
+	case running:
+		phase = media.PhaseEncoding
+	}
+	p := media.EncodeProgress{Phase: phase, At: now.UnixMilli(), Stage: int(stage), Stages: int(stages)}
+	if totalMS > 0 {
+		p.SegmentsTotal = int((totalMS + 3999) / 4000)
+		p.SegmentsDone = min(p.SegmentsTotal, int(doneMS/4000))
+		p.Percent = min(99, 100*float64(doneMS)/float64(totalMS))
+	}
+	if live, ok := st.Files[name]; ok {
+		overlayLiveProgress(&p, live, doneMS, totalMS)
+	}
+	if st.Files == nil {
+		st.Files = make(map[string]media.EncodeProgress)
+	}
+	st.Files[name] = p
+}
+
+func overlayLiveProgress(p *media.EncodeProgress, live media.EncodeProgress, doneMS, totalMS int64) {
+	p.Phase, p.At, p.Speed, p.ETA, p.Stalled = live.Phase, live.At, live.Speed, live.ETA, live.Stalled
+	if totalMS <= 0 {
+		return
+	}
+	activeMS := min(max(0, totalMS-doneMS), int64(live.SegmentsDone)*4000)
+	p.SegmentsDone = min(p.SegmentsTotal, int((doneMS+activeMS)/4000))
+	if doneMS+activeMS == totalMS {
+		p.SegmentsDone = p.SegmentsTotal
+	}
+	p.Percent = min(99, 100*float64(doneMS+activeMS)/float64(totalMS))
+	if live.Phase == media.PhaseEncoding && live.Speed > 0 {
+		p.ETA = math.Ceil(float64(totalMS-doneMS-activeMS) / 1000 / live.Speed)
+	}
 }
 
 // NewWithAccounts routes account jobs to the shared tenant queue schema.

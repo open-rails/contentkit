@@ -24,7 +24,7 @@ func TestStandaloneParity(t *testing.T) {
 	// Capture the public test-support replica configuration, including its
 	// isolated AuthKit schema. No private engine/store fields are inspected.
 	authtest.Replica(t, w.auth, authtest.WithConfig(func(cfg *authkit.Config) { authConfig = *cfg }))
-	cfg := server.Config{Engine: a.cfg, Auth: authConfig, Authorization: &server.AuthorizationConfig{Issuer: authtest.Issuer, AppGroupID: a.cfg.Scope.AppID.String()}, Prefix: "/content", DrainDelay: 2 * time.Second, ShutdownTimeout: 10 * time.Second}
+	cfg := server.Config{Engine: a.cfg, Auth: authConfig, Authorization: &server.AuthorizationConfig{Issuer: authtest.Issuer}, Prefix: "/content", DrainDelay: 2 * time.Second, ShutdownTimeout: 10 * time.Second}
 	cfg.Engine.Database.SkipMigrations = true
 	standalone, err := server.New(t.Context(), cfg, server.Deps{Postgres: w.pool})
 	must(t, err)

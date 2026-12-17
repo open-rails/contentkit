@@ -6,7 +6,6 @@ package contentkit
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"time"
 
@@ -76,6 +75,5 @@ var kindsRoutes = []httpapi.Route[*kindsServer]{
 
 func (s *kindsServer) handle(w http.ResponseWriter, r *http.Request) {
 	model := publicModel(s.content, s.avatars(r.Context()))
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(model)
+	httpapi.WriteJSON(w, http.StatusOK, model)
 }

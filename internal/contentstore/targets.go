@@ -3,12 +3,10 @@ package contentstore
 import (
 	"errors"
 	"net/http"
-	"slices"
 
 	"github.com/jackc/pgx/v5"
 	content "github.com/open-rails/contentkit/content"
 	"github.com/open-rails/contentkit/contentref"
-	"github.com/open-rails/contentkit/internal/httpapi"
 	"github.com/open-rails/contentkit/internal/resolve"
 	"github.com/open-rails/contentkit/kinds"
 )
@@ -49,19 +47,6 @@ func isContent(typ content.TargetType) bool {
 	return typ == content.TargetContent || typ == content.TargetVersion
 }
 
-// targetQuery is a target route's query parameters besides its own.
-func targetQuery(_ content.TargetType, params ...httpapi.Param) []httpapi.Param { return params }
-
-// targetErrors are a target route's error codes: a content route also refuses
-// the retired version query (invalid_request).
-func targetErrors(typ content.TargetType, codes ...string) []string {
-	if typ == content.TargetContent && !slices.Contains(codes, content.CodeInvalidRequest) {
-		codes = append(codes, content.CodeInvalidRequest)
-		slices.Sort(codes)
-	}
-	return codes
-}
-
 // target reads a route's target: the content item, version, entity or channel
 // its id names, under its kind; a version with its content, read from the
 // catalog. An unknown id is ErrNotFound.
@@ -78,8 +63,12 @@ func (rt *Runtime) target(req *http.Request, typ content.TargetType) (contentref
 	case content.TargetEntity, content.TargetChannel:
 		query = `SELECT kind, '' FROM ` + rt.store.t.entities + ` WHERE tenant_id = $1 AND id = $2`
 	}
+	pool := rt.store.pool
+	if req.Method == http.MethodGet || req.Method == http.MethodHead {
+		pool = rt.store.readPool
+	}
 	var kind, parent string
-	err := rt.store.pool.QueryRow(req.Context(), query, rt.tenant, id).Scan(&kind, &parent)
+	err := pool.QueryRow(req.Context(), query, rt.tenant, id).Scan(&kind, &parent)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return contentref.ContentRef{}, ErrNotFound
 	}

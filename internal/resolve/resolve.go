@@ -9,6 +9,7 @@ import (
 
 	"github.com/open-rails/contentkit/access"
 	"github.com/open-rails/contentkit/contentref"
+	"github.com/open-rails/contentkit/internal/httpapi"
 )
 
 // Resolution is the verdict about a content reference for one actor.
@@ -43,7 +44,7 @@ type Resolution struct {
 
 // Channel is the stored primary channel identity and its permission scope.
 type Channel struct {
-	Kind, ID, Owner, Scope string
+	Kind, ID, Scope string
 }
 
 // Full reports access to the item: everything private is served.
@@ -67,8 +68,11 @@ func WithEditorRead(ctx context.Context) context.Context {
 	return context.WithValue(ctx, editorReadKey{}, true)
 }
 
-// EditorRead reports a media read that explicitly requested its editor view.
+// EditorRead reports a media or management read that explicitly requested its editor view.
 func EditorRead(ctx context.Context) bool {
+	if rs := httpapi.RequestStateFrom(ctx); rs != nil && rs.EditorRead {
+		return true
+	}
 	want, _ := ctx.Value(editorReadKey{}).(bool)
 	return want
 }

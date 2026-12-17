@@ -14,6 +14,7 @@ import (
 	"github.com/open-rails/authkit/auth"
 	"github.com/open-rails/contentkit/contentref"
 	"github.com/open-rails/contentkit/internal/gate"
+	"github.com/open-rails/contentkit/internal/httpapi"
 	"github.com/open-rails/contentkit/internal/resolve"
 	media "github.com/open-rails/contentkit/media"
 	"github.com/open-rails/helpers/eventlog"
@@ -89,6 +90,11 @@ func (h readHandler) progress(w http.ResponseWriter, req *http.Request) {
 		fail(w, req, h.log, err)
 		return
 	}
+	item, err := h.r.reg.Item(ref)
+	if err != nil {
+		fail(w, req, h.log, ErrNotVisible)
+		return
+	}
 	authorize := func(ctx context.Context) error {
 		var err error
 		actor, err = gate.LiveActor(ctx, h.o.Auth, actor)
@@ -114,9 +120,8 @@ func (h readHandler) progress(w http.ResponseWriter, req *http.Request) {
 	}
 	release, ok := h.streams.acquire(key)
 	if !ok {
-		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Set("Retry-After", "5")
-		writeJSON(w, http.StatusTooManyRequests, media.ErrorReply{Code: media.CodeRate, Error: "too many concurrent progress streams"})
+		httpapi.WriteError(w, http.StatusTooManyRequests, media.CodeRate, "too many concurrent progress streams")
 		return
 	}
 	defer release()
@@ -130,7 +135,11 @@ func (h readHandler) progress(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	snapshot := func(ctx context.Context) (*media.ReadResult, error) {
-		return h.r.Read(ctx, ref, actor, media.ReadOptions{Status: true})
+		status, err := h.r.statusForItem(ctx, item, ref)
+		if err != nil {
+			return nil, err
+		}
+		return &media.ReadResult{Access: media.AccessNone, State: status.State, Status: status, Files: []media.FileInfo{}}, nil
 	}
 	cursor := req.Header.Get("Last-Event-ID")
 	// Query form keeps reconnects compatible with existing cross-origin hosts.
@@ -154,11 +163,20 @@ func failProgress(w http.ResponseWriter, req *http.Request, h readHandler, err e
 		} else if refusal.Status == 403 {
 			code = "forbidden"
 		}
-		w.Header().Set("Cache-Control", "private, no-store")
-		writeJSON(w, refusal.Status, media.ErrorReply{Code: code, Error: http.StatusText(refusal.Status)})
+		httpapi.WriteError(w, refusal.Status, code, http.StatusText(refusal.Status))
 		return
 	}
 	fail(w, req, h.log, err)
+}
+
+func nextProgressPage(ctx context.Context, reader eventlog.Reader, query *eventlog.Query, defaultName string) (eventlog.Page, string, error) {
+	page, err := reader.ListEvents(ctx, *query)
+	if errors.Is(err, eventlog.ErrExpiredCursor) {
+		query.After = ""
+		page, err = reader.ListEvents(ctx, *query)
+		return page, "resync", err
+	}
+	return page, defaultName, err
 }
 
 // serveProgress holds one page and one snapshot, with no producer goroutine or
@@ -167,32 +185,22 @@ func failProgress(w http.ResponseWriter, req *http.Request, h readHandler, err e
 func serveProgress(w http.ResponseWriter, req *http.Request, ref contentref.ContentRef, reader eventlog.Reader, cursor string, authorize func(context.Context) error, snapshot func(context.Context) (*media.ReadResult, error), interval, heartbeatInterval time.Duration) error {
 	ctx := req.Context()
 	query := eventlog.Query{After: cursor, Limit: 100, Types: []string{media.EventProcessingProgressed, media.EventProcessingCompleted}}
-	page, err := reader.ListEvents(ctx, query)
-	name := "snapshot"
-	if errors.Is(err, eventlog.ErrExpiredCursor) {
-		query.After = ""
-		page, err = reader.ListEvents(ctx, query)
-		name = "resync"
-	}
+	page, name, err := nextProgressPage(ctx, reader, &query, "snapshot")
 	if err != nil {
 		status, code := http.StatusServiceUnavailable, "unavailable"
 		if errors.Is(err, eventlog.ErrInvalidCursor) || errors.Is(err, eventlog.ErrInvalidQuery) {
 			status, code = 400, "invalid_request"
 		}
-		writeJSON(w, status, media.ErrorReply{Code: code, Error: http.StatusText(status)})
+		httpapi.WriteError(w, status, code, http.StatusText(status))
 		return err
 	}
 	// Boundary before snapshot: an event committed during the status read will
 	// still be visited, so reconnect cannot miss a concurrent completion.
-	if err := authorize(ctx); err != nil {
-		status, failure := progressFailure(err)
-		writeJSON(w, status, failure)
-		return err
-	}
+	// The caller already authorized before acquiring the stream slot.
 	initial, err := snapshot(ctx)
 	if err != nil {
 		status, failure := progressFailure(err)
-		writeJSON(w, status, failure)
+		httpapi.WriteErrorBody(w, status, failure)
 		return err
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -297,13 +305,7 @@ func serveProgress(w http.ResponseWriter, req *http.Request, ref contentref.Cont
 			_ = write("error", query.After, failure)
 			return err
 		}
-		page, err = reader.ListEvents(ctx, query)
-		name = "progress"
-		if errors.Is(err, eventlog.ErrExpiredCursor) {
-			query.After = ""
-			page, err = reader.ListEvents(ctx, query)
-			name = "resync"
-		}
+		page, name, err = nextProgressPage(ctx, reader, &query, "progress")
 		if err != nil {
 			_ = write("error", query.After, media.ErrorReply{Code: "unavailable", Error: "Media progress is unavailable; reconnect."})
 			return err
@@ -317,11 +319,6 @@ func serveProgress(w http.ResponseWriter, req *http.Request, ref contentref.Cont
 		}
 		query.After = page.NextCursor
 		if changed {
-			if err := authorize(ctx); err != nil {
-				_, failure := progressFailure(err)
-				_ = write("error", query.After, failure)
-				return err
-			}
 			value, err := snapshot(ctx)
 			if err != nil {
 				_, failure := progressFailure(err)

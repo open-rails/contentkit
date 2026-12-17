@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"path"
 	"slices"
-	"strings"
 
 	"github.com/open-rails/contentkit/access"
 	mediastore "github.com/open-rails/contentkit/internal/mediastore"
@@ -44,71 +42,6 @@ func filterReaderMeta(rm versions.ReaderMeta, pages, files map[string]bool) vers
 	out.Foreground = slices.DeleteFunc(slices.Clone(rm.Foreground), func(c versions.ForegroundCue) bool {
 		return !files[c.File] || !page(c.Page) || !anchor(c.Anchor)
 	})
-	return out
-}
-
-// hashReaderPages upgrades old stored page-name references to their unique original
-// hash in this publication. It never accepts names on new writes or changes
-// stored source metadata; the next explicit save writes only canonical hashes.
-func hashReaderPages(rm versions.ReaderMeta, source []page) versions.ReaderMeta {
-	counts := map[string]int{}
-	for _, page := range source {
-		counts[sourcePageHash(page)]++
-	}
-	aliases := map[string]string{}
-	for hash, count := range counts {
-		if hash != "" && count == 1 {
-			aliases[hash] = hash
-		} else {
-			aliases[hash] = ""
-		}
-	}
-	for _, page := range source {
-		name := page.Name
-		if name == "" {
-			name = strings.TrimSuffix(path.Base(page.Path), path.Ext(page.Path))
-		}
-		if name == "" || counts[name] > 0 {
-			continue
-		}
-		hash := sourcePageHash(page)
-		if hash == "" || counts[hash] != 1 {
-			aliases[name] = ""
-			continue
-		}
-		if previous, exists := aliases[name]; exists && previous != hash {
-			aliases[name] = ""
-		} else {
-			aliases[name] = hash
-		}
-	}
-	lookup := func(value string) string {
-		if hash, exists := aliases[value]; exists {
-			return hash
-		}
-		return value
-	}
-	pointer := func(value *string) *string {
-		if value == nil {
-			return nil
-		}
-		hash := lookup(*value)
-		return &hash
-	}
-	out := rm
-	out.Anchors = slices.Clone(rm.Anchors)
-	for i := range out.Anchors {
-		out.Anchors[i].Page = lookup(out.Anchors[i].Page)
-	}
-	out.Background = slices.Clone(rm.Background)
-	for i := range out.Background {
-		out.Background[i].FromPage = pointer(out.Background[i].FromPage)
-		out.Background[i].ToPage = pointer(out.Background[i].ToPage)
-	}
-	out.Foreground = slices.Clone(rm.Foreground)
-	for i := range out.Foreground {
-		out.Foreground[i].Page = pointer(out.Foreground[i].Page)
-	}
 	return out
 }
 

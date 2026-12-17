@@ -330,5 +330,5 @@ func (s *lostChannelScopeAck) Provision(ctx context.Context, groups []entities.S
 	return nil
 }
 func (s *lostChannelScopeAck) HoldingScopes(ctx context.Context, user string, kinds, ids []string) (map[string][]string, error) {
-	return s.Scopes.(entities.LocalScopes).HoldingScopes(ctx, user, kinds, ids)
+	return s.Scopes.HoldingScopes(ctx, user, kinds, ids)
 }

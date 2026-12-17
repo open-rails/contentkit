@@ -248,34 +248,19 @@ func (m *Manifest) validate() error {
 	}
 	seen := make(map[string]bool, len(m.Files))
 	for i, f := range m.Files {
-		switch {
-		case f.Dir != "" && (!f.IsUpload() || !dirs[f.Dir]):
-			return fmt.Errorf("media: manifest file %q: unknown directory %q", f.Path, f.Dir)
-		case f.Path == "" || seen[f.Path]:
+		if f.Path == "" || seen[f.Path] {
 			return fmt.Errorf("media: manifest file %d: empty or duplicate path %q", i, f.Path)
-		case f.Staged != "" && (!layout.ValidStagedName(f.Staged) || f.Blob != "" || f.Frame != nil || !f.IsUpload()):
-			return fmt.Errorf("media: manifest file %q: invalid staged upload %q", f.Path, f.Staged)
-		case f.Blob != "" && !layout.ValidBlobRef(f.Blob), f.Blob == "" && f.Staged == "" && (f.Frame == nil || !f.IsUpload()):
-			return fmt.Errorf("media: manifest file %q: invalid blob %q", f.Path, f.Blob)
-		case f.Track != nil && f.Track.Index != "" && !layout.ValidBlobRef(f.Track.Index):
-			return fmt.Errorf("media: manifest file %q: invalid track index %q", f.Path, f.Track.Index)
-		case f.Editor != nil && (!layout.ValidBlobRef(f.Editor.Blob) || f.Editor.FP == ""):
-			return fmt.Errorf("media: manifest file %q: invalid editor view", f.Path)
-		case !f.IsUpload() && (f.Edit != nil || f.Frame != nil || f.Pending != nil || f.Unattached || f.Editor != nil || f.From == ""):
-			return fmt.Errorf("media: manifest file %q: a derived file has upload fields", f.Path)
-		case f.IsUpload() && (f.From != "" || f.FP != "" || f.Track != nil || f.Input != ""):
-			return fmt.Errorf("media: manifest file %q: an upload has provenance", f.Path)
-		case !f.IsUpload() && f.Master != nil:
-			return fmt.Errorf("media: manifest file %q: a derived file has a master", f.Path)
-		case f.Master != nil && (!layout.ValidBlobRef(f.Master.Blob) || f.Master.Recipe == "" || f.Master.Of != "" && !layout.ValidHash(f.Master.Of)):
-			return fmt.Errorf("media: manifest file %q: invalid master", f.Path)
+		}
+		var err error
+		if f.IsUpload() {
+			err = validateUploadFile(f, dirs)
+		} else {
+			err = validateDerivedFile(f)
+		}
+		if err != nil {
+			return err
 		}
 		seen[f.Path] = true
-		// Bounds are checked at commit and by the producers (a failure, not
-		// a refused edit), so a measured size never wedges a worker's edit.
-		if err := f.Edit.Check(0, 0); err != nil {
-			return fmt.Errorf("media: manifest file %q: edit: %w", f.Path, err)
-		}
 	}
 	retired := make(map[string]bool, len(m.Retired))
 	for _, r := range m.Retired {
@@ -283,6 +268,55 @@ func (m *Manifest) validate() error {
 			return fmt.Errorf("media: invalid retired entry %q", r.Blob)
 		}
 		retired[r.Blob] = true
+	}
+	return nil
+}
+
+func validateUploadFile(f media.File, dirs map[string]bool) error {
+	if f.Dir != "" && !dirs[f.Dir] {
+		return fmt.Errorf("media: manifest file %q: unknown directory %q", f.Path, f.Dir)
+	}
+	if f.Staged != "" && (!layout.ValidStagedName(f.Staged) || f.Blob != "" || f.Frame != nil) {
+		return fmt.Errorf("media: manifest file %q: invalid staged upload %q", f.Path, f.Staged)
+	}
+	if f.Blob != "" && !layout.ValidBlobRef(f.Blob) || f.Blob == "" && f.Staged == "" && f.Frame == nil {
+		return fmt.Errorf("media: manifest file %q: invalid blob %q", f.Path, f.Blob)
+	}
+	if f.From != "" || f.FP != "" || f.Track != nil || f.Input != "" {
+		return fmt.Errorf("media: manifest file %q: an upload has provenance", f.Path)
+	}
+	if f.Editor != nil && (!layout.ValidBlobRef(f.Editor.Blob) || f.Editor.FP == "") {
+		return fmt.Errorf("media: manifest file %q: invalid editor view", f.Path)
+	}
+	if f.Master != nil && (!layout.ValidBlobRef(f.Master.Blob) || f.Master.Recipe == "" || f.Master.Of != "" && !layout.ValidHash(f.Master.Of)) {
+		return fmt.Errorf("media: manifest file %q: invalid master", f.Path)
+	}
+	// Bounds are checked at commit and by the producers (a failure, not
+	// a refused edit), so a measured size never wedges a worker's edit.
+	if err := f.Edit.Check(0, 0); err != nil {
+		return fmt.Errorf("media: manifest file %q: edit: %w", f.Path, err)
+	}
+	return nil
+}
+
+func validateDerivedFile(f media.File) error {
+	if f.Dir != "" {
+		return fmt.Errorf("media: manifest file %q: unknown directory %q", f.Path, f.Dir)
+	}
+	if f.Staged != "" {
+		return fmt.Errorf("media: manifest file %q: invalid staged upload %q", f.Path, f.Staged)
+	}
+	if f.Blob == "" || !layout.ValidBlobRef(f.Blob) {
+		return fmt.Errorf("media: manifest file %q: invalid blob %q", f.Path, f.Blob)
+	}
+	if f.Track != nil && f.Track.Index != "" && !layout.ValidBlobRef(f.Track.Index) {
+		return fmt.Errorf("media: manifest file %q: invalid track index %q", f.Path, f.Track.Index)
+	}
+	if f.Edit != nil || f.Frame != nil || f.Pending != nil || f.Unattached || f.Editor != nil || f.From == "" {
+		return fmt.Errorf("media: manifest file %q: a derived file has upload fields", f.Path)
+	}
+	if f.Master != nil {
+		return fmt.Errorf("media: manifest file %q: a derived file has a master", f.Path)
 	}
 	return nil
 }

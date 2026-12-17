@@ -119,7 +119,8 @@ next:
 			if job.Args.Preset != "" && !strings.HasPrefix(run.Spec, job.Args.Preset+"@") {
 				continue
 			}
-			if work, ok, err := c.current(ctx, run); err != nil {
+			work, ok, err := c.current(ctx, run)
+			if err != nil {
 				return err
 			} else if !ok {
 				if err := c.cancelRun(ctx, id); err != nil {
@@ -137,7 +138,7 @@ next:
 				if _, err := c.Pool.Exec(ctx, `UPDATE `+c.runTable()+` SET state = 'encoding', updated_at = now() WHERE id = $1 AND state != 'cancelled'`, id); err != nil {
 					return err
 				}
-				if err := c.encodeChunk(ctx, run, chunk, job.ID); err != nil {
+				if err := c.encodeChunk(ctx, run, work, chunk, job.ID); err != nil {
 					return err
 				}
 				if err := c.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+c.chunkTable()+` WHERE run_id = $1 AND state = 'planned')`, id).Scan(&pending); err != nil {
@@ -148,7 +149,7 @@ next:
 				if _, err := c.Pool.Exec(ctx, `UPDATE `+c.runTable()+` SET state = 'assembling', updated_at = now() WHERE id = $1 AND state != 'cancelled'`, id); err != nil {
 					return err
 				}
-				if err := c.assemble(ctx, run, job.ID); err != nil {
+				if err := c.assemble(ctx, run, work, job.ID); err != nil {
 					return err
 				}
 				// Initial playback has priority over improving a playable video's ladder.

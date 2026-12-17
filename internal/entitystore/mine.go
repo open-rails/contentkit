@@ -37,28 +37,27 @@ func (s *Store) Mine(ctx context.Context, opts ListOptions) (entities.MyEntityPa
 	type mine struct{ owner, editor, writer, moderator, member, canPost, canEditOwn bool }
 	rel := map[entities.EntityID]mine{}
 	err = s.read(ctx, func(q Querier) error {
-		rows, err := q.Query(ctx, fmt.Sprintf(`SELECT id, kind, coalesce(auth_scope, ''), coalesce(owner_user_id, '') = $2, coalesce(id = ANY($4::text[]), false)
- FROM %s WHERE tenant_id = $1 AND state = 'active' AND (owner_user_id = $2 OR auth_scope = ANY($3::text[]) OR id = ANY($4::text[]))`,
-			s.table("content_entities")), s.tenant, v.AccountID(), slices.Collect(maps.Keys(scopes)), joined)
+		rows, err := q.Query(ctx, fmt.Sprintf(`SELECT id, coalesce(auth_scope, ''), coalesce(owner_user_id, '') = $2, coalesce(id = ANY($4::text[]), false)
+ FROM %s WHERE tenant_id = $1 AND state = 'active' AND (auth_scope = ANY($3::text[]) OR id = ANY($4::text[]))`,
+			s.table("content_entities")), s.tenant, v.AccountID, slices.Collect(maps.Keys(scopes)), joined)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var id entities.EntityID
-			var kind, scope string
+			var scope string
 			var m mine
-			if err := rows.Scan(&id, &kind, &scope, &m.owner, &m.member); err != nil {
+			if err := rows.Scan(&id, &scope, &m.owner, &m.member); err != nil {
 				return err
 			}
 			held := scopes[scope]
-			directOwner := m.owner && scope == "" && !s.cfg.EntityKinds[kind].AuthScope
-			m.owner = m.owner && (directOwner || slices.Contains(held, access.ChannelSettingsManage))
-			m.editor = directOwner || slices.Contains(held, access.ChannelSettingsManage)
-			m.writer = directOwner || slices.Contains(held, access.ChannelContentWrite)
+			m.editor = slices.Contains(held, access.ChannelSettingsManage)
+			m.owner = m.owner && m.editor
+			m.writer = slices.Contains(held, access.ChannelContentWrite)
 			m.canPost = m.writer || slices.Contains(held, access.ChannelContentCreate)
 			m.canEditOwn = m.writer || slices.Contains(held, access.ChannelContentEditOwn)
-			m.moderator = directOwner || slices.Contains(held, access.ChannelCommentsModerate)
+			m.moderator = slices.Contains(held, access.ChannelCommentsModerate)
 			if m.owner || m.editor || m.writer || m.moderator || m.member || m.canPost || m.canEditOwn {
 				rel[id] = m
 			}
@@ -73,13 +72,13 @@ func (s *Store) Mine(ctx context.Context, opts ListOptions) (entities.MyEntityPa
 		ids = append(ids, string(id))
 	}
 	slices.Sort(ids)
-	c, err := s.compile(opts, ids, readScope{}, false)
+	validated, err := s.validateListOptions(opts, ids, readScope{}, false)
 	if err != nil {
 		return out, err
 	}
 	var page entities.EntityPage
 	if err := s.read(ctx, func(q Querier) error {
-		qCompiled, err := s.resolveCompiled(ctx, q, opts, ids, readScope{}, c)
+		qCompiled, err := s.compileForRead(ctx, q, validated)
 		if err != nil {
 			return err
 		}

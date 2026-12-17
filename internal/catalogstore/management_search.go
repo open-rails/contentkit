@@ -83,18 +83,22 @@ func (s *Store) ManagementSearch(ctx context.Context, actor access.Actor, q cata
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	rights, err := s.staffRights(ctx, actor)
-	if err != nil {
-		return out, err
-	}
-	canContents := q.IncludeContents && (rights.write || actor.Member())
-	canEntities := false
-	if q.IncludeEntities {
-		canEntities, err = gate.Can(ctx, s.guard.Auth, actor, string(access.EntitiesWrite))
+	var writeStaff, canEntities bool
+	if !actor.Anonymous && actor.ID != "" {
+		checks := []gate.ScopedCheck{{Permission: string(access.ContentWrite)}}
+		if q.IncludeEntities {
+			checks = append(checks, gate.ScopedCheck{Permission: string(access.EntitiesWrite)})
+		}
+		res, err := gate.CanBatch(ctx, s.guard.Auth, actor, checks)
 		if err != nil {
 			return out, &catalog.AuthError{Err: err}
 		}
+		writeStaff = res[0]
+		if len(res) > 1 {
+			canEntities = res[1]
+		}
 	}
+	canContents := q.IncludeContents && (writeStaff || actor.Member())
 	if !canContents && !canEntities {
 		return out, ErrForbidden
 	}
@@ -103,27 +107,31 @@ func (s *Store) ManagementSearch(ctx context.Context, actor access.Actor, q cata
 		return out, nil
 	}
 	if canContents && len(q.ContentKinds) > 0 {
-		var editorEntities []string
-		if !rights.write {
+		editorEntities := []string{}
+		own := ownAccess{entities: []string{}}
+		if !writeStaff {
+			if app, err := s.ownAppAccess(ctx, actor, false); err != nil {
+				return out, err
+			} else {
+				own.app = app
+			}
 			if source, ok := s.entities.(interface {
-				ContentEditorEntities(context.Context, auth.Authenticator, access.Actor) ([]entities.EntityID, error)
+				ContentAuthorities(context.Context, auth.Authenticator, access.Actor) ([]entities.EntityID, []entities.EntityID, error)
 			}); ok {
-				ids, err := source.ContentEditorEntities(ctx, s.guard.Auth, actor)
+				edIDs, auIDs, err := source.ContentAuthorities(ctx, s.guard.Auth, actor)
 				if err != nil {
-					return out, err
+					return out, &catalog.AuthError{Err: err}
 				}
-				for _, id := range ids {
+				for _, id := range edIDs {
 					editorEntities = append(editorEntities, string(id))
+				}
+				for _, id := range auIDs {
+					own.entities = append(own.entities, string(id))
 				}
 			}
 		}
-		own, err := s.ownAccess(ctx, actor, false)
-		if err != nil {
-			return out, err
-		}
-		args := pgx.NamedArgs{"ms_staff": rights.write, "ms_account": actor.AccountID(), "ms_groups": editorEntities, "ms_own_app": own.app, "ms_own_channels": own.entities}
-		allowed := `(@ms_staff OR (c.created_by=@ms_account AND @ms_account<>'' AND ((c.owner_entity_id IS NULL AND @ms_own_app::boolean) OR c.owner_entity_id=ANY(@ms_own_channels::text[])))
- OR c.owner_entity_id=ANY(@ms_groups::text[]))`
+		args := pgx.NamedArgs{"ms_staff": writeStaff, "ms_account": actor.AccountID, "ms_groups": editorEntities, "ms_own_app": own.app, "ms_own_channels": own.entities}
+		allowed := `(@ms_staff OR ` + ownOrEditorSQL("c", "@ms_account", "@ms_own_app", "@ms_own_channels", "@ms_groups") + `)`
 		eligible := &search.Eligibility{SQL: `SELECT 0 AS priority WHERE EXISTS (SELECT 1 FROM ` + s.t.items + ` c
  WHERE c.tenant_id=sd.tenant_id AND c.id=sd.content_id AND c.kind=sd.content_kind AND c.state<>'deleted' AND ` + allowed + `)`, Args: args}
 		hits, err := s.managementNameHits(ctx, query, q.Language, q.ContentKinds, q.Limit, eligible, search.CurrentContentNames)

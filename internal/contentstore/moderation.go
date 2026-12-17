@@ -91,7 +91,7 @@ func ptrTo[T any](v T) *T { return &v }
 // viewerID is the user id bound to reader predicates: an author sees their
 // own held and rejected items; anonymous actors see approved items only.
 func viewerID(a access.Actor) string {
-	return a.AccountID()
+	return a.AccountID
 }
 
 // visiblePred renders the moderation predicate for a reader; n is the
@@ -359,10 +359,6 @@ var moderationRoutes = []httpapi.Route[*Runtime]{
 }
 
 func (rt *Runtime) handleListHeld(w http.ResponseWriter, req *http.Request) {
-	if err := rt.requirePerm(req.Context(), rt.actor(req.Context()), access.ModerationReview); err != nil {
-		writeErr(w, err)
-		return
-	}
 	q := req.URL.Query()
 	limit, _ := parsePage(req)
 	page, err := rt.ListHeld(req.Context(), q.Get("kind"), q.Get("cursor"), limit)
@@ -375,10 +371,6 @@ func (rt *Runtime) handleListHeld(w http.ResponseWriter, req *http.Request) {
 
 func (rt *Runtime) handleResolve(w http.ResponseWriter, req *http.Request) {
 	actor := rt.actor(req.Context())
-	if err := rt.requirePerm(req.Context(), actor, access.ModerationReview); err != nil {
-		writeErr(w, err)
-		return
-	}
 	var in content.ResolveInput
 	if err := decodeJSON(req, &in); err != nil {
 		writeErr(w, err)
