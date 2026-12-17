@@ -767,7 +767,7 @@ func hiddenReactorNoticeVisibility(t *testing.T, n *accountNoticeWorld) {
 		t.Fatalf("release notified for a hidden reactor: %+v", got)
 	}
 	must(t, n.manager.PostCommentHold(t.Context(), held.ID))
-	must(t, a.client(ownerToken).DeleteComment(t.Context(), deleted.ID))
+	must(t, n.manager.DeleteComment(t.Context(), deleted.ID))
 	must(t, a.engine.SetAccountHidden(t.Context(), owner.ID, true))
 	must(t, a.engine.SetAccountHidden(t.Context(), writer.ID, false))
 	if got := n.items(t, owner.ID); len(got) != 0 {
