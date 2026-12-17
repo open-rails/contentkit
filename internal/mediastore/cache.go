@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -157,6 +158,11 @@ func (c *PGCache) Record(ctx context.Context, item Item, m *Manifest, etag strin
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		var previous media.ProcessingEvent
+		var previousErr error
+		if prev != nil {
+			previousErr = json.Unmarshal(prev, &previous)
+		}
 		fact := fact
 		if k.Versions && !defaults {
 			parent, err := c.versionParent(ctx, tx, ref)
@@ -165,13 +171,10 @@ func (c *PGCache) Record(ctx context.Context, item Item, m *Manifest, etag strin
 			}
 			if parent == "" && prev != nil {
 				// A purged version keeps the parent its row recorded.
-				var recorded struct {
-					ContentID string `json:"content_id"`
+				if previousErr != nil {
+					return previousErr
 				}
-				if err := json.Unmarshal(prev, &recorded); err != nil {
-					return err
-				}
-				parent = recorded.ContentID
+				parent = previous.ContentID
 			}
 			fact.ContentID, fact.VersionID = parent, ref.ContentID
 		}
@@ -197,7 +200,7 @@ WHERE t.rev < EXCLUDED.rev`, ref.TenantID, ref.ContentKind, ref.ContentID, m.Rev
 				return err
 			}
 		}
-		if string(prev) == string(statusJSON) || prev == nil && len(m.Files) == 0 {
+		if prev == nil && len(m.Files) == 0 || prev != nil && previousErr == nil && reflect.DeepEqual(previous, fact) {
 			return nil
 		}
 		return c.appendProcessing(ctx, tx, ref, fact, statusJSON)

@@ -45,6 +45,29 @@ import (
 func TestMediaPageGroups(t *testing.T) {
 	m := newResilientMedia(t, func(c *ck.Config) { c.Media.Kinds[0].Uploads[0].Max = 64 })
 
+	t.Run("only_status_changes_append_processing_events", func(t *testing.T) {
+		g := newPageGroups(t, m, "Processing event deduplication", landscapePages(t, 1, 60))
+		before := g.readerProgress(t)
+		rev := g.manifestEdits(t)
+		_, err := g.manifests.EditExisting(g.job(t.Context()), g.target, func(cur *mediastore.Manifest) error {
+			cur.Meta = map[string]any{"caption": "Metadata-only edit"}
+			return nil
+		})
+		must(t, err)
+		if got := g.manifestEdits(t); got != rev+1 {
+			t.Fatalf("manifest revision after edit = %d, want %d", got, rev+1)
+		}
+		if got := g.readerProgress(t); !slices.Equal(got, before) {
+			t.Fatalf("metadata-only edit changed processing events from %v to %v", before, got)
+		}
+
+		must(t, g.processor(t, mediaimage.Config{Workers: 1}).Process(g.job(t.Context()), mediastore.ProcessJob{Ref: g.target}))
+		want := append(before, media.EventProcessingCompleted+":1/1")
+		if got := g.readerProgress(t); !slices.Equal(got, want) {
+			t.Fatalf("processing events after status change = %v, want %v", got, want)
+		}
+	})
+
 	t.Run("by_default_each_page_takes_its_own_manifest_edit_and_report", func(t *testing.T) {
 		g := newPageGroups(t, m, "One record per page", landscapePages(t, 5, 60))
 		before := g.manifestEdits(t)
