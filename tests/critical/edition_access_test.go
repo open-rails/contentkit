@@ -86,7 +86,7 @@ func TestEditionEntitlementIsolation(t *testing.T) {
 			must(t, err)
 			g, err := entitlement.NewGate(entitlement.GateConfig{Tenant: a.cfg.Scope.AppID.String(), Kinds: a.cfg.Content, Billing: ckbilling.Billing(b.merchant.Entitlements()), Now: w.clock.now})
 			must(t, err)
-			actor := access.Actor{ID: user.ID}
+			actor := access.Actor{ID: user.ID, AccountID: user.ID}
 			ctx := entitlement.WithMemo(t.Context())
 			f, err := g.Filter(ctx, actor)
 			must(t, err)
