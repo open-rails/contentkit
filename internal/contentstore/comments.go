@@ -40,6 +40,11 @@ func newComments(rt *Runtime) *comments {
 // commentTombstone is the body shown for a soft-deleted comment.
 const commentTombstone = "[deleted]"
 
+// deletedAuthorName is the sentinel anon_name written when an account is
+// erased or masked during recovery. Guests cannot claim it and moderation
+// cannot filter by it as a single guest author.
+const deletedAuthorName = "<Deleted>"
+
 // uuidRe validates an id before it reaches a uuid column, so a malformed id
 // is a clean 404/400 instead of a cast error. Letter case does not change the
 // row it names, so text keys (a comment's reactions) take the row's id::text.
@@ -83,12 +88,18 @@ func (c *comments) create(ctx context.Context, actor access.Actor, target conten
 		if name == "" {
 			return content.Comment{}, badRequest("anon_name is required for an anonymous comment")
 		}
+		if strings.EqualFold(name, deletedAuthorName) {
+			return content.Comment{}, badRequest("anon_name %q is reserved", deletedAuthorName)
+		}
 		if utf8.RuneCountInString(name) > 60 {
 			return content.Comment{}, badRequest("anon_name is at most 60 characters")
 		}
 		name, err = c.rt.rules.apply(ctx, name)
 		if err != nil {
 			return content.Comment{}, err
+		}
+		if strings.EqualFold(strings.TrimSpace(name), deletedAuthorName) {
+			return content.Comment{}, badRequest("anon_name %q is reserved", deletedAuthorName)
 		}
 		anonName = name
 	}
@@ -251,13 +262,13 @@ func (c *comments) cleanBody(ctx context.Context, raw string) (string, error) {
 	return c.rt.rules.apply(ctx, clean)
 }
 
-const commentCols = `id::text, reply_to_id::text, user_id, anon_name, body, likes, dislikes, reply_count, deleted_at, created_at, updated_at, moderation, coalesce(moderation_reason, ''), language`
+const commentCols = `id::text, reply_to_id::text, user_id, anon_name, body, likes, dislikes, reply_count, deleted_at, deleted_by_author, created_at, updated_at, moderation, coalesce(moderation_reason, ''), language`
 
 // scanComment reads one commentCols row; state/reason are surfaced only when
 // the comment is not approved (a reader only ever receives their own).
-func scanComment(row pgx.Row, cm *content.Comment) (replyTo, userID, anonName *string, deletedAt *time.Time, err error) {
+func scanComment(row pgx.Row, cm *content.Comment) (replyTo, userID, anonName *string, deletedAt *time.Time, deletedByAuthor bool, err error) {
 	var state, reason string
-	if err = row.Scan(&cm.ID, &replyTo, &userID, &anonName, &cm.Body, &cm.Likes, &cm.Dislikes, &cm.ReplyCount, &deletedAt, &cm.CreatedAt, &cm.UpdatedAt, &state, &reason, &cm.Language); err != nil {
+	if err = row.Scan(&cm.ID, &replyTo, &userID, &anonName, &cm.Body, &cm.Likes, &cm.Dislikes, &cm.ReplyCount, &deletedAt, &deletedByAuthor, &cm.CreatedAt, &cm.UpdatedAt, &state, &reason, &cm.Language); err != nil {
 		return
 	}
 	if state != content.ModerationApproved {
@@ -465,8 +476,9 @@ func (c *comments) latest(ctx context.Context, actor access.Actor, language, cur
 		var it content.FeedItem
 		var replyTo, userID, anonName *string
 		var deletedAt *time.Time
+		var deletedByAuthor bool
 		var kind, id, version, state, reason string
-		if err := rows.Scan(&it.ID, &replyTo, &userID, &anonName, &it.Body, &it.Likes, &it.Dislikes, &it.ReplyCount, &deletedAt, &it.CreatedAt, &it.UpdatedAt, &state, &reason, &it.Language, &kind, &id, versionid.Into(&version)); err != nil {
+		if err := rows.Scan(&it.ID, &replyTo, &userID, &anonName, &it.Body, &it.Likes, &it.Dislikes, &it.ReplyCount, &deletedAt, &deletedByAuthor, &it.CreatedAt, &it.UpdatedAt, &state, &reason, &it.Language, &kind, &id, versionid.Into(&version)); err != nil {
 			return page, err
 		}
 		it.ContentRef = contentref.NewVersion(c.s.tenant, kind, id, version)
@@ -563,6 +575,9 @@ func (c *comments) adminList(ctx context.Context, f adminCommentFilter, limit, o
 	if !textValue(f.anonName) {
 		return nil, badRequest("invalid anon_name")
 	}
+	if strings.EqualFold(strings.TrimSpace(f.anonName), deletedAuthorName) {
+		return nil, badRequest("anon_name %q represents erased accounts and cannot be filtered as a guest", deletedAuthorName)
+	}
 	if !textValue(f.query) {
 		return nil, badRequest("invalid q")
 	}
@@ -603,7 +618,7 @@ func (c *comments) adminList(ctx context.Context, f adminCommentFilter, limit, o
 	case "rejected":
 		where += ` AND deleted_at IS NULL AND moderation = '` + content.ModerationRejected + `'`
 	}
-	rows, err := c.s.pool.Query(ctx, `SELECT `+commentCols+`, content_kind, content_id, content_version_id, author_hidden
+	rows, err := c.s.pool.Query(ctx, `SELECT `+commentCols+`, content_kind, content_id, content_version_id, author_hidden, coalesce(deleted_by, ''), coalesce(restored_by, ''), restored_at
 		FROM `+c.s.t.comments+` WHERE tenant_id = $1`+where+`
 		ORDER BY created_at DESC NULLS LAST, id DESC LIMIT $2 OFFSET $3`, args...)
 	if err != nil {
@@ -615,8 +630,9 @@ func (c *comments) adminList(ctx context.Context, f adminCommentFilter, limit, o
 	for rows.Next() {
 		var it content.AdminComment
 		var replyTo, userID, anonName *string
+		var deletedByAuthor bool
 		var kindCol, id, version, state, reason string
-		if err := rows.Scan(&it.ID, &replyTo, &userID, &anonName, &it.Body, &it.Likes, &it.Dislikes, &it.ReplyCount, &it.DeletedAt, &it.CreatedAt, &it.UpdatedAt, &state, &reason, &it.Language, &kindCol, &id, versionid.Into(&version), &it.AuthorHidden); err != nil {
+		if err := rows.Scan(&it.ID, &replyTo, &userID, &anonName, &it.Body, &it.Likes, &it.Dislikes, &it.ReplyCount, &it.DeletedAt, &deletedByAuthor, &it.CreatedAt, &it.UpdatedAt, &state, &reason, &it.Language, &kindCol, &id, versionid.Into(&version), &it.AuthorHidden, &it.DeletedBy, &it.RestoredBy, &it.RestoredAt); err != nil {
 			return nil, err
 		}
 		it.Moderation, it.ModerationReason = state, reason
@@ -626,6 +642,10 @@ func (c *comments) adminList(ctx context.Context, f adminCommentFilter, limit, o
 			authorIDs = append(authorIDs, it.UserID)
 		}
 		it.Deleted = it.DeletedAt != nil
+		if it.Deleted {
+			it.DeletedByAuthor = deletedByAuthor
+			it.Restorable = !deletedByAuthor
+		}
 		out = append(out, it)
 	}
 	if err := rows.Err(); err != nil {
@@ -644,10 +664,11 @@ func (c *comments) adminList(ctx context.Context, f adminCommentFilter, limit, o
 	return out, nil
 }
 
-// restore un-deletes a tombstoned comment (moderator-only), re-incrementing the
-// replied-to comment's reply_count / the reference's comment_count when it is
-// a published comment.
-func (c *comments) restore(ctx context.Context, cid string) error {
+// restore un-deletes a moderator-deleted tombstoned comment (moderator-only),
+// re-incrementing the replied-to comment's reply_count / the reference's
+// comment_count when it is a published comment. Author-deleted comments are
+// refused with ErrAuthorDeleted.
+func (c *comments) restore(ctx context.Context, actor access.Actor, cid string) error {
 	if !uuidRe.MatchString(cid) {
 		return ErrNotFound
 	}
@@ -656,16 +677,38 @@ func (c *comments) restore(ctx context.Context, cid string) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if err := c.rt.lockErasureSubject(ctx, tx, actor.ID); err != nil {
+		return err
+	}
+	by, err := c.rt.provenance(ctx, tx, actor.ID)
+	if err != nil {
+		return err
+	}
 	if err := c.lockThread(ctx, tx, cid); err != nil {
 		return err
+	}
+	var deletedAt *time.Time
+	var deletedByAuthor bool
+	err = tx.QueryRow(ctx, `SELECT deleted_at, deleted_by_author FROM `+c.s.t.comments+` WHERE id = $1 AND tenant_id = $2 FOR UPDATE`, cid, c.s.tenant).
+		Scan(&deletedAt, &deletedByAuthor)
+	if errors.Is(err, pgx.ErrNoRows) || deletedAt == nil {
+		return ErrNotFound // missing or not deleted
+	}
+	if err != nil {
+		return err
+	}
+	if deletedByAuthor {
+		return ErrAuthorDeleted
 	}
 	var replyTo *string
 	var k contentref.ContentKey
 	var state string
 	var hidden bool
-	err = tx.QueryRow(ctx, `UPDATE `+c.s.t.comments+` SET deleted_at = NULL, updated_at = now()
-		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NOT NULL
-		RETURNING reply_to_id::text, moderation, author_hidden, `+keyCols, cid, c.s.tenant).Scan(&replyTo, &state, &hidden, &k.TenantID, &k.ContentKind, &k.ContentID, versionid.Into(&k.ContentVersionID))
+	err = tx.QueryRow(ctx, `UPDATE `+c.s.t.comments+`
+		SET deleted_at = NULL, deleted_by = NULL, deleted_by_author = false, restored_by = NULLIF($3, ''), restored_at = now(), updated_at = now()
+		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NOT NULL AND NOT deleted_by_author
+		RETURNING reply_to_id::text, moderation, author_hidden, `+keyCols, cid, c.s.tenant, by).
+		Scan(&replyTo, &state, &hidden, &k.TenantID, &k.ContentKind, &k.ContentID, versionid.Into(&k.ContentVersionID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound // missing or not deleted
 	}
@@ -691,13 +734,15 @@ func (c *comments) hydrate(ctx context.Context, actor access.Actor, rows pgx.Row
 	var authorIDs []string
 	for rows.Next() {
 		var cm content.Comment
-		replyTo, userID, anonName, deletedAt, err := scanComment(rows, &cm)
+		replyTo, userID, anonName, deletedAt, deletedByAuthor, err := scanComment(rows, &cm)
 		if err != nil {
 			return nil, err
 		}
 		cm.ReplyToID = deref(replyTo)
 		if deletedAt != nil { // tombstone: keep the row, hide content + author
 			cm.Deleted = true
+			cm.DeletedByAuthor = deletedByAuthor
+			cm.Restorable = !deletedByAuthor
 			cm.Body = commentTombstone
 		} else {
 			cm.UserID, cm.AnonName = deref(userID), deref(anonName)
@@ -729,7 +774,7 @@ func (c *comments) enrichAuthors(ctx context.Context, list []content.Comment, au
 				// Keep ownership in storage for account recovery, but use the
 				// established anonymous-author wire shape so older clients also
 				// hide the account and its profile link.
-				list[i].UserID, list[i].AnonName = "", "<Deleted>"
+				list[i].UserID, list[i].AnonName = "", deletedAuthorName
 				continue
 			}
 			pu := u
@@ -852,7 +897,7 @@ func (c *comments) edit(ctx context.Context, actor access.Actor, cid, rawBody st
 		return content.Comment{}, errContentChanged
 	}
 	var cm content.Comment
-	replyTo, userID, anonName, _, err := scanComment(tx.QueryRow(ctx, `UPDATE `+c.s.t.comments+`
+	replyTo, userID, anonName, _, _, err := scanComment(tx.QueryRow(ctx, `UPDATE `+c.s.t.comments+`
 		SET body = $2, moderation_revision = moderation_revision + 1, moderated_by = NULL, moderated_at = NULL, moderation = $3, moderation_reason = $4, moderation_verdict = $5, updated_at = now()
 		WHERE tenant_id = $6 AND id = $1 RETURNING `+commentCols, cid, clean, sc.state, sc.reason, sc.meta, c.s.tenant), &cm)
 	if err != nil {
@@ -884,17 +929,30 @@ func (c *comments) edit(ctx context.Context, actor access.Actor, cid, rawBody st
 // reply_count / the reference's comment_count when a published comment is
 // deleted.
 func (c *comments) softDelete(ctx context.Context, actor access.Actor, cid string) error {
+	_, err := c.deleteComment(ctx, actor, cid)
+	return err
+}
+
+func (c *comments) deleteComment(ctx context.Context, actor access.Actor, cid string) (isAuthor bool, err error) {
 	target, err := c.loadForWrite(ctx, actor, cid, true)
 	if err != nil {
-		return err
+		return false, err
 	}
+	isAuthor = target.ownerID != nil && actor.Member() && actor.AccountID == *target.ownerID
 	tx, err := c.s.beginMutation(ctx)
 	if err != nil {
-		return err
+		return isAuthor, err
 	}
 	defer tx.Rollback(ctx)
+	if err := c.rt.lockErasureSubject(ctx, tx, actor.ID); err != nil {
+		return isAuthor, err
+	}
+	by, err := c.rt.provenance(ctx, tx, actor.ID)
+	if err != nil {
+		return isAuthor, err
+	}
 	if err := c.lockThread(ctx, tx, cid); err != nil {
-		return err
+		return isAuthor, err
 	}
 	wantAuthor := deref(target.ownerID)
 	wantKey := target.ref.Key()
@@ -906,7 +964,8 @@ func (c *comments) softDelete(ctx context.Context, actor access.Actor, cid strin
 		SELECT id, coalesce(user_id, '') AS author, deleted_at, reply_to_id::text AS reply_to, moderation, author_hidden, `+keyCols+`
 		FROM `+c.s.t.comments+` WHERE id = $1 AND tenant_id = $2 FOR UPDATE
 	), upd AS (
-		UPDATE `+c.s.t.comments+` c SET deleted_at = now(), updated_at = now()
+		UPDATE `+c.s.t.comments+` c
+		SET deleted_at = now(), deleted_by = NULLIF($8, ''), deleted_by_author = $9, updated_at = now()
 		FROM cur
 		WHERE c.id = cur.id AND c.tenant_id = cur.tenant_id
 		  AND cur.deleted_at IS NULL
@@ -918,29 +977,29 @@ func (c *comments) softDelete(ctx context.Context, actor access.Actor, cid strin
 	SELECT cur.author, cur.tenant_id, cur.content_kind, cur.content_id, cur.content_version_id,
 		cur.reply_to, cur.moderation, cur.author_hidden, EXISTS(SELECT 1 FROM upd)
 	FROM cur`,
-		cid, c.s.tenant, wantAuthor, wantKey.TenantID, wantKey.ContentKind, wantKey.ContentID, versionid.Arg(wantKey.ContentVersionID)).
+		cid, c.s.tenant, wantAuthor, wantKey.TenantID, wantKey.ContentKind, wantKey.ContentID, versionid.Arg(wantKey.ContentVersionID), by, isAuthor).
 		Scan(&currentAuthor, &k.TenantID, &k.ContentKind, &k.ContentID, versionid.Into(&k.ContentVersionID), &replyTo, &state, &hidden, &deleted)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		return isAuthor, nil
 	}
 	if err != nil {
-		return err
+		return isAuthor, err
 	}
 	if currentAuthor != wantAuthor || k != wantKey {
-		return ErrForbidden
+		return isAuthor, ErrForbidden
 	}
 	if !deleted {
-		return nil // already deleted
+		return isAuthor, nil // already deleted
 	}
 	if state == content.ModerationApproved && !hidden {
 		if err := c.count(ctx, tx, replyTo, k, -1); err != nil {
-			return err
+			return isAuthor, err
 		}
 	}
 	if err := c.withdrawNotices(ctx, tx, cid); err != nil {
-		return err
+		return isAuthor, err
 	}
-	return tx.Commit(ctx)
+	return isAuthor, tx.Commit(ctx)
 }
 
 // writeTarget is what loadForWrite resolves: the owner (nil for an anonymous
@@ -1101,8 +1160,8 @@ var otherCommentRoutes = []httpapi.Route[*comments]{
 		Responses: []httpapi.Reply{httpapi.OK([]content.AdminComment{})}},
 		Serve: httpapi.H((*comments).handleAdminList)},
 	{Spec: httpapi.Spec{Method: httpapi.POST, Path: "/comments/{cid}/restore", Resource: "comments", Auth: httpapi.Staff, Perm: string(access.CommentsModerate),
-		Doc:       "Restores a deleted comment.",
-		Responses: []httpapi.Reply{httpapi.OK(content.Restored{})}, Errors: []string{content.CodeNotFound}},
+		Doc:       "Restores a moderator-deleted comment; refuses comments deleted by their author.",
+		Responses: []httpapi.Reply{httpapi.OK(content.Restored{})}, Errors: []string{content.CodeCommentAuthorDeleted, content.CodeNotFound}},
 		Serve: httpapi.H((*comments).handleRestore)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/comments/{cid}/replies", Resource: "comments", Auth: httpapi.Public,
 		Doc:   "A comment's replies, oldest first; withheld (empty) where the caller can't open the content.",
@@ -1182,7 +1241,8 @@ func (c *comments) handleAdminList(w http.ResponseWriter, req *http.Request) {
 }
 
 func (c *comments) handleRestore(w http.ResponseWriter, req *http.Request) {
-	if err := c.restore(req.Context(), req.PathValue("cid")); err != nil {
+	actor := c.rt.actor(req.Context())
+	if err := c.restore(req.Context(), actor, req.PathValue("cid")); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -1270,9 +1330,13 @@ func (c *comments) handleEdit(w http.ResponseWriter, req *http.Request) {
 
 func (c *comments) handleDelete(w http.ResponseWriter, req *http.Request) {
 	actor := c.rt.actor(req.Context())
-	if err := c.softDelete(req.Context(), actor, req.PathValue("cid")); err != nil {
+	isAuthor, err := c.deleteComment(req.Context(), actor, req.PathValue("cid"))
+	if err != nil {
 		writeErr(w, err)
 		return
+	}
+	if !isAuthor && !actor.Anonymous && actor.ID != "" {
+		httpapi.SetActor(w, actor.ID, true)
 	}
 	writeJSON(w, http.StatusNoContent, nil)
 }

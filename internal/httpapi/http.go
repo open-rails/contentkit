@@ -112,11 +112,14 @@ func hasNULEscape(body []byte) bool {
 	return false
 }
 
-// StatusWriter records the response status and any withheld error cause for AccessLog.
+// StatusWriter records the response status, any withheld error cause, and
+// optional authenticated staff attribution for AccessLog.
 type StatusWriter struct {
 	http.ResponseWriter
 	Status int
 	Cause  error
+	Actor  string
+	Staff  bool
 }
 
 func (w *StatusWriter) WriteHeader(code int) {
@@ -135,19 +138,45 @@ func SetCause(w http.ResponseWriter, err error) {
 	}
 }
 
-// AccessLog logs each request at DEBUG and any 5xx response at ERROR with its
-// recorded cause.
+// SetActor records the authenticated actor ID on an enclosing StatusWriter so
+// AccessLog attributes mutating staff requests cleanly.
+func SetActor(w http.ResponseWriter, actorID string, staff bool) {
+	if sw, ok := Writer[*StatusWriter](w); ok {
+		sw.Actor = actorID
+		sw.Staff = staff
+	}
+}
+
+func isMutatingMethod(method string) bool {
+	switch method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
+	}
+	return false
+}
+
+// AccessLog logs each request at DEBUG, mutating staff requests at INFO with
+// their authenticated actor, and any 5xx response at ERROR with its recorded
+// cause.
 func AccessLog(log *slog.Logger, name string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sw := &StatusWriter{ResponseWriter: w, Status: http.StatusOK}
 		start := time.Now()
 		next.ServeHTTP(sw, r)
 		attrs := []any{"method", r.Method, "path", r.URL.Path, "status", sw.Status, "duration", time.Since(start)}
+		staffMutation := sw.Staff && isMutatingMethod(r.Method)
+		if sw.Actor != "" && staffMutation {
+			attrs = append(attrs, "actor", sw.Actor)
+		}
 		if sw.Cause != nil {
 			attrs = append(attrs, "err", sw.Cause.Error())
 		}
 		if sw.Status >= http.StatusInternalServerError {
 			log.Error(name+" request failed", attrs...)
+			return
+		}
+		if staffMutation && sw.Actor != "" {
+			log.Info(name+" request", attrs...)
 			return
 		}
 		log.Debug(name+" request", attrs...)

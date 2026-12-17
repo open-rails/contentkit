@@ -70,6 +70,7 @@
     "test:read-refresh": "node --experimental-transform-types --no-warnings --test tooling/read-refresh.test.ts",
     "test:activity": "node --experimental-transform-types --no-warnings --test tooling/activity.test.ts",
     "test:player-tracks": "node --experimental-strip-types --no-warnings --test tooling/player-tracks.test.ts",
+    "test:hls-retry": "node --experimental-strip-types --no-warnings --test tooling/hls-retry.test.ts",
     "test:post-sanitize": "node --experimental-transform-types --no-warnings --test tooling/post-sanitize.test.ts",
     "test:bundle": "node --experimental-strip-types --no-warnings --test tooling/bundle.test.ts",
     "contract": "cd ../.. && GOWORK=off go generate ./internal/contract",

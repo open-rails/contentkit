@@ -280,12 +280,13 @@ func (rt *Runtime) handleEntityBan(w http.ResponseWriter, req *http.Request) {
 }
 
 func (rt *Runtime) handleEntityUnban(w http.ResponseWriter, req *http.Request) {
-	g, err := rt.entityModeration(req, rt.actor(req.Context()), access.CommentsBan)
+	actor := rt.actor(req.Context())
+	g, err := rt.entityModeration(req, actor, access.CommentsBan)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	if err := rt.liftCommentBan(req.Context(), ChannelScope(g.ID), req.PathValue("user")); err != nil {
+	if err := rt.liftCommentBan(req.Context(), actor, ChannelScope(g.ID), req.PathValue("user")); err != nil {
 		writeErr(w, err)
 		return
 	}

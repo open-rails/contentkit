@@ -28,8 +28,12 @@ type Comment struct {
 	UserID     string      `json:"user_id,omitempty"`
 	AnonName   string      `json:"anon_name,omitempty"`
 	Language   string      `json:"language,omitempty"`
-	Body       string      `json:"body"`
-	Deleted    bool        `json:"deleted"`
+	Body            string `json:"body"`
+	Deleted         bool   `json:"deleted"`
+	DeletedByAuthor bool   `json:"deleted_by_author,omitempty"`
+	// Restorable is true on a soft-deleted comment that staff may restore
+	// (false on active comments and on author self-deleted comments).
+	Restorable bool `json:"restorable,omitempty"`
 	Likes      int         `json:"likes"`
 	Dislikes   int         `json:"dislikes"`
 	Mine       int16       `json:"mine"` // caller's own reaction: -1/0/1
@@ -61,13 +65,20 @@ type FeedPage struct {
 }
 
 // AdminComment is the moderation view: raw body (no tombstoning), deletion
-// and moderation state and the content reference.
+// and moderation state, delete/restore attribution, and the content reference.
 type AdminComment struct {
 	Comment
 	contentref.ContentRef
 	DeletedAt    *time.Time `json:"deleted_at,omitempty"`
+	DeletedBy    string     `json:"deleted_by,omitempty"`
+	RestoredBy   string     `json:"restored_by,omitempty"`
+	RestoredAt   *time.Time `json:"restored_at,omitempty"`
 	AuthorHidden bool       `json:"author_hidden"`
 }
+
+// CodeCommentAuthorDeleted: the comment was deleted by its author and cannot
+// be restored by a moderator. -> 403
+const CodeCommentAuthorDeleted = "comment_author_deleted"
 
 // Restored confirms a comment's restoration.
 type Restored struct {

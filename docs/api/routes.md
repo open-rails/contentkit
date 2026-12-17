@@ -31,7 +31,7 @@ Anonymous readers can send `ContentKit-Reader-Preferences: {"filters":[{"entity_
 | POST | `/v1/channels/{id}/comments` | public | `CommentInput` | 201 `Comment`<br>202 `Comment` | Comments on a channel in a language's thread, or replies to a top-level comment; a signed-out caller gives anon_name, where Config.anonymous.comments allows it. 202 when the moderator holds it. |
 | GET | `/v1/comments/latest` | public | — | 200 `FeedPage` | The newest published comments across the tenant, with their targets: dated ones newest first, then those of unknown time. A page holds only the comments the caller may see of the limit it read, so it may be short or empty while next continues; next is absent at the end. Query: `language`, `cursor`, `limit`. |
 | GET | `/v1/comments/admin` | staff `root:comments:moderate` | — | 200 `AdminComment[]` | Every comment, newest first, deleted, held and rejected ones with their real bodies. Query: `content_kind`, `content_id`, `author`, `anon_name`, `status`, `q`, `limit`, `offset`. |
-| POST | `/v1/comments/{cid}/restore` | staff `root:comments:moderate` | — | 200 `Restored` | Restores a deleted comment. |
+| POST | `/v1/comments/{cid}/restore` | staff `root:comments:moderate` | — | 200 `Restored` | Restores a moderator-deleted comment; refuses comments deleted by their author. |
 | GET | `/v1/comments/{cid}/replies` | public | — | 200 `Comment[]` | A comment's replies, oldest first; withheld (empty) where the caller can't open the content. Query: `limit`, `offset`. |
 | PATCH | `/v1/comments/{cid}` | editor `root:comments:moderate` | `CommentEdit` | 200 `Comment`<br>202 `Comment` | Edits a comment: its author, or a root:comments:moderate holder. 202 when the moderator holds the new text. Its author can't edit it while it is held or rejected. |
 | DELETE | `/v1/comments/{cid}` | editor `root:comments:moderate` | — | 204 — | Deletes a comment, leaving a tombstone: its author, or a root:comments:moderate holder. |
@@ -252,6 +252,7 @@ Clients branch on `code`; `error` is a message for people and may change.
 | `animation_too_long` | 422 | The animation has more frames or seconds than the processor allows. |
 | `animation_unsupported` | 415 | An AVIF or HEIF image sequence, which is decoded as one frame. |
 | `checksum_mismatch` | 422 | The stored bytes differ from the declared SHA-256. |
+| `comment_author_deleted` | 403 | The comment was deleted by its author and cannot be restored by a moderator. |
 | `comment_banned` | 403 | The actor is banned from commenting on this target; `ban` says the scope, the reason and when it ends. |
 | `comment_moderated` | 403 | The comment is held for review or was rejected, so its author can't edit it; a reviewer's approval makes a held one editable again. |
 | `comment_too_long` | 422 | The comment is longer than the site allows; `details.max` is the limit in characters. |

@@ -35,3 +35,9 @@ var (
 	// on, and its kind's locked view hides them. -> 403 comments_locked
 	ErrCommentsLocked = errors.New("content: comments are locked")
 )
+
+var (
+	// ErrAuthorDeleted: the comment was deleted by its author and cannot be
+	// restored by a moderator. -> 403 comment_author_deleted
+	ErrAuthorDeleted = errors.New("content: comment was deleted by its author")
+)

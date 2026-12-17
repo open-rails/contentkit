@@ -111,6 +111,8 @@ func classifyErr(err error) (status int, code, msg string) {
 		return http.StatusForbidden, content.CodeCommentsLocked, "open the content to see and write its comments"
 	case errors.Is(err, errCommentModerated):
 		return http.StatusForbidden, content.CodeCommentModerated, "a held or rejected comment can't be edited"
+	case errors.Is(err, ErrAuthorDeleted):
+		return http.StatusForbidden, content.CodeCommentAuthorDeleted, "comments deleted by their author cannot be restored"
 	case errors.Is(err, ErrNotFound), errors.Is(err, ErrNotVisible):
 		return http.StatusNotFound, content.CodeNotFound, "not found"
 	case errors.Is(err, ErrForbidden), errors.Is(err, ErrSubjectErased):

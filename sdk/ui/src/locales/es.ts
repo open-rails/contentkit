@@ -316,6 +316,7 @@ export const es: ContentKitUiMessageBundle = {
     moderation_rejected: "La moderación lo ha rechazado.",
     comment_banned: "No puedes comentar aquí.",
     comment_moderated: "No se puede editar un comentario en revisión o no publicado.",
+    comment_author_deleted: "Los comentarios eliminados por su autor no se pueden restaurar.",
     comments_closed: "Los comentarios están cerrados aquí.",
     comments_locked: "Desbloquéalo para ver y escribir comentarios.",
     not_joinable: "No es posible unirse a este grupo ahora mismo.",

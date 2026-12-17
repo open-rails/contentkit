@@ -324,7 +324,29 @@ export function useHlsPlayer({
   const start = useRef<(() => void) | null>(null);
   const refreshed = useRef(false);
   const resumeAt = useRef(0);
+  const pendingResume = useRef(0);
   const lastProgress = useRef(0);
+  const mounted = useRef(true);
+  const retrySeq = useRef(0);
+  const retrying = useRef(false);
+  const elRef = useRef(el);
+  elRef.current = el;
+  const saveResume = useCallback((video: HTMLVideoElement | null) => {
+    if (video && Number.isFinite(video.currentTime) && video.currentTime > 0) {
+      resumeAt.current = video.currentTime;
+      pendingResume.current = 0;
+    } else if (resumeAt.current <= 0 && pendingResume.current > 0) {
+      resumeAt.current = pendingResume.current;
+    }
+  }, []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      retrySeq.current += 1;
+      retrying.current = false;
+    };
+  }, []);
   const [levels, setLevels] = useState<QualityLevel[]>([]);
   const [selected, setSelected] = useState(-1);
   const [current, setCurrent] = useState(-1);
@@ -355,10 +377,13 @@ export function useHlsPlayer({
   const prevSrc = useRef(src);
   useEffect(() => {
     resumeAt.current = opts.current.startAt ?? 0;
+    pendingResume.current = 0;
     if (prevSrc.current !== src) {
       prevSrc.current = src;
       refreshed.current = false;
       reloading.current = false;
+      retrySeq.current += 1;
+      retrying.current = false;
       setStarted(false);
       setError(undefined);
     }
@@ -391,9 +416,9 @@ export function useHlsPlayer({
     commit.current = () => {};
     renew.current = () => {};
     const reload = () => {
-      if (dead) return;
+      if (dead || retrying.current) return;
       if (previewAt.current !== null) return stopPreview.current();
-      resumeAt.current = el.currentTime || 0;
+      saveResume(el);
       reloading.current = true;
       dead = true;
       destroy();
@@ -405,7 +430,7 @@ export function useHlsPlayer({
       const again = opts.current.refresh;
       if (refreshable(e) && again && !refreshed.current) {
         refreshed.current = true;
-        resumeAt.current = el.currentTime || 0;
+        saveResume(el);
         if (previewAt.current !== null) previewAt.current = resumeAt.current || previewAt.current;
         reloading.current = true;
         dead = true;
@@ -421,6 +446,7 @@ export function useHlsPlayer({
       }
       if (previewAt.current !== null) return stopPreview.current();
       if (e.kind === "network") corsHint();
+      saveResume(el);
       dead = true;
       reloading.current = false;
       destroy();
@@ -568,7 +594,9 @@ export function useHlsPlayer({
               } else {
                 hls.startLevel = locked >= 0 ? locked : autoStart();
                 if (locked >= 0) hls.loadLevel = locked;
-                hls.startLoad(resumeAt.current || -1);
+                const target = resumeAt.current;
+                if (target > 0) pendingResume.current = target;
+                hls.startLoad(target || -1);
               }
               resumeAt.current = 0;
             }
@@ -635,6 +663,7 @@ export function useHlsPlayer({
             showSubs(wantedSubs(tracks.map((t) => ({ lang: t.language, default: nativeDefaults.has(t) }))));
           };
           const seekTarget = previewAt.current !== null ? previewAt.current : resumeAt.current;
+          if (previewAt.current === null && seekTarget > 0) pendingResume.current = seekTarget;
           resumeAt.current = 0;
           let metadataHandled = false;
           const firstTracks = () => {
@@ -675,7 +704,7 @@ export function useHlsPlayer({
       el.removeEventListener("error", onMediaError);
       destroy();
     };
-  }, [el, src, armed, session]);
+  }, [el, src, armed, session, saveResume]);
 
   // Media element state.
   useEffect(() => {
@@ -685,6 +714,7 @@ export function useHlsPlayer({
       playing: () => {
         if (previewAt.current === null) setStarted(true);
         refreshed.current = false;
+        pendingResume.current = 0;
         lastProgress.current = Date.now();
         set("playing")();
       },
@@ -731,6 +761,7 @@ export function useHlsPlayer({
         lastProgress.current = Date.now();
       } else if (Date.now() - lastProgress.current > stallTimeout) {
         if (previewAt.current !== null) return stopPreview.current();
+        saveResume(el);
         el.pause();
         want.current = false;
         setError({ kind: "stalled", code: "stall" });
@@ -738,18 +769,38 @@ export function useHlsPlayer({
       }
     }, 1000);
     return () => clearInterval(id);
-  }, [watching, el, stallTimeout]);
+  }, [watching, el, stallTimeout, saveResume]);
 
   const retry = useCallback(() => {
+    if (retrying.current) return;
+    saveResume(elRef.current);
     reloading.current = false;
     want.current = true;
     refreshed.current = false;
     lastProgress.current = Date.now();
     setError(undefined);
     setStatus("loading");
-    setArmed(true);
-    setSession((s) => s + 1);
-  }, []);
+    if (!opts.current.refresh) {
+      setArmed(true);
+      setSession((s) => s + 1);
+      return;
+    }
+    retrying.current = true;
+    const seq = ++retrySeq.current;
+    void (async () => {
+      try {
+        await Promise.resolve()
+          .then(() => opts.current.refresh?.())
+          .catch(() => {});
+      } finally {
+        if (retrySeq.current === seq) retrying.current = false;
+      }
+      if (!mounted.current || retrySeq.current !== seq) return;
+      lastProgress.current = Date.now();
+      setArmed(true);
+      setSession((s) => s + 1);
+    })();
+  }, [saveResume]);
 
   // The viewer's volume and mute; a preview's mute is the player's, never stored.
   const restoreVolume = useCallback(() => {
@@ -762,6 +813,9 @@ export function useHlsPlayer({
   const unload = useCallback(() => {
     if (previewAt.current === null) return;
     previewAt.current = null;
+    pendingResume.current = 0;
+    retrySeq.current += 1;
+    retrying.current = false;
     reloading.current = false;
     want.current = false;
     setPreviewing(false);

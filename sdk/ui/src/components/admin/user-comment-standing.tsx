@@ -173,11 +173,22 @@ function Recent({ user, client, itemHref, pageSize = 10, onError }: Inner) {
                   </span>
                 </div>
                 <p className={cn("line-clamp-3 break-words whitespace-pre-wrap", c.deleted && "text-muted-foreground line-through")}>{c.body}</p>
+                {c.deleted && (
+                  <p className="text-xs text-muted-foreground" data-ckui="comment-delete-audit">
+                    {c.deleted_by_author
+                      ? t("moderation.deletedByAuthor")
+                      : c.deleted_by
+                        ? t("moderation.removedByModeratorActor", { actor: c.deleted_by })
+                        : t("moderation.removedByModerator")}
+                  </p>
+                )}
                 <div>
                   {c.deleted ? (
-                    <Button size="sm" variant="outline" disabled={restore.pending} onClick={() => void restore.run(() => client.comments.restore(c.id))}>
-                      {t("moderation.restore")}
-                    </Button>
+                    !c.deleted_by_author && (c.restorable ?? true) && (
+                      <Button size="sm" variant="outline" disabled={restore.pending} onClick={() => void restore.run(() => client.comments.restore(c.id))}>
+                        {t("moderation.restore")}
+                      </Button>
+                    )
                   ) : (
                     <Button size="sm" variant="destructive" disabled={del.pending} onClick={() => void del.run(() => client.comments.delete(c.id))}>
                       {t("moderation.delete")}

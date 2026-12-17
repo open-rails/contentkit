@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"maps"
+	"math"
 	"net/http"
 	"os"
 	"slices"
@@ -164,13 +166,13 @@ func TestExportCatalogPageAndByIDsPG(t *testing.T) {
 	admin := e.Client()
 
 	createdTags, err := admin.PostEntities(ctx, []entities.EntityInput{
-		{Kind: "tag", Slug: "yaoi", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Yaoi"}}},
+		{Kind: "tag", Slug: "yaoi", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Yaoi"}, {Language: "ja", Kind: "name", Name: "やおい"}}},
 		{Kind: "tag", Slug: "furry", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Furry"}}},
-		{Kind: "tag", Slug: "action", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Action"}}},
+		{Kind: "tag", Slug: "action", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Action"}, {Language: "ja", Kind: "name", Name: "アクション"}, {Language: "ja", Kind: "alias", Name: "アクション別名"}}},
 		{Kind: "tag", Slug: "hard-hidden", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Hard Hidden"}}},
-		{Kind: "tag", Slug: "restricted", Internal: true, Names: []entities.Name{{Language: "en", Kind: "name", Name: "Restricted"}}},
+		{Kind: "tag", Slug: "restricted", Internal: true, Names: []entities.Name{{Language: "en", Kind: "name", Name: "Restricted"}, {Language: "ja", Kind: "name", Name: "制限"}}},
 		{Kind: "tag", Slug: "sfw", Names: []entities.Name{{Language: "en", Kind: "name", Name: "SFW"}}},
-		{Kind: "season", Slug: "season-one", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Season One"}}},
+		{Kind: "season", Slug: "season-one", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Season One"}, {Language: "ja", Kind: "name", Name: "シーズン1"}}},
 	})
 	if err != nil {
 		t.Fatalf("PostEntities: %v", err)
@@ -376,6 +378,18 @@ func TestExportCatalogPageAndByIDsPG(t *testing.T) {
 	}
 	publishNow(t, unreleasedItem.ID, now.Add(-10*time.Minute), false)
 
+	// Seed content-level interaction counts (plus a version-level row on g1 that must not override parent counts).
+	if _, err := pool.Exec(ctx, `INSERT INTO `+qs+`.content_interaction_counts
+		(tenant_id, content_kind, content_id, content_version_id, likes, dislikes, favorites, updated_at) VALUES
+		($1, 'gallery', $2, NULL, 20, 2, 15, $6),
+		($1, 'gallery', $2, $3, 999, 0, 999, $6),
+		($1, 'gallery', $4, NULL, 5, 0, 3, $7),
+		($1, 'video',   $5, NULL, 0, 4, 1, $8)`,
+		appID, g1.ID, g1.Versions[0].ID, g2.ID, v1.ID,
+		now.Add(-20*time.Minute), now.Add(-10*time.Minute), now.Add(-5*time.Minute)); err != nil {
+		t.Fatalf("seed interaction counts: %v", err)
+	}
+
 	// Paginate across all live items with Limit: 2.
 	wantLiveIDs := []string{g1.ID, g2.ID, g3.ID, g4.ID, v1.ID}
 	slices.Sort(wantLiveIDs)
@@ -443,20 +457,40 @@ func TestExportCatalogPageAndByIDsPG(t *testing.T) {
 	}
 	assertEntityPosition(t, "ExportCatalogPage g1", expG1.Entities, "season-one", &pos2)
 	assertEntityPosition(t, "ExportCatalogPage g1", expG1.Entities, "action", nil)
+	assertEntityNames(t, "ExportCatalogPage g1", expG1.Entities, "action", "Action", map[string]string{"en": "Action", "ja": "アクション"})
+	assertEntityNames(t, "ExportCatalogPage g1", expG1.Entities, "season-one", "Season One", map[string]string{"en": "Season One", "ja": "シーズン1"})
+	assertEntityNames(t, "ExportCatalogPage g1", expG1.Entities, "restricted", "Restricted", map[string]string{"en": "Restricted", "ja": "制限"})
+	assertExportCounts(t, "ExportCatalogPage g1", expG1.Counts, 20, 2, 15, 0.7218461934161422)
+
 	expG2 := byID[g2.ID]
 	if !hasEntitySlug(expG2.Entities, "yaoi") {
 		t.Fatalf("g2 content entities missing tag/yaoi: %+v", expG2.Entities)
 	}
+	assertEntityNames(t, "ExportCatalogPage g2", expG2.Entities, "yaoi", "Yaoi", map[string]string{"en": "Yaoi", "ja": "やおい"})
 	if len(expG2.Versions) != 1 || !hasEntitySlug(expG2.Versions[0].Entities, "restricted") {
 		t.Fatalf("g2 version entities missing internal tag/restricted: %+v", expG2.Versions)
 	}
 	assertEntityPosition(t, "ExportCatalogPage g2 version", expG2.Versions[0].Entities, "season-one", &pos3)
 	assertEntityPosition(t, "ExportCatalogPage g2 version", expG2.Versions[0].Entities, "restricted", nil)
+	assertEntityNames(t, "ExportCatalogPage g2 version", expG2.Versions[0].Entities, "season-one", "Season One", map[string]string{"en": "Season One", "ja": "シーズン1"})
+	assertEntityNames(t, "ExportCatalogPage g2 version", expG2.Versions[0].Entities, "restricted", "Restricted", map[string]string{"en": "Restricted", "ja": "制限"})
+	assertExportCounts(t, "ExportCatalogPage g2", expG2.Counts, 5, 0, 3, 0.565508505247919)
+	assertExportCounts(t, "ExportCatalogPage g3 (no counts row)", byID[g3.ID].Counts, 0, 0, 0, 0)
+	assertExportCounts(t, "ExportCatalogPage v1 (dislikes only)", byID[v1.ID].Counts, 0, 4, 1, 0)
 
-	// Verify GetContent (Contents path) also populates EntitySummary.Position on publicly visible items.
+	// Verify GetContent (Contents path) populates EntitySummary.Position on publicly visible items
+	// while leaving export-only Counts and EntitySummary.Names nil.
 	gotG4, err := admin.GetContent(ctx, g4.ID, GetContentQuery{})
 	if err != nil {
 		t.Fatalf("GetContent g4: %v", err)
+	}
+	if gotG4.Counts != nil {
+		t.Fatalf("GetContent g4 unexpectedly populated export-only Counts: %+v", gotG4.Counts)
+	}
+	for _, ent := range gotG4.Entities {
+		if ent.Names != nil {
+			t.Fatalf("GetContent g4 unexpectedly populated export-only Names on %s: %+v", ent.Slug, ent.Names)
+		}
 	}
 	assertEntityPosition(t, "GetContent g4", gotG4.Entities, "season-one", &pos4)
 	assertEntityPosition(t, "GetContent g4", gotG4.Entities, "sfw", nil)
@@ -502,6 +536,11 @@ func TestExportCatalogPageAndByIDsPG(t *testing.T) {
 	assertEntityPosition(t, "ExportCatalogByIDs g2 version", batch[0].Versions[0].Entities, "season-one", &pos3)
 	assertEntityPosition(t, "ExportCatalogByIDs g1", batch[1].Entities, "season-one", &pos2)
 	assertEntityPosition(t, "ExportCatalogByIDs g1", batch[1].Entities, "action", nil)
+	assertEntityNames(t, "ExportCatalogByIDs g2 version", batch[0].Versions[0].Entities, "season-one", "Season One", map[string]string{"en": "Season One", "ja": "シーズン1"})
+	assertEntityNames(t, "ExportCatalogByIDs g1", batch[1].Entities, "action", "Action", map[string]string{"en": "Action", "ja": "アクション"})
+	assertExportCounts(t, "ExportCatalogByIDs g2", batch[0].Counts, 5, 0, 3, 0.565508505247919)
+	assertExportCounts(t, "ExportCatalogByIDs g1", batch[1].Counts, 20, 2, 15, 0.7218461934161422)
+	assertExportCounts(t, "ExportCatalogByIDs draft", batch[3].Counts, 0, 0, 0, 0)
 	if batch[2].State != catalog.StateDeleted || batch[2].Live {
 		t.Fatalf("deleted item in ExportCatalogByIDs: state=%q live=%v", batch[2].State, batch[2].Live)
 	}
@@ -513,6 +552,119 @@ func TestExportCatalogPageAndByIDsPG(t *testing.T) {
 	empty, err := e.ExportCatalogByIDs(ctx, nil)
 	if err != nil || len(empty) != 0 {
 		t.Fatalf("ExportCatalogByIDs(nil) = (%v, %v), want ([], nil)", empty, err)
+	}
+}
+
+func TestListUpdatedContentCountsSincePG(t *testing.T) {
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	e, pool, schema, appID := openExportTestEngine(t, now)
+	ctx := t.Context()
+	qs := pgx.Identifier{schema}.Sanitize()
+
+	t1 := now.Add(-30 * time.Minute)
+	t2 := now.Add(-20 * time.Minute)
+	t3 := now.Add(-10 * time.Minute)
+	t4 := now.Add(-5 * time.Minute)
+
+	// Two items share the exact same updated_at (t2) to verify (updated_at, content_id) tie-breaking.
+	// Also seed a version-level row, a comment row, and a tag entity row: all three must be excluded.
+	const (
+		idA = "01970000-0000-7000-8000-000000000001"
+		idB = "01970000-0000-7000-8000-000000000002"
+		idC = "01970000-0000-7000-8000-000000000003"
+		idD = "01970000-0000-7000-8000-000000000004"
+		idV = "01970000-0000-7000-8000-000000000099"
+	)
+	if _, err := pool.Exec(ctx, `INSERT INTO `+qs+`.content_interaction_counts
+		(tenant_id, content_kind, content_id, content_version_id, likes, dislikes, favorites, updated_at) VALUES
+		($1, 'gallery', $2, NULL, 5, 0, 3, $6),
+		($1, 'video',   $3, NULL, 20, 2, 15, $7),
+		($1, 'gallery', $4, NULL, 10, 1, 4, $7),
+		($1, 'video',   $5, NULL, 0, 3, 2, $8),
+		($1, 'video',   $3, $9,   999, 0, 999, $8),
+		($1, 'comment', $9, NULL, 50, 0, 0, $8),
+		($1, 'tag',     $9, NULL, 25, 0, 0, $8)`,
+		appID, idA, idB, idC, idD, t1, t2, t3, idV); err != nil {
+		t.Fatalf("seed interaction counts: %v", err)
+	}
+
+	// Paginate all content count updates with Limit: 2.
+	var got []catalog.UpdatedContentCount
+	var since time.Time
+	var afterID string
+	for {
+		page, err := e.ListUpdatedContentCountsSince(ctx, UpdatedContentCountsQuery{
+			Since:   since,
+			AfterID: afterID,
+			Limit:   2,
+		})
+		if err != nil {
+			t.Fatalf("ListUpdatedContentCountsSince: %v", err)
+		}
+		got = append(got, page.Items...)
+		if !page.HasMore {
+			if !page.NextSince.IsZero() || page.NextAfterID != "" {
+				t.Fatalf("final page should have empty next cursor, got (%v, %q)", page.NextSince, page.NextAfterID)
+			}
+			break
+		}
+		since, afterID = page.NextSince, page.NextAfterID
+	}
+	wantIDs := []string{idA, idB, idC, idD}
+	gotIDs := make([]string, len(got))
+	for i, row := range got {
+		gotIDs[i] = row.ContentID
+	}
+	if !slices.Equal(gotIDs, wantIDs) {
+		t.Fatalf("delta IDs = %v, want %v", gotIDs, wantIDs)
+	}
+	if math.Abs(got[1].Rating-0.7218461934161422) > 1e-12 || got[1].Likes != 20 || got[1].Dislikes != 2 || got[1].Favorites != 15 {
+		t.Fatalf("idB counts = %+v", got[1])
+	}
+	if got[3].Rating != 0 || got[3].Dislikes != 3 || got[3].Favorites != 2 {
+		t.Fatalf("idD counts = %+v", got[3])
+	}
+
+	// Resume strictly mid-tie at (t2, idB): must return idC (same t2) and idD (t3).
+	midTie, err := e.ListUpdatedContentCountsSince(ctx, UpdatedContentCountsQuery{
+		Since:   t2,
+		AfterID: idB,
+		Limit:   10,
+	})
+	if err != nil {
+		t.Fatalf("mid-tie ListUpdatedContentCountsSince: %v", err)
+	}
+	if len(midTie.Items) != 2 || midTie.Items[0].ContentID != idC || midTie.Items[1].ContentID != idD || midTie.HasMore {
+		t.Fatalf("mid-tie page = %+v, want [idC, idD]", midTie)
+	}
+
+	// Filter by video kind only.
+	videos, err := e.ListUpdatedContentCountsSince(ctx, UpdatedContentCountsQuery{
+		Since: t2,
+		Kinds: []string{"video"},
+	})
+	if err != nil {
+		t.Fatalf("video ListUpdatedContentCountsSince: %v", err)
+	}
+	if len(videos.Items) != 2 || videos.Items[0].ContentID != idB || videos.Items[1].ContentID != idD {
+		t.Fatalf("video delta = %+v, want [idB, idD]", videos.Items)
+	}
+
+	// Updating idA's updated_at to t4 makes it reappear after the saved watermark (t3, idD).
+	if _, err := pool.Exec(ctx, `UPDATE `+qs+`.content_interaction_counts SET likes = 100, updated_at = $3
+		WHERE tenant_id = $1 AND content_kind = 'gallery' AND content_id = $2 AND content_version_id IS NULL`,
+		appID, idA, t4); err != nil {
+		t.Fatalf("bump idA counts: %v", err)
+	}
+	next, err := e.ListUpdatedContentCountsSince(ctx, UpdatedContentCountsQuery{
+		Since:   t3,
+		AfterID: idD,
+	})
+	if err != nil {
+		t.Fatalf("post-update ListUpdatedContentCountsSince: %v", err)
+	}
+	if len(next.Items) != 1 || next.Items[0].ContentID != idA || next.Items[0].Likes != 100 {
+		t.Fatalf("post-update delta = %+v, want [idA likes=100]", next.Items)
 	}
 }
 
@@ -745,4 +897,34 @@ func assertEntityPosition(t *testing.T, label string, list []catalog.EntitySumma
 		return
 	}
 	t.Fatalf("%s entity %q not found in %+v", label, slug, list)
+}
+
+func assertEntityNames(t *testing.T, label string, list []catalog.EntitySummary, slug, wantName string, wantNames map[string]string) {
+	t.Helper()
+	for _, e := range list {
+		if e.Slug != slug {
+			continue
+		}
+		if e.Name != wantName {
+			t.Fatalf("%s entity %q Name = %q, want %q", label, slug, e.Name, wantName)
+		}
+		if !maps.Equal(e.Names, wantNames) {
+			t.Fatalf("%s entity %q Names = %+v, want %+v", label, slug, e.Names, wantNames)
+		}
+		return
+	}
+	t.Fatalf("%s entity %q not found in %+v", label, slug, list)
+}
+
+func assertExportCounts(t *testing.T, label string, got *catalog.ContentCounts, likes, dislikes, favorites int, wantRating float64) {
+	t.Helper()
+	if got == nil {
+		t.Fatalf("%s Counts = nil, want non-nil", label)
+	}
+	if got.Likes != likes || got.Dislikes != dislikes || got.Favorites != favorites {
+		t.Fatalf("%s Counts = %+v, want likes=%d dislikes=%d favorites=%d", label, *got, likes, dislikes, favorites)
+	}
+	if math.Abs(got.Rating-wantRating) > 1e-12 {
+		t.Fatalf("%s Counts.Rating = %.16f, want %.16f", label, got.Rating, wantRating)
+	}
 }

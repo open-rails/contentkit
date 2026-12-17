@@ -423,6 +423,7 @@ function Row({ comment: c, onReply }: { comment: Comment; onReply?: (name: strin
   const canEdit = canDelete && !c.moderation;
   const canBan = !c.deleted && !!c.user_id && !own && (standing?.ban_scopes.length ?? 0) > 0;
   const canReport = !c.deleted && !c.moderation && !own && thread.can("report");
+  const canRestore = c.deleted && !!standing?.moderate && !c.deleted_by_author && (c.restorable ?? true);
   const bans = c.user_id ? thread.banned.get(c.user_id) : undefined;
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -451,7 +452,7 @@ function Row({ comment: c, onReply }: { comment: Comment; onReply?: (name: strin
           <RelativeTime at={c.created_at} className="text-xs text-muted-foreground" />
           {c.moderation === "held" && <Badge variant="secondary">{t("comments.heldBadge")}</Badge>}
           {c.moderation === "rejected" && <Badge variant="destructive">{t("comments.rejectedBadge")}</Badge>}
-          {(canDelete || canBan || canReport || (c.deleted && standing?.moderate)) && (
+          {(canDelete || canBan || canReport || canRestore) && (
             <DropdownMenu>
               <DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" className="ms-auto" aria-label={t("comments.actions")} />}>
                 <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
@@ -468,7 +469,7 @@ function Row({ comment: c, onReply }: { comment: Comment; onReply?: (name: strin
                     {t("comments.report")}
                   </DropdownMenuItem>
                 )}
-                {c.deleted && standing?.moderate && <DropdownMenuItem onClick={() => void act("comment.restore", () => thread.comments.restore(c.id))}>{t("comments.restore")}</DropdownMenuItem>}
+                {canRestore && <DropdownMenuItem onClick={() => void act("comment.restore", () => thread.comments.restore(c.id))}>{t("comments.restore")}</DropdownMenuItem>}
                 {canBan && !bans && <DropdownMenuItem onClick={() => thread.openBan({ id: c.user_id!, name })}>{t("comments.ban")}</DropdownMenuItem>}
                 {canBan && bans && <DropdownMenuItem onClick={() => thread.liftBan({ id: c.user_id!, name })}>{t("comments.unban")}</DropdownMenuItem>}
               </DropdownMenuContent>

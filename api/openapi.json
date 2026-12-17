@@ -766,7 +766,7 @@
         "tags": [
           "comments"
         ],
-        "summary": "Restores a deleted comment.",
+        "summary": "Restores a moderator-deleted comment; refuses comments deleted by their author.",
         "parameters": [
           {
             "name": "cid",
@@ -801,6 +801,7 @@
         "x-contentkit-auth": "staff",
         "x-contentkit-permission": "root:comments:moderate",
         "x-contentkit-errors": [
+          "comment_author_deleted",
           "not_found"
         ],
         "x-contentkit-error-sets": [
@@ -11916,6 +11917,12 @@
           "deleted": {
             "type": "boolean"
           },
+          "deleted_by_author": {
+            "type": "boolean"
+          },
+          "restorable": {
+            "type": "boolean"
+          },
           "likes": {
             "type": "integer"
           },
@@ -11958,6 +11965,16 @@
             "type": "string"
           },
           "deleted_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deleted_by": {
+            "type": "string"
+          },
+          "restored_by": {
+            "type": "string"
+          },
+          "restored_at": {
             "type": "string",
             "format": "date-time"
           },
@@ -12942,6 +12959,12 @@
             "type": "string"
           },
           "deleted": {
+            "type": "boolean"
+          },
+          "deleted_by_author": {
+            "type": "boolean"
+          },
+          "restorable": {
             "type": "boolean"
           },
           "likes": {
@@ -15053,6 +15076,12 @@
             "type": "string"
           },
           "deleted": {
+            "type": "boolean"
+          },
+          "deleted_by_author": {
+            "type": "boolean"
+          },
+          "restorable": {
             "type": "boolean"
           },
           "likes": {
@@ -18548,6 +18577,7 @@
           "animation_too_long",
           "animation_unsupported",
           "checksum_mismatch",
+          "comment_author_deleted",
           "comment_banned",
           "comment_moderated",
           "comment_too_long",
@@ -18769,6 +18799,10 @@
     "checksum_mismatch": {
       "status": 422,
       "meaning": "The stored bytes differ from the declared SHA-256."
+    },
+    "comment_author_deleted": {
+      "status": 403,
+      "meaning": "The comment was deleted by its author and cannot be restored by a moderator."
     },
     "comment_banned": {
       "status": 403,

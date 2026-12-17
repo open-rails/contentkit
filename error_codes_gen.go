@@ -12,6 +12,8 @@ const (
 	CodeAnimationUnsupported = "animation_unsupported"
 	// CodeChecksumMismatch (422): The stored bytes differ from the declared SHA-256.
 	CodeChecksumMismatch = "checksum_mismatch"
+	// CodeCommentAuthorDeleted (403): The comment was deleted by its author and cannot be restored by a moderator.
+	CodeCommentAuthorDeleted = "comment_author_deleted"
 	// CodeCommentBanned (403): The actor is banned from commenting on this target; `ban` says the scope, the reason and when it ends.
 	CodeCommentBanned = "comment_banned"
 	// CodeCommentModerated (403): The comment is held for review or was rejected, so its author can't edit it; a reviewer's approval makes a held one editable again.
