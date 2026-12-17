@@ -9495,6 +9495,39 @@
         "TestPopularity/CK-J07-S51_pushed_snapshots_order_popular_lists_and_enforce_auth"
       ],
       "evidence": "Staff-authenticated atomic replacement of Postgres ranking_snapshots via PUT /v1/rankings/{key}, including 401/403 enforcement, payload validation, and sort=popular ordering."
+    },
+    {
+      "id": "CK-API-235",
+      "method": "POST",
+      "path": "/v1/comments/{cid}/report",
+      "status": "verified",
+      "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-235_POST_/v1/comments/{cid}/report",
+        "TestCommentReports/report_validation_and_duplicate_conflict"
+      ],
+      "evidence": "Signed-in viewers can report another member's published comment once per open report; anonymous callers (401), self-reports (400), invalid reasons (400), and duplicate open reports (409) are refused."
+    },
+    {
+      "id": "CK-API-236",
+      "method": "GET",
+      "path": "/v1/moderation/comment-reports",
+      "status": "verified",
+      "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-236_GET_/v1/moderation/comment-reports",
+        "TestCommentReports/list_and_resolve_dismiss_hold_delete"
+      ],
+      "evidence": "Staff with root:comments:moderate list comment reports filtered by status with joined comment details; unauthenticated (401) and non-staff (403) callers are refused."
+    },
+    {
+      "id": "CK-API-237",
+      "method": "POST",
+      "path": "/v1/moderation/comment-reports/{id}/resolve",
+      "status": "verified",
+      "cases": [
+        "TestHTTPAuthenticationMatrix/CK-API-237_POST_/v1/moderation/comment-reports/{id}/resolve",
+        "TestCommentReports/list_and_resolve_dismiss_hold_delete"
+      ],
+      "evidence": "Staff with root:comments:moderate resolve open comment reports with dismiss, hold, or delete; hold and delete close all open reports on that comment and update comment visibility."
     }
   ],
   "binding_contracts": [

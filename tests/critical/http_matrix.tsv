@@ -171,3 +171,6 @@ CK-API-231	DELETE	/v1/versions/{id}/favorite	user		partial-security-only; positi
 CK-API-232	GET	/v1/versions/{id}/favorite	public		partial-security-only; positive/full functionality deferred P1
 CK-API-233	GET	/v1/versions/{id}/reader	public		partial-security-only; positive/full functionality deferred P1
 CK-API-234	PUT	/v1/rankings/{key}	staff	root:rankings:write	verified; positive, auth and validation tests in rankings_test.go
+CK-API-235	POST	/v1/comments/{cid}/report	user		included-critical functionality and security
+CK-API-236	GET	/v1/moderation/comment-reports	staff	root:comments:moderate	included-critical functionality and security
+CK-API-237	POST	/v1/moderation/comment-reports/{id}/resolve	staff	root:comments:moderate	included-critical functionality and security
