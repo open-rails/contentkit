@@ -255,7 +255,7 @@ func TestCommentDeleteRestoreAuditFromPostgres(t *testing.T) {
 	if err := rt.liftCommentBan(t.Context(), mod, content.ScopeGlobal, author.AccountID); err != nil {
 		t.Fatalf("liftCommentBan: %v", err)
 	}
-	if !strings.Contains(logBuf.String(), `"comment ban lifted"`) || !strings.Contains(logBuf.String(), `"actor":"mod-1"`) {
+	if !strings.Contains(logBuf.String(), "comment ban lifted") || !strings.Contains(logBuf.String(), `"actor":"mod-1"`) {
 		t.Fatalf("expected liftCommentBan audit log with actor, got %s", logBuf.String())
 	}
 
