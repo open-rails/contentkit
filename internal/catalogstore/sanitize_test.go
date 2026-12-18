@@ -2,6 +2,8 @@ package catalogstore
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -72,5 +74,13 @@ func TestStripTagsSanitizeHTML(t *testing.T) {
 				t.Fatalf("SanitizeHTML(%q) left raw angle bracket in %q", tc.raw, got)
 			}
 		})
+	}
+}
+
+func TestHandleEventsInvalidQuery(t *testing.T) {
+	w := httptest.NewRecorder()
+	(&Store{}).handleEvents(w, httptest.NewRequest(http.MethodGet, "/events?after=%zz", nil))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d (body: %s)", w.Code, http.StatusBadRequest, w.Body.String())
 	}
 }

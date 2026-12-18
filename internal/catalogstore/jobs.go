@@ -87,9 +87,7 @@ func (s *Store) PurgeDeleted(ctx context.Context) (total int, resultErr error) {
 	if s.media != nil {
 		_, cleanupErr = s.media.Versions.ResumeDeletes(ctx, purgeBatch)
 	}
-	if _, err := s.PruneEvents(ctx); err != nil {
-		return 0, errors.Join(cleanupErr, err)
-	}
+	_, pruneErr := s.PruneEvents(ctx)
 	cutoff := s.now().Add(-s.retention)
 	items, err := s.scanPurge(ctx, func(ctx context.Context, after string) (int, string, error) {
 		return s.erase(ctx, cutoff, after)
@@ -100,12 +98,12 @@ func (s *Store) PurgeDeleted(ctx context.Context) (total int, resultErr error) {
 	parentErr := err
 	var storage *purgeStorageError
 	if err != nil && (!errors.As(err, &storage) || ctx.Err() != nil) {
-		return items, errors.Join(cleanupErr, err)
+		return items, errors.Join(cleanupErr, pruneErr, err)
 	}
 	erased, err := s.scanPurge(ctx, func(ctx context.Context, after string) (int, string, error) {
 		return s.eraseVersionBatch(ctx, cutoff, after)
 	})
-	return items + erased, errors.Join(cleanupErr, parentErr, err)
+	return items + erased, errors.Join(cleanupErr, pruneErr, parentErr, err)
 }
 
 // Only folder-specific erasure failures permit the independent version scan.
