@@ -1,6 +1,7 @@
 package contentkit
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -20,6 +22,7 @@ import (
 	mediastore "github.com/open-rails/contentkit/internal/mediastore"
 	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/layout"
+	"github.com/open-rails/helpers/eventlog"
 )
 
 type avatarTestAuth struct{ subject string }
@@ -44,6 +47,16 @@ type avatarTestVerified struct{ subject string }
 
 func (v avatarTestVerified) Identity() auth.Identity {
 	return auth.Identity{Issuer: "https://auth.example", Subject: v.subject, SubjectKind: auth.SubjectUser}
+}
+
+func (v avatarTestVerified) Can(context.Context, auth.Scope, string) (bool, error) {
+	return false, nil
+}
+
+type fakeAvatarEventReader struct{}
+
+func (fakeAvatarEventReader) ListEvents(context.Context, eventlog.Query) (eventlog.Page, error) {
+	return eventlog.Page{NextCursor: "1"}, nil
 }
 
 func TestAvatarForwardCommitPolicy(t *testing.T) {
@@ -267,5 +280,140 @@ func TestAvatarForwardReadLimit(t *testing.T) {
 	}
 	if got := hits.Load(); got != 2 {
 		t.Fatalf("primary hits = %d, want 2", got)
+	}
+}
+
+func TestAvatarForwardProgressStream(t *testing.T) {
+	const (
+		alice = "0195f0c4-7a3e-7d2b-9c1a-3f4e5d6c7b8a"
+		bob   = "0195f0c4-7a3e-7d2b-9c1a-3f4e5d6c7b8b"
+		key   = "primary-avatars-secret"
+	)
+	type recordedReq struct {
+		path  string
+		query url.Values
+		auth  string
+	}
+	var (
+		mu       sync.Mutex
+		recorded []recordedReq
+		local    atomic.Int32
+	)
+	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		recorded = append(recorded, recordedReq{path: r.URL.Path, query: r.URL.Query(), auth: r.Header.Get("Authorization")})
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("status") == "1" {
+			_, _ = io.WriteString(w, `{"access":"none","state":"ready","status":{"state":"ready"},"files":[]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"files":[]}`)
+	}))
+	defer primary.Close()
+
+	reg, err := mediastore.NewRegistry(media.Config{Scope: layout.Scope{TenantID: alice, AppID: bob},
+		BaseURL: "https://media.secondary.example"}, mediastore.Hooks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	authn := &avatarTestAuth{subject: alice}
+	e := &Engine{cfg: Config{Media: &MediaConfig{}, Scope: &Scope{}}, auth: authn, log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		media: &engineMedia{reg: reg, limit: mediastore.RateLimit{Burst: 1, PerSecond: 0.01}}}
+	fw, err := newAvatarForward(e, Deps{}, media.Kind{Name: "user"}, &AvatarsConfig{Primary: primary.URL, Key: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fw.events = fakeAvatarEventReader{}
+	h := fw.wrap(httpapi.Media, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		local.Add(1)
+		w.WriteHeader(http.StatusTeapot)
+	}))
+	secondary := httptest.NewServer(h)
+	defer secondary.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, secondary.URL+"/user/"+alice+"?status=1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Accept", "text/event-stream")
+	resp, err := secondary.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "text/event-stream" {
+		_ = resp.Body.Close()
+		t.Fatalf("self stream: status=%d ct=%q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	scan := bufio.NewScanner(resp.Body)
+	var eventName, eventData string
+	for scan.Scan() {
+		line := scan.Text()
+		if line == "" {
+			break
+		}
+		if v, ok := strings.CutPrefix(line, "event: "); ok {
+			eventName = v
+		}
+		if v, ok := strings.CutPrefix(line, "data: "); ok {
+			eventData = v
+		}
+	}
+	cancel()
+	_ = resp.Body.Close()
+	if err := scan.Err(); err != nil {
+		t.Fatalf("reading stream: %v", err)
+	}
+	if eventName != "snapshot" {
+		t.Fatalf("first event = %q, want snapshot (data: %s)", eventName, eventData)
+	}
+	var snap media.ReadResult
+	if err := json.Unmarshal([]byte(eventData), &snap); err != nil {
+		t.Fatalf("snapshot data: %v (%s)", err, eventData)
+	}
+	if snap.State != "ready" || snap.Status == nil || snap.Status.State != "ready" {
+		t.Fatalf("snapshot = %+v", snap)
+	}
+	mu.Lock()
+	if len(recorded) != 1 || recorded[0].path != "/v1/media/user/"+alice || recorded[0].query.Get("status") != "1" || recorded[0].auth != "Bearer "+key {
+		t.Fatalf("primary requests after stream = %+v", recorded)
+	}
+	mu.Unlock()
+	if local.Load() != 0 {
+		t.Fatalf("fallback hit %d times", local.Load())
+	}
+
+	plainResp, err := secondary.Client().Get(secondary.URL + "/user/" + alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = plainResp.Body.Close()
+	if plainResp.StatusCode != http.StatusOK {
+		t.Fatalf("self plain read: status=%d, want 200", plainResp.StatusCode)
+	}
+	mu.Lock()
+	if len(recorded) != 2 || recorded[1].query.Get("status") != "" {
+		t.Fatalf("primary requests after plain read = %+v", recorded)
+	}
+	mu.Unlock()
+
+	authn.subject = bob
+	otherReq, err := http.NewRequest(http.MethodGet, secondary.URL+"/user/"+alice+"?status=1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherReq.Header.Set("Accept", "text/event-stream")
+	otherResp, err := secondary.Client().Do(otherReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = otherResp.Body.Close()
+	mu.Lock()
+	total := len(recorded)
+	mu.Unlock()
+	if otherResp.StatusCode != http.StatusForbidden || total != 2 || local.Load() != 0 {
+		t.Fatalf("other stream: status=%d primary=%d local=%d", otherResp.StatusCode, total, local.Load())
 	}
 }
