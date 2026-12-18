@@ -1,6 +1,7 @@
 package critical_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -16,8 +17,14 @@ import (
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/open-rails/authkit"
+	"github.com/open-rails/authkit/authtest"
+	"github.com/open-rails/authkit/iam"
 	ck "github.com/open-rails/contentkit"
+	"github.com/open-rails/contentkit/access"
+	ckauth "github.com/open-rails/contentkit/adapters/authkit"
 	"github.com/open-rails/contentkit/content"
+	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/avatar"
 	"github.com/open-rails/contentkit/media/layout"
 	"github.com/open-rails/contentkit/media/worker"
@@ -30,7 +37,12 @@ import (
 func TestSecondaryDefaultAvatar(t *testing.T) {
 	stockWorker(t)
 	schema := "cksd_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:20]
-	w := newWorld(t, func(c *ck.Config) { c.Accounts = &ck.AccountsConfig{Schema: schema} })
+	// The secondary forwards with a narrow tenant key, as a host provisions it.
+	var avatarWriter iam.Role
+	w := newWorldAuth(t, func(c *authkit.Config) {
+		avatarWriter = c.Roles.Tenant.Role("avatar-writer", c.Roles.Tenant.Declare(ckauth.TenantPermission(access.AvatarsWrite))[0])
+	},
+		func(c *ck.Config) { c.Accounts = &ck.AccountsConfig{Schema: schema} })
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -38,6 +50,19 @@ func TestSecondaryDefaultAvatar(t *testing.T) {
 		must(t, err)
 	})
 	primary, secondary := w.apps[0], w.apps[1] // one tenant
+	tenantID, err := iam.ParseTenantID(primary.cfg.Scope.TenantID.String())
+	must(t, err)
+	tenantGroup := iam.GroupByID(tenantID.String())
+	_, err = w.auth.Groups().Create(t.Context(), iam.NewGroup{ID: tenantID.String(), TenantID: tenantID, Persona: iam.TenantPersona()})
+	must(t, err)
+	tenantScope, err := w.auth.Scope(t.Context(), tenantGroup)
+	must(t, err)
+	appScope, err := w.auth.Scope(t.Context(), primary.group)
+	must(t, err)
+	primary.deps.Authorization, err = ckauth.NewAuthorization(t.Context(), w.auth, ckauth.AuthorizationConfig{Scope: *primary.cfg.Scope, Issuer: authtest.Issuer, AppScope: appScope, TenantAdminScope: tenantScope})
+	must(t, err)
+	forwarder, err := w.auth.APIKeys().Create(t.Context(), iam.SystemIdentity(), tenantGroup, iam.NewAPIKey{Name: "Avatar forwarder", Role: avatarWriter})
+	must(t, err)
 	avatars := func(a *ck.AvatarsConfig) func(*ck.Config) {
 		return func(c *ck.Config) {
 			accounts := *c.Accounts
@@ -54,7 +79,7 @@ func TestSecondaryDefaultAvatar(t *testing.T) {
 		_, err := w.pool.Exec(ctx, "DROP SCHEMA IF EXISTS "+pgx.Identifier{secondaryWorker}.Sanitize()+" CASCADE")
 		must(t, err)
 	})
-	sm := attachMedia(t, w, secondary, avatars(&ck.AvatarsConfig{Primary: primary.server.URL + "/content", Key: "unused-by-reads"}),
+	sm := attachMedia(t, w, secondary, avatars(&ck.AvatarsConfig{Primary: primary.server.URL + "/content", Key: forwarder.Secret}),
 		func(c *ck.Config) { c.Media.WorkerSchema = secondaryWorker })
 	accountStorage, _, err := primary.cfg.AccountMedia()
 	must(t, err)
@@ -153,6 +178,28 @@ func TestSecondaryDefaultAvatar(t *testing.T) {
 			}
 		}
 		t.Fatalf("the author's avatar %s is none of the default's %+v", got.Author.Avatar, image.Renditions)
+	})
+
+	t.Run("CK-J12-S12_a_secondary_streams_its_own_avatar_progress", func(t *testing.T) {
+		user, token := w.person(t, 0)
+		ref := media.RefBody{Kind: "user", ID: user.ID}
+		_, err := primary.client(token).IngestMedia(t.Context(), nil, ref, uuid.NewString(), []ck.MediaFile{{Path: "avatar.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}})
+		must(t, err)
+		ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+		defer cancel()
+		ready := errors.New("avatar finished")
+		err = secondary.client(token).WatchMedia(ctx, ref, "", func(update ck.MediaProgress) error {
+			if update.Read != nil && update.Read.Status != nil && update.Read.Status.State == media.StateReady && update.Read.Status.Uploads.Completed == 1 {
+				return ready
+			}
+			return nil
+		})
+		if !errors.Is(err, ready) {
+			t.Fatalf("the secondary's avatar progress stream: %v", err)
+		}
+		_, other := w.person(t, 0)
+		err = secondary.client(other).WatchMedia(t.Context(), ref, "", func(ck.MediaProgress) error { return nil })
+		requireError(t, err, 403, "forbidden")
 	})
 
 	t.Run("CK-J12-S11_rebuild_restores_them", func(t *testing.T) {

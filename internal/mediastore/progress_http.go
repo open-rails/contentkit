@@ -71,6 +71,26 @@ func (l *progressLimiter) acquire(key string) (func(), bool) {
 	}, true
 }
 
+// ProgressStreams bounds concurrent SSE progress streams per actor and across
+// the handler.
+type ProgressStreams struct {
+	lim *progressLimiter
+}
+
+// NewProgressStreams returns a stream limiter with the default per-actor and
+// global caps.
+func NewProgressStreams() *ProgressStreams {
+	return &ProgressStreams{lim: newProgressLimiter(maxProgressStreamsPerActor, maxProgressStreamsGlobal)}
+}
+
+// Acquire reserves one stream slot for key.
+func (s *ProgressStreams) Acquire(key string) (release func(), ok bool) {
+	if s == nil {
+		return func() {}, true
+	}
+	return s.lim.acquire(key)
+}
+
 func acceptsProgress(req *http.Request) bool {
 	for _, part := range strings.Split(req.Header.Get("Accept"), ",") {
 		if strings.TrimSpace(strings.SplitN(part, ";", 2)[0]) == "text/event-stream" {
@@ -141,14 +161,23 @@ func (h readHandler) progress(w http.ResponseWriter, req *http.Request) {
 		}
 		return &media.ReadResult{Access: media.AccessNone, State: status.State, Status: status, Files: []media.FileInfo{}}, nil
 	}
+	if err := serveProgress(w, req, ref, reader, progressCursor(req), authorize, snapshot, time.Second, 10*time.Second); err != nil && req.Context().Err() == nil {
+		h.log.Debug("media progress stream ended", "err", err)
+	}
+}
+
+func progressCursor(req *http.Request) string {
 	cursor := req.Header.Get("Last-Event-ID")
 	// Query form keeps reconnects compatible with existing cross-origin hosts.
 	if cursor == "" {
 		cursor = req.URL.Query().Get("after")
 	}
-	if err := serveProgress(w, req, ref, reader, cursor, authorize, snapshot, time.Second, 10*time.Second); err != nil && req.Context().Err() == nil {
-		h.log.Debug("media progress stream ended", "err", err)
-	}
+	return cursor
+}
+
+// ServeProgress streams ref's processing facts from reader for a caller that already authorized and holds a stream slot.
+func ServeProgress(w http.ResponseWriter, req *http.Request, ref contentref.ContentRef, reader eventlog.Reader, authorize func(context.Context) error, snapshot func(context.Context) (*media.ReadResult, error)) error {
+	return serveProgress(w, req, ref, reader, progressCursor(req), authorize, snapshot, time.Second, 10*time.Second)
 }
 
 func failProgress(w http.ResponseWriter, req *http.Request, h readHandler, err error) {

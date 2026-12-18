@@ -13,14 +13,17 @@ import (
 	"strings"
 	"time"
 
+	"github.com/open-rails/authkit/auth"
 	"github.com/open-rails/contentkit/access"
 	"github.com/open-rails/contentkit/content"
+	"github.com/open-rails/contentkit/contentref"
 	"github.com/open-rails/contentkit/internal/gate"
 	"github.com/open-rails/contentkit/internal/httpapi"
 	mediastore "github.com/open-rails/contentkit/internal/mediastore"
 	"github.com/open-rails/contentkit/internal/ratelimit"
 	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/layout"
+	"github.com/open-rails/helpers/eventlog"
 )
 
 // engineAvatars is how the engine shows people's avatars (Config.Accounts.Avatars),
@@ -82,15 +85,18 @@ func (e *Engine) newAvatars(deps Deps) (*engineAvatars, error) {
 // object or worker job. Tokens stay with their own site; the browser's
 // only cross-site request is the presigned PUT to the primary's bucket.
 type avatarForward struct {
-	kind    string
-	primary string // the primary's API base
-	key     string
-	media   *url.URL // this site's media host, where read URLs are rehosted
-	gate    *gate.Gate
-	reads   *ratelimit.Limiter
-	commits mediastore.CommitLimiter
-	client  *http.Client
-	log     *slog.Logger
+	kind     string
+	tenantID string
+	primary  string // the primary's API base
+	key      string
+	media    *url.URL // this site's media host, where read URLs are rehosted
+	gate     *gate.Gate
+	reads    *ratelimit.Limiter
+	commits  mediastore.CommitLimiter
+	events   eventlog.Reader
+	streams  *mediastore.ProgressStreams
+	client   *http.Client
+	log      *slog.Logger
 }
 
 // forwardTimeout bounds one forwarded call.
@@ -104,14 +110,22 @@ func newAvatarForward(e *Engine, deps Deps, kind media.Kind, a *AvatarsConfig) (
 	if err != nil || base.Scheme == "" || base.Host == "" {
 		return nil, errors.New("contentkit: Config.Accounts.Avatars.Primary needs Config.Media.BaseURL, the media host avatars are shown at")
 	}
+	var events eventlog.Reader
+	if e.pool != nil {
+		if events, err = e.AccountMediaEvents(); err != nil {
+			return nil, err
+		}
+	}
 	c := e.cfg.Media.CommitLimit
-	return &avatarForward{kind: kind.Name, primary: strings.TrimRight(a.Primary, "/"), key: a.Key, media: base,
+	return &avatarForward{kind: kind.Name, tenantID: e.media.reg.Config().Scope.TenantID, primary: strings.TrimRight(a.Primary, "/"), key: a.Key, media: base,
 		gate: &gate.Gate{Auth: e.auth, Log: e.log}, client: &http.Client{Timeout: forwardTimeout, CheckRedirect: noRedirects}, log: e.log,
 		reads: mediastore.NewReadLimiter(e.media.limit, e.log),
 		commits: mediastore.NewCommitLimiter(mediastore.RateLimit{
 			PerSecond: c.PerSecond, Burst: c.Burst, Disabled: c.Disabled, Redis: deps.Redis,
 			KeyPrefix: "contentkit:media:commit:" + e.cfg.Scope.AppID.String() + ":",
-		})}, nil
+		}),
+		events:  events,
+		streams: mediastore.NewProgressStreams()}, nil
 }
 
 // forwardPresign handles an already-decoded presign request for the avatar kind.
@@ -176,6 +190,10 @@ func (f *avatarForward) wrap(module httpapi.Module, next http.Handler) http.Hand
 			person := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")[1]
 			actor := gate.Actor(r.Context())
 			if !f.allowSelf(w, actor, person) {
+				return
+			}
+			if acceptsProgress(r) {
+				f.serveProgress(w, r, module, actor, person)
 				return
 			}
 			if f.reads != nil {
@@ -247,6 +265,93 @@ func (f *avatarForward) allowSelf(w http.ResponseWriter, actor access.Actor, per
 		return false
 	}
 	return true
+}
+
+func acceptsProgress(r *http.Request) bool {
+	for _, part := range strings.Split(r.Header.Get("Accept"), ",") {
+		if strings.TrimSpace(strings.SplitN(part, ";", 2)[0]) == "text/event-stream" {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *avatarForward) serveProgress(w http.ResponseWriter, r *http.Request, module httpapi.Module, actor access.Actor, person string) {
+	authorize := func(ctx context.Context) error {
+		live, err := gate.LiveActor(ctx, f.gate.Auth, actor)
+		if err != nil {
+			return err
+		}
+		if !live.Member() || person == "" || live.AccountID != person {
+			return auth.ErrForbidden
+		}
+		actor = live
+		return nil
+	}
+	if err := authorize(r.Context()); err != nil {
+		refusal := auth.Refuse(r, err)
+		for key, values := range refusal.Header {
+			w.Header()[key] = values
+		}
+		code := httpapi.CodeUnavailable
+		switch refusal.Status {
+		case http.StatusUnauthorized:
+			code = httpapi.CodeUnauthorized
+		case http.StatusForbidden:
+			code = httpapi.CodeForbidden
+		}
+		httpapi.WriteError(w, refusal.Status, code, http.StatusText(refusal.Status))
+		return
+	}
+	release, ok := f.streams.Acquire("a:" + person)
+	if !ok {
+		w.Header().Set("Retry-After", "5")
+		httpapi.WriteError(w, http.StatusTooManyRequests, media.CodeRate, "too many concurrent progress streams")
+		return
+	}
+	defer release()
+	ref := contentref.ContentRef{TenantID: f.tenantID, ContentKind: f.kind, ContentID: person}
+	snapshot := func(ctx context.Context) (*media.ReadResult, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.primary+module.Prefix()+r.URL.Path+"?status=1", nil)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", media.ErrUnavailable, err)
+		}
+		req.Header.Set("Authorization", "Bearer "+f.key)
+		if v := r.Header.Get("Accept-Language"); v != "" {
+			req.Header.Set("Accept-Language", v)
+		}
+		resp, err := f.client.Do(req)
+		if err != nil {
+			f.log.WarnContext(ctx, "contentkit: the avatar primary is unreachable", "err", err)
+			return nil, fmt.Errorf("%w: %w", media.ErrUnavailable, err)
+		}
+		defer resp.Body.Close()
+		switch resp.StatusCode {
+		case http.StatusNotFound:
+			return nil, mediastore.ErrNotVisible
+		case http.StatusUnauthorized, http.StatusForbidden:
+			f.log.ErrorContext(ctx, "contentkit: the avatar primary refused Config.Accounts.Avatars.Key", "status", resp.StatusCode)
+			return nil, fmt.Errorf("%w: avatar primary status %d", media.ErrUnavailable, resp.StatusCode)
+		case http.StatusOK:
+		default:
+			return nil, fmt.Errorf("%w: avatar primary status %d", media.ErrUnavailable, resp.StatusCode)
+		}
+		body, err := io.ReadAll(io.LimitReader(resp.Body, maxForwardBody+1))
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", media.ErrUnavailable, err)
+		}
+		if len(body) > maxForwardBody {
+			return nil, fmt.Errorf("%w: avatar status response exceeds limit", media.ErrUnavailable)
+		}
+		var rr media.ReadResult
+		if err := json.Unmarshal(body, &rr); err != nil {
+			return nil, fmt.Errorf("%w: %w", media.ErrUnavailable, err)
+		}
+		return &media.ReadResult{Access: media.AccessNone, State: rr.State, Status: rr.Status, Files: []media.FileInfo{}}, nil
+	}
+	if err := mediastore.ServeProgress(w, r, ref, f.events, authorize, snapshot); err != nil && r.Context().Err() == nil {
+		f.log.DebugContext(r.Context(), "contentkit: avatar progress stream ended", "err", err)
+	}
 }
 
 // relay forwards one validated avatar request to the primary site.
