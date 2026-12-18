@@ -88,6 +88,8 @@ export function classifyMediaError(e: { code: number } | null | undefined): Play
 }
 
 // Fail fast: a dead endpoint surfaces in seconds, a blip gets 1–2 quick retries.
+// Segments are byte ranges of one file, which browsers fetch one after another,
+// so a segment's first byte waits for the previous one: they get hls.js's limits.
 const noRetryStatus = new Set([401, 403, 404, 410, 429]);
 const retry = (maxNumRetry: number) => ({
   maxNumRetry,
@@ -104,7 +106,7 @@ const policy = (ttfb: number, load: number) => ({
 export const hlsConfig = {
   manifestLoadPolicy: policy(5_000, 10_000),
   playlistLoadPolicy: policy(5_000, 10_000),
-  fragLoadPolicy: policy(6_000, 30_000),
+  fragLoadPolicy: policy(10_000, 120_000),
   keyLoadPolicy: policy(5_000, 10_000),
 };
 
