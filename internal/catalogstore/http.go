@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -247,7 +248,11 @@ func (s *Store) respond(w http.ResponseWriter, r *http.Request, status int, id s
 }
 
 func (s *Store) handleEvents(w http.ResponseWriter, r *http.Request) {
-	values := r.URL.Query()
+	values, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		writeErr(w, ErrEventCursorInvalid)
+		return
+	}
 	if len(values["after"]) > 1 || len(values["limit"]) > 1 {
 		writeErr(w, ErrEventCursorInvalid)
 		return
