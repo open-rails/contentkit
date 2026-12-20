@@ -86,12 +86,27 @@ export function PostList(p: PostListProps) {
 }
 
 function CursorPosts(p: PostListProps) {
-  const { t } = useMessages();
+  const m = useMessages();
+  const { t } = m;
   const { kind, language, pageSize = 10, client } = p;
   const list = useContents(useMemo(() => ({ kind, sort: "newest" as const, limit: pageSize, display_language: language }), [kind, pageSize, language]), { client });
+  const moreError = list.error && list.items.length > 0 ? list.error : undefined;
   return (
     <PostListLayout {...p} page={1} items={list.items} loading={list.loading} error={list.error} reload={list.reload}>
-      {list.hasMore && (
+      {moreError && (
+        <div role="alert" className="grid justify-items-center gap-2" data-ckui="post-list-more-error">
+          <p className="text-destructive">{contentError(m, moreError)}</p>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={list.loadingMore}
+            onClick={() => void (list.hasMore ? list.loadMore() : list.reload())}
+          >
+            {list.loadingMore ? t("contents.loading") : t("common.retry")}
+          </Button>
+        </div>
+      )}
+      {list.hasMore && !moreError && (
         <Button variant="outline" className="justify-self-center" disabled={list.loadingMore} onClick={() => void list.loadMore()}>
           {list.loadingMore ? t("contents.loading") : t("contents.loadMore")}
         </Button>

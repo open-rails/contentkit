@@ -497,3 +497,320 @@ test("ContentEditor cancels scheduled posts, persists publishAt edits on Save, a
     assert.equal((createdItem as Content | null)?.publish_at, future2Iso);
   });
 });
+
+test("PostList shows error alert with Retry on initial load failure and load-more failure", async () => {
+  const { PostList } = await import(new URL("../dist/components/content/post-list.js", import.meta.url).href);
+  const { ContentKitError } = await import(new URL("../dist/client/errors.js", import.meta.url).href);
+
+  let initialAttempts = 0;
+  let moreAttempts = 0;
+  const page1Card = {
+    id: "p-1",
+    code: "P1",
+    kind: "post",
+    title: "First Post",
+    path: "/blog/p1",
+    language: "en",
+    published_at: "2026-12-10T00:00:00Z",
+    access: { level: "public", allowed: true },
+  };
+  const page2Card = {
+    id: "p-2",
+    code: "P2",
+    kind: "post",
+    title: "Second Post",
+    path: "/blog/p2",
+    language: "en",
+    published_at: "2026-12-09T00:00:00Z",
+    access: { level: "public", allowed: true },
+  };
+
+  const client = {
+    subscribe: () => () => {},
+    setReadScope: () => {},
+    presets: async () => [],
+    discovery: {
+      list: async (q: { cursor?: string }) => {
+        if (!q.cursor) {
+          initialAttempts++;
+          if (initialAttempts === 1) throw new ContentKitError("network", "offline");
+          return { contents: [page1Card], next_cursor: "cur-2" };
+        }
+        moreAttempts++;
+        if (moreAttempts === 1) throw new ContentKitError("server_unavailable", "upstream timeout");
+        return { contents: [page2Card], next_cursor: null };
+      },
+    },
+  } as unknown as ContentKitClient;
+
+  await withJSDOM(async (_dom, container, root) => {
+    await act(async () => {
+      root.render(createElement(PostList, { kind: "post", sidebarSize: 0, client }));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+
+    // Initial load failure renders role="alert" with Retry, not the empty state.
+    const initialAlert = container.querySelector('[data-ckui="post-list-error"][role="alert"]');
+    assert.ok(initialAlert, "initial load failure renders alert");
+    assert.ok(!container.textContent?.includes("Nothing here yet"), "does not show empty state on error");
+    const retryInitial = initialAlert.querySelector("button") as HTMLButtonElement;
+    assert.ok(retryInitial, "Retry button rendered on initial failure");
+
+    // Clicking Retry loads page 1 and shows Load more.
+    await act(async () => {
+      retryInitial.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    assert.ok(container.textContent?.includes("First Post"), "page 1 rendered after retry");
+    const loadMoreBtn = [...container.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Load more") as HTMLButtonElement;
+    assert.ok(loadMoreBtn, "Load more button rendered");
+
+    // First Load more fails: existing items stay visible and inline alert + Retry appear.
+    await act(async () => {
+      loadMoreBtn.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    assert.ok(container.textContent?.includes("First Post"), "existing items preserved on load-more error");
+    const moreAlert = container.querySelector('[data-ckui="post-list-more-error"][role="alert"]');
+    assert.ok(moreAlert, "load-more error renders inline alert");
+    const retryMore = moreAlert.querySelector("button") as HTMLButtonElement;
+    assert.ok(retryMore, "Retry button rendered on load-more failure");
+
+    // Clicking Retry on load-more appends page 2 and clears the alert.
+    await act(async () => {
+      retryMore.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    assert.ok(container.textContent?.includes("Second Post"), "page 2 appended after retry");
+    assert.equal(container.querySelector('[data-ckui="post-list-more-error"]'), null, "load-more alert cleared after retry");
+  });
+});
+
+test("Comments hides row-level Reply button when closed, banned, or cannot comment", async () => {
+  const { Comments } = await import(new URL("../dist/components/social/comments.js", import.meta.url).href);
+
+  const sampleComment = {
+    id: "c-1",
+    user_id: "user-other",
+    author: { id: "user-other", username: "other" },
+    body: "Existing comment",
+    created_at: "2026-12-16T00:00:00Z",
+    likes: 0,
+    dislikes: 0,
+    reply_count: 1,
+    pinned: false,
+    deleted: false,
+  };
+  const sampleReply = {
+    id: "r-1",
+    user_id: "user-other-2",
+    author: { id: "user-other-2", username: "other2" },
+    body: "Existing reply",
+    created_at: "2026-12-16T00:05:00Z",
+    likes: 0,
+    dislikes: 0,
+    reply_count: 0,
+    pinned: false,
+    deleted: false,
+  };
+
+  const makeClient = (standing: Record<string, unknown>) =>
+    ({
+      subscribe: () => () => {},
+      setReadScope: () => {},
+      comments: {
+        standing: async () => standing,
+        list: async () => [sampleComment],
+        replies: async () => [sampleReply],
+      },
+    }) as unknown as ContentKitClient;
+
+  const replyButtons = (container: HTMLElement) =>
+    [...container.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Reply");
+
+  await withJSDOM(async (_dom, container, root) => {
+    // 1. Closed comment section: no Reply button on top-level or replies.
+    await act(async () => {
+      root.render(
+        createElement(Comments, {
+          key: "closed",
+          item: { type: "video", id: "v-closed" },
+          client: makeClient({
+            user_id: "user-me",
+            comments: "closed",
+            can_comment: false,
+            anonymous: false,
+            moderate: false,
+            ban_scopes: [],
+            max_length: 2000,
+          }),
+        }),
+      );
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    assert.equal(replyButtons(container).length, 0, "no Reply button when comments are closed");
+
+    // Expand replies and verify reply row also has no Reply button.
+    const showReplies = [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("reply")) as HTMLButtonElement;
+    assert.ok(showReplies, "Show replies button rendered");
+    await act(async () => {
+      showReplies.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    assert.ok(container.textContent?.includes("Existing reply"), "reply loaded");
+    assert.equal(replyButtons(container).length, 0, "no Reply button on reply rows when closed");
+
+    // 2. Banned user on an open thread: no Reply button.
+    await act(async () => {
+      root.render(
+        createElement(Comments, {
+          key: "banned",
+          item: { type: "video", id: "v-banned" },
+          client: makeClient({
+            user_id: "user-me",
+            comments: "open",
+            can_comment: false,
+            anonymous: false,
+            moderate: false,
+            ban_scopes: [],
+            max_length: 2000,
+            ban: { scope: "global", reason: "spam" },
+          }),
+        }),
+      );
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    assert.equal(replyButtons(container).length, 0, "no Reply button for banned commenter");
+
+    // 3. Open thread where viewer can comment: Reply button is shown.
+    await act(async () => {
+      root.render(
+        createElement(Comments, {
+          key: "open",
+          item: { type: "video", id: "v-open" },
+          client: makeClient({
+            user_id: "user-me",
+            comments: "open",
+            can_comment: true,
+            anonymous: false,
+            moderate: false,
+            ban_scopes: [],
+            max_length: 2000,
+          }),
+        }),
+      );
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    assert.equal(replyButtons(container).length, 1, "Reply button renders when viewer can comment");
+  });
+});
+
+test("VersionDownloadButton surfaces archive HEAD failures and expired tickets", async () => {
+  const { VersionDownloadButton } = await import(new URL("../dist/components/content/download-button.js", import.meta.url).href);
+
+  const originalFetch = globalThis.fetch;
+  const headRequests: Array<{ url: string; method?: string }> = [];
+  let headStatus = 404;
+
+  Object.defineProperty(globalThis, "fetch", {
+    configurable: true,
+    writable: true,
+    value: async (input: RequestInfo | URL, init?: RequestInit) => {
+      headRequests.push({ url: String(input), method: init?.method });
+      return new Response(null, { status: headStatus });
+    },
+  });
+
+  try {
+    let expiresAt = new Date(Date.now() + 60_000).toISOString();
+    const client = {
+      subscribe: () => () => {},
+      setReadScope: () => {},
+      now: () => Date.now(),
+      versions: {
+        download: async () => ({
+          url: "https://example.test/api/v1/versions/ver-1/archive?ticket=tok",
+          name: "chapter-1.zip",
+          type: "application/zip",
+          expires_at: expiresAt,
+        }),
+      },
+    } as unknown as ContentKitClient;
+
+    await withJSDOM(async (_dom, container, root) => {
+      const downloads: unknown[] = [];
+      const errors: unknown[] = [];
+      await act(async () => {
+        root.render(
+          createElement(VersionDownloadButton, {
+            version: "ver-1",
+            client,
+            onDownload: (d: unknown) => downloads.push(d),
+            onError: (e: unknown) => errors.push(e),
+          }),
+        );
+      });
+
+      const button = container.querySelector("button") as HTMLButtonElement;
+      assert.ok(button, "download button rendered");
+
+      // 1. 404 from archive HEAD surfaces alert and reports error without calling onDownload.
+      headStatus = 404;
+      await act(async () => {
+        button.click();
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 40));
+      });
+      assert.equal(headRequests.length, 1);
+      assert.equal(headRequests[0]!.method, "HEAD");
+      assert.equal(downloads.length, 0, "onDownload not called on 404");
+      assert.equal(errors.length, 1, "onError called on 404");
+      const alert = container.querySelector('[role="alert"]');
+      assert.ok(alert?.textContent?.includes("couldn't start"), `error alert shown: ${alert?.textContent}`);
+
+      // 2. Expired ticket fails immediately without firing HEAD.
+      expiresAt = new Date(Date.now() - 10_000).toISOString();
+      await act(async () => {
+        button.click();
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 40));
+      });
+      assert.equal(headRequests.length, 1, "expired ticket rejected before HEAD fetch");
+      assert.equal(errors.length, 2, "onError called on expired ticket");
+      assert.ok(container.querySelector('[role="alert"]')?.textContent?.includes("couldn't start"));
+
+      // 3. Valid ticket + 200 OK succeeds and calls onDownload.
+      expiresAt = new Date(Date.now() + 60_000).toISOString();
+      headStatus = 200;
+      await act(async () => {
+        button.click();
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 40));
+      });
+      assert.equal(headRequests.length, 2);
+      assert.equal(downloads.length, 1, "onDownload called when HEAD succeeds");
+      assert.equal(container.querySelector('[role="alert"]'), null, "alert cleared on successful download");
+    });
+  } finally {
+    Object.defineProperty(globalThis, "fetch", { configurable: true, writable: true, value: originalFetch });
+  }
+});
