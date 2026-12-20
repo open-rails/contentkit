@@ -71,6 +71,8 @@ interface Thread {
   gate: (kind: Act, fn: () => void) => void;
   /** false: signed out where the server refuses it, with no sign-in to offer. */
   can: (kind: Act) => boolean;
+  /** true when the viewer may reply to comments (matches the top composer's closed/ban/standing checks). */
+  canReply: boolean;
   /** The server's longest comment (the standing's); undefined until it loads. */
   maxLength?: number;
   repliesPageSize: number;
@@ -142,6 +144,9 @@ export function Comments(p: CommentsProps) {
   const quiet = variant === "quiet";
   // Signed out where the server refuses it: the standing says for comments; reactions require signing in.
   const mustSignIn = (kind: Act) => signedIn === false && (kind === "comment" ? standing?.anonymous === false : true);
+  const ban = standing?.ban ?? refusal;
+  const canWrite = standing ? standing.can_comment : true;
+  const canReply = standing?.comments !== "closed" && !ban && (mustSignIn("comment") ? !!signIn : canWrite);
   const thread: Thread = {
     item: p.item,
     client: p.client,
@@ -150,6 +155,7 @@ export function Comments(p: CommentsProps) {
     signedIn,
     gate: (kind, fn) => (mustSignIn(kind) ? signIn?.() : fn()),
     can: (kind) => !mustSignIn(kind) || !!signIn,
+    canReply,
     maxLength: standing?.max_length,
     repliesPageSize: p.repliesPageSize ?? 10,
     renderBody: p.renderBody,
@@ -166,8 +172,6 @@ export function Comments(p: CommentsProps) {
     onLocked: reloadStanding,
     variant,
   };
-  const ban = standing?.ban ?? refusal;
-  const canWrite = standing ? standing.can_comment : true;
   // Standing counts the entire visible thread, even while only page one is
   // loaded. Older servers can infer a total only after the list is complete.
   const count = p.count ?? standing?.count ?? (!comments.loading && !comments.error && !comments.hasMore ? comments.items.length : undefined);
@@ -359,7 +363,7 @@ function TopLevel({ comment }: { comment: Comment }) {
     });
   return (
     <div className="grid gap-2">
-      <Row comment={comment} onReply={comment.deleted || comment.moderation || !thread.can("comment") ? undefined : startReply} />
+      <Row comment={comment} onReply={comment.deleted || comment.moderation || !thread.canReply ? undefined : startReply} />
       {(comment.reply_count > 0 || (open && replies.items.length > 0)) && (
         <Button variant="link" size="xs" className="ms-11 justify-self-start border-0! px-0 focus-visible:underline focus-visible:decoration-2 focus-visible:ring-0!" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? t("comments.hideReplies") : plural("comments.showReplies", comment.reply_count)}
@@ -370,7 +374,7 @@ function TopLevel({ comment }: { comment: Comment }) {
           {replies.loading && !replies.items.length && <li className="text-muted-foreground">{t("comments.loadingReplies")}</li>}
           {replies.items.map((r) => (
             <li key={r.id}>
-              <Row comment={r} onReply={r.deleted || r.moderation || !thread.can("comment") ? undefined : (name) => startReply(name, true)} />
+              <Row comment={r} onReply={r.deleted || r.moderation || !thread.canReply ? undefined : (name) => startReply(name, true)} />
             </li>
           ))}
           {replies.error && (
@@ -387,7 +391,7 @@ function TopLevel({ comment }: { comment: Comment }) {
           )}
         </ul>
       )}
-      {replyTo !== null && (
+      {replyTo !== null && thread.canReply && (
         <div className="ms-11 grid gap-1">
           <p className="text-xs text-muted-foreground">{t("comments.replyingTo", { name: replyTo.name })}</p>
           <Composer

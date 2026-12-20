@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ContentKitClient } from "../client/client.js";
-import { ContentKitError, throwIfAborted, toContentKitError } from "../client/errors.js";
+import { ContentKitError, readContentKitError, requestFailure, throwIfAborted, toContentKitError } from "../client/errors.js";
 import type { FileDownload, Pending, PlanSegment, ReadResult, ReaderPlan, RefBody } from "../client/generated/wire.js";
 import { safeUrl } from "../client/safe-url.js";
 import { isPending } from "../client/versions.js";
@@ -278,6 +278,38 @@ export interface UseVersionDownload {
   message?: string;
 }
 
+/**
+ * Verifies a granted download before triggering browser attachment navigation:
+ * rejects unsafe URLs, already-expired tickets, and non-OK archive responses
+ * via a zero-body HEAD request so large files are never buffered in JS memory.
+ */
+export async function verifyDownload(
+  d: FileDownload,
+  o: { now?: number; signal?: AbortSignal; fetch?: typeof fetch } = {},
+): Promise<string> {
+  const url = safeUrl(d.url);
+  if (!url) throw new ContentKitError("invalid_request", "invalid download URL");
+  const expiresAt = d.expires_at ? Date.parse(d.expires_at) : NaN;
+  const now = o.now ?? Date.now();
+  if (Number.isFinite(expiresAt) && expiresAt <= now) {
+    throw new ContentKitError("gone", "download ticket expired", { status: 410 });
+  }
+  const fetchFn = o.fetch ?? globalThis.fetch;
+  if (typeof fetchFn !== "function") return url;
+  let res: Response;
+  try {
+    res = await fetchFn(url, { method: "HEAD", signal: o.signal });
+  } catch (e) {
+    throw requestFailure(e, o.signal, "download");
+  }
+  throwIfAborted(o.signal);
+  // Some external proxies or storage endpoints disallow HEAD; let the browser navigate in that case.
+  if (!res.ok && res.status !== 405 && res.status !== 501) {
+    throw await readContentKitError(res);
+  }
+  return url;
+}
+
 /** Starts a granted download: the browser fetches its URL, an attachment. */
 export function startDownload(d: FileDownload): void {
   const url = safeUrl(d.url);
@@ -320,7 +352,7 @@ export function downloadMessage(m: Translator, err: ContentKitError | undefined,
  */
 export function useVersionDownload(
   version: string,
-  o: { poll?: number; client?: ContentKitClient; start?: (d: FileDownload) => void } = {},
+  o: { poll?: number; client?: ContentKitClient; start?: (d: FileDownload) => void | Promise<void> } = {},
 ): UseVersionDownload {
   const { client, scope } = useContentScope(o.client);
   const m = useMessages();
@@ -328,7 +360,7 @@ export function useVersionDownload(
   const [state, setState] = useState<{ owner: typeof owner; preparing: boolean; error?: ContentKitError; retryAt?: number }>();
   useEffect(() => () => owner.active?.abort(), [owner]);
   const current = state?.owner === owner ? state : undefined;
-  const start = o.start ?? startDownload;
+  const customStart = o.start;
   const download = useCallback(async () => {
     owner.active?.abort();
     const controller = owner.active = new AbortController();
@@ -341,7 +373,13 @@ export function useVersionDownload(
         // Also reject a late result from a transport that ignored cancellation.
         throwIfAborted(signal);
         if (!isPending(out)) {
-          start(out);
+          if (customStart) {
+            await customStart(out);
+          } else {
+            const now = typeof client.now === "function" ? client.now() : Date.now();
+            await verifyDownload(out, { now, signal });
+            startDownload(out);
+          }
           return out;
         }
         if (Date.now() >= until) throw new ContentKitError("render_timeout", "the download is still being prepared");
@@ -356,6 +394,6 @@ export function useVersionDownload(
     } finally {
       if (!signal.aborted && owner.active === controller) setState((state) => state?.owner === owner ? { ...state, preparing: false } : state);
     }
-  }, [client, version, o.poll, start, owner]);
+  }, [client, version, o.poll, customStart, owner]);
   return { download, preparing: current?.preparing ?? false, error: current?.error, retryAt: current?.retryAt, message: downloadMessage(m, current?.error) };
 }

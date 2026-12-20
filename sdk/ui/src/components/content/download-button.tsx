@@ -85,7 +85,7 @@ export function VersionDownloadButton({ version, onDownload, onLocked, label = t
         {label && <span>{text}</span>}
       </Button>
       {notice && (
-        <p role="status" className="text-xs text-muted-foreground">
+        <p role={limited ? "status" : "alert"} className={cn("text-xs", limited ? "text-muted-foreground" : "text-destructive")}>
           {notice}
         </p>
       )}
