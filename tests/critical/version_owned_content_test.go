@@ -131,24 +131,53 @@ func TestVersionOwnedContent(t *testing.T) {
 		}
 	})
 	t.Run("hidden_initial_version_and_import_use_the_same_contract", func(t *testing.T) {
-		blog := create("blog", "zh", "Hidden Chinese", "Body of hidden edition")
-		publish(blog)
 		origin := "原題"
-		batch := importer.Batch{Source: "version-owned-test", Contents: []importer.ContentRecord{{ExternalID: "post", ID: item.ID, Kind: "post", State: catalog.StatePublished, Access: &item.Access, Versions: []importer.VersionRecord{{ExternalID: "zh", ID: zh, Languages: []string{"zh"}, State: catalog.StatePublished, OriginalTitle: &origin, Text: map[string]catalog.VersionText{"zh": {Title: "导入标题", Body: "只属于中文版"}}}}}}}
+		hidden := catalog.VersionInput{
+			Languages: []string{"zh"}, OriginalTitle: &origin,
+			Text: map[string]catalog.VersionText{"zh": {Title: "Hidden Chinese", Body: "Body of hidden edition"}},
+		}
+		blog, err := admin.PostContents(ctx, catalog.ContentInput{Kind: "blog", Versions: []catalog.VersionInput{hidden}})
+		must(err)
+		blog = publish(blog)
+		if len(blog.Versions) != 1 || blog.Title != "Hidden Chinese" || blog.Body != "Body of hidden edition" || blog.OriginalTitle != origin {
+			t.Fatalf("wrong hidden initial edition: %+v", blog)
+		}
+
+		english := catalog.VersionText{Title: "English title", Body: "English body"}
+		versions := []importer.VersionRecord{
+			{ExternalID: "en", Languages: []string{"en"}, State: catalog.StatePublished, Text: map[string]catalog.VersionText{"en": english}},
+			{ExternalID: "zh", Languages: []string{"zh"}, State: catalog.StatePublished, Text: map[string]catalog.VersionText{"zh": {Title: "Initial Chinese", Body: "Initial Chinese body"}}},
+		}
+		batch := importer.Batch{Source: "version-owned-test", Contents: []importer.ContentRecord{
+			{ExternalID: "post", Kind: "post", State: catalog.StatePublished, Access: &item.Access, Versions: versions},
+		}}
 		result, err := admin.PostImport(ctx, batch)
 		must(err)
-		if len(result.Failed) != 0 {
-			t.Fatalf("version import: %+v", result)
+		importedID := result.IDs[importer.RecordContent]["post"]
+		importedEn := result.IDs[importer.RecordVersion]["en"]
+		importedZh := result.IDs[importer.RecordVersion]["zh"]
+		if len(result.Failed) != 0 || importedID == "" || importedEn == "" || importedZh == "" {
+			t.Fatalf("initial import: %+v", result)
 		}
-		got, err := admin.GetVersion(ctx, zh, ck.GetVersionQuery{})
+
+		updated := versions[1]
+		updated.OriginalTitle = &origin
+		updated.Text = map[string]catalog.VersionText{"zh": {Title: "导入标题", Body: "只属于中文版"}}
+		batch.Contents[0].Versions = []importer.VersionRecord{updated}
+		result, err = admin.PostImport(ctx, batch)
+		must(err)
+		if len(result.Failed) != 0 || result.IDs[importer.RecordContent]["post"] != importedID || result.IDs[importer.RecordVersion]["zh"] != importedZh {
+			t.Fatalf("mapped version update: %+v", result)
+		}
+		got, err := admin.GetVersion(ctx, importedZh, ck.GetVersionQuery{})
 		must(err)
 		if got.Title != "导入标题" || got.Body != "只属于中文版" || got.OriginalTitle != origin {
 			t.Fatalf("wrong imported version text: %+v", got)
 		}
-		got, err = admin.GetVersion(ctx, en, ck.GetVersionQuery{})
+		got, err = admin.GetVersion(ctx, importedEn, ck.GetVersionQuery{})
 		must(err)
-		if got.Title != "English title" {
-			t.Fatal("import changed sibling")
+		if got.Title != english.Title || got.Body != english.Body || got.OriginalTitle != "" {
+			t.Fatalf("import changed sibling: %+v", got)
 		}
 	})
 }

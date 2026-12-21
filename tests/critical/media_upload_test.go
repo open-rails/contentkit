@@ -94,7 +94,8 @@ func TestUploadAcceptanceAndRetry(t *testing.T) {
 		})
 		must(t, err)
 		host := a.engine.Client()
-		read, err := host.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Prefix: "pages/", Editor: true, Limit: 1})
+		query := ck.GetMediaQuery{Prefix: "pages/", Editor: true, Limit: 1}
+		read, err := host.GetMedia(t.Context(), ref.Kind, ref.Version, query)
 		must(t, err)
 		if len(read.Files) != 1 || read.Files[0].Meta["legacy_image"] != "fixture" || read.Expires == 0 {
 			t.Fatalf("editor lookup lost upload metadata or grant: %+v", read)
@@ -104,16 +105,29 @@ func TestUploadAcceptanceAndRetry(t *testing.T) {
 		if status.Status == nil || len(status.Files) != 0 || status.Expires != 0 {
 			t.Fatalf("status lookup did not return counts without a grant: %+v", status)
 		}
-		body, err := os.ReadFile(logs.Name())
-		must(t, err)
-		var grants []string
-		for line := range strings.SplitSeq(string(body), "\n") {
-			if strings.Contains(line, ref.Version) && strings.Contains(line, `msg="media urls signed"`) {
-				grants = append(grants, line)
+		grantLogs := func() []string {
+			t.Helper()
+			body, err := os.ReadFile(logs.Name())
+			must(t, err)
+			var grants []string
+			for line := range strings.SplitSeq(string(body), "\n") {
+				if strings.Contains(line, ref.Version) && strings.Contains(line, `msg="media urls signed"`) {
+					grants = append(grants, line)
+				}
 			}
+			return grants
 		}
-		if len(grants) != 1 || !strings.Contains(grants[0], "level=DEBUG") {
-			t.Fatalf("expected one debug grant for the editor lookup, got %q", grants)
+		if grants := grantLogs(); len(grants) != 0 {
+			t.Fatalf("expected no grant logs for host lookups, got %q", grants)
+		}
+
+		read, err = client.GetMedia(t.Context(), ref.Kind, ref.Version, query)
+		must(t, err)
+		if len(read.Files) != 1 || read.Files[0].Meta["legacy_image"] != "fixture" || read.Expires == 0 {
+			t.Fatalf("authenticated editor lookup lost upload metadata or grant: %+v", read)
+		}
+		if grants := grantLogs(); len(grants) != 1 || !strings.Contains(grants[0], "level=INFO") {
+			t.Fatalf("expected one info grant log for the authenticated editor lookup, got %q", grants)
 		}
 	})
 	t.Run("CK-J09-S02_draft_progress_survives_engine_reopen", func(t *testing.T) {
