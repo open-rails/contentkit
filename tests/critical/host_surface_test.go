@@ -2,6 +2,7 @@ package critical_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -89,6 +90,20 @@ func TestHostServiceSurface(t *testing.T) {
 	key, err := w.tenant[0].APIKeys().Create(t.Context(), iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "host service", Role: persona.OwnerRole()})
 	must(t, err)
 	host := a.client(key.Secret)
+
+	t.Run("malformed_account_id_leaves_no_erasure_intent", func(t *testing.T) {
+		const id = "bad-account-id"
+		err := host.PostAccountAnonymize(t.Context(), id)
+		state, lookupErr := host.GetAccountErasure(t.Context(), id)
+		must(t, lookupErr)
+		if state.RequestedAt != nil || state.State != content.AccountStateActive {
+			t.Errorf("malformed ID reached erasure: %+v", state)
+		}
+		requireError(t, err, 400, "invalid_request")
+		if err := a.engine.AnonymizeAccount(t.Context(), id); !errors.Is(err, ck.ErrInvalid) {
+			t.Fatalf("direct anonymization error = %v, want ErrInvalid", err)
+		}
+	})
 
 	t.Run("CK-J31-S05_account_lifecycle_over_http", func(t *testing.T) {
 		user, token := w.person(t, 0)

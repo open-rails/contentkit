@@ -182,6 +182,33 @@ func TestEntityMembershipsWithoutTimers(t *testing.T) {
 	}
 	check()
 
+	t.Run("ordered_merge_appends_in_source_order", func(t *testing.T) {
+		ctx := t.Context()
+		src, dst := create("merge-source", parent.ID), create("merge-target", parent.ID)
+		p1, p2, p4 := 1, 2, 4
+		_, err := staff.PostEntityMembers(ctx, string(dst.ID), []entities.Membership{{ContentID: proposed.ID, Position: &p1}})
+		must(t, err)
+		_, err = staff.PostEntityMembers(ctx, string(src.ID), []entities.Membership{
+			{ContentID: one.ID, Position: &p4}, {ContentID: two.ID, Position: &p1}, {ContentID: proposed.ID, Position: &p2},
+		})
+		must(t, err)
+		_, err = staff.PostEntityMerge(ctx, string(src.ID), entities.MergeInput{Into: dst.ID})
+		must(t, err)
+		page, err := staff.GetEntityMembers(ctx, string(dst.ID), ck.GetEntityMembersQuery{})
+		must(t, err)
+		want := []string{proposed.ID, two.ID, one.ID}
+		if len(page.Members) != len(want) {
+			t.Fatalf("merged membership count = %d, want %d", len(page.Members), len(want))
+		}
+		for i, row := range page.Members {
+			if row.Position == nil {
+				t.Errorf("merged member %s has no position", row.ContentID)
+			} else if row.ContentID != want[i] || *row.Position != i+1 {
+				t.Errorf("merged member %d = %s at %d, want %s at %d", i, row.ContentID, *row.Position, want[i], i+1)
+			}
+		}
+	})
+
 	t.Run("CK-J16-S17_concurrent_appends_get_distinct_positions", func(t *testing.T) {
 		ctx := t.Context()
 		for round := range 8 {

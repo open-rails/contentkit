@@ -45,6 +45,34 @@ func TestImportContracts(t *testing.T) {
 		return out
 	}
 
+	t.Run("new_mapping_cannot_claim_authored_content", func(t *testing.T) {
+		authored := publishedArticle(t, a, "Authored item")
+		fresh := contentref.NewID()
+		records := []importer.ContentRecord{
+			{ExternalID: "claim", ID: authored.ID, Kind: "article", State: catalog.StateDraft, Access: public,
+				Versions: []importer.VersionRecord{version("claim-version", "Claimed", "")}},
+			{ExternalID: "new", ID: fresh, Kind: "article", State: catalog.StateDraft, Access: public,
+				Versions: []importer.VersionRecord{version("new-version", "New item", "")}},
+		}
+		res, err := admin.PostImport(ctx, importer.Batch{Source: "content-claim", Contents: records})
+		must(t, err)
+		if got := importFailures(res); !reflect.DeepEqual(got, []importFailure{{importer.SectionContents, 0, importer.CodeConflict}}) ||
+			res.Written[importer.SectionContents] != 1 || res.IDs[importer.RecordContent]["claim"] != "" || res.IDs[importer.RecordContent]["new"] != fresh {
+			t.Errorf("mixed import = %+v, want a refused claim and one creation", res)
+		}
+		stored, err := admin.GetContent(ctx, authored.ID, ck.GetContentQuery{})
+		must(t, err)
+		if stored.State != catalog.StatePublished {
+			t.Errorf("authored item state = %s, want published", stored.State)
+		}
+		records[1].Versions[0].Text["en"] = catalog.VersionText{Title: "Updated", Body: "Updated body"}
+		res, err = admin.PostImport(ctx, importer.Batch{Source: "content-claim", Contents: records[1:]})
+		must(t, err)
+		if len(res.Failed) != 0 || res.Written[importer.SectionContents] != 1 || body(t, fresh) != "Updated body" {
+			t.Fatalf("mapped replay failed to update the item: %+v", res)
+		}
+	})
+
 	t.Run("CK-J27-S07_import_sanitizes_bodies_as_authored_writes_do", func(t *testing.T) {
 		markup := `<p>Hello <b>reader</b></p><img src=x onerror="alert(1)"><script>alert(2)</script>`
 		authored, err := admin.PostContents(ctx, catalog.ContentInput{Kind: "article", Versions: []catalog.VersionInput{{Languages: []string{"en"},

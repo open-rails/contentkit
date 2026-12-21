@@ -192,6 +192,8 @@ func checkRole(kind string, gk kinds.EntityKind, role string) error {
 	return nil
 }
 
+const lockPositions = `SELECT pg_advisory_xact_lock(hashtextextended('contentkit:groups:positions:' || $1 || ':' || id, 0)) FROM unnest($2::text[]) AS id ORDER BY id`
+
 // positions fills omitted positions of ordered entities.
 func (s *Store) positions(ctx context.Context, q Querier, rows []memberRow, f facts) error {
 	var ordered []string
@@ -203,8 +205,7 @@ func (s *Store) positions(ctx context.Context, q Querier, rows []memberRow, f fa
 	if len(ordered) == 0 {
 		return nil
 	}
-	if _, err := q.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('contentkit:groups:positions:' || $1 || ':' || id, 0)) FROM unnest($2::text[]) AS id ORDER BY id`,
-		s.tenant, ordered); err != nil {
+	if _, err := q.Exec(ctx, lockPositions, s.tenant, ordered); err != nil {
 		return err
 	}
 	res, err := q.Query(ctx, fmt.Sprintf(`SELECT entity_id, content_id, coalesce(version_id, ''), role, coalesce(position, -1) FROM %s

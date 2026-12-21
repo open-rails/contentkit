@@ -3,10 +3,12 @@ package contentkit
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/open-rails/contentkit/content"
+	"github.com/open-rails/contentkit/internal/mediastore"
 	"github.com/open-rails/contentkit/internal/subject"
 )
 
@@ -29,8 +31,8 @@ func (e *Engine) SetAccountHidden(ctx context.Context, accountID string, hidden 
 // has already erased its inbox. Errors keep the consumer's checkpoint pending for retry; no
 // periodic job is needed.
 func (e *Engine) AnonymizeAccount(ctx context.Context, accountID string) error {
-	if strings.TrimSpace(accountID) == "" {
-		return errors.New("contentkit: account id is required")
+	if !mediastore.ValidAccountID(accountID) {
+		return fmt.Errorf("%w: %w", ErrInvalid, mediastore.ErrInvalidAccountID)
 	}
 	if e.locks != nil {
 		release, _, err := e.locks.Acquire(ctx, e.schema+"\x1ferasure-run\x1f"+e.cfg.Scope.AppID.String()+"\x1f"+accountID, true)
