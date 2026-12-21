@@ -507,9 +507,8 @@ func (w *jobWorker[T]) Work(ctx context.Context, job *river.Job[T]) error {
 	return err
 }
 
-// RiverJobs contributes retention and permanent deletion work. Publication
-// belongs to the version release service and has no recurring catalog sweep.
-func (s *Store) RiverJobs(store media.Store) riverhelpers.Contribution {
+// RiverJobs contributes retention, permanent deletion and release recovery.
+func (s *Store) RiverJobs(store media.Store, wakeExhaustedReleases func(context.Context, string) error) riverhelpers.Contribution {
 	return riverhelpers.NewContribution("contentkit-content", func(_ context.Context, cfg *river.Config) error {
 		queue := QueueFor(s.tenant)
 		if q, ok := cfg.Queues[queue]; ok && q.MaxWorkers < 1 {
@@ -524,7 +523,12 @@ func (s *Store) RiverJobs(store media.Store) riverhelpers.Contribution {
 				return args, &river.InsertOpts{Queue: queue, MaxAttempts: 3, UniqueOpts: unique}
 			}, &river.PeriodicJobOpts{ID: jobqueue.For(id, s.tenant), RunOnStart: true})
 		}
-		if err := river.AddWorkerSafely(cfg.Workers, &jobWorker[purgeDeletedArgs]{run: s.PurgeDeleted, store: store, timeout: jobqueue.ContentPurgeTimeout}); err != nil {
+		run := func(ctx context.Context) (int, error) {
+			wakeErr := wakeExhaustedReleases(ctx, cfg.Schema)
+			count, err := s.PurgeDeleted(ctx)
+			return count, errors.Join(wakeErr, err)
+		}
+		if err := river.AddWorkerSafely(cfg.Workers, &jobWorker[purgeDeletedArgs]{run: run, store: store, timeout: jobqueue.ContentPurgeTimeout}); err != nil {
 			return err
 		}
 		cfg.PeriodicJobs = append(cfg.PeriodicJobs,

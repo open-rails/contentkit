@@ -5,12 +5,48 @@ import (
 	"encoding/hex"
 	"errors"
 	"testing"
+	"time"
 
+	"github.com/open-rails/contentkit/access"
 	mediastore "github.com/open-rails/contentkit/internal/mediastore"
+	"github.com/open-rails/contentkit/kinds"
 	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/layout"
 	versions "github.com/open-rails/contentkit/media/versions"
 )
+
+func TestReleaseAccessTightening(t *testing.T) {
+	now := time.Now()
+	public := access.Rule{Level: access.Public}
+	buy := access.Rule{Level: access.PPV}
+	members := access.Rule{Level: access.ChannelLevel, ChannelID: "members"}
+	tiers := access.Rule{Level: access.TierLevel, Tiers: []string{"gold", "silver"}}
+	gold := access.Rule{Level: access.TierLevel, Tiers: []string{"gold"}}
+	timed := access.Rule{Level: access.PPV, Releases: []access.Release{
+		{Level: access.ChannelLevel, ChannelID: "members", At: now},
+	}}
+	preview := access.Rule{Level: access.PPV, Preview: &access.Preview{Pages: 2}}
+	for _, tc := range []struct {
+		name      string
+		from, to  access.Rule
+		withdraws bool
+	}{
+		{"free to paid", public, buy, true},
+		{"public to members", public, members, true},
+		{"one tier removed", tiers, gold, true},
+		{"one tier added", gold, tiers, false},
+		{"members moved to an elapsed release", members, timed, false},
+		{"elapsed members release removed", timed, buy, true},
+		{"preview removed", preview, buy, true},
+		{"paid opened to everyone", buy, public, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tightens(tc.from, tc.to, kinds.Kind{}, now); got != tc.withdraws {
+				t.Fatalf("access tightening = %v, want %v", got, tc.withdraws)
+			}
+		})
+	}
+}
 
 func testBlob(seed string) string {
 	sum := sha256.Sum256([]byte(seed))

@@ -478,7 +478,7 @@ func (w *ingestWorker) Work(ctx context.Context, job *river.Job[workqueue.Ingest
 		if err := full(ctx, w.manifests, job.Args.Ref, w.manifests.FailIngest(ctx, job.Args.Ref, cause)); err != nil {
 			return err
 		}
-		return w.queue.Enqueue(ctx, mediastore.ProcessJob{Ref: job.Args.Ref, Preset: job.Args.Preset})
+		return w.queue.Enqueue(ctx, mediastore.ProcessJob{Ref: job.Args.Ref, Preset: job.Args.Preset, Class: job.Args.Class})
 	}
 	defer func() { err = w.c.finishAttempt(ctx, job.JobRow, err, fail) }()
 	if err := w.c.restoreRescuedAttempt(ctx, job.JobRow, fail); err != nil {
@@ -514,7 +514,7 @@ func (w *ingestWorker) Work(ctx context.Context, job *river.Job[workqueue.Ingest
 			return nil // Placed audio needs no image/video job; staged images still do.
 		}
 	}
-	return w.queue.Enqueue(ctx, mediastore.ProcessJob{Ref: a.Ref, Preset: a.Preset, Force: a.Force})
+	return w.queue.Enqueue(ctx, mediastore.ProcessJob{Ref: a.Ref, Preset: a.Preset, Force: a.Force, Class: a.Class})
 }
 
 type derivativeWorker struct {

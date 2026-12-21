@@ -104,6 +104,7 @@ type IngestArgs struct {
 	Ref    contentref.ContentRef `json:"ref"`
 	Preset string                `json:"preset,omitempty"`
 	Force  bool                  `json:"force,omitempty"`
+	Class  media.VideoJobClass   `json:"class,omitempty"`
 	After  int64                 `json:"after,omitempty"` // the running job this one follows
 }
 
@@ -203,15 +204,16 @@ func (q *Queue) enqueue(ctx context.Context, insert mediastore.InsertFunc, job m
 	if err != nil {
 		return err
 	}
+	opts := DerivativeInsertOpts(job.Class)
 	if job.Place {
-		return mediastore.InsertOnce(ctx, insert, IngestArgs{Ref: job.Ref, Preset: job.Preset, Force: job.Force},
-			river.InsertOpts{Queue: IngestQueue, MaxAttempts: riverMaxAttempts})
+		opts.Queue, opts.MaxAttempts = IngestQueue, riverMaxAttempts
+		return mediastore.InsertOnce(ctx, insert, IngestArgs{Ref: job.Ref, Preset: job.Preset, Force: job.Force, Class: job.Class}, *opts)
 	}
 	f := FamiliesOf(item.Kind(), job.Preset)
 	if !f.Image && !f.Video && !job.Editor && item.Kind().Master.Identity() {
 		return nil
 	}
-	return mediastore.InsertOnce(ctx, insert, DerivativeArgs{Ref: job.Ref, Preset: job.Preset, Force: job.Force, Editor: job.Editor, Class: job.Class}, *DerivativeInsertOpts(job.Class))
+	return mediastore.InsertOnce(ctx, insert, DerivativeArgs{Ref: job.Ref, Preset: job.Preset, Force: job.Force, Editor: job.Editor, Class: job.Class}, *opts)
 }
 
 // DerivativeInsertOpts keep interactive uploads ahead of backfills.

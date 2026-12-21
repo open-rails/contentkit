@@ -7,6 +7,7 @@ import (
 	"github.com/open-rails/contentkit/access"
 	content "github.com/open-rails/contentkit/content"
 	"github.com/open-rails/contentkit/internal/httpapi"
+	"github.com/open-rails/contentkit/internal/mediastore"
 )
 
 var accountRoutes = []httpapi.Route[*Runtime]{
@@ -49,7 +50,13 @@ func (rt *Runtime) handleAccountDeleted(w http.ResponseWriter, req *http.Request
 }
 
 func (rt *Runtime) handleAnonymizeAccount(w http.ResponseWriter, req *http.Request) {
-	rt.lifecycle(w, func(l content.AccountLifecycle) error { return l.AnonymizeAccount(req.Context(), req.PathValue("id")) })
+	rt.lifecycle(w, func(l content.AccountLifecycle) error {
+		err := l.AnonymizeAccount(req.Context(), req.PathValue("id"))
+		if errors.Is(err, mediastore.ErrInvalidAccountID) {
+			return badRequest("account id must be a canonical lowercase UUID")
+		}
+		return err
+	})
 }
 
 func (rt *Runtime) lifecycle(w http.ResponseWriter, call func(content.AccountLifecycle) error) {

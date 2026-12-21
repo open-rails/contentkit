@@ -118,9 +118,40 @@ func (s *Store) merge(ctx context.Context, q Querier, src, dst entities.Entity) 
    AND d.content_id = o.content_id AND d.version_id IS NOT DISTINCT FROM o.version_id AND d.role = o.role`, m), s.tenant, from, into); err != nil {
 		return r, nil, err
 	}
-	if _, err := q.Exec(ctx, fmt.Sprintf(`INSERT INTO %[1]s (tenant_id, entity_id, content_id, version_id, role, position, state)
+	insert := fmt.Sprintf(`INSERT INTO %[1]s (tenant_id, entity_id, content_id, version_id, role, position, state)
  SELECT tenant_id, $3, content_id, version_id, role, position, state FROM %[1]s WHERE tenant_id = $1 AND entity_id = $2
- ON CONFLICT (tenant_id, entity_id, content_id, version_id, role) DO NOTHING`, m), s.tenant, from, into); err != nil {
+ ON CONFLICT (tenant_id, entity_id, content_id, version_id, role) DO NOTHING`, m)
+	if s.cfg.EntityKinds[dst.Kind].Ordered {
+		if _, err := q.Exec(ctx, lockPositions, s.tenant, []string{into}); err != nil {
+			return r, nil, err
+		}
+		// All roles for a member share one position. Reuse a survivor's
+		// position for additional roles and append new members in source order.
+		insert = fmt.Sprintf(`WITH destination AS (
+ SELECT content_id, coalesce(version_id, '') AS version_key, min(position) AS position, max(position) AS last_position
+ FROM %[1]s WHERE tenant_id = $1 AND entity_id = $3 GROUP BY 1, 2
+), source AS (
+ SELECT o.content_id, coalesce(o.version_id, '') AS version_key, min(o.position) AS position
+ FROM %[1]s o WHERE o.tenant_id = $1 AND o.entity_id = $2
+ AND NOT EXISTS (SELECT 1 FROM %[1]s d WHERE d.tenant_id = $1 AND d.entity_id = $3
+   AND d.content_id = o.content_id AND d.version_id IS NOT DISTINCT FROM o.version_id AND d.role = o.role)
+ GROUP BY 1, 2
+), positions AS (
+ SELECT content_id, version_key, coalesce(d.position, (SELECT coalesce(max(last_position), 0) FROM destination) +
+   count(*) FILTER (WHERE d.position IS NULL) OVER (ORDER BY o.position NULLS LAST, content_id, version_key)) AS position
+ FROM source o LEFT JOIN destination d USING (content_id, version_key)
+)
+ INSERT INTO %[1]s (tenant_id, entity_id, content_id, version_id, role, position, state)
+ SELECT o.tenant_id, $3, o.content_id, o.version_id, o.role, p.position, o.state
+ FROM %[1]s o JOIN positions p ON p.content_id = o.content_id AND p.version_key = coalesce(o.version_id, '')
+ WHERE o.tenant_id = $1 AND o.entity_id = $2
+ ON CONFLICT (tenant_id, entity_id, content_id, version_id, role) DO NOTHING`, m)
+	}
+	if _, err := q.Exec(ctx, insert, s.tenant, from, into); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "22003" {
+			return r, nil, fmt.Errorf("%w: merged membership positions exceed the supported range", entities.ErrInvalid)
+		}
 		return r, nil, err
 	}
 	tag, err := q.Exec(ctx, fmt.Sprintf(`DELETE FROM %s WHERE tenant_id = $1 AND entity_id = $2`, m), s.tenant, from)

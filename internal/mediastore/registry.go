@@ -197,7 +197,7 @@ func (r *Registry) Item(ref contentref.ContentRef) (Item, error) {
 		return Item{}, fmt.Errorf("media: invalid ref %s: an item is named by its own id", ref)
 	}
 	if k.Account {
-		if !canonicalUUID(ref.ContentID) {
+		if !ValidAccountID(ref.ContentID) {
 			return Item{}, fmt.Errorf("media: invalid ref %s: %w", ref, ErrInvalidAccountID)
 		}
 	} else if err := contentref.ValidateID(ref.ContentID); err != nil {
@@ -350,9 +350,9 @@ func (k *RegisteredKind) prefix(id string) string {
 	return layout.Prefix(k.Name, id)
 }
 
-// canonicalUUID accepts lowercase hyphenated UUID text of any version, except
+// ValidAccountID accepts lowercase hyphenated UUID text of any version, except
 // the nil UUID.
-func canonicalUUID(s string) bool {
+func ValidAccountID(s string) bool {
 	if len(s) != 36 || s == "00000000-0000-0000-0000-000000000000" {
 		return false
 	}

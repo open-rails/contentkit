@@ -141,3 +141,81 @@ func TestChannelRestoreSkipsClaimedPost(t *testing.T) {
 		}
 	}
 }
+
+func TestCatalogSlugsFollowReleasedVersions(t *testing.T) {
+	w := newWorld(t)
+	a := w.apps[0]
+	startPublicationRuntime(t, a)
+	ctx := t.Context()
+	admin, reader := a.engine.Client(), a.client("")
+	version := func(language, title string) catalog.VersionInput {
+		return catalog.VersionInput{Languages: []string{language}, Text: map[string]catalog.VersionText{
+			language: {Title: title, Body: "Body"},
+		}}
+	}
+	item, err := admin.PostContents(ctx, catalog.ContentInput{Kind: "gallery", Versions: []catalog.VersionInput{version("en", "First edition")}})
+	must(t, err)
+	first := item.Versions[0].ID
+	preview, err := admin.GetCode(ctx, item.Code, ck.GetCodeQuery{})
+	must(t, err)
+	if preview.ContentID != item.ID || preview.Path != "/en/galleries/"+item.Code || preview.Slug != "" || len(preview.Slugs) != 0 {
+		t.Errorf("draft preview by code = %+v, want the draft with no title slug", preview)
+	}
+	_, err = reader.GetCode(ctx, item.Code, ck.GetCodeQuery{})
+	requireError(t, err, 404, "not_found")
+	_, err = admin.PostContentPublish(ctx, item.ID, catalog.PublishInput{})
+	must(t, err)
+	awaitEditionPublication(t, a, admin, item.ID, first)
+	check := func(stage, english, german string) {
+		t.Helper()
+		link, err := reader.GetCode(ctx, item.Code, ck.GetCodeQuery{Lang: "de"})
+		must(t, err)
+		detail, err := reader.GetContent(ctx, item.ID, ck.GetContentQuery{})
+		must(t, err)
+		wantPath := "/de/galleries/" + item.Code + "/" + english
+		if german != "" {
+			wantPath = "/de/galleries/" + item.Code + "/" + german
+		}
+		if link.ContentID != item.ID || link.Path != wantPath || link.Slug != english || link.Slugs["en"] != english || link.Slugs["de"] != german ||
+			detail.Code != item.Code || detail.Slug != english || detail.Slugs["en"] != english || detail.Slugs["de"] != german {
+			t.Errorf("%s: code path %q with slugs %q %v, detail slug %q %v, want path %q and en=%q de=%q",
+				stage, link.Path, link.Slug, link.Slugs, detail.Slug, detail.Slugs, wantPath, english, german)
+		}
+	}
+	check("first publication", "first-edition", "")
+	draft, err := admin.PostContentVersions(ctx, item.ID, version("de", "Secret title"))
+	must(t, err)
+	check("draft language", "first-edition", "")
+	edited, err := admin.GetContent(ctx, item.ID, ck.GetContentQuery{V: draft.Code})
+	must(t, err)
+	if edited.SelectedVersionID != draft.ID || edited.Title != "Secret title" {
+		t.Errorf("editor selected %s (%q), want draft %s", edited.SelectedVersionID, edited.Title, draft.ID)
+	}
+	_, err = admin.PatchVersion(ctx, draft.ID, catalog.VersionInput{State: catalog.StatePublished})
+	must(t, err)
+	awaitEditionPublication(t, a, admin, item.ID, draft.ID)
+	check("second language released", "first-edition", "secret-title")
+	_, err = admin.PatchVersion(ctx, draft.ID, catalog.VersionInput{State: catalog.StateDraft})
+	must(t, err)
+	awaitDuePublications(t, a)
+	check("second language withdrawn", "first-edition", "")
+
+	next := version("en", "Second edition")
+	next.State = catalog.StatePublished
+	second, err := admin.PostContentVersions(ctx, item.ID, next)
+	must(t, err)
+	awaitEditionPublication(t, a, admin, item.ID, second.ID)
+	_, err = admin.PutContentVersionsOrder(ctx, item.ID, catalog.OrderInput{IDs: []string{second.ID, first, draft.ID}})
+	must(t, err)
+	check("reordered", "second-edition", "")
+	_, err = admin.PutContentVersionsOrder(ctx, item.ID, catalog.OrderInput{IDs: []string{first, second.ID, draft.ID}})
+	must(t, err)
+	check("original order restored", "first-edition", "")
+	must(t, admin.DeleteVersion(ctx, first))
+	awaitDuePublications(t, a)
+	check("first in order deleted", "second-edition", "")
+	_, err = admin.PatchVersion(ctx, first, catalog.VersionInput{State: catalog.StatePublished})
+	must(t, err)
+	awaitEditionPublication(t, a, admin, item.ID, first)
+	check("first in order restored", "first-edition", "")
+}

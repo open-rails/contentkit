@@ -2,6 +2,7 @@ package critical_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -90,6 +91,20 @@ func TestHostServiceSurface(t *testing.T) {
 	must(t, err)
 	host := a.client(key.Secret)
 
+	t.Run("malformed_account_id_leaves_no_erasure_intent", func(t *testing.T) {
+		const id = "bad-account-id"
+		err := host.PostAccountAnonymize(t.Context(), id)
+		state, lookupErr := host.GetAccountErasure(t.Context(), id)
+		must(t, lookupErr)
+		if state.RequestedAt != nil || state.State != content.AccountStateActive {
+			t.Errorf("malformed ID reached erasure: %+v", state)
+		}
+		requireError(t, err, 400, "invalid_request")
+		if err := a.engine.AnonymizeAccount(t.Context(), id); !errors.Is(err, ck.ErrInvalid) {
+			t.Fatalf("direct anonymization error = %v, want ErrInvalid", err)
+		}
+	})
+
 	t.Run("CK-J31-S05_account_lifecycle_over_http", func(t *testing.T) {
 		user, token := w.person(t, 0)
 		item := publishedArticle(t, a, "remote lifecycle")
@@ -158,12 +173,16 @@ func TestEngineReconcile(t *testing.T) {
 	w := newWorld(t, model(false))
 	a := w.apps[0]
 	t.Run("CK-J31-S07_reconcile_rederives_paths_after_a_model_change", func(t *testing.T) {
+		startPublicationRuntime(t, a)
 		admin := a.engine.Client()
 		series, err := admin.PostEntities(t.Context(), []entities.EntityInput{{Kind: "series", Slug: "saga", Names: []entities.Name{{Language: "en", Kind: "name", Name: "Saga"}}}})
 		must(t, err)
 		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "article", Versions: []catalog.VersionInput{{Languages: []string{"en"},
 			Text: map[string]catalog.VersionText{"en": {Title: "Chapter One"}}}}})
 		must(t, err)
+		_, err = admin.PostContentPublish(t.Context(), item.ID, catalog.PublishInput{})
+		must(t, err)
+		awaitEditionPublication(t, a, admin, item.ID, item.Versions[0].ID)
 		_, err = admin.PutContentEntities(t.Context(), item.ID, entities.ContentEntities{Memberships: []entities.Membership{{EntityID: series[0].ID}}}, ck.PutContentEntitiesQuery{})
 		must(t, err)
 		before, err := admin.GetContent(t.Context(), item.ID, ck.GetContentQuery{})

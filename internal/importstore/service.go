@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/channels"
 	"github.com/open-rails/contentkit/content"
 	"github.com/open-rails/contentkit/contentref"
@@ -221,10 +222,20 @@ func (s *Service) runChunk(ctx context.Context, run *batchRun, sec section, from
 		for i, p := range list {
 			ms, ins[i] = append(ms, p.ids...), p.in
 		}
-		if err := s.putIDs(ctx, sp, run.b.Source, ms); err != nil {
+		createOnly, err := s.putIDs(ctx, sp, run.b.Source, ms)
+		if err != nil {
 			return err
 		}
-		if err := sec.write(ctx, sp, ins, later); err != nil {
+		if sec.name == importer.SectionContents {
+			items := make([]catalog.ImportContent, len(ins))
+			for i, in := range ins {
+				items[i] = in.(catalog.ImportContent)
+			}
+			err = s.o.Catalog.Import(ctx, sp, items, createOnly)
+		} else {
+			err = sec.write(ctx, sp, ins, later)
+		}
+		if err != nil {
 			return err
 		}
 		return sp.Commit(ctx)
@@ -389,8 +400,8 @@ func (s *Service) finish(ctx context.Context, run *batchRun, sec section, writte
 }
 
 // putIDs records new identities, refusing one a concurrent import gave
-// another id.
-func (s *Service) putIDs(ctx context.Context, tx pgx.Tx, source string, ms []mapping) error {
+// another id. Newly inserted content mappings must create their items.
+func (s *Service) putIDs(ctx context.Context, tx pgx.Tx, source string, ms []mapping) ([]string, error) {
 	var fresh []mapping
 	for _, m := range ms {
 		if m.fresh {
@@ -398,27 +409,33 @@ func (s *Service) putIDs(ctx context.Context, tx pgx.Tx, source string, ms []map
 		}
 	}
 	if len(fresh) == 0 {
-		return nil
+		return nil, nil
 	}
 	data, err := json.Marshal(fresh)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO `+s.ids+` (tenant_id, source, entity, external_id, id)
+	rows, err := tx.Query(ctx, `WITH inserted AS (INSERT INTO `+s.ids+` (tenant_id, source, entity, external_id, id)
  SELECT $1, $2, r.entity, r.external_id, r.id FROM jsonb_to_recordset($3::jsonb) AS r(entity text, external_id text, id text)
- ON CONFLICT DO NOTHING`, s.o.Tenant, source, string(data)); err != nil {
-		return err
+ ON CONFLICT DO NOTHING RETURNING entity, id)
+ SELECT id FROM inserted WHERE entity = $4`, s.o.Tenant, source, string(data), importer.RecordContent)
+	if err != nil {
+		return nil, err
+	}
+	createOnly, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
 	}
 	var clash string
 	if err := tx.QueryRow(ctx, `SELECT coalesce(min(r.entity || ' ' || r.external_id), '') FROM jsonb_to_recordset($3::jsonb) AS r(entity text, external_id text, id text)
  JOIN `+s.ids+` x ON x.tenant_id = $1 AND x.source = $2 AND x.entity = r.entity AND x.external_id = r.external_id WHERE x.id <> r.id`,
 		s.o.Tenant, source, string(data)).Scan(&clash); err != nil {
-		return err
+		return nil, err
 	}
 	if clash != "" {
-		return fmt.Errorf("%w: %s was imported concurrently with another id; retry", errConflict, clash)
+		return nil, fmt.Errorf("%w: %s was imported concurrently with another id; retry", errConflict, clash)
 	}
-	return nil
+	return createOnly, nil
 }
 
 var (
