@@ -70,7 +70,7 @@ func (j *jobs) contribution() riverhelpers.Contribution {
 	if e.media != nil {
 		store = e.media.store
 	}
-	parts := []riverhelpers.Contribution{own, e.catalog.RiverJobs(store), e.versions.RiverJobs()}
+	parts := []riverhelpers.Contribution{own, e.catalog.RiverJobs(store, e.versions.WakeExhaustedReleases), e.versions.RiverJobs()}
 	return riverhelpers.Group(parts...)
 }
 
