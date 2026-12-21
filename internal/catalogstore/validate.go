@@ -16,6 +16,7 @@ import (
 	catalog "github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/content"
 	"github.com/open-rails/contentkit/internal/codes"
+	"github.com/open-rails/contentkit/internal/normalize"
 	"github.com/open-rails/contentkit/kinds"
 )
 
@@ -62,8 +63,8 @@ func (s *Store) kind(name string) (kinds.Kind, error) {
 }
 
 func (s *Store) checkLanguage(l string) error {
-	if !slices.Contains(s.cfg.Languages, l) {
-		return invalid("language %q is not one of %v", l, s.cfg.Languages)
+	if err := normalize.CheckLanguage(s.cfg.Languages, l, false); err != nil {
+		return fmt.Errorf("%w: %s", ErrInvalid, err)
 	}
 	return nil
 }

@@ -1,6 +1,7 @@
 package critical_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/goccy/go-yaml"
 	"github.com/jackc/pgx/v5"
@@ -479,4 +481,103 @@ func TestFreeTextMembershipRoles(t *testing.T) {
 			t.Fatalf("roles with free_text_roles: %v", err)
 		}
 	})
+}
+
+func TestImportSplitMembershipPositionLockOrder(t *testing.T) {
+	w := newWorld(t, func(cfg *ck.Config) {
+		cfg.Content.EntityKinds["collection"] = kinds.EntityKind{Route: "collections", Ordered: true}
+		article := cfg.Content.Kinds["article"]
+		article.Entities = []string{"collection"}
+		cfg.Content.Kinds["article"] = article
+	})
+	a := w.apps[0]
+	admin := a.engine.Client()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	groups, err := admin.PostEntities(ctx, []entities.EntityInput{
+		{Kind: "collection", Slug: "low", Names: []entities.Name{{Language: "en", Name: "Low"}}},
+		{Kind: "collection", Slug: "high", Names: []entities.Name{{Language: "en", Name: "High"}}},
+	})
+	must(t, err)
+	low, high := string(groups[0].ID), string(groups[1].ID)
+	if low > high {
+		low, high = high, low
+	}
+	first := publishedArticle(t, a, "First subset")
+	second := publishedArticle(t, a, "Second subset")
+	bad := publishedArticle(t, a, "Refused membership")
+	other := publishedArticle(t, a, "Concurrent import")
+	set := func(contentID string, ids ...string) importer.MembershipSet {
+		out := importer.MembershipSet{Content: importer.Ref{ID: contentID}, Kinds: []string{"collection"}}
+		for _, id := range ids {
+			out.Memberships = append(out.Memberships, importer.MembershipRecord{Entity: importer.Ref{ID: id}})
+		}
+		return out
+	}
+	refused := set(bad.ID, low)
+	refused.Memberships[0].Role = "undeclared"
+	batch := importer.Batch{Source: "split-position", Memberships: []importer.MembershipSet{
+		set(first.ID, high), set(second.ID, low), refused,
+	}}
+	concurrent := importer.Batch{Source: "concurrent-position", Memberships: []importer.MembershipSet{set(other.ID, low, high)}}
+
+	gate := w.schema + ":split-position"
+	holder, err := w.pool.Acquire(ctx)
+	must(t, err)
+	defer holder.Release()
+	_, err = holder.Exec(ctx, "SELECT pg_advisory_lock(hashtextextended($1,0))", gate)
+	must(t, err)
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = holder.Exec(cleanup, "SELECT pg_advisory_unlock(hashtextextended($1,0))", gate)
+	}()
+	qs := pgx.Identifier{w.schema}.Sanitize()
+	_, err = w.pool.Exec(ctx, fmt.Sprintf(`CREATE FUNCTION %[1]s.critical_split_position() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN PERFORM pg_advisory_xact_lock(hashtextextended(TG_ARGV[0],0)); RETURN NEW; END$$;
+CREATE TRIGGER critical_split_position AFTER INSERT ON %[1]s.content_memberships FOR EACH ROW
+ WHEN (NEW.content_id = '%[2]s') EXECUTE FUNCTION %[1]s.critical_split_position('%[3]s')`, qs, first.ID, gate))
+	must(t, err)
+	blockedBy := func(pid uint32) uint32 {
+		t.Helper()
+		var waiter uint32
+		waitForWithin(t, 10*time.Second, func() bool {
+			must(t, w.pool.QueryRow(ctx, `SELECT coalesce(min(pid),0) FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))`, pid).Scan(&waiter))
+			return waiter != 0
+		})
+		return waiter
+	}
+	type outcome struct {
+		result importer.Result
+		err    error
+	}
+	run := func(batch importer.Batch) <-chan outcome {
+		done := make(chan outcome, 1)
+		go func() {
+			result, err := admin.PostImport(ctx, batch)
+			done <- outcome{result, err}
+		}()
+		return done
+	}
+	split := run(batch)
+	splitPID := blockedBy(holder.Conn().PgConn().PID())
+	parallel := run(concurrent)
+	parallelPID := blockedBy(splitPID)
+	var positionHeld bool
+	must(t, w.pool.QueryRow(ctx, `SELECT EXISTS (
+SELECT 1 FROM pg_locks WHERE pid=$1 AND locktype='advisory' AND granted
+ AND classid::bigint=(hashtextextended($2,0)>>32 & 4294967295)
+ AND objid::bigint=(hashtextextended($2,0) & 4294967295) AND objsubid=1)`,
+		parallelPID, "contentkit:groups:positions:"+a.cfg.Scope.AppID.String()+":"+low).Scan(&positionHeld))
+	_, err = holder.Exec(ctx, "SELECT pg_advisory_unlock(hashtextextended($1,0))", gate)
+	must(t, err)
+	x, y := <-split, <-parallel
+	t.Logf("concurrent import held lower position lock while waiting: %t; split: %+v; concurrent: %+v", positionHeld, x, y)
+	must(t, x.err)
+	must(t, y.err)
+	if positionHeld || x.result.Written[importer.SectionMemberships] != 2 || len(x.result.Failed) != 1 ||
+		x.result.Failed[0].Index != 2 || x.result.Failed[0].Code != importer.CodeInvalid ||
+		y.result.Written[importer.SectionMemberships] != 1 || len(y.result.Failed) != 0 {
+		t.Fatal("expected ordered lock acquisition and only the undeclared role to fail")
+	}
 }

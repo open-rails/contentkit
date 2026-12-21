@@ -320,7 +320,7 @@ func (s *Store) CreateEntities(ctx context.Context, inputs []entities.EntityInpu
 		if err := s.fields(gk, kind, &row); err != nil {
 			return nil, err
 		}
-		n, err := validateNames(in.ID, in.Names, false)
+		n, err := s.validateNames(in.ID, in.Names, false)
 		if err != nil {
 			return nil, err
 		}
@@ -597,7 +597,7 @@ func (s *Store) planUpdates(ctx context.Context, q Querier, updates []entities.E
 			plan.relabeled = append(plan.relabeled, string(g.ID))
 		}
 		if u.Names != nil {
-			n, err := validateNames(g.ID, u.Names, false)
+			n, err := s.validateNames(g.ID, u.Names, false)
 			if err != nil {
 				return plan, err
 			}
