@@ -58,7 +58,7 @@ func (run *batchRun) sections() []section {
 			write: typed(func(ctx context.Context, tx pgx.Tx, in []channels.Import) error {
 				return s.o.Channels.ImportTx(ctx, tx, in)
 			})},
-		{name: importer.SectionContents, n: len(b.Contents), prepare: run.content, write: typed(s.o.Catalog.Import)},
+		{name: importer.SectionContents, n: len(b.Contents), prepare: run.content},
 		{name: importer.SectionMemberships, n: len(b.Memberships), prepare: run.memberships,
 			write: typed(func(ctx context.Context, tx pgx.Tx, in []entities.ContentEntities) error {
 				return s.o.Entities.ImportMemberships(ctx, tx, in)

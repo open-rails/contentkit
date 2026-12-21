@@ -337,11 +337,24 @@ CREATE CONSTRAINT TRIGGER critical_reject_anonymization AFTER INSERT OR UPDATE O
 		if len(sibling.inboxItems(t, user.ID)) != 0 {
 			t.Fatal("account erasure retained the sibling's private inbox")
 		}
+		// This UUID sorts after the fixture user and has no avatar objects to delete.
+		const later = "ffffffff-ffff-4fff-bfff-ffffffffffff"
+
 		for _, replay := range []func(context.Context) (ck.ErasureReport, error){a.engine.ReplayErasureFences, a.engine.ReplayAccountErasures} {
+			_, err := w.pool.Exec(ctx, "INSERT INTO "+pgx.Identifier{w.schema, "content_account_lifecycle"}.Sanitize()+" (tenant_id,actor_id,state,anonymous_key) VALUES ($1,$2,'purging',gen_random_uuid()) ON CONFLICT (tenant_id,actor_id) DO UPDATE SET state='purging',anonymous_key=excluded.anonymous_key",
+				a.cfg.Scope.AppID.String(), later)
+			must(t, err)
+
 			report, err := replay(t.Context())
 			if err == nil || report.Complete() || report.Remaining["account_plane"] == 0 {
 				t.Fatalf("failed anonymization replay lost its pending obligation: report=%+v err=%v", report, err)
 			}
+			state, err := a.engine.AccountErasure(t.Context(), later)
+			must(t, err)
+			if state.State != "purged" || state.CompletedAt == nil {
+				t.Errorf("later erasure was blocked: %+v", state)
+			}
+
 		}
 		if accountObjects() == 0 {
 			t.Fatal("physical cleanup was not actually pending")
