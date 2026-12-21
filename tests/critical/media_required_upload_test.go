@@ -190,8 +190,18 @@ func TestRequiredUploadHoldsRelease(t *testing.T) {
 	m.registry, err = mediastore.NewRegistry(config, mediastore.Hooks{})
 	must(t, err)
 	admin = m.app.engine.Client()
+	m.wire.mu.Lock()
+	m.wire.refuseOutput = func(r *http.Request) bool {
+		return r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/"+kept.Version+"/manifest.json")
+	}
+	m.wire.mu.Unlock()
 	reconciled, err := m.app.engine.Reconcile(t.Context())
-	must(t, err)
+	m.wire.mu.Lock()
+	m.wire.refuseOutput = nil
+	m.wire.mu.Unlock()
+	if err == nil || !strings.Contains(err.Error(), kept.Version) {
+		t.Errorf("Reconcile reported %v for the failed manifest read of %s", err, kept.Version)
+	}
 	if reconciled.Releases != 2 {
 		t.Fatalf("Reconcile queued %d releases, want the clip without a source and the gallery without pages", reconciled.Releases)
 	}

@@ -3,6 +3,7 @@ package critical_test
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -456,6 +457,59 @@ func TestEntityNameLanguages(t *testing.T) {
 		requireError(t, err, 400, ck.CodeInvalidRequest)
 		if !strings.Contains(err.Error(), "names[0].language") {
 			t.Fatalf("expected the rejected language field, got %v", err)
+		}
+	})
+	t.Run("keep a name", func(t *testing.T) {
+		id := string(created[0].ID)
+		old := entities.Name{Language: "en", Name: "Collection"}
+		checkName := func(t *testing.T) {
+			t.Helper()
+			got, err := admin.GetEntity(ctx, id, ck.GetEntityQuery{})
+			must(t, err)
+			if !slices.Equal(got.Names, []entities.Name{{Language: "en", Name: old.Name, Kind: entities.NameAlias}}) {
+				t.Fatalf("names after refused edit: %+v", got.Names)
+			}
+		}
+		for _, tc := range []struct {
+			name string
+			edit func() ([]entities.Name, error)
+		}{
+			{"remove", func() ([]entities.Name, error) { return admin.DeleteEntityNames(ctx, id, []entities.Name{old}) }},
+			{"replace", func() ([]entities.Name, error) { return admin.PutEntityNames(ctx, id, []entities.Name{}) }},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := admin.PutEntityNames(ctx, id, []entities.Name{old})
+				must(t, err)
+				_, err = tc.edit()
+				requireError(t, err, 400, ck.CodeInvalidRequest)
+				checkName(t)
+			})
+		}
+		t.Run("patch", func(t *testing.T) {
+			_, err := admin.PutEntityNames(ctx, id, []entities.Name{old})
+			must(t, err)
+			a := w.apps[0]
+			editor, token := w.person(t, 0)
+			authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(editor.ID), w.editor)
+			r, err := http.NewRequestWithContext(ctx, http.MethodPatch, a.server.URL+"/content/v1/entities/"+id, strings.NewReader(`{"names":[]}`))
+			must(t, err)
+			r.Header.Set("Content-Type", "application/json")
+			presentToken(t, a.tenant, r, token)
+			res, err := http.DefaultClient.Do(r)
+			must(t, err)
+			defer res.Body.Close()
+			if res.StatusCode != http.StatusBadRequest {
+				t.Fatalf("empty names patch returned %d, want 400", res.StatusCode)
+			}
+			checkName(t)
+		})
+		replacement := entities.Name{Language: "en", Name: "New collection", Kind: entities.NameCanonical}
+		_, err := admin.PostEntityNames(ctx, id, []entities.Name{replacement})
+		must(t, err)
+		names, err := admin.DeleteEntityNames(ctx, id, []entities.Name{old})
+		must(t, err)
+		if len(names) != 1 || names[0] != replacement {
+			t.Fatalf("names after rename: %+v", names)
 		}
 	})
 	t.Run("import", func(t *testing.T) {
