@@ -597,6 +597,9 @@ func (s *Store) planUpdates(ctx context.Context, q Querier, updates []entities.E
 			plan.relabeled = append(plan.relabeled, string(g.ID))
 		}
 		if u.Names != nil {
+			if len(u.Names) == 0 {
+				return plan, errNameRequired
+			}
 			n, err := s.validateNames(g.ID, u.Names, false)
 			if err != nil {
 				return plan, err
