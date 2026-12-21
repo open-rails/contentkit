@@ -196,6 +196,28 @@ const (
 	retiredBytes = 200
 )
 
+// ScheduleDefaultGC queues collection for retirements recorded by
+// publish-defaults, which can run with only bucket access.
+func (j *Jobs) ScheduleDefaultGC(ctx context.Context, queue GCQueue) error {
+	var errs []error
+	for _, k := range j.reg.Kinds() {
+		if !slices.ContainsFunc(k.Public, func(p media.Public) bool { return hasDefault(&p) }) {
+			continue
+		}
+		item := k.DefaultsItem()
+		m, _, err := j.manifests.get(ctx, item.ManifestKey())
+		switch {
+		case errors.Is(err, ErrNotFound):
+			continue
+		case err != nil:
+			errs = append(errs, err)
+		case len(m.Retired) > 0:
+			errs = append(errs, queue.ScheduleGC(ctx, item.Ref(), j.NextCollection(m)))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // Collect runs ref's garbage collection once and returns when it is next
 // due (zero: nothing left). It lists the item's folder and retires orphans:
 // objects the manifest does not know, a day old (an erased item's at once,
@@ -208,10 +230,17 @@ const (
 // manifest's say.
 func (j *Jobs) Collect(ctx context.Context, ref contentref.ContentRef) (time.Time, error) {
 	item, err := j.reg.Item(ref)
+	if ref.ContentID == layout.DefaultID {
+		// Only GC resolves this reserved item by ref. Ordinary item APIs
+		// still require their usual IDs.
+		if k, kindErr := j.reg.Kind(ref.ContentKind); kindErr == nil && k.DefaultsItem().Ref() == ref {
+			item, err = k.DefaultsItem(), nil
+		}
+	}
 	if err != nil {
 		return time.Time{}, err
 	}
-	cur, _, err := j.manifests.GetAny(ctx, ref)
+	cur, _, err := j.manifests.get(ctx, item.ManifestKey())
 	if errors.Is(err, ErrNotFound) {
 		return time.Time{}, nil
 	} else if err != nil {
@@ -223,7 +252,7 @@ func (j *Jobs) Collect(ctx context.Context, ref contentref.ContentRef) (time.Tim
 		return time.Time{}, err
 	}
 	if len(orphans) > 0 {
-		if cur, err = j.manifests.EditWith(ctx, ref, EditOptions{Lifecycle: true}, func(m *Manifest) error {
+		if cur, err = j.manifests.EditItem(ctx, item, EditOptions{Lifecycle: true}, func(m *Manifest) error {
 			now := j.cfg.Now().UTC().Truncate(time.Millisecond)
 			known := m.referenced()
 			for _, r := range m.Retired {
