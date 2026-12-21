@@ -351,10 +351,9 @@ func (c Config) cache(queue mediastore.ProcessQueue) (*mediastore.PGCache, error
 	return mediastore.RouteCache(cache, account, scope.Partition())
 }
 
-// Rebuild refills the item cache from the bucket's manifests: after the
-// database was restored from a backup, or dropped and migrated again. Each
-// item recorded wakes its processing, release and collection. It returns
-// the items recorded.
+// Rebuild recovers the item cache and deletion fences after restoring the
+// database or bucket. Run it with the engine, gateway and workers stopped.
+// It returns the number of manifests visited.
 func Rebuild(ctx context.Context, c Config) (int, error) {
 	if err := c.defaults(); err != nil {
 		return 0, err
@@ -379,7 +378,11 @@ func Rebuild(ctx context.Context, c Config) (int, error) {
 	for _, k := range c.reg.Kinds() {
 		kinds = append(kinds, k.Name)
 	}
-	return jobs.Rebuild(ctx, cache, kinds...)
+	n, err := jobs.Rebuild(ctx, cache, kinds...)
+	if err != nil {
+		return n, err
+	}
+	return n, versionstore.RebuildDeletedFences(ctx, c.Pool, c.ContentSchema, jobs)
 }
 
 // checkTimeout bounds one readiness check, so a bucket that accepts
