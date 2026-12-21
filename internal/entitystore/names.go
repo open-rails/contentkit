@@ -14,6 +14,8 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
+var errNameRequired = fmt.Errorf("%w: an entity must keep at least one name", entities.ErrInvalid)
+
 type nameRow struct {
 	Ordinal  int    `json:"ordinal"`
 	EntityID string `json:"entity_id"`
@@ -149,6 +151,9 @@ func (s *Store) editNames(ctx context.Context, op nameOp, edits []entities.Entit
 	var rows []nameRow
 	ids := make([]entities.EntityID, 0, len(edits))
 	for _, e := range edits {
+		if op == namesSet && len(e.Names) == 0 {
+			return errNameRequired
+		}
 		if len(e.Names) > maxEntityNames {
 			return fmt.Errorf("%w: names: at most %d per entity", entities.ErrInvalid, maxEntityNames)
 		}
@@ -196,10 +201,21 @@ func (s *Store) editNames(ctx context.Context, op nameOp, edits []entities.Entit
 			if err != nil {
 				return err
 			}
-			if _, err := q.Exec(ctx, fmt.Sprintf(`DELETE FROM %s n USING jsonb_to_recordset($2::jsonb) AS r(entity_id text, language text, name text)
- WHERE n.tenant_id = $1 AND n.entity_id = r.entity_id AND n.language = r.language AND n.normalized = %s.contentkit_keyword_normalize(r.name)`,
-				s.table("content_entity_names"), s.qs), s.tenant, data); err != nil {
+			// The statement snapshot sees the original names. Compare it
+			// with RETURNING to reject only entities this edit would empty.
+			var removedLast bool
+			if err := q.QueryRow(ctx, fmt.Sprintf(`WITH removed AS (
+ DELETE FROM %[1]s n USING jsonb_to_recordset($2::jsonb) AS r(entity_id text, language text, name text)
+ WHERE n.tenant_id = $1 AND n.entity_id = r.entity_id AND n.language = r.language AND n.normalized = %[2]s.contentkit_keyword_normalize(r.name)
+ RETURNING n.entity_id
+)
+SELECT EXISTS (SELECT 1 FROM removed r GROUP BY r.entity_id
+ HAVING count(*) = (SELECT count(*) FROM %[1]s n WHERE n.tenant_id = $1 AND n.entity_id = r.entity_id))`,
+				s.table("content_entity_names"), s.qs), s.tenant, data).Scan(&removedLast); err != nil {
 				return err
+			}
+			if removedLast {
+				return errNameRequired
 			}
 		}
 		return s.touch(ctx, q, ents)

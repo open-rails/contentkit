@@ -29,7 +29,7 @@ import (
 // Refuse actual object writes after successful work, then regenerate through
 // the public API. Both queue exhaustion and persisted media state are observed.
 func TestMediaVideoFailureRecovery(t *testing.T) {
-	for _, mode := range []string{"video", "subtitle", "poster", "image-before-video", "shutdown", "source-read", "unreadable"} {
+	for _, mode := range []string{"video", "subtitle", "poster", "image-before-video", "shutdown", "source-read", "truncated-source", "unreadable"} {
 		t.Run(mode, func(t *testing.T) {
 			m := newResilientMedia(t, func(c *ck.Config) {
 				k := &c.Media.Config.Kinds[0]
@@ -139,6 +139,59 @@ func TestMediaVideoFailureRecovery(t *testing.T) {
 				}
 				return
 			}
+			if mode == "truncated-source" {
+				dir := t.TempDir()
+				probe, err := exec.LookPath("ffprobe")
+				must(t, err)
+				t.Setenv("REAL_FFPROBE", probe)
+				t.Setenv("TRUNCATED_READS", filepath.Join(dir, "reads"))
+				t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+				must(t, os.WriteFile(filepath.Join(dir, "ffprobe"), []byte(`#!/bin/sh
+for arg do
+	case "$arg" in
+	http*)
+		if [ -f "$TRUNCATED_READS" ]; then
+			printf x >> "$TRUNCATED_READS"
+			printf 'Stream ends prematurely at 4096, should be 8192\n' >&2
+			exit 0
+		fi
+		;;
+	esac
+done
+exec "$REAL_FFPROBE" "$@"
+`), 0o700))
+				log := filepath.Join(dir, "reads")
+				must(t, os.WriteFile(log, nil, 0o600))
+				startVideoFailureWorker(t, m)
+				queue := m.queue(t)
+				table := pgx.Identifier{m.config.Schema, "river_job"}.Sanitize()
+				waitForWithin(t, 60*time.Second, func() bool {
+					jobs, err := queue.JobList(t.Context(), river.NewJobListParams().Kinds((workqueue.DerivativeArgs{}).Kind()))
+					must(t, err)
+					for _, job := range jobs.Jobs {
+						switch job.State {
+						case rivertype.JobStateCancelled, rivertype.JobStateDiscarded:
+							t.Fatalf("truncated reads exhausted the job: attempt=%d errors=%+v", job.Attempt, job.Errors)
+						case rivertype.JobStateRetryable, rivertype.JobStateScheduled:
+							reads, err := os.ReadFile(log)
+							must(t, err)
+							if len(reads) > workqueue.MaxAttempts {
+								if len(job.Errors) != 0 {
+									t.Fatalf("truncations spent attempts: %+v", job.Errors)
+								}
+								must(t, os.Remove(log))
+							}
+							_, err = m.pool.Exec(t.Context(), "UPDATE "+table+" SET scheduled_at=now(),state='available' WHERE id=$1 AND state=$2", job.ID, job.State)
+							must(t, err)
+							return len(reads) > workqueue.MaxAttempts
+						}
+					}
+					return false
+				})
+				awaitVideoRecovery(t, client, ref.Media())
+				return
+			}
+
 			if mode == "unreadable" {
 				startVideoFailureWorker(t, m)
 				waitForWithin(t, 60*time.Second, func() bool {

@@ -110,13 +110,14 @@ func (w *releaseWorker) Work(ctx context.Context, job *river.Job[releaseArgs]) e
 	case next.IsZero():
 		return nil
 	}
-	wait := max(time.Second, next.Sub(w.s.o.Now()))
+	now := w.s.o.Now()
+	wait := max(time.Second, next.Sub(now))
 	if job.Args.After != 0 {
 		// A follow-up hands its next deadline to the version's own job, so
 		// one job per version stays pending, unless that job would not run by
 		// then (running, or backing off after a failure).
 		client := river.ClientFromContext[pgx.Tx](ctx)
-		at := time.Now().Add(wait)
+		at := now.Add(wait)
 		res, err := client.Insert(ctx, releaseArgs{Version: job.Args.Version}, &river.InsertOpts{Queue: QueueFor(w.s.o.Tenant), MaxAttempts: 25, ScheduledAt: at, UniqueOpts: mediastore.PendingOnce})
 		switch {
 		case err != nil:
@@ -945,7 +946,7 @@ func (s *Service) releasedView(ctx context.Context, k *mediastore.RegisteredKind
 // WakeRequiredReleases wakes the release of every released version whose
 // kind requires an upload: after a deploy made an upload required, the next
 // run withdraws a release without it. client only inserts. It returns the
-// versions woken.
+// versions woken and any per-version errors encountered during the sweep.
 func (s *Service) WakeRequiredReleases(ctx context.Context, client *river.Client[pgx.Tx]) (int, error) {
 	if s.reg == nil {
 		return 0, nil
@@ -963,23 +964,27 @@ func (s *Service) WakeRequiredReleases(ctx context.Context, client *river.Client
 	if len(kinds) == 0 {
 		return 0, nil
 	}
-	rows, err := s.o.Pool.Query(ctx, `SELECT v.content_id,v.id FROM `+s.t.versions+` v JOIN `+s.t.items+` c ON c.tenant_id=v.tenant_id AND c.id=v.content_id
+	rows, err := s.o.Pool.Query(ctx, `SELECT v.id,c.kind FROM `+s.t.versions+` v JOIN `+s.t.items+` c ON c.tenant_id=v.tenant_id AND c.id=v.content_id
  WHERE v.tenant_id=$1 AND v.released AND v.state<>'deleted' AND c.state<>'deleted' AND c.kind=ANY($2) ORDER BY v.id`, s.o.Tenant, kinds)
 	if err != nil {
 		return 0, err
 	}
-	targets, err := pgx.CollectRows(rows, pgx.RowToStructByPos[versions.Target])
+	type releaseTarget struct{ Version, Kind string }
+	targets, err := pgx.CollectRows(rows, pgx.RowToStructByPos[releaseTarget])
 	if err != nil {
 		return 0, err
 	}
 	woken := 0
+	var failures []error
 	for _, t := range targets {
-		ref, err := s.ref(s.kindOf(ctx, t), t)
+		ref, err := s.reg.Ref(t.Kind, t.Version)
 		if err != nil {
+			failures = append(failures, fmt.Errorf("release %s: media ref: %w", t.Version, err))
 			continue
 		}
 		m, _, err := s.m.Manifests.Get(ctx, ref)
 		if err != nil {
+			failures = append(failures, fmt.Errorf("release %s: read manifest: %w", t.Version, err))
 			continue
 		}
 		k, _ := s.reg.Kind(ref.ContentKind)
@@ -988,15 +993,10 @@ func (s *Service) WakeRequiredReleases(ctx context.Context, client *river.Client
 		}
 		if err := mediastore.Wake(ctx, client, nil, releaseArgs{Version: t.Version},
 			river.InsertOpts{Queue: QueueFor(s.o.Tenant), MaxAttempts: 25}, s.o.Now()); err != nil {
-			return woken, err
+			failures = append(failures, fmt.Errorf("release %s: wake: %w", t.Version, err))
+			continue
 		}
 		woken++
 	}
-	return woken, nil
-}
-
-func (s *Service) kindOf(ctx context.Context, t versions.Target) string {
-	var kind string
-	_ = s.o.Pool.QueryRow(ctx, `SELECT kind FROM `+s.t.items+` WHERE tenant_id=$1 AND id=$2`, s.o.Tenant, t.Content).Scan(&kind)
-	return kind
+	return woken, errors.Join(failures...)
 }
