@@ -558,8 +558,15 @@ func (rt *Runtime) checkLocation(ctx context.Context, ip netip.Addr) (content.Lo
 }
 
 func locationRoute(method, path, doc string, request any, reply httpapi.Reply, query []httpapi.Param, serve func(*Runtime, access.Actor, *http.Request) (any, error)) httpapi.Route[*Runtime] {
+	hasID := strings.Contains(path, "{id}")
 	return httpapi.Route[*Runtime]{Spec: httpapi.Spec{Method: method, Path: path, Resource: "locations", Auth: httpapi.Staff, Perm: string(access.LocationsWrite), Doc: doc, Request: request, Responses: []httpapi.Reply{reply}, Query: query, Errors: []string{httpapi.CodeNotFound}}, Serve: func(rt *Runtime) http.HandlerFunc {
 		return func(w http.ResponseWriter, req *http.Request) {
+			if hasID {
+				if err := contentref.ValidateID(req.PathValue("id")); err != nil {
+					writeErr(w, badRequest("location rule id must be a canonical lowercase UUIDv7"))
+					return
+				}
+			}
 			out, err := serve(rt, rt.actor(req.Context()), req)
 			if err != nil {
 				writeErr(w, err)

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	entities "github.com/open-rails/contentkit/entities"
+	"github.com/open-rails/contentkit/internal/normalize"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -21,16 +22,21 @@ type nameRow struct {
 	Name     string `json:"name"`
 }
 
-func validateNames(id entities.EntityID, names []entities.Name, removing bool) ([]nameRow, error) {
+func (s *Store) validateNames(id entities.EntityID, names []entities.Name, removing bool) ([]nameRow, error) {
 	rows := make([]nameRow, 0, len(names))
 	canonical := map[string]string{}
-	for _, n := range names {
+	for i, n := range names {
 		if !textValue(n.Name) {
 			return nil, fmt.Errorf("%w: name must be valid UTF-8 without NUL", entities.ErrInvalid)
 		}
 		lang, err := normalizeLanguage(n.Language)
 		if err != nil {
 			return nil, err
+		}
+		if !removing {
+			if err := normalize.CheckLanguage(s.cfg.Languages, lang, true); err != nil {
+				return nil, fmt.Errorf("%w: names[%d].language: %s", entities.ErrInvalid, i, err)
+			}
 		}
 		name := strings.TrimSpace(n.Name)
 		if name == "" || utf8.RuneCountInString(name) > 512 {
@@ -149,7 +155,7 @@ func (s *Store) editNames(ctx context.Context, op nameOp, edits []entities.Entit
 		if err := validateID(e.ID); err != nil {
 			return err
 		}
-		r, err := validateNames(e.ID, e.Names, op == namesRemove)
+		r, err := s.validateNames(e.ID, e.Names, op == namesRemove)
 		if err != nil {
 			return err
 		}

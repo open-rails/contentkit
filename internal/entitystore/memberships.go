@@ -192,6 +192,8 @@ func checkRole(kind string, gk kinds.EntityKind, role string) error {
 	return nil
 }
 
+const lockMembershipContents = `SELECT pg_advisory_xact_lock(hashtextextended('contentkit:groups:' || $1 || ':' || id, 0)) FROM unnest($2::text[]) AS id ORDER BY id`
+
 const lockPositions = `SELECT pg_advisory_xact_lock(hashtextextended('contentkit:groups:positions:' || $1 || ':' || id, 0)) FROM unnest($2::text[]) AS id ORDER BY id`
 
 // positions fills omitted positions of ordered entities.
@@ -347,7 +349,7 @@ func (s *Store) RemoveMemberships(ctx context.Context, id entities.EntityID, ms 
 			return nil
 		}
 		contentIDs := contentIDsOf(rows)
-		if _, err := q.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('contentkit:groups:' || $1 || ':' || id, 0)) FROM unnest($2::text[]) AS id ORDER BY id`,
+		if _, err := q.Exec(ctx, lockMembershipContents,
 			s.tenant, contentIDs); err != nil {
 			return err
 		}
@@ -434,7 +436,7 @@ func (s *Store) SetContentEntities(ctx context.Context, sets []entities.ContentE
 			return err
 		}
 		// Concurrent sets of one content serialize, so neither merges into the other.
-		if _, err := q.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('contentkit:groups:' || $1 || ':' || id, 0)) FROM unnest($2::text[]) AS id ORDER BY id`,
+		if _, err := q.Exec(ctx, lockMembershipContents,
 			s.tenant, contentIDs); err != nil {
 			return err
 		}

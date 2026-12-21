@@ -55,7 +55,7 @@ func (s *Store) ImportEntities(ctx context.Context, q pgx.Tx, in []entities.Impo
 		ids = append(ids, row.ID)
 		rows = append(rows, row)
 		if g.Names != nil {
-			if names[row.ID], err = validateNames(g.ID, g.Names, false); err != nil {
+			if names[row.ID], err = s.validateNames(g.ID, g.Names, false); err != nil {
 				return err
 			}
 		}
@@ -384,6 +384,42 @@ func (s *Store) replaceText(ctx context.Context, q Querier, given map[string][]t
 		return err
 	}
 	return s.insertText(ctx, q, rows)
+}
+
+// LockImportMemberships takes the locks shared by split membership writes
+// in the same order as a whole write. Savepoint releases retain these locks.
+func (s *Store) LockImportMemberships(ctx context.Context, q pgx.Tx, sets []entities.ContentEntities) error {
+	if err := s.LockHierarchyShared(ctx, q); err != nil {
+		return err
+	}
+	contentIDs := make([]string, 0, len(sets))
+	var entityIDs []string
+	for _, set := range sets {
+		contentIDs = append(contentIDs, set.ContentID)
+		for _, m := range set.Memberships {
+			if m.Position == nil {
+				entityIDs = append(entityIDs, string(m.EntityID))
+			}
+		}
+	}
+	if _, err := q.Exec(ctx, lockMembershipContents, s.tenant, contentIDs); err != nil {
+		return err
+	}
+	f, err := s.facts(ctx, q, entityIDs, nil, nil)
+	if err != nil {
+		return err
+	}
+	var ordered []string
+	for id, g := range f.entities {
+		if g.State == entities.StateActive && s.cfg.EntityKinds[g.Kind].Ordered {
+			ordered = append(ordered, id)
+		}
+	}
+	if len(ordered) == 0 {
+		return nil
+	}
+	_, err = q.Exec(ctx, lockPositions, s.tenant, ordered)
+	return err
 }
 
 // ImportMemberships replaces, in q, each content's memberships in the entity
