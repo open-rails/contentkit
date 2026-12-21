@@ -121,6 +121,9 @@ type MediaConfig struct {
 	Delivery     DeliveryConfig `yaml:"delivery" json:"delivery"`
 	// ProcessOnUpload has the SDK commit each upload as soon as it lands.
 	ProcessOnUpload bool `yaml:"process_on_upload" json:"process_on_upload"`
+	// HostCommitJobClass lets a dedicated import engine use media.VideoBackfill
+	// for commits made through Engine.Client. Empty uses normal priority.
+	HostCommitJobClass media.VideoJobClass `yaml:"-" json:"-"`
 	// CommitLimit limits each uploader's commits; ReadLimit each viewer's
 	// reads, never Engine.Client's. Zero takes media's defaults; Deps.Redis
 	// shares them.

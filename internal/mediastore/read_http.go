@@ -244,7 +244,8 @@ func (g *Grant) logIssued(req *http.Request, log *slog.Logger) {
 	} else if g.mode == readInspection {
 		access = media.AccessPartial
 	}
-	if access == media.AccessNone {
+	// The host's own reads (imports, server-side checks) reach no viewer.
+	if access == media.AccessNone || gate.IsHost(g.actor) {
 		return
 	}
 	attrs := []any{"viewer", g.actor.ID, "anonymous", g.actor.Anonymous, "ref", g.Item.Ref().String(),

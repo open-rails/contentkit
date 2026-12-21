@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -15,6 +17,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/open-rails/authkit/authtest"
 	"github.com/open-rails/authkit/iam"
 	ck "github.com/open-rails/contentkit"
@@ -27,6 +30,10 @@ import (
 func TestUploadAcceptanceAndRetry(t *testing.T) {
 	w := newWorld(t)
 	a := w.apps[0]
+	logs, err := os.CreateTemp(t.TempDir(), "media-log")
+	must(t, err)
+	t.Cleanup(func() { must(t, logs.Close()) })
+	a.deps.Logger = slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	// contended names a version whose manifest writes the bucket refuses as
 	// if another writer always won.
 	var contended atomic.Value
@@ -43,6 +50,72 @@ func TestUploadAcceptanceAndRetry(t *testing.T) {
 	client := a.client(credential)
 	payload := imageBytes(t)
 
+	t.Run("queue_priority", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			priority int
+		}{
+			{"interactive", 1},
+			{"import", 4},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				ref := galleryRef(t, client, tc.name+" upload priority")
+				files := []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(payload)}}
+				uploader := client
+				if tc.name == "import" {
+					cfg := a.cfg
+					mediaConfig := *cfg.Media
+					mediaConfig.HostCommitJobClass = media.VideoBackfill
+					cfg.Media = &mediaConfig
+					importEngine, err := ck.New(t.Context(), cfg, a.deps)
+					must(t, err)
+					t.Cleanup(func() { must(t, importEngine.Close(context.Background())) })
+					uploader = importEngine.Client()
+				}
+				_, err := uploader.IngestMedia(t.Context(), nil, ref.Media(), uuid.NewString(), files)
+				must(t, err)
+				awaitMediaReady(t, client, ref.Media())
+				jobs := pgx.Identifier{a.cfg.Media.WorkerSchema, "river_job"}.Sanitize()
+				for _, kind := range []string{"contentkit_media_ingest", "contentkit_media_derivatives"} {
+					var priorities []int
+					must(t, w.pool.QueryRow(t.Context(), "SELECT array_agg(DISTINCT priority ORDER BY priority) FROM "+jobs+
+						" WHERE kind=$1 AND args->'ref'->>'content_id'=$2 AND args->>'editor' IS DISTINCT FROM 'true'", kind, ref.Version).Scan(&priorities))
+					if !slices.Equal(priorities, []int{tc.priority}) {
+						t.Errorf("%s priorities = %v, want [%d]", kind, priorities, tc.priority)
+					}
+				}
+			})
+		}
+	})
+	t.Run("editor_lookup_grant_log", func(t *testing.T) {
+		ref := galleryRef(t, client, "editor lookup grant log")
+		_, err := client.IngestMedia(t.Context(), nil, ref.Media(), uuid.NewString(), []ck.MediaFile{
+			{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(payload), Meta: map[string]any{"legacy_image": "fixture"}},
+		})
+		must(t, err)
+		host := a.engine.Client()
+		read, err := host.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Prefix: "pages/", Editor: true, Limit: 1})
+		must(t, err)
+		if len(read.Files) != 1 || read.Files[0].Meta["legacy_image"] != "fixture" || read.Expires == 0 {
+			t.Fatalf("editor lookup lost upload metadata or grant: %+v", read)
+		}
+		status, err := host.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Status: true})
+		must(t, err)
+		if status.Status == nil || len(status.Files) != 0 || status.Expires != 0 {
+			t.Fatalf("status lookup did not return counts without a grant: %+v", status)
+		}
+		body, err := os.ReadFile(logs.Name())
+		must(t, err)
+		var grants []string
+		for line := range strings.SplitSeq(string(body), "\n") {
+			if strings.Contains(line, ref.Version) && strings.Contains(line, `msg="media urls signed"`) {
+				grants = append(grants, line)
+			}
+		}
+		if len(grants) != 1 || !strings.Contains(grants[0], "level=DEBUG") {
+			t.Fatalf("expected one debug grant for the editor lookup, got %q", grants)
+		}
+	})
 	t.Run("CK-J09-S02_draft_progress_survives_engine_reopen", func(t *testing.T) {
 		ref := galleryRef(t, client, "reopen accepted upload")
 		_, err := client.IngestMedia(t.Context(), nil, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(payload)}})
