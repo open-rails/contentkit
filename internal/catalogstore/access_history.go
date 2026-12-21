@@ -11,12 +11,7 @@ import (
 // row: unrelated edits cannot split a ranking interval or change its weight.
 func (s *Store) recordAccessHistory(ctx context.Context, q Querier, ids []string) error {
 	history := pgx.Identifier{s.schema, "content_access_history"}.Sanitize()
-	start := pgx.Identifier{s.schema, "content_access_history_start"}.Sanitize()
 	at := s.now().UTC()
-	if _, err := q.Exec(ctx, `INSERT INTO `+start+` (tenant_id, started_at) VALUES ($1,$2)
- ON CONFLICT (tenant_id) DO NOTHING`, s.tenant, at); err != nil {
-		return err
-	}
 	_, err := q.Exec(ctx, `INSERT INTO `+history+` (tenant_id, content_id, version_id, occurred_at, snapshot)
  SELECT f.tenant_id, f.content_id, f.version_id, $3, state.snapshot
  FROM `+s.t.facets+` f
