@@ -446,17 +446,22 @@ func runTail(ctx context.Context, stdout io.Writer, name string, args ...string)
 		cpu = cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()
 	}
 	diagnostics := redactToolURLs(stderr.b)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, cpu, ctx.Err()
+	if err != nil && ctx.Err() != nil {
+		return nil, cpu, ctx.Err()
+	}
+	message := prematureReadLine(stderr.b)
+	if message == nil {
+		message = stderr.prematureRead
+	}
+	if message != nil {
+		readErr := fmt.Errorf("%w: %s", mediastore.ErrTruncatedRead, redactToolURLs(message))
+		if err != nil {
+			return nil, cpu, fmt.Errorf("%s: %w: %w", name, err, readErr)
 		}
+		return nil, cpu, fmt.Errorf("%s: %w", name, readErr)
+	}
+	if err != nil {
 		return nil, cpu, fmt.Errorf("%s: %w: %s", name, err, diagnostics)
-	}
-	if message := prematureReadLine(stderr.b); message != nil {
-		return nil, cpu, fmt.Errorf("%s: %s", name, redactToolURLs(message))
-	}
-	if stderr.prematureRead != nil {
-		return nil, cpu, fmt.Errorf("%s: %s", name, redactToolURLs(stderr.prematureRead))
 	}
 	return diagnostics, cpu, nil
 }
