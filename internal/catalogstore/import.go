@@ -102,8 +102,8 @@ type importBatch struct {
 // updated where the import changes them. Then what depends on them follows,
 // as after every write: codes, facets, search documents, events, media
 // exposure and publications. A version of another
-// content item or a kind change is ErrInvalid.
-func (s *Store) Import(ctx context.Context, tx pgx.Tx, in []catalog.ImportContent) error {
+// content item or a kind change is ErrInvalid. Items in createOnly must be new.
+func (s *Store) Import(ctx context.Context, tx pgx.Tx, in []catalog.ImportContent, createOnly []string) error {
 	if len(in) == 0 {
 		return nil
 	}
@@ -165,6 +165,9 @@ func (s *Store) Import(ctx context.Context, tx pgx.Tx, in []catalog.ImportConten
 		if _, exists := items[record.ID]; !exists {
 			continue
 		}
+		if slices.Contains(createOnly, record.ID) {
+			return fmt.Errorf("%w: content %s already exists without this import mapping", ErrConflict, record.ID)
+		}
 		var owner string
 		if err := tx.QueryRow(ctx, `SELECT coalesce(owner_entity_id,'') FROM `+s.t.items+` WHERE tenant_id=$1 AND id=$2`, s.tenant, record.ID).Scan(&owner); err != nil {
 			return err
@@ -202,7 +205,7 @@ func (s *Store) Import(ctx context.Context, tx pgx.Tx, in []catalog.ImportConten
 	if _, err := s.recordReleases(ctx, tx, ids); err != nil {
 		return err
 	}
-	changed, err := s.writeImport(ctx, tx, b)
+	changed, err := s.writeImport(ctx, tx, b, createOnly)
 	if err != nil {
 		return err
 	}
@@ -380,7 +383,7 @@ func (s *Store) importRows(in []catalog.ImportContent, items, stored map[string]
 
 // writeImport upserts the rows, changing only what differs, and answers the
 // content items it changed and those whose text changed.
-func (s *Store) writeImport(ctx context.Context, tx pgx.Tx, b importBatch) (changed map[string]bool, err error) {
+func (s *Store) writeImport(ctx context.Context, tx pgx.Tx, b importBatch, createOnly []string) (changed map[string]bool, err error) {
 	changed = map[string]bool{}
 	run := func(sql string, args ...any) error {
 		rows, err := tx.Query(ctx, sql, args...)
@@ -408,11 +411,17 @@ func (s *Store) writeImport(ctx context.Context, tx pgx.Tx, b importBatch) (chan
   published_at = EXCLUDED.published_at, deleted_at = EXCLUDED.deleted_at, deleted_without_versions=false, comments = EXCLUDED.comments,
   access = EXCLUDED.access, restrictions = EXCLUDED.restrictions, attributes = EXCLUDED.attributes, owner_entity_id = EXCLUDED.owner_entity_id,
   created_at = EXCLUDED.created_at
- WHERE (c.state, c.published, c.publish_at, c.published_at, c.deleted_at, c.comments, c.access, c.restrictions, c.attributes,
+ WHERE c.id <> ALL(coalesce($3::text[], '{}')) AND ((c.state, c.published, c.publish_at, c.published_at, c.deleted_at, c.comments, c.access, c.restrictions, c.attributes,
   c.owner_entity_id, c.created_at)
-  IS DISTINCT FROM (EXCLUDED.state, EXCLUDED.published, EXCLUDED.publish_at, EXCLUDED.published_at, EXCLUDED.deleted_at, EXCLUDED.comments, EXCLUDED.access, EXCLUDED.restrictions, EXCLUDED.attributes, EXCLUDED.owner_entity_id, EXCLUDED.created_at) OR c.deleted_without_versions
- RETURNING c.id`, s.tenant, data(b.items)); err != nil {
+  IS DISTINCT FROM (EXCLUDED.state, EXCLUDED.published, EXCLUDED.publish_at, EXCLUDED.published_at, EXCLUDED.deleted_at, EXCLUDED.comments, EXCLUDED.access, EXCLUDED.restrictions, EXCLUDED.attributes, EXCLUDED.owner_entity_id, EXCLUDED.created_at) OR c.deleted_without_versions)
+ RETURNING c.id`, s.tenant, data(b.items), createOnly); err != nil {
 		return nil, err
+	}
+	// A concurrent create can win after lockStamped found no row.
+	for _, id := range createOnly {
+		if !changed[id] {
+			return nil, fmt.Errorf("%w: content %s already exists without this import mapping", ErrConflict, id)
+		}
 	}
 	if len(b.creatorID) > 0 {
 		if err := run(`DELETE FROM `+s.t.creators+` c WHERE c.tenant_id = $1 AND c.content_id = ANY($2) AND NOT EXISTS (

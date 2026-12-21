@@ -58,14 +58,13 @@ AND NOT EXISTS(SELECT 1 FROM `+pgx.Identifier{e.schema, "content_account_lifecyc
 // before serving and retry until the report completes.
 func (e *Engine) ReplayErasureFences(ctx context.Context) (ErasureReport, error) {
 	report := ErasureReport{Remaining: map[string]uint64{}}
+	var failures []error
 	for after := ""; ; {
 		actors, err := e.erasedAccountRecipients(ctx, after, 1000)
 		if err != nil || len(actors) == 0 {
-			return report, err
+			return report, errors.Join(append(failures, err)...)
 		}
-		if err := e.replayAnonymize(ctx, actors, report); err != nil {
-			return report, err
-		}
+		failures = append(failures, e.replayAnonymize(ctx, actors, report)...)
 		after = actors[len(actors)-1]
 	}
 }
@@ -75,35 +74,38 @@ func (e *Engine) ReplayErasureFences(ctx context.Context) (ErasureReport, error)
 // a privileged recovery command, never an automatic catalog restore.
 func (e *Engine) ReplayAccountErasures(ctx context.Context) (ErasureReport, error) {
 	report := ErasureReport{Remaining: map[string]uint64{}}
+	var failures []error
 	_, args := e.accountErasureSubjectsQuery()
 	for after := ""; ; {
 		rows, err := e.pool.Query(ctx, `SELECT r.actor_id FROM (`+e.accountAnonymizationQuery()+`) r
 WHERE r.actor_id>$4 AND NOT EXISTS(SELECT 1 FROM `+pgx.Identifier{e.schema, "content_account_lifecycle"}.Sanitize()+` a WHERE a.tenant_id=$3 AND a.actor_id=r.actor_id AND a.state='purged')
 ORDER BY r.actor_id LIMIT $5`, append(args, after, 1000)...)
 		if err != nil {
-			return report, err
+			return report, errors.Join(append(failures, err)...)
 		}
 		actors, err := pgx.CollectRows(rows, pgx.RowTo[string])
 		if err != nil || len(actors) == 0 {
-			return report, err
+			return report, errors.Join(append(failures, err)...)
 		}
-		if err := e.replayAnonymize(ctx, actors, report); err != nil {
-			return report, err
-		}
+		failures = append(failures, e.replayAnonymize(ctx, actors, report)...)
 		after = actors[len(actors)-1]
 	}
 }
 
 // replayAnonymize repeats the live deletion, so a restored catalog ends
 // exactly as live deletion left it.
-func (e *Engine) replayAnonymize(ctx context.Context, actors []string, report ErasureReport) error {
+func (e *Engine) replayAnonymize(ctx context.Context, actors []string, report ErasureReport) []error {
+	var failures []error
 	for _, id := range actors {
 		if err := e.AnonymizeAccount(ctx, id); err != nil {
 			report.Remaining["account_plane"]++
-			return err
+			failures = append(failures, fmt.Errorf("anonymize account %s: %w", id, err))
+			if ctx.Err() != nil {
+				break
+			}
 		}
 	}
-	return nil
+	return failures
 }
 
 func (e *Engine) completeErasure(ctx context.Context, actors []string) error {
