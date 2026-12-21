@@ -48,7 +48,7 @@ func (s *Store) schedulePublicationTx(ctx context.Context, tx pgx.Tx, targets []
 // committed its completed release in this transaction. Chapter/request
 // idempotency belongs to that set; this method records first-publication facts
 // (published, published_at and their events) only on a row's own first
-// publication, never over an imported one, and refreshes discovery atomically.
+// publication, never over an imported one, and refreshes URLs and discovery atomically.
 func (s *Store) CompletePublicationTx(ctx context.Context, tx pgx.Tx, target versions.Target, at time.Time) error {
 	if tx == nil || target.Content == "" || target.Version == "" || at.IsZero() || at.After(s.now()) {
 		return invalid("publication completion needs a transaction, version and actual completion time")
@@ -90,10 +90,11 @@ func (s *Store) CompletePublicationTx(ctx context.Context, tx pgx.Tx, target ver
 	if err := s.emit(ctx, tx, events...); err != nil {
 		return err
 	}
-	if err := s.RefreshFacets(ctx, tx, []string{target.Content}); err != nil {
+	ids := []string{target.Content}
+	if err := s.putCodes(ctx, tx, ids); err != nil {
 		return err
 	}
-	return nil
+	return s.RefreshFacets(ctx, tx, ids)
 }
 
 // WithdrawPublicationTx updates current availability after the publisher has
@@ -116,7 +117,11 @@ func (s *Store) WithdrawPublicationTx(ctx context.Context, tx pgx.Tx, target ver
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return s.RefreshFacets(ctx, tx, []string{target.Content})
+	ids := []string{target.Content}
+	if err := s.putCodes(ctx, tx, ids); err != nil {
+		return err
+	}
+	return s.RefreshFacets(ctx, tx, ids)
 }
 
 func missing(err error) error {
