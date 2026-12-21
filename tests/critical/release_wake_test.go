@@ -74,6 +74,21 @@ func TestReleaseFollowUpLeavesOneJob(t *testing.T) {
 	if current := currentPublicationJob(t, a, version); current.ID != plain.ID {
 		t.Fatalf("follow-up replaced the version's own job: got %d, want %d", current.ID, plain.ID)
 	}
+
+	// With no plain job waiting, the follow-up inserts one using the store clock.
+	_, err = producer.JobCancel(ctx, plain.ID)
+	must(t, err)
+	w.clock.set(w.clock.now().Add(15 * time.Minute))
+	followUp, err = producer.Insert(ctx, followUpArgs{Version: version, After: plain.ID}, &river.InsertOpts{Queue: versionstore.QueueFor(publicationTenant(a)), MaxAttempts: 25})
+	must(t, err)
+	waitFor(t, func() bool {
+		job, err := producer.JobGet(ctx, followUp.Job.ID)
+		must(t, err)
+		return job.State == rivertype.JobStateCompleted
+	})
+	if current := currentPublicationJob(t, a, version); current.State != "scheduled" || !current.Due.Equal(later) {
+		t.Fatalf("follow-up scheduled at %v (%s), want %v", current.Due, current.State, later)
+	}
 }
 
 // A release is all or nothing: a published gallery and a video whose media
