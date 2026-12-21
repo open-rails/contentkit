@@ -2,6 +2,7 @@ package critical_test
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/url"
 	"os"
@@ -14,10 +15,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	ck "github.com/open-rails/contentkit"
+	"github.com/open-rails/contentkit/access"
 	"github.com/open-rails/contentkit/catalog"
+	"github.com/open-rails/contentkit/internal/catalogstore"
+	"github.com/open-rails/contentkit/internal/jobhook"
+	"github.com/open-rails/contentkit/internal/mediastore"
 	versionstore "github.com/open-rails/contentkit/internal/versionstore"
 	"github.com/open-rails/contentkit/kinds"
 	"github.com/open-rails/contentkit/media"
+	"github.com/open-rails/contentkit/media/layout"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivertype"
@@ -186,4 +192,172 @@ func TestReleaseWakesWhenProcessingSettles(t *testing.T) {
 		t.Fatalf("re-planned edition serves %v, want only chapter one %v", got, pages[:2])
 	}
 	waiting()
+}
+
+func TestReleaseHolds(t *testing.T) {
+	for _, scenario := range []string{"tighten_during_processing", "republish_during_settle"} {
+		t.Run(scenario, func(t *testing.T) {
+			m := newResilientMedia(t, func(c *ck.Config) {
+				c.Media.Kinds[0].Publish = &media.Publish{Pages: "pages/{name}", Renditions: []string{"reader"}}
+			})
+			ctx := t.Context()
+			admin, reader := m.app.engine.Client(), m.app.client("")
+			ref := galleryRef(t, admin, "Release hold")
+			ingest := func(name string, shade uint8) {
+				t.Helper()
+				_, err := admin.IngestMedia(ctx, http.DefaultClient, ref.Media(), uuid.NewString(), []ck.MediaFile{
+					{Path: name, Type: "image/png", Body: bytes.NewReader(chapterImage(t, shade))},
+				})
+				must(t, err)
+			}
+			publish := func() {
+				t.Helper()
+				_, err := admin.PostContentPublish(ctx, ref.ID, catalog.PublishInput{})
+				must(t, err)
+				awaitDuePublications(t, m.app)
+			}
+			mediaFiles := func() int {
+				view, err := reader.GetMedia(ctx, ref.Kind, ref.Version, ck.GetMediaQuery{})
+				if err != nil {
+					return 0
+				}
+				return len(view.Files)
+			}
+			stop := startVideoFailureWorker(t, m)
+			ingest("pages/01.png", 31)
+			awaitMediaReady(t, admin, ref.Media())
+			publish()
+			waitFor(t, func() bool { return mediaFiles() == 1 })
+			stop()
+
+			if scenario == "tighten_during_processing" {
+				view, err := reader.GetMedia(ctx, ref.Kind, ref.Version, ck.GetMediaQuery{})
+				must(t, err)
+				publicURL := view.Files[0].URL
+				status := func() int {
+					t.Helper()
+					res, err := http.Get(publicURL)
+					must(t, err)
+					res.Body.Close()
+					return res.StatusCode
+				}
+				if got := status(); got != http.StatusOK {
+					t.Fatalf("public page returned %d before access tightened", got)
+				}
+				ingest("pages/02.png", 97)
+				processing, err := admin.GetMedia(ctx, ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
+				must(t, err)
+				if processing.State != media.StateProcessing {
+					t.Fatalf("second page did not leave the gallery processing: %s", processing.State)
+				}
+				locked := &access.Rule{Level: access.TierLevel, Tiers: []string{"gold"}}
+				_, err = admin.PatchVersion(ctx, ref.Version, catalog.VersionInput{Access: locked})
+				must(t, err)
+				awaitDuePublications(t, m.app)
+				if got := mediaFiles(); got != 0 {
+					t.Fatalf("anonymous media still serves %d files after access tightened", got)
+				}
+				waitFor(t, func() bool { return status() == http.StatusNotFound })
+				// Let the retired public name settle so only processing can hold the loosening.
+				m.clock.set(m.clock.now().Add(16 * time.Minute))
+				_, err = admin.PatchVersion(ctx, ref.Version, catalog.VersionInput{Access: &access.Rule{Level: access.Public}})
+				must(t, err)
+				awaitDuePublications(t, m.app)
+				if got := mediaFiles(); got != 0 {
+					t.Fatalf("loosening served %d files while the new page still processed", got)
+				}
+				startVideoFailureWorker(t, m)
+				awaitMediaReady(t, admin, ref.Media())
+				waitFor(t, func() bool { return mediaFiles() == 2 })
+				return
+			}
+
+			_, err := admin.PostContentUnpublish(ctx, ref.ID)
+			must(t, err)
+			awaitDuePublications(t, m.app)
+			manifests, target := failureManifests(t, m, ref.Media())
+			waitFor(t, func() bool {
+				cur, _, err := manifests.Get(ctx, target)
+				must(t, err)
+				return slices.ContainsFunc(cur.Retired, func(r mediastore.Retired) bool {
+					return layout.BlobArea(r.Blob) == layout.AreaPublic && r.Deleting != nil
+				})
+			})
+			publish()
+			var released bool
+			must(t, m.pool.QueryRow(ctx, "SELECT released FROM "+pgx.Identifier{m.schema, "content_versions"}.Sanitize()+" WHERE id=$1", ref.Version).Scan(&released))
+			if released {
+				t.Fatalf("republish went live during the settle window with %d files", mediaFiles())
+			}
+			_, err = reader.GetContent(ctx, ref.ID, ck.GetContentQuery{})
+			requireError(t, err, 404, "not_found")
+			if job := currentPublicationJob(t, m.app, ref.Version); job.State != "scheduled" {
+				t.Fatalf("republish did not schedule a retry: %+v", job)
+			}
+			m.clock.set(m.clock.now().Add(16 * time.Minute))
+			awaitDuePublications(t, m.app)
+			if got := mediaFiles(); got != 1 {
+				t.Fatalf("republish after settling serves %d files, want 1", got)
+			}
+		})
+	}
+}
+
+func TestMaintenanceRecoversExhaustedRelease(t *testing.T) {
+	w := newWorld(t)
+	a := w.apps[0]
+	ctx := t.Context()
+	admin, reader := a.engine.Client(), a.client("")
+	schema := publicationRiverSchema(a)
+	fleet, err := jobhook.Fleet(ctx, a.engine, &river.Config{Schema: schema, Queues: map[string]river.QueueConfig{}})
+	must(t, err)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		must(t, fleet.Stop(ctx))
+	})
+	article := func(title string) catalog.Content {
+		t.Helper()
+		item, err := admin.PostContents(ctx, catalog.ContentInput{Kind: "article", Versions: []catalog.VersionInput{
+			{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: title, Body: title}}},
+		}})
+		must(t, err)
+		return item
+	}
+	stranded, control := article("Exhausted release"), article("Ordinary scheduled release")
+	due := w.clock.now().Add(time.Hour)
+	_, err = admin.PostContentPublish(ctx, stranded.ID, catalog.PublishInput{PublishAt: &due})
+	must(t, err)
+	failed := currentPublicationJob(t, a, stranded.Versions[0].ID)
+	table := pgx.Identifier{schema, "river_job"}.Sanitize()
+	_, err = w.pool.Exec(ctx, "UPDATE "+table+" SET state='discarded', attempt=max_attempts, finalized_at=now() WHERE id=$1", failed.ID)
+	must(t, err)
+	w.clock.set(w.clock.now().Add(2 * time.Hour))
+	_, err = reader.GetContent(ctx, stranded.ID, ck.GetContentQuery{})
+	requireError(t, err, 404, "not_found")
+	future := w.clock.now().Add(time.Hour)
+	_, err = admin.PostContentPublish(ctx, control.ID, catalog.PublishInput{PublishAt: &future})
+	must(t, err)
+	maintenance, err := fleet.Insert(ctx, scheduledContentJob{kind: "contentkit_content_purge_deleted"}, &river.InsertOpts{Queue: catalogstore.QueueFor(publicationTenant(a))})
+	must(t, err)
+	must(t, fleet.Start(ctx))
+	waitFor(t, func() bool {
+		job, err := fleet.JobGet(ctx, maintenance.Job.ID)
+		must(t, err)
+		return job.State == rivertype.JobStateCompleted
+	})
+	waitFor(t, func() bool {
+		job := currentPublicationJob(t, a, control.Versions[0].ID)
+		return job.State == "scheduled"
+	})
+	w.clock.set(w.clock.now().Add(2 * time.Hour))
+	wakeDuePublicationJobs(t, a)
+	waitFor(t, func() bool {
+		out, err := reader.GetContent(ctx, control.ID, ck.GetContentQuery{})
+		return err == nil && out.Live
+	})
+	waitForWithin(t, 5*time.Second, func() bool {
+		out, err := reader.GetContent(ctx, stranded.ID, ck.GetContentQuery{})
+		return err == nil && out.Live
+	})
 }

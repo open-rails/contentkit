@@ -176,6 +176,7 @@ type releaseState struct {
 	Kind, State, ParentState string
 	At, ParentAt             *time.Time
 	Rule                     access.Rule
+	ReleasedRule             access.Rule
 	Released                 bool // a release completed before this read
 }
 
@@ -200,13 +201,55 @@ func (st releaseState) due(now time.Time) time.Time {
 
 func (s *Service) releaseStateOf(ctx context.Context, q querier, t versions.Target) (releaseState, error) {
 	var st releaseState
-	err := q.QueryRow(ctx, `SELECT c.kind,v.state,c.state,v.publish_at,c.publish_at,v.access,v.released
+	err := q.QueryRow(ctx, `SELECT c.kind,v.state,c.state,v.publish_at,c.publish_at,v.access,coalesce(v.released_access,v.access),v.released
  FROM `+s.t.versions+` v JOIN `+s.t.items+` c ON c.tenant_id=v.tenant_id AND c.id=v.content_id
- WHERE v.tenant_id=$1 AND v.id=$2`, s.o.Tenant, t.Version).Scan(&st.Kind, &st.State, &st.ParentState, &st.At, &st.ParentAt, &st.Rule, &st.Released)
+ WHERE v.tenant_id=$1 AND v.id=$2`, s.o.Tenant, t.Version).Scan(&st.Kind, &st.State, &st.ParentState, &st.At, &st.ParentAt, &st.Rule, &st.ReleasedRule, &st.Released)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return st, ErrNotFound
 	}
 	return st, err
+}
+
+// tightens reports whether next takes away a current audience or reduces its
+// preview. Exact version keys grant access under every rule.
+func tightens(previous, next access.Rule, kind kinds.Kind, now time.Time) bool {
+	if next.Free(now) {
+		return false
+	}
+	if previous.Free(now) {
+		return true
+	}
+	tiers := next.AudienceTiers(now)
+	for _, tier := range previous.AudienceTiers(now) {
+		if !slices.Contains(tiers, tier) {
+			return true
+		}
+	}
+	channels := func(rule access.Rule) []string {
+		var ids []string
+		if rule.Level == access.ChannelLevel {
+			ids = append(ids, rule.ChannelID)
+		}
+		for _, release := range rule.Releases {
+			if release.Level == access.ChannelLevel && !release.At.After(now) {
+				ids = append(ids, release.ChannelID)
+			}
+		}
+		return ids
+	}
+	nextChannels := channels(next)
+	for _, channel := range channels(previous) {
+		if !slices.Contains(nextChannels, channel) {
+			return true
+		}
+	}
+	preview := func(rule access.Rule) int {
+		if p := rule.Previewed(kind).Preview; p != nil {
+			return p.Pages
+		}
+		return 0
+	}
+	return preview(previous) > preview(next)
 }
 
 // timing is st's access as released now (only elapsed audience releases)
@@ -604,11 +647,13 @@ func (s *Service) release(ctx context.Context, t versions.Target, retry bool) (t
 		} else if err != nil {
 			return time.Time{}, err
 		}
-		if now := s.o.Now(); st.published() && !st.due(now).After(now) && k.Readiness(m).State == media.StateProcessing {
-			// A release is all or nothing: while uploads still process, what
-			// is served stays as it is. The manifest write that settles
-			// processing wakes this job again.
-			return time.Time{}, nil
+		now := s.o.Now()
+		processing := st.published() && !st.due(now).After(now) && k.Readiness(m).State == media.StateProcessing
+		if processing {
+			if !st.Released || !tightens(st.ReleasedRule, st.Rule, s.o.Kinds.Kinds[st.Kind], now) {
+				// The manifest write that settles processing wakes the release.
+				return time.Time{}, nil
+			}
 		}
 		if plan, err = s.planRelease(ctx, s.o.Pool, k, t, st, m, true); err != nil {
 			return time.Time{}, err
@@ -616,17 +661,25 @@ func (s *Service) release(ctx context.Context, t versions.Target, retry bool) (t
 		// Another job of this version may be releasing meanwhile: Before
 		// compares only once a completed release preceded its manifest read.
 		plan.Prior = st.Released
+		if processing {
+			// Apply the audience change to the existing release. New pages
+			// and chapters still wait for processing.
+			plan.Released, plan.Prior, plan.Chapters = true, false, nil
+		}
 		if retry {
 			if err := s.collectOrphans(ctx, ref); err != nil {
 				return time.Time{}, err
 			}
 		}
 		var settling time.Time
-		if op, settling, err = s.move(ctx, ref, m, plan.Want); err != nil {
+		if op, settling, err = s.move(ctx, ref, m, plan.Want, processing); err != nil {
 			return time.Time{}, err
 		}
-		if !settling.IsZero() && (plan.Next == nil || settling.Before(*plan.Next)) {
-			plan.Next = &settling
+		if !settling.IsZero() {
+			if plan.Next != nil && plan.Next.Before(settling) {
+				return *plan.Next, nil
+			}
+			return settling, nil
 		}
 	}
 	return s.completeRelease(ctx, k, t, plan, op)
@@ -640,10 +693,11 @@ func wantMaster(path string) string { return path + "\x00master" }
 
 // move copies every file whose area differs from want into its area, then
 // writes the manifest naming the copies; a copy no file names any more is
-// retired. A copy whose name is still being deleted (a file withdrawn hours
-// ago) waits. It returns the write's op ("" when nothing moved) and when the
-// next waiting move can run (zero for none).
-func (s *Service) move(ctx context.Context, ref contentref.ContentRef, m *mediastore.Manifest, want map[string]string) (string, time.Time, error) {
+// retired. A destination whose delete is still settling waits until it is safe
+// to use. During the processing hold, only withdrawals from public run.
+// It returns the write's op ("" when nothing moved) and the next retry time
+// (zero for none).
+func (s *Service) move(ctx context.Context, ref contentref.ContentRef, m *mediastore.Manifest, want map[string]string, onlyWithdraw bool) (string, time.Time, error) {
 	item, err := s.reg.Item(ref)
 	if err != nil {
 		return "", time.Time{}, err
@@ -654,7 +708,8 @@ func (s *Service) move(ctx context.Context, ref contentref.ContentRef, m *medias
 	copies := map[change]bool{}
 	plan := func(key, blob string) {
 		area, ok := want[key]
-		if !ok || blob == "" || layout.BlobArea(blob) == area {
+		from := layout.BlobArea(blob)
+		if !ok || blob == "" || from == area || onlyWithdraw && from != layout.AreaPublic {
 			return
 		}
 		to := layout.MoveRef(blob, area)
