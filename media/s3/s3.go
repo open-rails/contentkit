@@ -224,6 +224,18 @@ func (s *Store) Delete(ctx context.Context, key string) error {
 	return mapErr("delete", key, err)
 }
 
+func (s *Store) DeleteIfMatch(ctx context.Context, key, etag string) error {
+	if etag == "" || etag == "*" {
+		return fmt.Errorf("%w: s3 conditional delete %s requires an object ETag", media.ErrPrecondition, key)
+	}
+	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &s.bucket, Key: &key, IfMatch: &etag}, func(so *s3.Options) { so.Retryer = aws.NopRetryer{} })
+	err = mapErr("conditional delete", key, err)
+	if errors.Is(err, mediastore.ErrNotFound) {
+		return fmt.Errorf("%w: %w", media.ErrPrecondition, err)
+	}
+	return err
+}
+
 func (s *Store) List(ctx context.Context, prefix string) iter.Seq2[media.Object, error] {
 	return func(yield func(media.Object, error) bool) {
 		p := s3.NewListObjectsV2Paginator(s.client, &s3.ListObjectsV2Input{Bucket: &s.bucket, Prefix: &prefix})

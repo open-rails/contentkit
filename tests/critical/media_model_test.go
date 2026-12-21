@@ -841,6 +841,91 @@ func TestMediaCacheRebuild(t *testing.T) {
 			t.Fatalf("rebuilt cache differs:\n%s %s %v\n%s %s %v", cached, pages(before), before.Live, cachedAfter, pages(after), after.Live)
 		}
 	})
+	t.Run("bucket_snapshot_rolls_back_cache_and_recreates_missing_fence", func(t *testing.T) {
+		g := newReleasedGallery(t, nil, chapterImage(t, 19))
+		item, err := g.reg.Item(g.cref)
+		must(t, err)
+		cfg, err := g.app.cfg.MediaKinds()
+		must(t, err)
+		store := g.storage.store
+		cache, err := mediastore.NewPGCache(g.world.pool, g.world.schema, g.reg, mediastore.CacheOptions{})
+		must(t, err)
+		manifests, err := mediastore.NewManifests(store, g.reg, mediastore.ManifestOptions{Written: cache.Record})
+		must(t, err)
+		jobs, err := mediastore.NewJobs(mediastore.JobsConfig{Manifests: manifests})
+		must(t, err)
+		must(t, jobs.SetDeleted(t.Context(), g.cref, true))
+		snapshot, snapshotETag, err := manifests.GetAny(t.Context(), g.cref)
+		must(t, err)
+		key := item.ManifestKey()
+		backup := "snapshot/" + key
+		_, err = store.Copy(t.Context(), key, backup, media.CopyOptions{})
+		must(t, err)
+		must(t, jobs.SetDeleted(t.Context(), g.cref, false))
+		cached := func() (int64, bool) {
+			t.Helper()
+			var rev int64
+			var deleted bool
+			must(t, g.world.pool.QueryRow(t.Context(), `SELECT rev,deleted FROM `+
+				pgx.Identifier{g.world.schema, "content_media_items"}.Sanitize()+
+				` WHERE content_id=$1`, g.ref.Version).Scan(&rev, &deleted))
+			return rev, deleted
+		}
+		must(t, cache.Record(t.Context(), item, snapshot, snapshotETag))
+		if rev, deleted := cached(); rev <= snapshot.Rev || deleted {
+			t.Fatalf("before restoring snapshot: cache = (%d, %v), snapshot rev = %d", rev, deleted, snapshot.Rev)
+		}
+		_, err = store.Copy(t.Context(), backup, key, media.CopyOptions{})
+		must(t, err)
+		fenceKey := item.PublicPrefix() + layout.FenceName
+		if _, err := store.Head(t.Context(), fenceKey); !errors.Is(err, mediastore.ErrNotFound) {
+			t.Fatalf("snapshot is missing its deletion marker, HEAD = %v", err)
+		}
+		rebuild := func() {
+			t.Helper()
+			_, err := worker.Rebuild(t.Context(), worker.Config{Pool: g.world.pool, Schema: g.app.cfg.Media.WorkerSchema,
+				ContentSchema: g.world.schema, HostSchema: g.world.schema + "_river", Store: store, Kinds: cfg})
+			must(t, err)
+		}
+		rebuild()
+		if rev, deleted := cached(); rev != snapshot.Rev || !deleted {
+			t.Errorf("restored cache = (%d, %v), want (%d, true)", rev, deleted, snapshot.Rev)
+		}
+		obj, err := store.Head(t.Context(), fenceKey)
+		if err != nil || obj.Metadata[layout.FenceMeta] != layout.FenceDeleted {
+			t.Errorf("restored deletion marker = %q, HEAD = %v", obj.Metadata[layout.FenceMeta], err)
+		}
+		// Soft deletion fences the item before writing its manifest. Keep
+		// that deletion if the snapshot was taken between the two writes.
+		markerBackup := "snapshot/" + fenceKey
+		_, err = store.Copy(t.Context(), fenceKey, markerBackup, media.CopyOptions{})
+		must(t, err)
+		must(t, jobs.SetDeleted(t.Context(), g.cref, false))
+		_, err = store.Copy(t.Context(), markerBackup, fenceKey, media.CopyOptions{})
+		must(t, err)
+		rebuild()
+		if _, deleted := cached(); !deleted {
+			t.Error("rebuild reopened the item while deletion was pending")
+		}
+
+		// The catalog can record a deletion after an active manifest was
+		// backed up. This version is a draft and has no release job to fix it.
+		must(t, jobs.SetDeleted(t.Context(), g.cref, false))
+		_, err = store.Copy(t.Context(), key, backup, media.CopyOptions{})
+		must(t, err)
+		must(t, g.app.engine.Client().DeleteVersion(t.Context(), g.ref.Version))
+		awaitPublicationJobsIdle(t, g.world, g.app)
+		must(t, store.Delete(t.Context(), fenceKey))
+		_, err = store.Copy(t.Context(), backup, key, media.CopyOptions{})
+		must(t, err)
+		rebuild()
+		obj, err = store.Head(t.Context(), fenceKey)
+		if err != nil || obj.Metadata[layout.FenceMeta] != layout.FenceDeleted {
+			t.Errorf("post-snapshot catalog deletion marker = %q, HEAD = %v", obj.Metadata[layout.FenceMeta], err)
+		}
+
+	})
+
 }
 
 // mustManifests reads and writes the bucket's manifests directly, as the

@@ -47,11 +47,11 @@ func (s *fenceFaults) Put(ctx context.Context, key string, body io.Reader, size 
 	return s.Store.Put(ctx, key, body, size, o)
 }
 
-func (s *fenceFaults) Delete(ctx context.Context, key string) error {
+func (s *fenceFaults) DeleteIfMatch(ctx context.Context, key, etag string) error {
 	if strings.HasSuffix(key, "/"+layout.FenceName) && s.remove.Swap(false) {
 		return errors.New("test: fence removal failed")
 	}
-	return s.Store.Delete(ctx, key)
+	return s.Store.DeleteIfMatch(ctx, key, etag)
 }
 
 // The gateway fence for entities: a deleted channel's or creator's avatar and
