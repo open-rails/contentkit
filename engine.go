@@ -495,7 +495,7 @@ func (e *Engine) newMedia(ctx context.Context, deps Deps, now func() time.Time) 
 		return mediastore.RateLimit{PerSecond: r.PerSecond, Burst: r.Burst, Disabled: r.Disabled, Redis: deps.Redis, KeyPrefix: prefix + appID + ":"}
 	}
 	if m.uploads, err = mediastore.NewUploads(mediastore.UploadOptions{Store: deps.Store, Manifests: m.jobs.Manifests(), Processes: m.queue, Tickets: &ring,
-		ProcessOnUpload: mc.ProcessOnUpload, Commits: rate(mc.CommitLimit, "contentkit:media:commit:")}); err != nil {
+		ProcessOnUpload: mc.ProcessOnUpload, HostCommitJobClass: mc.HostCommitJobClass, Commits: rate(mc.CommitLimit, "contentkit:media:commit:")}); err != nil {
 		return nil, err
 	}
 	if m.progress, err = workqueue.NewProgressSourceWithAccounts(e.pool, m.reg, mc.WorkerSchema, accountQueue); err != nil {

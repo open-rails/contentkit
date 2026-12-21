@@ -18,6 +18,7 @@ import (
 	"github.com/open-rails/contentkit/access"
 	"github.com/open-rails/contentkit/contentref"
 	"github.com/open-rails/contentkit/internal/clientaddr"
+	"github.com/open-rails/contentkit/internal/gate"
 	"github.com/open-rails/contentkit/internal/ratelimit"
 	"github.com/open-rails/contentkit/internal/uuidv7"
 	media "github.com/open-rails/contentkit/media"
@@ -38,7 +39,8 @@ type UploadOptions struct {
 	// ProcessOnUpload tells the SDK to commit each upload unattached as
 	// soon as it lands, so the worker processes it while the user arranges
 	// the rest; an attach op makes it part of the item.
-	ProcessOnUpload bool
+	ProcessOnUpload    bool
+	HostCommitJobClass media.VideoJobClass
 	// Commits limits each uploader's commits (default 1/s, burst 30, per
 	// process; set Commits.Redis to share it); exempt grants are not
 	// limited.
@@ -60,6 +62,9 @@ type Uploads struct {
 func NewUploads(o UploadOptions) (*Uploads, error) {
 	if o.Store == nil || o.Manifests == nil {
 		return nil, errors.New("media: Uploads needs a Store and Manifests")
+	}
+	if o.HostCommitJobClass != "" && o.HostCommitJobClass != media.VideoBackfill {
+		return nil, fmt.Errorf("media: invalid host commit job class %q", o.HostCommitJobClass)
 	}
 	reg := o.Manifests.Registry()
 	if reg.hooks.CanUpload == nil {
@@ -515,6 +520,9 @@ func (u *Uploads) Commit(ctx context.Context, actor access.Actor, ref contentref
 			}
 		}
 		job := ProcessJob{Ref: ref, Place: len(man.StagedNames()) > 0 || item.Kind().pendingArchives(man)}
+		if gate.IsHost(actor) {
+			job.Class = u.o.HostCommitJobClass
+		}
 		for _, op := range ops {
 			if op.Op == media.OpRegenerate {
 				job.Preset, job.Force = op.Preset, op.Force
