@@ -4,7 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"image"
-	_ "image/png"
+	"image/color"
+	"image/png"
 	"io"
 	"os"
 	"os/exec"
@@ -12,9 +13,14 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/open-rails/contentkit/internal/catalogstore"
 	mediastore "github.com/open-rails/contentkit/internal/mediastore"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivertype"
 
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/media"
@@ -123,6 +129,103 @@ func TestWorkerPublishesDefaults(t *testing.T) {
 			t.Fatalf("defaults changed on repeat: %v -> %v", first, again)
 		}
 	})
+}
+
+// A DB-less default publication hands off retirement through the bucket.
+func TestWorkerCollectsReplacedDefaults(t *testing.T) {
+	stockWorker(t)
+	w := newWorld(t)
+	a := w.apps[0]
+	m := attachMedia(t, w, a, func(c *ck.Config) {
+		c.Media.Kinds[0].Public[0].Default = "gallery.png"
+	})
+	dir := t.TempDir()
+	imgFile := filepath.Join(dir, "gallery.png")
+	kindsFile := filepath.Join(dir, "kinds.json")
+	spec, err := a.cfg.MediaRegistry()
+	must(t, err)
+	must(t, os.WriteFile(kindsFile, spec, 0o600))
+	cfg, err := a.cfg.MediaKinds()
+	must(t, err)
+	publish := func() map[string]bool {
+		t.Helper()
+		if out, err := publishDefaults(t, kindsFile, m.bucket, "MEDIA_DEFAULTS_DIR="+dir); err != nil {
+			t.Fatalf("publish defaults: %v\n%s", err, out)
+		}
+		reg, err := mediastore.NewRegistry(cfg, mediastore.Hooks{})
+		must(t, err)
+		mustManifests(t, m.store, reg)
+		ref, err := reg.Ref("gallery", uuid.Must(uuid.NewV7()).String())
+		must(t, err)
+		img, ok := reg.DefaultImage(t.Context(), ref, "cover")
+		if !ok || len(img.Renditions) != 2 {
+			t.Fatalf("expected two default renditions: %+v", img)
+		}
+		keys := map[string]bool{}
+		for _, r := range img.Renditions {
+			key := strings.TrimPrefix(r.URL, cfg.BaseURL+layout.URLPrefix)
+			_, err := m.store.Head(t.Context(), key)
+			must(t, err)
+			keys[key] = true
+		}
+		return keys
+	}
+	must(t, os.WriteFile(imgFile, imageBytes(t), 0o600))
+	old := publish()
+	var replacement bytes.Buffer
+	img := image.NewNRGBA(image.Rect(0, 0, 96, 64))
+	for y := 0; y < 64; y++ {
+		for x := 0; x < 96; x++ {
+			img.SetNRGBA(x, y, color.NRGBA{B: 255, A: 255})
+		}
+	}
+	must(t, png.Encode(&replacement, img))
+	must(t, os.WriteFile(imgFile, replacement.Bytes(), 0o600))
+	current := publish()
+	for key := range old {
+		if current[key] {
+			t.Fatalf("the replacement reused %s", key)
+		}
+		_, err := m.store.Head(t.Context(), key)
+		must(t, err) // ordinary retirement grace still applies
+	}
+
+	schema := w.schema + "_river"
+	producer, err := river.NewClient(riverpgxv5.New(w.pool), &river.Config{Schema: schema})
+	must(t, err)
+	purge, err := producer.Insert(t.Context(), scheduledContentJob{kind: "contentkit_content_purge_deleted"},
+		&river.InsertOpts{Queue: catalogstore.QueueFor(a.cfg.Scope.AppID.String()), MaxAttempts: 1})
+	must(t, err)
+	waitForWithin(t, 15*time.Second, func() bool {
+		job, err := producer.JobGet(t.Context(), purge.Job.ID)
+		must(t, err)
+		if job.State == rivertype.JobStateDiscarded {
+			t.Fatalf("purge failed: %v", job.Errors)
+		}
+		return job.State == rivertype.JobStateCompleted
+	})
+	var gcID int64
+	err = w.pool.QueryRow(t.Context(), `SELECT id FROM `+schema+`.river_job WHERE kind = $1 AND args->'ref'->>'content_id' = $2`,
+		mediastore.GCArgs{}.Kind(), layout.DefaultID).Scan(&gcID)
+	if err != nil {
+		t.Fatalf("retired defaults did not get a collection job: %v", err)
+	}
+	w.clock.set(w.clock.now().Add(8 * 24 * time.Hour))
+	_, err = producer.JobRetry(t.Context(), gcID)
+	must(t, err)
+	waitForWithin(t, 15*time.Second, func() bool {
+		for key := range old {
+			if _, err := m.store.Head(t.Context(), key); !errors.Is(err, mediastore.ErrNotFound) {
+				must(t, err)
+				return false
+			}
+		}
+		return true
+	})
+	for key := range current {
+		_, err := m.store.Head(t.Context(), key)
+		must(t, err)
+	}
 }
 
 // stockWorker is the built cmd/media-worker.

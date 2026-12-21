@@ -46,11 +46,12 @@ func (c *gcClock) catchUp(at time.Time) {
 // collector or a lifecycle call with another writer at an exact step.
 type hookStore struct {
 	media.Store
-	get    func(key string) // after the read returned
-	head   func(key string)
-	delete func(key string)
-	put    func(key string)
-	list   func(prefix string)
+	get           func(key string) // after the read returned
+	head          func(key string)
+	delete        func(key string)
+	deleteIfMatch func(ctx context.Context, key, etag string) error
+	put           func(key string)
+	list          func(prefix string)
 }
 
 func (s *hookStore) Get(ctx context.Context, key string, o media.GetOptions) (io.ReadCloser, media.Object, error) {
@@ -73,6 +74,13 @@ func (s *hookStore) Delete(ctx context.Context, key string) error {
 		s.delete(key)
 	}
 	return s.Store.Delete(ctx, key)
+}
+
+func (s *hookStore) DeleteIfMatch(ctx context.Context, key, etag string) error {
+	if s.deleteIfMatch != nil {
+		return s.deleteIfMatch(ctx, key, etag)
+	}
+	return s.Store.DeleteIfMatch(ctx, key, etag)
 }
 
 func (s *hookStore) Put(ctx context.Context, key string, body io.Reader, size int64, o media.PutOptions) (media.Object, error) {
@@ -288,9 +296,9 @@ func TestMediaGCSafety(t *testing.T) {
 	publicItem := func(t *testing.T) (contentref.ContentRef, mediastore.Item, string) {
 		t.Helper()
 		ref, item := n.item(t)
-		page := n.put(t, item, layout.AreaPublic, []byte("a public page of "+item.Prefix()))
+		page := n.put(t, item, layout.AreaPublic, nil)
 		_, err := mustManifests(t, raw, n.reg).Edit(t.Context(), ref, func(m *mediastore.Manifest) error {
-			m.Files = []media.File{noteFile("files/page.txt", page, 10)}
+			m.Files = []media.File{noteFile("files/page.txt", page, 0)}
 			return nil
 		})
 		must(t, err)
@@ -334,6 +342,9 @@ func TestMediaGCSafety(t *testing.T) {
 		ref, item, page := publicItem(t)
 		base, err := mediastore.NewJobs(mediastore.JobsConfig{Manifests: mustManifests(t, raw, n.reg)})
 		must(t, err)
+		if _, status := fenceStatus(t, item, page); status != http.StatusOK {
+			t.Fatalf("unfenced zero-byte public object: got %d, want 200", status)
+		}
 		must(t, base.SetDeleted(t.Context(), ref, true))
 		// The restore saw the deletion fence and is about to remove it; the
 		// erasure makes the fence permanent first, and its tombstone lands
@@ -342,16 +353,33 @@ func TestMediaGCSafety(t *testing.T) {
 		unfencing, fenced, restored := make(chan struct{}), make(chan struct{}), make(chan struct{})
 		unfence := once(func() { close(unfencing); <-fenced })
 		restoreStore := &hookStore{Store: raw}
-		restoreStore.delete = func(key string) {
+		restoreStore.deleteIfMatch = func(ctx context.Context, key, etag string) error {
 			if key == fenceKey {
 				unfence()
+				// The test MinIO ignores If-Match on DELETE. At this barrier
+				// erasure has written the fence and its next write is paused,
+				// so the test store can enforce the comparison here.
+				obj, err := raw.Head(ctx, key)
+				if errors.Is(err, mediastore.ErrNotFound) || (err == nil && obj.ETag != etag) {
+					return media.ErrPrecondition
+				}
+				if err != nil {
+					return err
+				}
 			}
+			return raw.DeleteIfMatch(ctx, key, etag)
 		}
 		var tombstoned sync.Once
 		eraseStore := &hookStore{Store: raw}
 		eraseStore.put = func(key string) {
 			if key == item.ManifestKey() {
-				tombstoned.Do(func() { close(fenced); <-restored })
+				tombstoned.Do(func() {
+					close(fenced)
+					<-restored
+					if _, status := fenceStatus(t, item, page); status != http.StatusNotFound {
+						t.Errorf("gateway during erasure before the tombstone: got %d, want 404", status)
+					}
+				})
 			}
 		}
 		restorer, err := mediastore.NewJobs(mediastore.JobsConfig{Manifests: mustManifests(t, restoreStore, n.reg)})
@@ -366,12 +394,10 @@ func TestMediaGCSafety(t *testing.T) {
 		select {
 		case <-unfencing:
 		case <-restored:
-			t.Fatalf("the restore never removed the deletion fence: %v", <-errc)
+			t.Fatalf("the restore never attempted to remove the deletion fence: %v", <-errc)
 		}
 		must(t, eraser.Tombstone(t.Context(), ref))
-		if err := <-errc; err != nil && !errors.Is(err, mediastore.ErrNotFound) {
-			t.Fatalf("restore: %v", err)
-		}
+		must(t, <-errc)
 		if fence, status := fenceStatus(t, item, page); fence != layout.FenceErased || status != http.StatusNotFound {
 			t.Fatalf("an erased item: fence %q and its public page answers %d, want the permanent fence and 404", fence, status)
 		}

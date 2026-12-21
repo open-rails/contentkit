@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -36,6 +37,32 @@ func TestNewerMigrationHistoryRuns(t *testing.T) {
 	})
 	a := w.apps[0]
 	attachMedia(t, w, a)
+	t.Run("account_events_advance_the_stream_once", func(t *testing.T) {
+		ctx := t.Context()
+		tx, err := w.pool.Begin(ctx)
+		must(t, err)
+		defer tx.Rollback(ctx)
+		q := pgx.Identifier{accounts}.Sanitize()
+		_, err = tx.Exec(ctx, `INSERT INTO `+q+`.eventlog_pending
+(source, scope, id, event_source, event_type, version, occurred_at, data)
+SELECT 'accounts', 'test-scope', id, 'contentkit', 'media.processing.completed', 1, now(), '{}'
+FROM unnest(ARRAY['first', 'second', 'first', 'third']) AS id;`)
+		must(t, err)
+		_, err = tx.Exec(ctx, "SET CONSTRAINTS ALL IMMEDIATE")
+		must(t, err)
+		var ids []string
+		must(t, tx.QueryRow(ctx, "SELECT array_agg(id ORDER BY position) FROM "+q+".eventlog_events WHERE scope = 'test-scope'").Scan(&ids))
+		var position, updates int64
+		var head string
+		must(t, tx.QueryRow(ctx, "SELECT position, head_id FROM "+q+".eventlog_streams WHERE scope = 'test-scope'").Scan(&position, &head))
+		if !slices.Equal(ids, []string{"first", "second", "third"}) || position != 3 || head != "third" {
+			t.Fatalf("account events or head changed: %v, position=%d head=%s", ids, position, head)
+		}
+		must(t, tx.QueryRow(ctx, `SELECT n_tup_upd FROM pg_stat_xact_user_tables WHERE schemaname = $1 AND relname = 'eventlog_streams'`, accounts).Scan(&updates))
+		if updates != 1 {
+			t.Fatalf("flushed 3 distinct account events in %d stream updates, want 1", updates)
+		}
+	})
 	ledgers := []struct{ app, schema, table string }{
 		{"contentkit", w.schema, "content_items"},
 		{"contentkit-accounts", accounts, "content_account_avatar_placement"},

@@ -2,6 +2,12 @@ package contentkit
 
 import (
 	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
+
+	"github.com/open-rails/contentkit/internal/mediastore"
 
 	versionstore "github.com/open-rails/contentkit/internal/versionstore"
 )
@@ -14,5 +20,10 @@ type catalogMedia struct {
 }
 
 func (m catalogMedia) ResumeDeletes(ctx context.Context, limit int) (int, error) {
-	return m.engine.entities.PurgeFolders(ctx, limit)
+	n, err := m.engine.entities.PurgeFolders(ctx, limit)
+	client, clientErr := river.ClientFromContextSafely[pgx.Tx](ctx)
+	if clientErr != nil {
+		return n, errors.Join(err, clientErr)
+	}
+	return n, errors.Join(err, m.engine.media.jobs.ScheduleDefaultGC(ctx, mediastore.RiverGC{Client: client}))
 }

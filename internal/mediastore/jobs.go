@@ -196,6 +196,28 @@ const (
 	retiredBytes = 200
 )
 
+// ScheduleDefaultGC queues collection for retirements recorded by
+// publish-defaults, which can run with only bucket access.
+func (j *Jobs) ScheduleDefaultGC(ctx context.Context, queue GCQueue) error {
+	var errs []error
+	for _, k := range j.reg.Kinds() {
+		if !slices.ContainsFunc(k.Public, func(p media.Public) bool { return hasDefault(&p) }) {
+			continue
+		}
+		item := k.DefaultsItem()
+		m, _, err := j.manifests.get(ctx, item.ManifestKey())
+		switch {
+		case errors.Is(err, ErrNotFound):
+			continue
+		case err != nil:
+			errs = append(errs, err)
+		case len(m.Retired) > 0:
+			errs = append(errs, queue.ScheduleGC(ctx, item.Ref(), j.NextCollection(m)))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // Collect runs ref's garbage collection once and returns when it is next
 // due (zero: nothing left). It lists the item's folder and retires orphans:
 // objects the manifest does not know, a day old (an erased item's at once,
@@ -208,10 +230,17 @@ const (
 // manifest's say.
 func (j *Jobs) Collect(ctx context.Context, ref contentref.ContentRef) (time.Time, error) {
 	item, err := j.reg.Item(ref)
+	if ref.ContentID == layout.DefaultID {
+		// Only GC resolves this reserved item by ref. Ordinary item APIs
+		// still require their usual IDs.
+		if k, kindErr := j.reg.Kind(ref.ContentKind); kindErr == nil && k.DefaultsItem().Ref() == ref {
+			item, err = k.DefaultsItem(), nil
+		}
+	}
 	if err != nil {
 		return time.Time{}, err
 	}
-	cur, _, err := j.manifests.GetAny(ctx, ref)
+	cur, _, err := j.manifests.get(ctx, item.ManifestKey())
 	if errors.Is(err, ErrNotFound) {
 		return time.Time{}, nil
 	} else if err != nil {
@@ -223,7 +252,7 @@ func (j *Jobs) Collect(ctx context.Context, ref contentref.ContentRef) (time.Tim
 		return time.Time{}, err
 	}
 	if len(orphans) > 0 {
-		if cur, err = j.manifests.EditWith(ctx, ref, EditOptions{Lifecycle: true}, func(m *Manifest) error {
+		if cur, err = j.manifests.EditItem(ctx, item, EditOptions{Lifecycle: true}, func(m *Manifest) error {
 			now := j.cfg.Now().UTC().Truncate(time.Millisecond)
 			known := m.referenced()
 			for _, r := range m.Retired {
@@ -477,7 +506,7 @@ func (j *Jobs) delete(ctx context.Context, key string) error {
 	return nil
 }
 
-// errFenceConflict: the fence kept changing while erasure replaced it.
+// errFenceConflict: the fence kept changing during reconciliation.
 var errFenceConflict = errors.New("media: gateway fence kept changing")
 
 // fence reads item's gateway fence: "" when it has none, else its kind. A
@@ -495,18 +524,22 @@ func (j *Jobs) fence(ctx context.Context, item Item) (media.Object, string, erro
 	return obj, layout.FenceErased, nil
 }
 
-// putFence creates item's fence of kind, or replaces the one whose ETag is match.
-func (j *Jobs) putFence(ctx context.Context, item Item, kind, match string) error {
+// putFence creates a soft-delete fence or unconditionally writes an erasure fence.
+func (j *Jobs) putFence(ctx context.Context, item Item, kind string) error {
 	if err := RequireWritable(ctx, j.store); err != nil {
 		return err
 	}
-	sum := sha256.Sum256(nil)
-	o := media.PutOptions{IfMatch: match, ContentType: "application/octet-stream", CacheControl: "no-store",
-		ChecksumSHA256: sum[:], Metadata: map[string]string{layout.FenceMeta: kind}}
-	if match == "" {
+	o := media.PutOptions{ContentType: "application/octet-stream", CacheControl: "no-store",
+		Metadata: map[string]string{layout.FenceMeta: kind}}
+	var body []byte
+	if kind == layout.FenceErased {
+		body = []byte("erased") // An erased fence must have a different ETag from a soft-delete fence.
+	} else {
 		o.IfNoneMatch = "*"
 	}
-	_, err := j.store.Put(ctx, item.PublicPrefix()+layout.FenceName, bytes.NewReader(nil), 0, o)
+	sum := sha256.Sum256(body)
+	o.ChecksumSHA256 = sum[:]
+	_, err := j.store.Put(ctx, item.PublicPrefix()+layout.FenceName, bytes.NewReader(body), int64(len(body)), o)
 	return err
 }
 
@@ -516,7 +549,7 @@ func (j *Jobs) fenceDeleted(ctx context.Context, item Item) error {
 	if err != nil || kind != "" {
 		return err
 	}
-	if err := j.putFence(ctx, item, layout.FenceDeleted, ""); !errors.Is(err, ErrPreconditionFailed) {
+	if err := j.putFence(ctx, item, layout.FenceDeleted); !errors.Is(err, ErrPreconditionFailed) {
 		return err
 	}
 	return nil
@@ -542,7 +575,7 @@ func (j *Jobs) syncFence(ctx context.Context, item Item, none string) error {
 		default:
 			want = layout.FenceDeleted
 		}
-		_, kind, err := j.fence(ctx, item)
+		obj, kind, err := j.fence(ctx, item)
 		switch {
 		case err != nil:
 			return err
@@ -551,9 +584,12 @@ func (j *Jobs) syncFence(ctx context.Context, item Item, none string) error {
 		case want == layout.FenceErased:
 			err = j.fenceErasure(ctx, item)
 		case want == layout.FenceDeleted:
-			err = j.putFence(ctx, item, layout.FenceDeleted, "")
+			err = j.putFence(ctx, item, layout.FenceDeleted)
 		default:
-			err = j.store.Delete(ctx, item.PublicPrefix()+layout.FenceName)
+			err = j.store.DeleteIfMatch(ctx, item.PublicPrefix()+layout.FenceName, obj.ETag)
+			if errors.Is(err, media.ErrPrecondition) {
+				return nil // A missing or replaced fence needs no restore action.
+			}
 		}
 		if err != nil && !errors.Is(err, ErrPreconditionFailed) && !errors.Is(err, ErrNotFound) {
 			return err
@@ -564,20 +600,11 @@ func (j *Jobs) syncFence(ctx context.Context, item Item, none string) error {
 
 // fenceErasure makes item's fence permanent, replacing a deletion fence.
 func (j *Jobs) fenceErasure(ctx context.Context, item Item) error {
-	for range 5 {
-		obj, kind, err := j.fence(ctx, item)
-		if err != nil || kind == layout.FenceErased {
-			return err
-		}
-		match := ""
-		if kind == layout.FenceDeleted {
-			match = obj.ETag
-		}
-		if err := j.putFence(ctx, item, layout.FenceErased, match); !errors.Is(err, ErrPreconditionFailed) {
-			return err
-		}
+	_, kind, err := j.fence(ctx, item)
+	if err != nil || kind == layout.FenceErased {
+		return err
 	}
-	return errFenceConflict
+	return j.putFence(ctx, item, layout.FenceErased)
 }
 
 // Items lists the items of kind k that have a manifest, in key order: one
@@ -621,10 +648,9 @@ type ItemManifest struct {
 }
 
 // Rebuild records every item of kinds in the cache from the bucket: what a
-// database restored from a backup, or dropped, needs. Each recorded item
-// wakes its processing, release and collection again; an account kind's
-// defaults are recorded too. Rows already at a manifest's revision are left
-// alone. It returns the items recorded and stops at the first error.
+// database or bucket restored from a backup needs. Run with media writers
+// stopped. It restores missing fences from deleted manifests and resumes
+// deletions where the fence was written before the manifest.
 func (j *Jobs) Rebuild(ctx context.Context, cache *PGCache, kinds ...string) (int, error) {
 	n := 0
 	for _, name := range kinds {
@@ -640,7 +666,7 @@ func (j *Jobs) Rebuild(ctx context.Context, cache *PGCache, kinds ...string) (in
 			case err != nil:
 				return n, err
 			default:
-				if err := cache.Record(ctx, item, m, etag); err != nil {
+				if err := cache.record(ctx, item, m, etag, true); err != nil {
 					return n, err
 				}
 				n++
@@ -654,7 +680,33 @@ func (j *Jobs) Rebuild(ctx context.Context, cache *PGCache, kinds ...string) (in
 			if err != nil {
 				return n, err
 			}
-			if err := cache.Record(ctx, item, it.Manifest, it.ETag); err != nil {
+			_, marker, err := j.fence(ctx, item)
+			if err != nil {
+				return n, err
+			}
+			deletion := it.Manifest.Deleted
+			erasing := marker == layout.FenceErased && (deletion == nil || !deletion.Erased)
+			deleting := marker == layout.FenceDeleted && deletion == nil
+			switch {
+			case erasing:
+				err = j.Tombstone(ctx, it.Ref)
+			case deleting:
+				err = j.SetDeleted(ctx, it.Ref, true)
+			case deletion != nil && deletion.Erased && marker != layout.FenceErased:
+				err = j.fenceErasure(ctx, item)
+			case deletion != nil && marker == "":
+				err = j.fenceDeleted(ctx, item)
+			}
+			if err != nil {
+				return n, err
+			}
+			if erasing || deleting {
+				it.Manifest, it.ETag, err = j.manifests.GetAny(ctx, it.Ref)
+				if err != nil {
+					return n, err
+				}
+			}
+			if err := cache.record(ctx, item, it.Manifest, it.ETag, true); err != nil {
 				return n, err
 			}
 			n++

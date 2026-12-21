@@ -250,6 +250,15 @@ func (s *Service) runChunk(ctx context.Context, run *batchRun, sec section, from
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if sec.name == importer.SectionMemberships && len(ready) > 1 {
+			sets := make([]entities.ContentEntities, len(ready))
+			for i, p := range ready {
+				sets[i] = p.in.(entities.ContentEntities)
+			}
+			if err := s.o.Entities.LockImportMemberships(ctx, tx, sets); err != nil {
+				return err
+			}
+		}
 		written, later, settle = nil, contentstore.Recounts{}, &later
 		var split func(list []pending) error
 		split = func(list []pending) error {

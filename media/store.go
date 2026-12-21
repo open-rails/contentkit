@@ -10,6 +10,9 @@ import (
 )
 
 var (
+	// ErrPrecondition marks a failed object precondition.
+	ErrPrecondition = errors.New("media: precondition failed")
+
 	// ErrUnavailable marks a store that could not be reached or answered 5xx;
 	// HTTP handlers answer 503.
 	ErrUnavailable = errors.New("media: store unavailable")
@@ -95,6 +98,9 @@ type Store interface {
 	Get(ctx context.Context, key string, opts GetOptions) (io.ReadCloser, Object, error)
 	Head(ctx context.Context, key string) (Object, error)
 	Delete(ctx context.Context, key string) error
+	// DeleteIfMatch deletes the object with this ETag, returning ErrPrecondition
+	// if the object is missing or has a different ETag.
+	DeleteIfMatch(ctx context.Context, key, etag string) error
 	List(ctx context.Context, prefix string) iter.Seq2[Object, error]
 	// Folders lists the common prefixes ending in "/" directly under prefix.
 	Folders(ctx context.Context, prefix string) iter.Seq2[string, error]

@@ -15,6 +15,7 @@ import (
 	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/channels"
 	"github.com/open-rails/contentkit/entities"
+	"github.com/open-rails/contentkit/importer"
 	"github.com/open-rails/contentkit/kinds"
 )
 
@@ -148,6 +149,7 @@ func TestEntityConcurrentOwnershipAndStaleScopes(t *testing.T) {
 
 func TestStaffEntityEditing(t *testing.T) {
 	w := newWorld(t, func(cfg *ck.Config) {
+		cfg.Content.Languages = append(cfg.Content.Languages, "fr")
 		cfg.Content.EntityKinds["series"] = kinds.EntityKind{}
 		cfg.Content.EntityKinds["character"] = kinds.EntityKind{Parent: "series", ScopedBy: "series"}
 		cfg.Content.EntityKinds["tag"] = kinds.EntityKind{Creatable: true}
@@ -427,5 +429,44 @@ func TestOwnedEntityAuthority(t *testing.T) {
 		_, outsider := w.person(t, 0)
 		_, err = a.client(outsider).PatchChannel(t.Context(), string(entity.ID), channels.Update{Text: []entities.Text{{Language: "en", Description: "unauthorized"}}})
 		requireError(t, err, 403, "forbidden")
+	})
+}
+
+func TestEntityNameLanguages(t *testing.T) {
+	w := newWorld(t, func(cfg *ck.Config) {
+		cfg.Content.EntityKinds["collection"] = kinds.EntityKind{Route: "collections"}
+	})
+	admin, ctx := w.apps[0].engine.Client(), t.Context()
+	in := entities.EntityInput{Kind: "collection", Slug: "accepted-language",
+		Names: []entities.Name{{Language: " DE ", Kind: entities.NameCanonical, Name: "Sammlung"}}}
+	created, err := admin.PostEntities(ctx, []entities.EntityInput{in})
+	must(t, err)
+	t.Run("create", func(t *testing.T) {
+		in.Slug = "unconfigured-language"
+		in.Names = []entities.Name{{Language: "fr", Kind: entities.NameCanonical, Name: "Collection"}}
+		_, err := admin.PostEntities(ctx, []entities.EntityInput{in})
+		requireError(t, err, 400, ck.CodeInvalidRequest)
+	})
+	t.Run("update", func(t *testing.T) {
+		names := []entities.Name{{Language: "en", Kind: entities.NameAlias, Name: "Collection"}}
+		_, err := admin.PatchEntity(ctx, string(created[0].ID), entities.EntityUpdate{Names: names})
+		must(t, err)
+		names[0].Language = "fr"
+		_, err = admin.PatchEntity(ctx, string(created[0].ID), entities.EntityUpdate{Names: names})
+		requireError(t, err, 400, ck.CodeInvalidRequest)
+		if !strings.Contains(err.Error(), "names[0].language") {
+			t.Fatalf("expected the rejected language field, got %v", err)
+		}
+	})
+	t.Run("import", func(t *testing.T) {
+		result, err := admin.PostImport(ctx, importer.Batch{Source: "entity-languages", Entities: []importer.EntityRecord{
+			{ExternalID: "bad", Kind: "collection", Slug: "import-fr", Names: []entities.Name{{Language: "fr", Name: "French alias"}}},
+			{ExternalID: "good", Kind: "collection", Slug: "import-de", Names: []entities.Name{{Language: "de", Name: "German alias"}}},
+		}})
+		must(t, err)
+		if result.Written[importer.SectionEntities] != 1 || len(result.Failed) != 1 ||
+			result.Failed[0].Index != 0 || result.Failed[0].Code != importer.CodeInvalid {
+			t.Fatalf("import wrote %v and failed %+v", result.Written, result.Failed)
+		}
 	})
 }

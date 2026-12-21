@@ -1,7 +1,8 @@
-// Package normalize cleans user query text before retrieval.
+// Package normalize handles query text and language matching.
 package normalize
 
 import (
+	"fmt"
 	"strings"
 	"unicode"
 )
@@ -63,4 +64,15 @@ func HasAnyLetterOrNumber(q string) bool {
 		}
 	}
 	return false
+}
+
+// CheckLanguage requires a configured language. Entity names are stored
+// lowercase, so their callers allow case-insensitive matches.
+func CheckLanguage(languages []string, language string, foldCase bool) error {
+	for _, configured := range languages {
+		if configured == language || foldCase && strings.EqualFold(configured, language) {
+			return nil
+		}
+	}
+	return fmt.Errorf("language %q is not one of %v", language, languages)
 }
