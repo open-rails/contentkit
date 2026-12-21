@@ -110,8 +110,10 @@ func (s *Store) apply(ctx context.Context, tx pgx.Tx, ids []string, fx effects) 
 	for _, event := range fx.events {
 		switch event.Type {
 		case catalog.EventContentDeleted, catalog.EventContentRestored, catalog.EventContentUnpublished:
+			fx.codes = true
 			fx.publish = append(fx.publish, versions.Target{Content: event.ContentID})
 		case catalog.EventVersionDeleted:
+			fx.codes = true
 			fx.publish = append(fx.publish, versions.Target{Content: event.ContentID, Version: event.VersionID})
 		}
 	}
@@ -494,14 +496,14 @@ func orEmpty[T any](s []T) []T {
 }
 
 // putCodes gives each item its content code and decorative path per language:
-// its kind's path entity slug, if any, then its title slug (the site's first
-// language with text is the default).
+// its kind's path entity slug, if any, then its first released version's
+// title slug in that language (the site's first language with text is the default).
 func (s *Store) putCodes(ctx context.Context, q entitystore.Querier, ids []string) error {
 	rows, err := q.Query(ctx, `SELECT c.id,c.kind,t.language,t.slug FROM `+s.t.items+` c
  LEFT JOIN LATERAL (SELECT DISTINCT ON (x.language) x.language,x.slug FROM `+s.t.versions+` v
  JOIN `+s.t.versionText+` x ON x.tenant_id=v.tenant_id AND x.version_id=v.id
- WHERE v.tenant_id=c.tenant_id AND v.content_id=c.id AND v.state<>'deleted'
- ORDER BY x.language,v.released DESC,v.position,v.id) t ON true WHERE c.tenant_id=$1 AND c.id=ANY($2)`, s.tenant, ids)
+ WHERE v.tenant_id=c.tenant_id AND v.content_id=c.id AND c.state='published' AND v.state='published' AND v.released
+ ORDER BY x.language,v.position,v.id) t ON true WHERE c.tenant_id=$1 AND c.id=ANY($2)`, s.tenant, ids)
 	if err != nil {
 		return err
 	}
@@ -563,7 +565,7 @@ func (s *Store) Publish(ctx context.Context, actor access.Actor, in []catalog.Pu
 	}
 	now := s.now()
 	return s.mutate(ctx, actor, ids, func(ctx context.Context, tx pgx.Tx, got map[string]owned) (effects, error) {
-		fx := effects{}
+		fx := effects{codes: true}
 		if err := s.checkStoredPolicies(ctx, tx, ids); err != nil {
 			return fx, err
 		}
@@ -1201,7 +1203,7 @@ func (s *Store) DeleteVersions(ctx context.Context, actor access.Actor, vids []s
 // version not deleted, first first; deleted ones follow.
 func (s *Store) OrderVersions(ctx context.Context, actor access.Actor, contentID string, ids []string) error {
 	return s.mutate(ctx, actor, []string{contentID}, func(ctx context.Context, tx pgx.Tx, got map[string]owned) (effects, error) {
-		fx := effects{}
+		fx := effects{codes: true}
 		var live []string
 		rows, err := tx.Query(ctx, `SELECT id FROM `+s.t.versions+` WHERE tenant_id = $1 AND content_id = $2 AND state <> 'deleted' ORDER BY id`, s.tenant, contentID)
 		if err != nil {
