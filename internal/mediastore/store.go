@@ -18,7 +18,7 @@ var (
 )
 
 var (
-	ErrPreconditionFailed = errors.New("media: precondition failed")
+	ErrPreconditionFailed = media.ErrPrecondition
 )
 
 var (

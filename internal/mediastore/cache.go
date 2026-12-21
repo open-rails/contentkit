@@ -27,10 +27,10 @@ type PGCache struct {
 	pool     *pgxpool.Pool
 	readPool *pgxpool.Pool
 	schema   string
-	table  string
-	reg    *Registry
-	routes map[string]*PGCache
-	o      CacheOptions
+	table    string
+	reg      *Registry
+	routes   map[string]*PGCache
+	o        CacheOptions
 }
 
 // CacheOptions are what a recorded write sets off.
@@ -115,6 +115,10 @@ type cacheRow struct {
 // that. An app kind's are read from its bucket and not cached; an account
 // kind's are, since every site of the tenant reads them here.
 func (c *PGCache) Record(ctx context.Context, item Item, m *Manifest, etag string) error {
+	return c.record(ctx, item, m, etag, false)
+}
+
+func (c *PGCache) record(ctx context.Context, item Item, m *Manifest, etag string, rebuild bool) error {
 	k := item.Kind()
 	defaults := item.Ref().ContentID == layout.DefaultID
 	if defaults && !k.Account {
@@ -122,15 +126,17 @@ func (c *PGCache) Record(ctx context.Context, item Item, m *Manifest, etag strin
 	}
 	c = c.forTenant(item.Ref().TenantID)
 	ref := item.Ref()
-	// Most writes find the row current (an unchanged edit, a retry): check
-	// rev before computing status, public images, or marshaling JSON.
-	var rev int64
-	err := c.pool.QueryRow(ctx, `SELECT rev FROM `+c.table+` WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3`,
-		ref.TenantID, ref.ContentKind, ref.ContentID).Scan(&rev)
-	if err == nil && rev >= m.Rev {
-		return nil
-	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return err
+	// Most writes find the row current. Rebuild compares the stored ETag
+	// in the upsert, since a snapshot can contain an older revision.
+	if !rebuild {
+		var rev int64
+		err := c.pool.QueryRow(ctx, `SELECT rev FROM `+c.table+` WHERE tenant_id=$1 AND content_kind=$2 AND content_id=$3`,
+			ref.TenantID, ref.ContentKind, ref.ContentID).Scan(&rev)
+		if err == nil && rev >= m.Rev {
+			return nil
+		} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
 	}
 	status := statusOf(k, m, media.EncodeStatus{})
 	cached := k.publicImages(m)
@@ -187,7 +193,8 @@ func (c *PGCache) Record(ctx context.Context, item Item, m *Manifest, etag strin
 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,now())
 ON CONFLICT(tenant_id,content_kind,content_id) DO UPDATE
 SET rev=EXCLUDED.rev,etag=EXCLUDED.etag,state=EXCLUDED.state,status=EXCLUDED.status,images=EXCLUDED.images,deleted=EXCLUDED.deleted,updated_at=now()
-WHERE t.rev < EXCLUDED.rev`, ref.TenantID, ref.ContentKind, ref.ContentID, m.Rev, etag, status.State, statusJSON, images, m.Deleted != nil)
+WHERE ($10 AND t.etag IS DISTINCT FROM EXCLUDED.etag) OR (NOT $10 AND t.rev < EXCLUDED.rev)`,
+			ref.TenantID, ref.ContentKind, ref.ContentID, m.Rev, etag, status.State, statusJSON, images, m.Deleted != nil, rebuild)
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
@@ -205,7 +212,7 @@ WHERE t.rev < EXCLUDED.rev`, ref.TenantID, ref.ContentKind, ref.ContentID, m.Rev
 		}
 		return c.appendProcessing(ctx, tx, ref, fact, statusJSON)
 	})
-	if err != nil || !advanced || defaults {
+	if err != nil || defaults || (!advanced && !rebuild) {
 		return err
 	}
 	return c.followUp(ctx, item, m)
