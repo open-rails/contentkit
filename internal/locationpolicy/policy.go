@@ -164,12 +164,6 @@ func Varies(ctx context.Context) bool {
 	return r.block != nil && (r.block.SiteRuled || r.consulted && r.block.Ruled)
 }
 
-// WithBlock starts a request's location state whose rules for tenant and
-// domain were already read as b.
-func WithBlock(ctx context.Context, tenant, domain string, b Block) context.Context {
-	return context.WithValue(ctx, requestKey{}, &request{location: Location(ctx), tenant: tenant, domain: domain, block: &b})
-}
-
 // HasRequest reports whether ctx already carries a per-request location state.
 func HasRequest(ctx context.Context) bool {
 	if ctx == nil {
