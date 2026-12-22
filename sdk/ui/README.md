@@ -456,7 +456,7 @@ For custom interfaces, pass selection-specific `counts` to
 for ordinary settings without listing totals.
 
 `<PopularContentGrid query={{ kind: "gallery" }} />` shows a tab per featured
-window (this week, last 30 days, last 90 days, this year, all time, each
+window (past 7 days, last 30 days, last 90 days, past year, all time, each
 including today) and loads further pages as the reader scrolls. Publication age
 is unrestricted, so older content can trend again. `window` and
 `onWindowChange` optionally keep its state in the host's URL. For a homepage

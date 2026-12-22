@@ -29,7 +29,7 @@ export function queryChoice(q: Pick<ContentQuery, "sort" | "window">): SortChoic
   return (["week", "30d", "90d", "year", "all"] as const).includes(w as FeaturedWindow) ? (`popular:${w}` as SortChoice) : "popular:week";
 }
 
-/** A sort's name: "Newest", "Popular, this week", "Best match". */
+/** A sort's name: "Newest", "Popular, past 7 days", "Best match". */
 export function sortLabel(m: Translator, sort: SortChoice | "popular" | "position" | "random" | "relevance"): string {
   const [base, period] = sort.split(":");
   const name = m.t(`listing.sort_${base}` as MessageKey);
@@ -87,7 +87,7 @@ export interface ContentListingProps extends CardListProps {
   /** The sort and filters; with onQueryChange the host keeps them (e.g. in the URL). Other fields (groups, a tag page's) pass through. A changed query starts again at page 1: a host keeping the page drops it with the query. */
   query?: ContentQuery;
   onQueryChange?: (query: ContentQuery) => void;
-  /** The sorts offered; default newest, popular (this week, last 30 days, all time), top rated, most favorited, title, oldest. */
+  /** The sorts offered; default newest, popular (past 7 days, last 30 days, all time), top rated, most favorited, title, oldest. */
   sorts?: readonly SortChoice[];
   /** Cards the reader doesn't open: show (default), hide or collapse. */
   locked?: LockedCards;
