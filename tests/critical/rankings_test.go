@@ -1,6 +1,8 @@
 package critical_test
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -163,6 +165,69 @@ func TestPopularity(t *testing.T) {
 	admin := a.engine.Client()
 	_, regularToken := w.person(t, 0)
 	regular := p.reader("popular.invalid", regularToken)
+
+	t.Run("concurrent_snapshot_replaces", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		const key = "video:week"
+		first := []discovery.RankingSnapshotItem{{ContentID: uuid.NewString(), Score: 4}, {ContentID: uuid.NewString(), Score: 3}}
+		second := []discovery.RankingSnapshotItem{{ContentID: uuid.NewString(), Score: 2}, {ContentID: uuid.NewString(), Score: 1}}
+
+		// Pause the first writer during its insert, after its delete has run.
+		gate, err := w.pool.Begin(ctx)
+		must(t, err)
+		defer gate.Rollback(context.Background())
+		var gatePID uint32
+		must(t, gate.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&gatePID))
+		_, err = gate.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", w.schema+":ranking-test")
+		must(t, err)
+		schema := pgx.Identifier{w.schema}.Sanitize()
+		_, err = w.pool.Exec(ctx, fmt.Sprintf(`
+CREATE FUNCTION %[1]s.pause_ranking_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN PERFORM pg_advisory_xact_lock(hashtextextended(TG_ARGV[0], 0)); RETURN NEW; END $$;
+CREATE TRIGGER pause_ranking_insert AFTER INSERT ON %[1]s.ranking_snapshots FOR EACH ROW
+WHEN (NEW.content_id = '%[2]s') EXECUTE FUNCTION %[1]s.pause_ranking_insert('%[3]s')`,
+			schema, first[0].ContentID, w.schema+":ranking-test"))
+		must(t, err)
+
+		replace := func(items []discovery.RankingSnapshotItem) <-chan error {
+			done := make(chan error, 1)
+			go func() { done <- a.engine.PutRankingSnapshot(ctx, key, items) }()
+			return done
+		}
+		waitForBlockedWriter := func(blocker uint32, done <-chan error) uint32 {
+			t.Helper()
+			var pid uint32
+			waitFor(t, func() bool {
+				select {
+				case err := <-done:
+					t.Fatalf("replace completed before its blocker was released: %v", err)
+				default:
+				}
+				must(t, w.pool.QueryRow(ctx, `SELECT coalesce(min(pid), 0)
+FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))`, blocker).Scan(&pid))
+				return pid != 0
+			})
+			return pid
+		}
+		firstDone := replace(first)
+		firstPID := waitForBlockedWriter(gatePID, firstDone)
+		secondDone := replace(second)
+		waitForBlockedWriter(firstPID, secondDone)
+		must(t, a.engine.PutRankingSnapshot(ctx, "entities:tag:ranking-test", second))
+
+		must(t, gate.Commit(ctx))
+		must(t, <-firstDone)
+		must(t, <-secondDone)
+		rows, err := w.pool.Query(ctx, `SELECT content_id::text, score FROM `+p.table("ranking_snapshots")+
+			` WHERE app_id = $1 AND ranking_key = $2 ORDER BY rank_order`, p.tenant(), key)
+		must(t, err)
+		got, err := pgx.CollectRows(rows, pgx.RowToStructByPos[discovery.RankingSnapshotItem])
+		must(t, err)
+		if !slices.Equal(got, second) {
+			t.Fatalf("snapshot = %+v, want %+v", got, second)
+		}
+	})
 
 	heavy, light, spoilers := p.tag("heavy"), p.tag("light"), p.tag("spoilers")
 	A := p.article("A oldest", now.Add(-4*time.Hour), nil, heavy)

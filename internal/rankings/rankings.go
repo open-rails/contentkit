@@ -45,8 +45,8 @@ type Options struct {
 	// reads. Nil falls back to Pool.
 	ReadPool *pgxpool.Pool
 	Schema   string
-	Tenant string
-	Kinds  kinds.Config
+	Tenant   string
+	Kinds    kinds.Config
 	// Redis shares ranking snapshots and similar lists across replicas; nil
 	// keeps them per process.
 	Redis  redis.UniversalClient
@@ -159,7 +159,12 @@ func (e *Engine) PutSnapshot(ctx context.Context, rawKey string, items []discove
 	}
 	now := e.now()
 	table := e.table("ranking_snapshots")
-	err = pgx.BeginFunc(ctx, e.o.Pool, func(tx pgx.Tx) error {
+	// DELETE needs a fresh snapshot after waiting for the previous writer.
+	err = pgx.BeginTxFunc(ctx, e.o.Pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+			"contentkit:rankings:"+e.o.Schema+"\x1f"+e.o.Tenant+"\x1f"+key); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE app_id = $1 AND ranking_key = $2`, e.o.Tenant, key); err != nil {
 			return err
 		}
