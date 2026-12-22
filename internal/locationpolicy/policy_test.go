@@ -70,15 +70,28 @@ func TestBlock(t *testing.T) {
 	if predicate == "true" || len(args) != 2 {
 		t.Fatalf("missing SQL boundary: %q %v", predicate, args)
 	}
-	// An engine request reuses its one read, without sharing state with the next
-	// request, tenant or domain. No querier is needed for this already-read block.
-	ctx := WithBlock(context.Background(), "tenant", "main", b)
+	// Prime reads the request's rules before any content read consults them.
+	ctx := WithLocation(t.Context(), content.VisitorLocation{Country: "GB"})
+	q := &fakeLocQuerier{rows: map[string][]cachedRule{
+		"tenant:main": {{
+			ruleID:     "rule",
+			target:     "content",
+			contentIDs: []string{"item"},
+			entry:      content.LocationEntry{Country: "GB"},
+		}},
+	}}
+	if _, err := Prime(ctx, q, "schema", "tenant", "main", "203.0.113.45"); err != nil {
+		t.Fatal(err)
+	}
 	if Varies(ctx) {
 		t.Fatal("unread content rules made the answer vary")
 	}
-	got, err := Resolve(ctx, nil, "schema", "tenant", "main", "203.0.113.45")
+	got, err := Resolve(ctx, q, "schema", "tenant", "main", "203.0.113.45")
 	if err != nil || got.Allows("item", nil, "") {
 		t.Fatalf("request boundary was lost: %+v %v", got, err)
+	}
+	if q.calls.Load() != 1 {
+		t.Fatal("Resolve did not reuse the primed rules")
 	}
 	if !Varies(ctx) {
 		t.Fatal("a consulted rule did not make the answer vary")

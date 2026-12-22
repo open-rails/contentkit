@@ -105,7 +105,14 @@ DELETE FROM content_entities WHERE tenant_id='tenant' AND id='deleted-tag';`); e
 		t.Fatal(err)
 	}
 	rt := &Runtime{store: newStore(pool, nil, schema, "tenant"), schema: schema, tenant: "tenant", cfg: kinds.Config{Languages: []string{"en", "de"}, ContentFilters: kinds.ContentFilters{Domains: []kinds.Domain{{Name: "z"}, {Name: "a"}}}}}
-	ctx := locationpolicy.WithBlock(t.Context(), "tenant", "z", locationpolicy.Block{Site: true, ContentIDs: []string{"one", "two"}, EntityIDs: []string{"tag"}})
+	ctx := locationpolicy.WithLocation(t.Context(), content.VisitorLocation{Country: "GB"})
+	block, err := locationpolicy.Prime(ctx, pool, schema, "tenant", "z", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if block.Allows("one", nil, "") || block.Allows("two", nil, "") || block.Allows("", []string{"tag"}, "") {
+		t.Fatalf("expected the request to block the rule targets: %+v", block)
+	}
 	trace.queries = nil
 	page, err := rt.locationRules(ctx, 100, 0)
 	if err != nil {
