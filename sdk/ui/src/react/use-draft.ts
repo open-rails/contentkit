@@ -62,5 +62,5 @@ export function useDraft<T extends object>(seed: T) {
       return d.dirty.size === 0;
     };
   };
-  return { value, edit, checkpoint, historyKey: id, get: () => draft.current.value, dirty: [...draft.current.dirty] };
+  return { value, edit, checkpoint, get: () => draft.current.value, dirty: [...draft.current.dirty] };
 }

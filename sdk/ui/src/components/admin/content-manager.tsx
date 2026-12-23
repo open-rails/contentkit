@@ -6,7 +6,9 @@ import type { ContentKitClient } from "../../client/client.js";
 import { toContentKitError, type ContentKitError } from "../../client/errors.js";
 import { resolveEditorInlineImages } from "../../client/inline-images.js";
 import { selectedEdition } from "../../client/edition-access.js";
-import { contentStatus, type ContentStatus } from "../../client/content-status.js";
+import { futurePublishInput, parseFuturePublishAt } from "../../client/entity-fields.js";
+import { contentOpensAt, opensAt } from "../../client/publication.js";
+import { contentStatus, versionStatus, type ContentStatus } from "../../client/content-status.js";
 import { allowsEntityScope } from "../../client/entity-scopes.js";
 import type { Content, EntityCard, EntityDetail, ManageCount, Rule, Version } from "../../client/generated/wire.js";
 import { useLanguageName, useMessages } from "../../i18n/context.js";
@@ -25,11 +27,10 @@ import { Label } from "#ckui/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#ckui/ui/select";
 import { Skeleton } from "#ckui/ui/skeleton";
 import { Textarea } from "#ckui/ui/textarea";
-import { localInput } from "../social/bans.js";
 import { contentError, ErrorLine, formatDate, RelativeTime, useAction } from "../social/parts.js";
 import { ReaderContentEditor } from "./reader-content-editor.js";
 import { ContentUploadBody } from "./content-upload.js";
-import { AccessEditor, ContentDetailsEditor, VersionsEditor, offersAccessChoice, versionLabel } from "../content/editors.js";
+import { AccessEditor, ContentDetailsEditor, VersionsEditor, offersAccessChoice, useNotice, versionLabel, type Notice } from "../content/editors.js";
 import { EditorSaveContext, useEditorSaveCoordinator } from "../content/editor-save.js";
 import { MembershipEditor } from "../entities/memberships.js";
 import { labelOf, type Labels } from "../entities/parts.js";
@@ -620,7 +621,7 @@ function List({ loc, open, editHref, client, kind, languages: offered, contentHr
                   ) : (
                     <RelativeTime at={deleted && c.deleted_at ? c.deleted_at : c.updated_at} />
                   )}
-                  {s === "scheduled" && c.publish_at && <span className="text-xs">{t("pollManager.goesLive", { date: formatDate(m, c.publish_at) })}</span>}
+                  {s === "scheduled" && <span className="text-xs">{t("pollManager.goesLive", { date: formatDate(m, new Date(contentOpensAt(c)).toISOString()) })}</span>}
                 </div>
                 <div className="ms-auto flex items-center justify-end gap-1">
                   {deleted ? hasHiddenVersion ? (
@@ -728,23 +729,6 @@ interface Form {
 
 const empty: Form = { title: "", description: "", publishAt: "", body: "" };
 
-/** Parses a datetime-local value only when it represents a valid future timestamp. */
-function parseFuturePublishAt(value: string): string | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const parsed = new Date(trimmed);
-  const ms = parsed.getTime();
-  if (!Number.isFinite(ms) || ms <= Date.now()) return null;
-  return parsed.toISOString();
-}
-
-/** Pre-fills the schedule field only for a future publish time; past pending dates publish immediately. */
-function futurePublishInput(publishAt: string | null | undefined, live: boolean | undefined): string {
-  if (live || !publishAt) return "";
-  const ms = Date.parse(publishAt);
-  return Number.isFinite(ms) && ms > Date.now() ? localInput(new Date(ms)) : "";
-}
-
 export interface ContentEditorProps {
   /** Staff entity lookup, including internal classifications. */
   management?: boolean;
@@ -824,6 +808,13 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
   const ed = useContent(id, kind, language, { client, version: selectedVersion });
   // The details and entities panels save with the post, not on their own.
   const coordinator = useEditorSaveCoordinator();
+  const [unsavedVersions, setUnsavedVersions] = useState<ReadonlySet<string>>(new Set());
+  const versionUnsaved = useCallback((version: string, unsaved: boolean) => setUnsavedVersions((ids) => {
+    if (ids.has(version) === unsaved) return ids;
+    const next = new Set(ids);
+    if (unsaved) next.add(version); else next.delete(version);
+    return next;
+  }), []);
   // A hidden version's cover is edited here; a visible version's in its own form.
   const model = useKinds({ client }).kinds;
   const hidden = !!model?.kinds[kind]?.versions.hidden;
@@ -833,9 +824,10 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
   // The body is kept as stored (image references); the editor shows it with URLs.
   const [form, setForm] = useState<Form | null>(id ? null : empty);
   const [error, setError] = useState<ContentKitError | string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice>(null);
   const { confirm, dialog } = useConfirm();
   const item = ed.content;
+  const noticeText = useNotice(notice, kind, item, ed.version, client);
   const parentID = id ?? item?.id;
   // An exact-edition response deliberately contains only that edition. Keep
   // the parent's visible edition index for navigation and shared metadata.
@@ -868,7 +860,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
   const activeLive = multiEdition ? !!ed.version?.live : !!item?.live;
   const activeState = multiEdition ? (ed.version?.state ?? item?.state) : item?.state;
   const storedPublishAt = futurePublishInput(item?.publish_at, item?.live);
-  const showPublishAt = (!item || hidden || !!storedPublishAt) && !activeLive;
+  const showPublishAt = (!item || hidden) && !activeLive;
   const textDirty = !!form && (form.title.trim() !== (loaded?.title ?? "") || form.description.trim() !== (loaded?.description ?? "") || form.body !== (loaded?.body ?? ""));
   const publishAtDirty = !!form && showPublishAt && form.publishAt !== storedPublishAt;
   const formDirty = textDirty || publishAtDirty;
@@ -947,7 +939,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
         if (scheduleIso) {
           try {
             const scheduled = await guarded(() => client.contents.publish(created.id, scheduleIso));
-            set({ publishAt: scheduled.publish_at && !scheduled.live ? localInput(new Date(scheduled.publish_at)) : "" });
+            set({ publishAt: futurePublishInput(scheduled.publish_at, scheduled.live) });
             onCreated?.(scheduled);
             return;
           } catch (e) {
@@ -972,20 +964,11 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
         const submitted = { title: f.title, description: f.description, body: f.body };
         synced(await ed.saveText(text(), textBase.current), submitted);
       }
-      if (publishAtDirty) {
-        if (scheduleIso) {
-          const scheduled = await ed.publish(scheduleIso);
-          set({ publishAt: futurePublishInput(scheduled.publish_at, scheduled.live) });
-          setNotice(t("contentManager.scheduledNotice"));
-          return;
-        }
-        if (activeState === "published") {
-          if (multiEdition) await ed.unpublishVersion();
-          else await ed.unpublish();
-          set({ publishAt: "" });
-          setNotice(t("contentManager.unpublishedNotice"));
-          return;
-        }
+      if (scheduleIso) {
+        const scheduled = await ed.publish(scheduleIso);
+        set({ publishAt: futurePublishInput(scheduled.publish_at, scheduled.live) });
+        setNotice({ at: Date.parse(scheduleIso) });
+        return;
       }
       setNotice(t("pollEditor.saved"));
     } catch (e) {
@@ -996,11 +979,9 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
     setError(null);
     setNotice(null);
     if (live && textDirty && !f.title.trim()) return setError(t("contentManager.titleRequired"));
-    const trimmedPublishAt = live && showPublishAt ? f.publishAt.trim() : "";
-    const scheduleIso = trimmedPublishAt ? parseFuturePublishAt(trimmedPublishAt) : undefined;
-    if (live && trimmedPublishAt && !scheduleIso && publishAtDirty) {
-      return setError(t("contentManager.scheduleFutureRequired"));
-    }
+    if (live && ed.version && unsavedVersions.has(ed.version.id)) return setError(t("contentManager.versionUnsaved"));
+    const scheduleIso = live && showPublishAt ? parseFuturePublishAt(f.publishAt) : undefined;
+    if (live && publishAtDirty && f.publishAt && !scheduleIso) return setError(t("contentManager.scheduleFutureRequired"));
     try {
       // Publishing makes the stored text public, so unsaved edits are saved first.
       if (live) {
@@ -1012,14 +993,11 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
         synced(await ed.saveText(text(), textBase.current), submitted);
       }
       if (live) {
-        if (multiEdition && item?.state === "published" && ed.version?.state === "draft") {
-          const published = await ed.publishVersion(scheduleIso ?? undefined);
+        if (hidden) {
+          const published = await ed.publish(scheduleIso);
           set({ publishAt: futurePublishInput(published.publish_at, published.live) });
-        } else {
-          const published = await ed.publish(scheduleIso ?? undefined);
-          set({ publishAt: futurePublishInput(published.publish_at, published.live) });
-        }
-        setNotice(t(scheduleIso ? "contentManager.scheduledNotice" : "contentManager.publishedNotice"));
+          setNotice({ at: opensAt(published, {}) });
+        } else setNotice({ at: opensAt({}, await ed.publishVersion()) });
       } else {
         if (multiEdition) await ed.unpublishVersion();
         else await ed.unpublish();
@@ -1048,6 +1026,20 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
     }
   };
   const s = item ? contentStatus(item) : "draft";
+  const edition = item && ed.version ? versionStatus(item, ed.version) : "draft";
+  const released = edition !== "draft", scheduled = edition === "scheduled";
+  const dated = showPublishAt ? !!parseFuturePublishAt(f.publishAt) : !hidden && Date.parse(ed.version?.publish_at ?? "") > Date.now();
+  // A schedule whose date was emptied has one action: publish now.
+  const opening = scheduled && publishAtDirty && !f.publishAt;
+  const problem = error === t("contentManager.versionUnsaved") && !unsavedVersions.has(ed.version?.id ?? "") ? null : error;
+  const messages = <>
+    {problem && <ErrorLine>{typeof problem === "string" ? problem : contentError(m, problem)}</ErrorLine>}
+    {noticeText && !problem && (
+      <p role="status" className="rounded-md bg-success/15 px-3 py-2 text-sm text-foreground ring-1 ring-inset ring-success/45">
+        {noticeText}
+      </p>
+    )}
+  </>;
   const href = item && item.state !== "deleted" ? contentHref?.(item) : undefined;
   const editor: BodyEditorProps = {
     value: shown,
@@ -1095,22 +1087,24 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
                 <div className="flex flex-wrap items-center gap-2">
                   {item && !activeLive && (
                     <>
-                      <Button
-                        type="submit"
-                        size="sm"
-                        variant={s === "scheduled" && (dirty || coordinator.dirty) ? "default" : "outline"}
-                        disabled={ed.saving || coordinator.pending || activeState === "deleted"}
-                      >
-                        {ed.saving ? (
-                          <span className="inline-flex items-center gap-1.5">
-                            <Spinner />
-                            <span>{t("common.saving")}</span>
-                          </span>
-                        ) : (
-                          t("common.save")
-                        )}
-                      </Button>
-                      {activeState === "published" && (
+                      {(!opening || ed.saving) && (
+                        <Button
+                          type="submit"
+                          size="sm"
+                          variant={scheduled && (dirty || coordinator.dirty) ? "default" : "outline"}
+                          disabled={ed.saving || coordinator.pending || activeState === "deleted"}
+                        >
+                          {ed.saving ? (
+                            <span className="inline-flex items-center gap-1.5">
+                              <Spinner />
+                              <span>{t("common.saving")}</span>
+                            </span>
+                          ) : (
+                            t("common.save")
+                          )}
+                        </Button>
+                      )}
+                      {released && (
                         <Button
                           type="button"
                           size="sm"
@@ -1118,10 +1112,10 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
                           disabled={ed.saving}
                           onClick={() => void publish(false)}
                         >
-                          {t(s === "scheduled" ? "contentManager.cancelSchedule" : "contentManager.unpublish")}
+                          {t(scheduled ? "contentManager.cancelSchedule" : "contentManager.unpublish")}
                         </Button>
                       )}
-                      {activeState !== "deleted" && (
+                      {activeState !== "deleted" && (!released || opening) && (
                         <Button
                           type="button"
                           size="sm"
@@ -1129,7 +1123,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
                           disabled={ed.saving || coordinator.pending}
                           onClick={() => void publish(true)}
                         >
-                          {t(showPublishAt && f.publishAt.trim() ? "contentManager.schedule" : "contentManager.publish")}
+                          {t(dated ? "contentManager.schedule" : "contentManager.publish")}
                         </Button>
                       )}
                     </>
@@ -1191,10 +1185,10 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
                       <span>{t("pollManager.wentLive", { date: formatDate(m, item.published_at, false) })}</span>
                     </>
                   )}
-                  {s === "scheduled" && item.publish_at && (
+                  {s === "scheduled" && (
                     <>
                       <span aria-hidden>·</span>
-                      <span>{t("pollManager.goesLive", { date: formatDate(m, item.publish_at) })}</span>
+                      <span>{t("pollManager.goesLive", { date: formatDate(m, new Date(contentOpensAt(item)).toISOString()) })}</span>
                     </>
                   )}
                   <span aria-hidden>·</span>
@@ -1203,6 +1197,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
                     if (dirty && !(await confirm({ title: t("contentManager.switchLanguage"), description: t("contentManager.discardLanguageEdits"), confirm: t("readerEditor.discard") }))) return;
                     const chosen = versionChoices.find((version) => version.id === value);
                     setSelectedVersion(String(value));
+                    setNotice(null);
                     if (chosen?.languages[0]) setLanguage(chosen.languages[0]);
                     setForm(null);
                   }}>
@@ -1255,6 +1250,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
                   )}
                 </div>
               )}
+              {item && messages}
             </header>
 
             {/* Starting entities selected via ?with=<code> */}
@@ -1327,7 +1323,9 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
                       className="w-64 max-w-full"
                       value={f.publishAt}
                       onChange={(e) => set({ publishAt: e.target.value })}
+                      aria-describedby={item && !f.publishAt ? `${ids}-publish-hint` : undefined}
                     />
+                    {item && !f.publishAt && <p id={`${ids}-publish-hint`} className="text-xs text-muted-foreground">{t("contentManager.publishNowHint")}</p>}
                   </div>
                 )}
               </div>
@@ -1363,12 +1361,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
               </div>
             )}
 
-            {error && <ErrorLine>{typeof error === "string" ? error : contentError(m, error)}</ErrorLine>}
-            {notice && !error && (
-              <p role="status" className="rounded-md bg-success/15 px-3 py-2 text-sm text-foreground ring-1 ring-inset ring-success/45">
-                {notice}
-              </p>
-            )}
+            {!item && messages}
             {!item && (
               <div className="flex flex-wrap items-center justify-end gap-3" data-ckui="content-create-footer">
                 <p className="me-auto text-xs text-muted-foreground">
@@ -1388,7 +1381,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
                 )}
                 <Button type="submit" disabled={ed.saving}>
                   {ed.saving ? <Spinner /> : <HugeiconsIcon icon={Add01Icon} strokeWidth={2} data-icon="inline-start" />}
-                  {ed.saving ? t("common.saving") : t(f.publishAt.trim() ? "contentManager.schedule" : "contentManager.createDraft")}
+                  {ed.saving ? t("common.saving") : t(parseFuturePublishAt(f.publishAt) ? "contentManager.schedule" : "contentManager.createDraft")}
                 </Button>
               </div>
             )}
@@ -1400,7 +1393,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
             const showRightRailAccess = offersAccessChoice(model?.kinds[kind]) && (hidden || !!item.channel_id || activeCount <= 1);
             return (
               <div data-ckui="content-versions">
-                <VersionsEditor content={whole ?? item} media={!post} showAccess={!showRightRailAccess} client={client} onError={onError} labels={labels} />
+                <VersionsEditor content={whole ?? item} media={!post} showAccess={!showRightRailAccess} onUnsavedChange={versionUnsaved} client={client} onError={onError} labels={labels} />
               </div>
             );
           })()}
@@ -1439,8 +1432,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
 function CreatePreview({ title, description, publishAt, placeholder }: { title: string; description: string; publishAt: string; placeholder: ReactNode }) {
   const m = useMessages(WORDS);
   const { t } = m;
-  const parsedPublishAt = publishAt.trim() ? new Date(publishAt) : null;
-  const validPublishAt = parsedPublishAt && Number.isFinite(parsedPublishAt.getTime()) ? parsedPublishAt.toISOString() : null;
+  const validPublishAt = parseFuturePublishAt(publishAt);
   return (
     <div className="hidden lg:sticky lg:top-[calc(var(--ckui-sticky-top,0px)+1rem)] lg:block" aria-label={t("entityEditor.preview")} data-ckui="content-create-preview">
       <div className="overflow-hidden rounded-lg border border-border bg-muted/30">

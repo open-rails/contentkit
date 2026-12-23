@@ -19,7 +19,7 @@ export const content = {
   },
   contentEditor: {
     chapterMarkersHint: "Choose each chapter’s first file. Files up to the next marker belong to that chapter, including files inserted later. Setting a released chapter to a future date withdraws it until that date.",
-    publication_pending: "Publication queued",
+    publication_pending: "Publishing",
     publication_waiting: "Waiting for media",
     publication_running: "Publishing",
     publication_failed: "Publication failed",
