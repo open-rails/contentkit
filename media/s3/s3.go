@@ -218,7 +218,7 @@ func (s *Store) Head(ctx context.Context, key string) (media.Object, error) {
 }
 
 // Delete sends one attempt: an unanswered DELETE retried by the SDK could
-// still run after the retry answered, past GC's settle period.
+// still run after the retry answered, and remove a file written since.
 func (s *Store) Delete(ctx context.Context, key string) error {
 	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &s.bucket, Key: &key}, func(so *s3.Options) { so.Retryer = aws.NopRetryer{} })
 	return mapErr("delete", key, err)

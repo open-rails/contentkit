@@ -31,13 +31,13 @@ type ManifestOptions struct {
 	// before GC may delete it: the undo window. Default 7 days.
 	Grace time.Duration
 	// Settle is how long a hash GC stamped deleting stays fenced against
-	// re-reference. GC sends its DELETEs only in the first half (each one
-	// attempt; a proxy may still run one whose answer timed out), so the
-	// other half must exceed the bucket's worst-case op latency. GC stamps
-	// and writers check the period by their own clocks, so a writer whose
-	// clock runs more than Settle/2 ahead of GC's can reference a hash
-	// whose DELETE is still being sent: pods' clocks must agree (NTP).
-	// Default 15 minutes.
+	// re-reference, unless the bucket answers its DELETE first. GC sends
+	// its DELETEs only in the first half (each one attempt; a proxy may
+	// still run one whose answer timed out), so the other half must exceed
+	// the bucket's worst-case op latency. GC stamps and writers check the
+	// period by their own clocks, so a writer whose clock runs more than
+	// Settle/2 ahead of GC's can reference a hash whose DELETE is still
+	// being sent: pods' clocks must agree (NTP). Default 15 minutes.
 	Settle time.Duration
 	// Written runs after every write that lands, and after an edit finds its
 	// own write landed or nothing to change, with the stored manifest: the
@@ -156,7 +156,7 @@ func (m *Manifests) Store() media.Store { return m.store }
 // DefaultSettle is ManifestOptions.Settle's default.
 const DefaultSettle = 15 * time.Minute
 
-// Settle is how long a hash being deleted stays fenced.
+// Settle is how long a hash whose DELETE went unanswered stays fenced.
 func (m *Manifests) Settle() time.Duration { return m.settle }
 
 // Get returns ref's manifest and ETag, or ErrNotFound (also for a deleted
@@ -197,7 +197,7 @@ func (m *Manifests) GetAny(ctx context.Context, ref contentref.ContentRef) (*Man
 // flight, may be referenced again; false when nothing holds it back.
 func (ms *Manifests) Settling(m *Manifest, blob string, now time.Time) (time.Time, bool) {
 	r, retired := m.Retiring(blob)
-	if !retired || r.Deleting == nil {
+	if !retired || r.Deleting == nil || r.Answered {
 		return time.Time{}, false
 	}
 	until := r.Deleting.Add(ms.settle)
@@ -478,7 +478,7 @@ func (m *Manifests) retire(cur, next *Manifest, o EditOptions, now time.Time) ([
 			continue
 		}
 		r := next.Retired[i]
-		if r.Deleting != nil {
+		if r.Deleting != nil && !r.Answered {
 			if until := r.Deleting.Add(m.settle); now.Before(until) {
 				return nil, &SettlingError{Blob: blob, Until: until}
 			}
