@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -287,17 +289,38 @@ func TestReleaseHolds(t *testing.T) {
 				return
 			}
 
-			_, err := admin.PostContentUnpublish(ctx, ref.ID)
-			must(t, err)
-			awaitDuePublications(t, m.app)
 			manifests, target := failureManifests(t, m, ref.Media())
-			waitFor(t, func() bool {
-				cur, _, err := manifests.Get(ctx, target)
+			withdraw := func(answered bool) {
+				t.Helper()
+				_, err := admin.PostContentUnpublish(ctx, ref.ID)
 				must(t, err)
-				return slices.ContainsFunc(cur.Retired, func(r mediastore.Retired) bool {
-					return layout.BlobArea(r.Blob) == layout.AreaPublic && r.Deleting != nil
+				awaitDuePublications(t, m.app)
+				waitFor(t, func() bool {
+					cur, _, err := manifests.Get(ctx, target)
+					must(t, err)
+					return slices.ContainsFunc(cur.Retired, func(r mediastore.Retired) bool {
+						return layout.BlobArea(r.Blob) == layout.AreaPublic && r.Deleting != nil && r.Answered == answered
+					})
 				})
-			})
+			}
+			// An answered DELETE holds nothing back.
+			withdraw(true)
+			_, err := admin.PostContentPublish(ctx, ref.ID, catalog.PublishInput{})
+			must(t, err)
+			waitFor(t, func() bool { return mediaFiles() == 1 })
+
+			var refused atomic.Bool
+			m.wire.mu.Lock()
+			m.wire.refuseOutput = func(r *http.Request) bool {
+				if r.Method != http.MethodDelete || !strings.Contains(r.URL.Path, "/public/") {
+					return false
+				}
+				refused.Store(true)
+				return true
+			}
+			m.wire.mu.Unlock()
+			withdraw(false)
+			waitFor(t, refused.Load)
 			publish()
 			var released bool
 			must(t, m.pool.QueryRow(ctx, "SELECT released FROM "+pgx.Identifier{m.schema, "content_versions"}.Sanitize()+" WHERE id=$1", ref.Version).Scan(&released))
@@ -309,11 +332,12 @@ func TestReleaseHolds(t *testing.T) {
 			if job := currentPublicationJob(t, m.app, ref.Version); job.State != "scheduled" {
 				t.Fatalf("republish did not schedule a retry: %+v", job)
 			}
+			m.wire.mu.Lock()
+			m.wire.refuseOutput = nil
+			m.wire.mu.Unlock()
 			m.clock.set(m.clock.now().Add(16 * time.Minute))
 			awaitDuePublications(t, m.app)
-			if got := mediaFiles(); got != 1 {
-				t.Fatalf("republish after settling serves %d files, want 1", got)
-			}
+			waitFor(t, func() bool { return mediaFiles() == 1 })
 		})
 	}
 }
