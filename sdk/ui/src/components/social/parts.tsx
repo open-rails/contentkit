@@ -33,7 +33,8 @@ export function UserAvatar({ user, name, size = "default" }: { user?: PublicUser
 
 /** A user's name, linked when the host gives a profile URL. */
 export function UserName({ user, name, href, className }: { user?: PublicUser; name: string; href?: (u: PublicUser) => string | undefined; className?: string }) {
-  if (user?.deleted) name = "<Deleted>";
+  const { t } = useMessages();
+  if (user?.deleted) name = t("comments.deletedAuthor");
   const url = user && !user.deleted ? safeUrl(href?.(user)) : undefined;
   const cls = cn("font-medium text-foreground", className);
   return url ? (

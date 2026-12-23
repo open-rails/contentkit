@@ -2,7 +2,7 @@ import { ratio, type AspectRatio } from "../client/aspect.js";
 import { Video01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "cn";
-import type { ComponentProps, ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { publicRenditions, type PublicPreset } from "../client/public.js";
 import type { DensityRange } from "../client/rendition.js";
 import { RenditionImg } from "./rendition-img.js";
@@ -29,6 +29,7 @@ export interface VideoPosterProps extends Omit<ComponentProps<"div">, "children"
  * preview inline in VideoPlayer and MediaGallery.
  */
 export function VideoPoster({ poster, aspect, density, alt = "", fallback, className, style, children, ...div }: VideoPosterProps) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const preset = typeof poster === "string" ? null : poster;
   const outputs = publicRenditions(preset);
   const shape = aspect ?? (preset?.aspect || "16:9");
@@ -38,6 +39,7 @@ export function VideoPoster({ poster, aspect, density, alt = "", fallback, class
       <HugeiconsIcon icon={Video01Icon} strokeWidth={1.5} className="size-10" />
     </div>
   );
+  const directSrc = typeof poster === "string" && poster && failedSrc !== poster ? poster : null;
   return (
     <ContentKitUiRoot
       {...div}
@@ -45,8 +47,8 @@ export function VideoPoster({ poster, aspect, density, alt = "", fallback, class
       style={{ aspectRatio: String(ratio(shape) ?? 16 / 9), ...style }}
       data-ckui="video-poster"
     >
-      {typeof poster === "string" ? (
-        <img src={poster} alt={alt} loading="lazy" decoding="async" className={img} />
+      {directSrc ? (
+        <img src={directSrc} alt={alt} loading="lazy" decoding="async" className={img} onError={() => setFailedSrc(directSrc)} />
       ) : outputs.length ? (
         <RenditionImg outputs={outputs} density={density} alt={alt} loading="lazy" className={img} fallback={empty} />
       ) : (

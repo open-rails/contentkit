@@ -34,7 +34,7 @@ export interface ContentAdminProps extends AdminFlowProps, AdminRouteProps {
 }
 
 const SECTIONS: readonly ContentAdminSection[] = ["contents", "entities", "moderation"];
-const MODERATION: readonly string[] = ["comments", "queue", "bans", "words", "ips"];
+const MODERATION: readonly string[] = ["comments", "reports", "queue", "bans", "words", "ips"];
 
 /**
  * Model-driven content, group, moderation, poll and statistics screens, with

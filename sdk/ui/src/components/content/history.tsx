@@ -100,7 +100,7 @@ function HistoryFrame({
         entityLayout={p.entityLayout}
         metadata={p.metadata}
         showCounts={p.showCounts}
-        tiers={p.tiers}
+        tiers={p.tiers ?? kinds?.tiers}
         labels={p.labels}
         showChannel={p.showChannel}
         channelHref={p.channelHref}

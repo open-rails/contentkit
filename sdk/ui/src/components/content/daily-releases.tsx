@@ -6,6 +6,7 @@ import type { DailyReleasesQuery } from "../../client/discovery.js";
 import type { Card, ReleaseDay } from "../../client/generated/wire.js";
 import { useMessages } from "../../i18n/context.js";
 import { useDailyReleases, useOpen } from "../../react/discovery.js";
+import { useKinds } from "../../react/entities.js";
 import { ContentKitContext } from "../../react/context.js";
 import { useContentScope } from "../../react/use-resource.js";
 import { useNearViewport } from "../../react/viewport.js";
@@ -47,6 +48,8 @@ function calendarDate(date: string | undefined): string | undefined {
 export function DailyReleases({ query, initialVisible = 30, revealStep = 30, collapsePremium = false, summaryLabels, ...p }: DailyReleasesProps) {
   const m = useMessages();
   const { client, viewer } = useContentScope(p.client);
+  const { kinds } = useKinds({ client: p.client });
+  const cardProps = useMemo(() => (p.tiers !== undefined || !kinds?.tiers ? p : { ...p, tiers: kinds.tiers }), [p, kinds?.tiers]);
   const context = useContext(ContentKitContext);
   const request = useMemo(() => ({ days: 10, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...query }), [query]);
   const layout = cardGridLayout(p.grid);
@@ -137,7 +140,7 @@ export function DailyReleases({ query, initialVisible = 30, revealStep = 30, col
           initial={initial}
           eagerCount={dayIndex === 0 ? (p.eagerCount ?? 4) : 0}
           step={Math.max(1, count(revealStep, 30))}
-          cardProps={p}
+          cardProps={cardProps}
           requestDay={deferredDate ? () => setOpened(identity) : undefined}
           status={status}
         />;

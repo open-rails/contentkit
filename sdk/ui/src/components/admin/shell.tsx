@@ -202,6 +202,7 @@ export function Pager({ page, hasNext, onPage, disabled, total, truncated, pageS
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const from = (page - 1) * pageSize + 1;
   const to = Math.min(page * pageSize, total);
+  const canNext = truncated ? (hasNext || page < pages) : page < pages;
   return (
     <nav className="flex flex-wrap items-center justify-between gap-3 text-sm" aria-label={t("admin.pages")} data-ckui="pager">
       <span className="text-muted-foreground" aria-live="polite">
@@ -231,7 +232,7 @@ export function Pager({ page, hasNext, onPage, disabled, total, truncated, pageS
               {t("admin.previous")}
             </Button>
             <span className="text-muted-foreground">{t(truncated ? "admin.pageOfMore" : "admin.pageOf", { page, pages })}</span>
-            <Button size="sm" variant="outline" disabled={disabled || !hasNext} onClick={() => onPage(page + 1)}>
+            <Button size="sm" variant="outline" disabled={disabled || !canNext} onClick={() => onPage(page + 1)}>
               {t("admin.next")}
             </Button>
             {/* A truncated total has no known last page. */}

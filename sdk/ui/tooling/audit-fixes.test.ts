@@ -814,3 +814,245 @@ test("VersionDownloadButton surfaces archive HEAD failures and expired tickets",
     Object.defineProperty(globalThis, "fetch", { configurable: true, writable: true, value: originalFetch });
   }
 });
+
+test("ContentAdmin enables reports tab, CommentModeration translates spoilers and expands long held comments", async () => {
+  const { ContentAdmin } = await import(new URL("../dist/components/admin/content-admin.js", import.meta.url).href);
+  const { CommentModeration } = await import(new URL("../dist/components/social/moderation.js", import.meta.url).href);
+  const longBody = Array.from({ length: 8 }, (_, i) => `Paragraph ${i + 1}: long moderation text line to ensure line clamping triggers cleanly.`).join("\n\n");
+  const client = {
+    subscribe: () => () => {},
+    setReadScope: () => {},
+    kinds: async () => ({
+      languages: ["en"],
+      tiers: [],
+      kinds: { blog: { route: "posts", presentation: "article", title_policy: "localized", access_levels: ["public"], access_scope: "content", comment_modes: ["open"], versions: { hidden: true, max: 1, languages: "single" }, entities: [] } },
+      entity_kinds: {},
+    }),
+    comments: {
+      adminList: async () => [],
+    },
+    moderation: {
+      commentReports: async () => ({
+        items: [
+          {
+            id: "rep-1",
+            comment_id: "cmt-1",
+            reason: "spoilers",
+            details: "Spoils the twist",
+            status: "open",
+            reporter_id: "u-rep",
+            created_at: new Date().toISOString(),
+            ref: { content_kind: "video", content_id: "vid-1" },
+            comment_body: "Ending spoiler text",
+            comment_author_id: "u-bad",
+            comment_deleted: false,
+            comment_moderation: "approved",
+          },
+        ],
+        has_more: false,
+      }),
+      held: async () => ({
+        items: [
+          {
+            kind: "comment",
+            revision: 1,
+            id: "held-1",
+            ref: { content_kind: "blog", content_id: "post-1" },
+            author_id: "u-7",
+            body: longBody,
+            reason: "flagged_policy",
+            held_at: new Date().toISOString(),
+            created_at: new Date().toISOString(),
+          },
+        ],
+        has_more: false,
+      }),
+      bannedWords: async () => [],
+      ipBans: async () => [],
+    },
+    bans: { list: async () => [] },
+    contents: { get: async () => ({ id: "post-1", title: "Demo" }), manage: async () => [] },
+  } as unknown as ContentKitClient;
+
+  await withJSDOM(async (_dom, container, root) => {
+    const navReports = { pathname: "/admin/moderation/reports", search: "", navigate: () => {} };
+    await act(async () => {
+      root.render(createElement(ContentAdmin, { client, basePath: "/admin", navigation: navReports }));
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+    assert.equal(container.textContent?.includes("not available"), false, "ContentAdmin renders reports view instead of unavailable");
+    assert.ok(container.textContent?.includes("Unmarked spoilers"), "spoilers report reason is translated");
+
+    const navQueue = { pathname: "/mod/queue", search: "", navigate: () => {} };
+    await act(async () => {
+      root.render(createElement(CommentModeration, { client, basePath: "/mod", navigation: navQueue }));
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+    const expandBtn = container.querySelector('[data-ckui="moderation-expand-body"]') as HTMLButtonElement | null;
+    assert.ok(expandBtn, "long held comment offers expand toggle");
+    assert.equal(expandBtn?.getAttribute("aria-expanded"), "false");
+    await act(async () => { expandBtn!.click(); });
+    assert.equal(expandBtn?.getAttribute("aria-expanded"), "true");
+  });
+});
+
+test("UserCommentStanding closes ban dialog on user switch without duplicate keys", async () => {
+  const { UserCommentStanding } = await import(new URL("../dist/components/admin/user-comment-standing.js", import.meta.url).href);
+  const client = {
+    subscribe: () => () => {},
+    setReadScope: () => {},
+    comments: { adminList: async () => [] },
+    bans: { list: async () => [], get: async () => null },
+  } as unknown as ContentKitClient;
+
+  await withJSDOM(async (dom, container, root) => {
+    await act(async () => {
+      root.render(createElement(UserCommentStanding, { client, user: "user-alice", name: "Alice" }));
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+    const banBtn = Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.includes("Ban from commenting"));
+    assert.ok(banBtn, "ban button rendered for Alice");
+    await act(async () => { banBtn!.click(); });
+    assert.ok(dom.window.document.querySelector('[data-ckui="comment-ban-dialog"]'), "ban dialog opens for Alice");
+
+    await act(async () => {
+      root.render(createElement(UserCommentStanding, { client, user: "user-bob", name: "Bob" }));
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+    assert.equal(dom.window.document.querySelector('[data-ckui="comment-ban-dialog"]'), null, "ban dialog closes when switching users");
+    assert.equal(container.querySelectorAll('[data-ckui="standing-ban"]').length, 1, "no duplicate standing-ban sections");
+  });
+});
+
+test("MediaItemPanel excludes source/poster from top-level subtitles and MediaFolderEditor shows retry alert on read error", async () => {
+  const { MediaItemPanel } = await import(new URL("../dist/components/admin/media-item-panel.js", import.meta.url).href);
+  const { MediaFolderEditor } = await import(new URL("../dist/components/media-folder-editor.js", import.meta.url).href);
+  const { ContentKitError } = await import(new URL("../dist/client/errors.js", import.meta.url).href);
+  const client = {
+    subscribe: () => () => {},
+    setReadScope: () => {},
+    now: () => Date.now(),
+    media: {
+      presets: async () => [],
+      read: async (ref: { kind: string; id: string }) => {
+        if (ref.kind === "comic") throw new ContentKitError("internal_error", "HTTP 500", { status: 500 });
+        return {
+          access: "editor",
+          expires: Math.floor(Date.now() / 1000) + 3600,
+          total: 3,
+          offset: 0,
+          limit: 50,
+          uploads: [
+            { path: "source", types: ["video/mp4"], max_bytes: 500_000_000 },
+            { path: "poster", types: ["image/jpeg"], max_bytes: 10_000_000, frames: "source" },
+            { path: "{name}", types: ["text/vtt", "application/x-subrip"], max_bytes: 2_000_000 },
+          ],
+          files: [
+            { path: "source.mp4", type: "video/mp4", size: 42_000_000, upload: true, dur: 120 },
+            { path: "poster.jpg", type: "image/jpeg", size: 280_000, upload: true },
+            { path: "en.srt", type: "text/vtt", size: 4_200, upload: true, meta: { language: "en", label: "English" } },
+          ],
+        };
+      },
+    },
+  } as unknown as ContentKitClient;
+
+  await withJSDOM(async (_dom, container, root) => {
+    await act(async () => {
+      root.render(createElement(MediaItemPanel, { client, item: { kind: "video", id: "01940000-0000-7000-8000-000000000501" } }));
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+    const subs = container.querySelector('[data-ckui="media-subtitles"]');
+    assert.ok(subs, "subtitles section rendered");
+    const items = Array.from(subs!.querySelectorAll('[data-ckui="subtitle"]')).map((el) => el.textContent ?? "");
+    assert.equal(items.length, 1, "only the real subtitle file is listed");
+    assert.equal(items.some((text) => text.includes("source.mp4") || text.includes("poster.jpg")), false, "source.mp4 and poster.jpg excluded from subtitles");
+
+    await act(async () => {
+      root.render(createElement(MediaFolderEditor, { client, item: { kind: "comic", id: "01940000-0000-7000-8000-000000000901" } }));
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+    const loadErr = container.querySelector('[data-ckui="folder-load-error"]');
+    assert.ok(loadErr, "MediaFolderEditor renders error alert on failed read");
+    assert.ok(loadErr!.querySelector("button"), "MediaFolderEditor offers retry button");
+  });
+});
+
+test("ContentDetailsEditor preserves attributes when /kinds fails, ReactionButtons shows retry on error, and Spanish deleted author is localized", async () => {
+  const { ContentDetailsEditor } = await import(new URL("../dist/components/content/editors.js", import.meta.url).href);
+  const { ReactionButtons } = await import(new URL("../dist/components/social/engagement.js", import.meta.url).href);
+  const { Comments } = await import(new URL("../dist/components/social/comments.js", import.meta.url).href);
+  const { VideoPoster } = await import(new URL("../dist/components/video-poster.js", import.meta.url).href);
+  const { ContentKitUiProvider } = await import(new URL("../dist/provider.js", import.meta.url).href);
+  const { es } = await import(new URL("../dist/locales/es.js", import.meta.url).href);
+  const { ContentKitError } = await import(new URL("../dist/client/errors.js", import.meta.url).href);
+
+  const patches: Record<string, unknown>[] = [];
+  const client = {
+    subscribe: () => () => {},
+    setReadScope: () => {},
+    kinds: async () => { throw new ContentKitError("unavailable", "down", { status: 503 }); },
+    contents: {
+      update: async (_id: string, patch: Record<string, unknown>) => {
+        patches.push(patch);
+        return { id: "c-1", comments: patch.comments, attributes: { rating: "mature" }, revision: 2 };
+      },
+    },
+    reactions: {
+      get: async () => { throw new ContentKitError("unavailable", "down", { status: 503 }); },
+    },
+    comments: {
+      standing: async () => ({ can_comment: true, comments: "open", count: 1, locked: false, anonymous: false, max_length: 2000, user_id: "v-1", moderate: false, ban_scopes: [] }),
+      list: async () => [{ id: "cm-1", body: "Hola", deleted: false, likes: 1, dislikes: 0, mine: 0, reply_count: 0, author: { id: "u-del", deleted: true }, created_at: new Date().toISOString() }],
+    },
+  } as unknown as ContentKitClient;
+
+  await withJSDOM(async (dom, container, root) => {
+    const content = {
+      id: "c-1", kind: "blog", code: "c-1", path: "/posts/c-1", language: "en", title: "Demo",
+      decision: { allowed: true }, state: "published", comments: "open", live: true,
+      access: { level: "public" }, restrictions: [], attributes: { rating: "mature" },
+      creators: [], entities: [], versions: [], editor: true, revision: 1,
+    } as unknown as Content;
+
+    await act(async () => {
+      root.render(createElement(ContentDetailsEditor, { client, content }));
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+    const submitBtn = Array.from(container.querySelectorAll("button")).find((b) => b.type === "submit");
+    assert.ok(submitBtn, "Save button present");
+    await act(async () => { submitBtn!.click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+    assert.equal(patches.length, 1);
+    assert.equal("attributes" in patches[0]!, false, "attributes omitted when /kinds unavailable");
+
+    await act(async () => {
+      root.render(createElement(ContentKitUiProvider, null, createElement(ReactionButtons, { client, item: { type: "contents", kind: "blog", id: "c-1" } })));
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+    const reactErr = container.querySelector('[data-ckui="reaction-buttons"][data-state="error"]');
+    assert.ok(reactErr, "ReactionButtons renders error state instead of null on read failure");
+    assert.ok(reactErr!.querySelector("button"), "ReactionButtons error state offers retry button");
+
+    await act(async () => {
+      root.render(
+        createElement(
+          ContentKitUiProvider,
+          { language: "es", messages: es },
+          createElement(Comments, { client, item: { type: "contents", kind: "blog", id: "c-1" } }),
+        ),
+      );
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+    assert.equal(container.textContent?.includes("<Deleted>"), false, "no hard-coded English <Deleted> in Spanish UI");
+    assert.ok(container.textContent?.includes("Cuenta eliminada"), "Spanish deleted author label rendered");
+
+    await act(async () => {
+      root.render(createElement(ContentKitUiProvider, null, createElement(VideoPoster, { poster: "https://example.test/broken.jpg", alt: "Broken" })));
+    });
+    const posterImg = container.querySelector("img");
+    assert.ok(posterImg, "direct poster img initially rendered");
+    await act(async () => { posterImg!.dispatchEvent(new dom.window.Event("error")); });
+    assert.equal(container.querySelector("img"), null, "broken direct poster img replaced by fallback");
+  });
+});

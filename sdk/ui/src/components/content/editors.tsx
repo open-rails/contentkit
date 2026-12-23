@@ -187,17 +187,26 @@ function ContentDetailsForm({ content, ...p }: Common & { content: Content }) {
   const submit = async () => {
     setInvalid(null);
     setSaved(false);
-    let attributes: Record<string, unknown>;
-    try {
-      attributes = parseAttributes(declared, attrs.value);
-    } catch (err) {
-      setInvalid((err as Error).message);
-      return false;
+    const includeAttributes = !!spec && attrs.dirty.length > 0;
+    let attributes: Record<string, unknown> | undefined;
+    if (includeAttributes) {
+      try {
+        attributes = parseAttributes(declared, attrs.value);
+      } catch (err) {
+        setInvalid((err as Error).message);
+        return false;
+      }
     }
     const settleFields = fields.checkpoint(), settleAttrs = attrs.checkpoint();
-    const d = await save.run(() => client.contents.update(content.id, { comments, attributes, revision: content.revision }));
+    const d = await save.run(() =>
+      client.contents.update(content.id, {
+        comments,
+        ...(includeAttributes ? { attributes } : {}),
+        revision: content.revision,
+      }),
+    );
     if (!d) return false;
-    const clean = settleFields({ comments: d.comments }) && settleAttrs(formOf(declared, d.attributes));
+    const clean = settleFields({ comments: d.comments }) && (!spec || settleAttrs(formOf(declared, d.attributes)));
     setSaved(clean);
     return clean;
   };

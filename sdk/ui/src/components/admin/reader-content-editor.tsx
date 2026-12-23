@@ -152,11 +152,11 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
     const first = version.languages.find((l) => languages.some((option) => option.value === l));
     if (first) setLanguage(first);
   }, [version, languages]);
-  const membership = useContentEntities(item?.id, { language, client });
+  const entityKinds = useMemo(() => spec.entities ?? [], [spec.entities]);
+  const membership = useContentEntities(entityKinds.length ? item?.id : undefined, { language, client });
   const names = useMemo(() => new Map(membership.entities), [membership.entities]);
   const [picked, setPicked] = useState<ReadonlyMap<string, EntityCard>>(new Map());
   const cards = useMemo(() => new Map([...picked, ...names]), [names, picked]);
-  const entityKinds = useMemo(() => spec.entities ?? [], [spec.entities]);
   const sharedKinds = useMemo(() => entityKinds.filter((kind) => allowsEntityScope(model.entity_kinds[kind], "content")), [entityKinds, model.entity_kinds]);
   const versionKinds = useMemo(() => entityKinds.filter((kind) => allowsEntityScope(model.entity_kinds[kind], "version")), [entityKinds, model.entity_kinds]);
   const texts = useDraft(useMemo(() => Object.fromEntries(languageKey.split("|").map((l) => [l, editableText(version, l)])), [version, languageKey]));
@@ -377,7 +377,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
     try {
       let content = await ensure();
       if (!current()) return;
-      if (membership.error) throw membership.error;
+      if (membership.error && (state.associations.dirty.length || state.versionAssociations.dirty.length)) throw membership.error;
       await guarded(async () => {
         const targetVersion = version ? content.versions.find((v) => v.id === version.id) : content.versions[0];
         if (!targetVersion) throw new ValidationError(t("readerEditor.versionMissing"));
@@ -728,7 +728,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
                 selectedPage={page?.path ?? null}
                 onSelectPage={setPage}
               />
-              {folder.read.error && <LoadFailed error={folder.read.error} message={t("contentManager.loadFailed")} retry={folder.read.reload} />}
+              {folder.read.error && folder.read.read && <LoadFailed error={folder.read.error} message={t("contentManager.loadFailed")} retry={folder.read.reload} />}
               {(mediaFailed || filesPending || (!folder.read.error && selectedPages === 0)) && (
                 <p role="status" className="text-sm text-muted-foreground">
                   {mediaFailed ? t("readerEditor.filesFailed") : filesPending ? t("readerEditor.processing") : t("readerEditor.addPages")}
@@ -766,11 +766,13 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
             )}
           </div>
           <aside className="grid min-w-0 gap-5">
-            <Panel title={t("readerEditor.sharedEntities")}>
-              <p className="text-sm text-muted-foreground">{t("readerEditor.sharedHint")}</p>
-              {membership.error && <ErrorLine error={membership.error} />}
-              {renderEntities(sharedKinds, associations)}
-            </Panel>
+            {sharedKinds.length > 0 && membership.error?.code !== "forbidden" && (
+              <Panel title={t("readerEditor.sharedEntities")}>
+                <p className="text-sm text-muted-foreground">{t("readerEditor.sharedHint")}</p>
+                {membership.error && <ErrorLine error={membership.error} />}
+                {renderEntities(sharedKinds, associations)}
+              </Panel>
+            )}
             {item && version && (
               <Panel title={t("readerEditor.versionDetails")}>
                 <VersionEditor key={`${version.id}:${draftGeneration}`} content={item} version={version} client={client} labels={p.labels} onError={p.onError} media={false} chapters={false} showTraits={false} actionsTarget={versionActionsTarget} readerToolsTarget={versionReaderTarget} layoutTrait={p.layoutTrait} restoreTarget={versionRestoreTarget} onRestored={() => { history.clear(); ed.reload(); }}
@@ -789,7 +791,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
                   }} />
               </Panel>
             )}
-            {versionKinds.length > 0 && (
+            {versionKinds.length > 0 && membership.error?.code !== "forbidden" && (
               <Panel title={t("readerEditor.versionEntities")}>
                 <p className="text-sm text-muted-foreground">{t("readerEditor.versionHint")}</p>
                 {renderEntities(versionKinds, versionAssociations, version?.id)}

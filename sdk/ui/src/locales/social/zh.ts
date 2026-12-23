@@ -35,6 +35,7 @@ export const social: typeof en = {
     moreReplies: "显示更多回复",
     loadingReplies: "正在加载回复…",
     anonymous: "匿名",
+    deletedAuthor: "已注销账号",
     deleted: "此评论已删除。",
     edit: "编辑",
     delete: "删除",

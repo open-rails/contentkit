@@ -256,6 +256,17 @@ function FolderView(p: MediaFolderEditorViewProps & { folder: UseMediaFolder }) 
           <HugeiconsIcon icon={Loading03Icon} strokeWidth={2} className="size-5 motion-safe:animate-spin" />
         </div>
       )}
+      {empty && !read.read && !read.loading && read.error && (
+        <Alert variant="destructive" role="alert" data-ckui="folder-load-error">
+          <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} />
+          <AlertDescription className="grid justify-items-start gap-2">
+            <span>{errorText(read.error)}</span>
+            <Button type="button" variant="outline" size="xs" onClick={read.reload}>
+              {t("common.retry")}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
 
       {folder.refused.length > 0 && (
         <Alert variant="destructive" role="alert" data-ckui="folder-refused">
