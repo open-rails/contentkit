@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/open-rails/contentkit/access"
 	discovery "github.com/open-rails/contentkit/discovery"
 	entitlement "github.com/open-rails/contentkit/internal/entitlement"
@@ -152,16 +153,10 @@ func (s *Service) ReleaseDates(ctx context.Context, o ReleaseDatesOptions) (disc
 		limit = 60
 	}
 	limit = min(limit, 1000)
-	args := pgx.NamedArgs{"d_unit": unit, "d_format": format, "d_tz": q.loc.String(), "d_limit": limit + 1}
-	for k, v := range q.args {
-		args[k] = v
-	}
-	before := "true"
 	if o.Cursor != "" {
 		if _, err := time.Parse(layout, o.Cursor); err != nil {
 			return out, fmt.Errorf("%w: cursor", ErrInvalid)
 		}
-		before, args["d_before"] = "d.date < @d_before::text", o.Cursor
 	}
 	filter, err := s.o.Gate.Filter(ctx, q.reader.Actor)
 	if err != nil && !errors.Is(err, entitlement.ErrUnavailable) {
@@ -171,22 +166,7 @@ func (s *Service) ReleaseDates(ctx context.Context, o ReleaseDatesOptions) (disc
 	// Lock mode drops no candidate a reader cannot open, so incomplete
 	// holdings cannot change its counts.
 	if q.reader.Mode != access.Hide || filter.Complete() {
-		// Pick the edition a card would show before assigning its date and
-		// free count. A sibling cannot move it to another bucket or open it.
-		var rows pgx.Rows
-		rows, err = s.readPool().Query(ctx, fmt.Sprintf(`SELECT d.date, count(*)::int, count(*) FILTER (WHERE d.free)::int FROM (
- SELECT to_char(date_trunc(@d_unit::text, p.published_at AT TIME ZONE @d_tz::text), @d_format::text) AS date, p.free FROM (
-  SELECT DISTINCT ON (f.content_id) f.published_at, %s AS free
-  FROM %s f WHERE %s AND f.published_at IS NOT NULL ORDER BY f.content_id, %s) p) d
-WHERE %s GROUP BY d.date ORDER BY d.date DESC LIMIT @d_limit`, entitlement.PublicSQL("f"), s.t.facets, q.predicate(), preference, before), args)
-		if err != nil {
-			return out, err
-		}
-		dates, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (discovery.DateCount, error) {
-			var d discovery.DateCount
-			err := r.Scan(&d.Date, &d.Count, &d.Free)
-			return d, err
-		})
+		dates, err = s.sqlReleaseDates(ctx, q, unit, layout, format, o.Cursor, limit)
 	} else {
 		dates, err = s.settledReleaseDates(ctx, q, layout, o.Cursor)
 	}
@@ -201,6 +181,68 @@ WHERE %s GROUP BY d.date ORDER BY d.date DESC LIMIT @d_limit`, entitlement.Publi
 	return out, nil
 }
 
+func (s *Service) sqlReleaseDates(ctx context.Context, q *sel, unit, layout, format, before string, limit int) ([]discovery.DateCount, error) {
+	args := pgx.NamedArgs{"d_unit": unit, "d_format": format, "d_tz": q.loc.String(), "d_limit": limit + 1}
+	for k, v := range q.args {
+		args[k] = v
+	}
+	beforePred := "true"
+	if before != "" {
+		beforePred, args["d_before"] = "d.date < @d_before::text", before
+	}
+	// Pick the edition a card would show before assigning its date and
+	// free count. A sibling cannot move it to another bucket or open it.
+	rows, err := s.readPool().Query(ctx, fmt.Sprintf(`SELECT d.date, count(*)::int, count(*) FILTER (WHERE d.free)::int FROM (
+ SELECT to_char(date_trunc(@d_unit::text, p.published_at AT TIME ZONE @d_tz::text), @d_format::text) AS date, p.free FROM (
+  SELECT DISTINCT ON (f.content_id) f.published_at, %s AS free
+  FROM %s f WHERE %s AND f.published_at IS NOT NULL ORDER BY f.content_id, %s) p) d
+WHERE %s GROUP BY d.date ORDER BY d.date DESC LIMIT @d_limit`, entitlement.PublicSQL("f"), s.t.facets, q.predicate(), preference, beforePred), args)
+	var dates []discovery.DateCount
+	if err == nil {
+		dates, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (discovery.DateCount, error) {
+			var d discovery.DateCount
+			err := r.Scan(&d.Date, &d.Count, &d.Free)
+			return d, err
+		})
+	}
+	if isInvalidParameterValue(err) {
+		// If Postgres rejects a Go-validated IANA zone with SQLSTATE 22023
+		// (e.g. its OS tzdata lags behind Go's tzdata), bucket in Go so a
+		// valid IANA zone never fails the request.
+		return s.releaseDatesInGo(ctx, q, layout, before)
+	}
+	return dates, err
+}
+
+func isInvalidParameterValue(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "22023"
+}
+
+// releaseDatesInGo buckets the SQL fast path's preferred editions in Go when
+// Postgres rejects a Go-validated time zone name with SQLSTATE 22023.
+func (s *Service) releaseDatesInGo(ctx context.Context, q *sel, layout, before string) ([]discovery.DateCount, error) {
+	rows, err := s.readPool().Query(ctx, fmt.Sprintf(`SELECT DISTINCT ON (f.content_id) f.published_at, %s AS free
+ FROM %s f WHERE %s AND f.published_at IS NOT NULL ORDER BY f.content_id, %s`, entitlement.PublicSQL("f"), s.t.facets, q.predicate(), preference), q.args)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	counts := map[string]discovery.DateCount{}
+	for rows.Next() {
+		var publishedAt time.Time
+		var free bool
+		if err := rows.Scan(&publishedAt, &free); err != nil {
+			return nil, err
+		}
+		addReleaseDate(counts, publishedAt, free, q.loc, layout, before)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return sortReleaseDates(counts), nil
+}
+
 // settledReleaseDates counts hide-mode dates after the same preferred-edition
 // selection and access settlement as List. All candidates must be settled
 // before limiting buckets: a denied-only date must not consume a page or
@@ -211,24 +253,32 @@ func (s *Service) settledReleaseDates(ctx context.Context, q *sel, layout, befor
 		if row.PublishedAt == nil {
 			return
 		}
-		date := row.PublishedAt.In(q.loc).Format(layout)
-		if before != "" && date >= before {
-			return
-		}
-		d := counts[date]
-		d.Date, d.Count = date, d.Count+1
-		if row.Access.Level == access.Public {
-			d.Free++
-		}
-		counts[date] = d
+		addReleaseDate(counts, *row.PublishedAt, row.Access.Level == access.Public, q.loc, layout, before)
 	})
 	if err != nil {
 		return nil, err
 	}
+	return sortReleaseDates(counts), nil
+}
+
+func addReleaseDate(counts map[string]discovery.DateCount, at time.Time, free bool, loc *time.Location, layout, before string) {
+	date := at.In(loc).Format(layout)
+	if before != "" && date >= before {
+		return
+	}
+	d := counts[date]
+	d.Date, d.Count = date, d.Count+1
+	if free {
+		d.Free++
+	}
+	counts[date] = d
+}
+
+func sortReleaseDates(counts map[string]discovery.DateCount) []discovery.DateCount {
 	dates := make([]discovery.DateCount, 0, len(counts))
 	for _, d := range counts {
 		dates = append(dates, d)
 	}
 	slices.SortFunc(dates, func(a, b discovery.DateCount) int { return strings.Compare(b.Date, a.Date) })
-	return dates, nil
+	return dates
 }

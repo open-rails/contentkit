@@ -637,10 +637,14 @@ func (o order) keyText(expr string) string {
 }
 
 // zone is an IANA time zone; "Local" names the server's, which the database
-// does not know.
+// does not know. IANA backward link aliases are canonicalized so Go's tzdata
+// and Debian 13+ Postgres without tzdata-legacy agree on the zone name.
 func zone(name string) (*time.Location, error) {
 	if name == "Local" {
 		return nil, fmt.Errorf("time zone %q is not an IANA zone", name)
+	}
+	if canonical, ok := ianaBackwardZones[name]; ok {
+		name = canonical
 	}
 	return time.LoadLocation(name)
 }
