@@ -40,6 +40,17 @@ export function fromLocalInput(value: string): string | undefined {
   return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
 }
 
+/** A go-live field's value: only a date still to come, since a past one publishes immediately. */
+export function futurePublishInput(publishAt: string | null | undefined, live: boolean | undefined): string {
+  return !live && publishAt && Date.parse(publishAt) > Date.now() ? toLocalInput(publishAt) : "";
+}
+
+/** The instant a go-live field names, only when it is still to come. */
+export function parseFuturePublishAt(value: string): string | undefined {
+  const at = fromLocalInput(value.trim());
+  return at && Date.parse(at) > Date.now() ? at : undefined;
+}
+
 /** A form field's value for an attribute: text for the inputs, a boolean for a switch. */
 export function attributeInput(spec: Attribute, value: unknown): string | boolean {
   if (spec.type === "bool") return value === true;

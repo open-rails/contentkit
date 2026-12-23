@@ -1,6 +1,7 @@
 import { cn } from "cn";
 import { chapterRanges } from "../../client/chapters.js";
-import { publicationOf, publicationPhase } from "../../client/publication.js";
+import { versionStatus } from "../../client/content-status.js";
+import { opensAt, publicationOf, publicationPhase, publishEarliest } from "../../client/publication.js";
 import { contentAccess, saveContentAccess, selectedEdition } from "../../client/edition-access.js";
 import { createPortal } from "react-dom";
 import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
@@ -8,7 +9,8 @@ import { Add01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ratio } from "../../client/aspect.js";
 import type { ContentKitClient } from "../../client/client.js";
-import { fromLocalInput, parseAttributes, toLocalInput } from "../../client/entity-fields.js";
+import { fromLocalInput, futurePublishInput, parseAttributes, parseFuturePublishAt, toLocalInput } from "../../client/entity-fields.js";
+import { processing } from "../../client/media/windows.js";
 import type { Content, ContentModel, Rule, SegmentInput, Version, VersionState } from "../../client/generated/wire.js";
 import { useLanguageName, useMessages } from "../../i18n/context.js";
 import { useContentKitClient, type ContentKitErrorHandler } from "../../react/context.js";
@@ -31,7 +33,7 @@ import { VideoMediaEditor, videoPaths } from "../admin/media-item-panel.js";
 import { Skeleton } from "#ckui/ui/skeleton";
 import { MediaFolderEditor } from "../media-folder-editor.js";
 import { SortableList } from "../sortable-list.js";
-import { ErrorLine, useAction } from "../social/parts.js";
+import { ErrorLine, formatDate, useAction } from "../social/parts.js";
 import { labelOf, type Labels } from "../entities/parts.js";
 import { AttributeFields, formOf } from "../entities/fields.js";
 import { MembershipEditor } from "../entities/memberships.js";
@@ -471,16 +473,38 @@ export function versionLabel(v: Version, languageName: (l: string) => string, la
   return v.label || [...(v.languages ?? []).map(languageName), ...(v.traits ?? []).map((x) => labelOf(labels, x))].join(" · ");
 }
 
-export function VersionStatus({ version }: { version: Version }) {
+/** An editor's notice: words, or when the version it just published or scheduled opens (ms since the epoch). */
+export type Notice = string | { at: number } | null;
+
+/** The notice in words; after a Publish or Schedule they follow the version until it is live. */
+export function useNotice(notice: Notice, kind: string, content: Content | null | undefined, version: Version | null | undefined, client: ContentKitClient): string | null {
+  const m = useMessages(WORDS);
+  const { t } = m;
+  const at = typeof notice === "object" ? notice?.at : undefined;
+  const opens = opensAt(content ?? {}, version ?? {});
+  const scheduled = at !== undefined && Math.min(at, opens) > Date.now();
+  const waiting = at !== undefined && !scheduled && version?.state === "published" && !version.live;
+  const item = useMemo(() => ({ kind, id: version?.id ?? "none" }), [kind, version?.id]);
+  const { read } = useMediaRead(item, { editor: true, status: true, read: waiting ? undefined : null, client });
+  if (at === undefined) return notice as string | null;
+  if (version && version.state !== "published") return null;
+  if (scheduled) return t("contentManager.scheduledNotice", { date: formatDate(m, new Date(opens).toISOString()) });
+  if (version?.live) return t("contentManager.publishedNotice");
+  if (!waiting || publicationPhase(version) === "failed" || read?.status?.state === "failed") return null;
+  return t(processing(read) ? "contentManager.preparingNotice" : "contentManager.publishingNotice");
+}
+
+export function VersionStatus({ content, version }: { content: Pick<Content, "state">; version: Version }) {
   const { t } = useMessages(WORDS);
   if (version.state === "deleted") {
     return <span className="text-sm text-muted-foreground" data-ckui="version-status" data-state="deleted">{t("contentManager.deleted")}</span>;
   }
-  const phase = publicationPhase(version);
+  const draft = content.state === "draft";
+  const phase = draft ? null : publicationPhase(version);
   const color = version.live ? "bg-success" : version.state === "draft" ? "bg-muted-foreground/50" : "bg-sky-500";
   const label = version.live ? t("contentEditor.live") : version.state === "draft" ? t("contentManager.draft")
     : phase ? phase === "scheduled" ? t("contentManager.scheduled") : t(`contentEditor.publication_${phase}`)
-      : version.publish_at && Date.parse(version.publish_at) > Date.now() ? t("contentManager.scheduled") : t("readerEditor.ready");
+      : !draft && version.publish_at && Date.parse(version.publish_at) > Date.now() ? t("contentManager.scheduled") : t("readerEditor.ready");
   return (
     <span className="inline-flex items-center gap-1.5 text-sm text-foreground" data-ckui="version-status" data-state={version.live ? "live" : version.state}>
       <span aria-hidden className={cn("size-2 shrink-0 rounded-full", color)} />
@@ -496,7 +520,7 @@ export function VersionStatus({ version }: { version: Version }) {
  * the version's media folder; add and delete. A kind whose one version is
  * hidden shows only that version's segments and media.
  */
-export function VersionsEditor({ content, media = true, activeVersion, showAccess = true, ...p }: Common & { content: Content; media?: boolean; activeVersion?: string; showAccess?: boolean }) {
+export function VersionsEditor({ content, media = true, activeVersion, showAccess = true, onUnsavedChange, ...p }: Common & { content: Content; media?: boolean; activeVersion?: string; showAccess?: boolean; onUnsavedChange?: (version: string, unsaved: boolean) => void }) {
   const { t } = useMessages(WORDS);
   const client = useContentKitClient(p.client);
   const languageName = useLanguageName();
@@ -532,14 +556,14 @@ export function VersionsEditor({ content, media = true, activeVersion, showAcces
           <span className="font-medium">{versionLabel(v, languageName, p.labels)}</span>
           <span className="ms-2 font-mono text-xs text-muted-foreground">{v.code}</span>
         </span>
-        <VersionStatus version={v} />
+        <VersionStatus content={content} version={v} />
         {v.access && <span className="text-sm text-muted-foreground">{t(`contentEditor.level_${v.access.level}`)}</span>}
         {v.pages ? <span className="text-xs text-muted-foreground">{t("contentEditor.pageCount", { count: v.pages })}</span> : null}
         <Button type="button" size="sm" variant="outline" aria-expanded={open === v.id} onClick={() => open === v.id ? setOpen(null) : reveal(v.id)}>
           {t(open === v.id ? "contentEditor.close" : "contentEditor.edit")}
         </Button>
       </div>
-      {opened.includes(v.id) && <div hidden={open !== v.id} className="-mx-3 mt-1 border-t border-border px-3 pt-2"><VersionForm content={content} version={v} model={model} media={media} showAccess={showAccess} {...p} /></div>}
+      {opened.includes(v.id) && <div hidden={open !== v.id} className="-mx-3 mt-1 border-t border-border px-3 pt-2"><VersionForm content={content} version={v} model={model} media={media} showAccess={showAccess} onUnsavedChange={onUnsavedChange} {...p} /></div>}
     </div>
   );
   return (
@@ -704,37 +728,64 @@ export function VersionEditor({ content, version, media = true, chapters = true,
   return <VersionForm key={key} content={content} version={version} model={model} media={media} chapters={chapters} {...p} client={client} />;
 }
 
-function VersionForm({ content, version: v, model, media, chapters = true, beforeDelete, onDeleted, onRestored, restoreTarget, scheduleTarget, onScheduleChange, onLanguagesChange, scheduleDisabled, showTraits = true, showAccess = true, actionsTarget, readerToolsTarget, layoutTrait, ...p }: Common & { content: Content; version: Version; model: ContentModel | null; media: boolean; chapters?: boolean; beforeDelete?: () => boolean | Promise<boolean>; onDeleted?: (version: Version) => void; onRestored?: (version: Version) => void; restoreTarget?: HTMLElement | null; scheduleTarget?: HTMLElement | null; onScheduleChange?: (at: string) => void; onLanguagesChange?: (languages: readonly string[]) => void; scheduleDisabled?: boolean; showTraits?: boolean; showAccess?: boolean; actionsTarget?: HTMLElement | null; readerToolsTarget?: HTMLElement | null; layoutTrait?: string }) {
+function VersionForm({ content, version: v, model, media, chapters = true, beforeDelete, onDeleted, onRestored, restoreTarget, scheduleTarget, onScheduleChange, onLanguagesChange, scheduleDisabled, showTraits = true, showAccess = true, actionsTarget, readerToolsTarget, layoutTrait, onUnsavedChange, ...p }: Common & { content: Content; version: Version; model: ContentModel | null; media: boolean; onUnsavedChange?: (version: string, unsaved: boolean) => void; chapters?: boolean; beforeDelete?: () => boolean | Promise<boolean>; onDeleted?: (version: Version) => void; onRestored?: (version: Version) => void; restoreTarget?: HTMLElement | null; scheduleTarget?: HTMLElement | null; onScheduleChange?: (at: string) => void; onLanguagesChange?: (languages: readonly string[]) => void; scheduleDisabled?: boolean; showTraits?: boolean; showAccess?: boolean; actionsTarget?: HTMLElement | null; readerToolsTarget?: HTMLElement | null; layoutTrait?: string }) {
   const { t } = useMessages(WORDS);
   const id = useId();
   const client = useContentKitClient(p.client);
   const spec = model?.kinds[content.kind];
   const coordinated = useContext(EditorSaveContext) !== null;
-  const seed = useCallback((v: Version) => ({langs:v.languages,traits:v.traits,at:toLocalInput(v.publish_at),rule:v.access??content.access}),[content.access]);
+  // The date shown is when the version opens, which its content's date can hold back.
+  const contentDate = content.publish_at;
+  const seed = useCallback((v: Version) => {
+    const opens = opensAt({ publish_at: v.state === "published" ? contentDate : undefined }, v);
+    return {langs:v.languages,traits:v.traits,at:futurePublishInput(new Date(opens).toISOString(),v.live),rule:v.access??content.access};
+  },[content.access, contentDate]);
   const fields = useDraft(useMemo(()=>seed(v),[seed,v]));
   const {langs,traits,at,rule}=fields.value;
-  useEffect(() => { onScheduleChange?.(at); }, [at, onScheduleChange]);
+  useEffect(() => { onScheduleChange?.(v.live ? "" : at); }, [at, v.live, onScheduleChange]);
   useEffect(() => { onLanguagesChange?.(langs); }, [langs, onLanguagesChange]);
-  const edit=(patch:Partial<typeof fields.value>)=>{fields.edit((old)=>({...old,...patch}));setSaved(false);};
+  const versionDirty = fields.dirty.length > 0;
+  useEffect(() => {
+    onUnsavedChange?.(v.id, versionDirty);
+    return () => onUnsavedChange?.(v.id, false);
+  }, [v.id, versionDirty, onUnsavedChange]);
+  const edit=(patch:Partial<typeof fields.value>)=>{fields.edit((old)=>({...old,...patch}));setSaved(false);setPastDate(false);};
   const [saved, setSaved] = useState(false);
+  const [pastDate, setPastDate] = useState(false);
   const save = useAction("content.save", p.onError);
   const remove = useAction("content.save", p.onError);
   const valid=langs.length>0&&complete(rule);
   // A save sends the revision its edits were made against (409 once another editor changed the version).
   const base=useRevisionBase(client,{kind:"version",id:v.id},v.revision,fields.dirty.length>0);
+  const status = versionStatus(content, v);
+  const released = status !== "draft", scheduled = status === "scheduled";
   const submit=async(state?: VersionState)=>{
     if(!valid)return false;
     setSaved(false);
+    const redated = !v.live && fields.dirty.includes("at");
+    if (state !== "draft" && redated && at && !parseFuturePublishAt(at)) { setPastDate(true); return false; }
     const settle=fields.checkpoint();
     const accessChanged = !content.channel_id && fields.dirty.includes("rule");
-    const out=await save.run(()=>client.contents.updateVersion(v.id,{languages:langs,traits,publish_at:fromLocalInput(at),...(state?{state}:{}),...(accessChanged?{access:cleanRule(rule)}:{}),revision:base.current}));
+    // The server keeps a date it is not sent: an emptied schedule becomes now, and saving it returns the version to draft.
+    const date = v.live ? undefined : parseFuturePublishAt(at);
+    const cleared = !date && !!seed(v).at;
+    if (cleared && released) state ??= "draft";
+    const out=await save.run(async()=>{
+      const saved = await client.contents.updateVersion(v.id,{languages:langs,traits,publish_at:date ?? (cleared ? new Date(client.now()).toISOString() : undefined),...(state?{state}:{}),...(accessChanged?{access:cleanRule(rule)}:{}),revision:base.current});
+      if (!coordinated && (state === "published" || !state && released && redated)) await publishEarliest(client.contents, content.id, saved);
+      return saved;
+    });
     if(!out)return false;
     const clean=settle(seed(out));setSaved(clean);return clean;
   };
   useEditorSaveTask(`version:${v.id}`,{label:t("contentEditor.versions"),dirty:v.state!=="deleted"&&fields.dirty.length>0,pending:save.pending||remove.pending,valid,save:submit,order:10});
-  const schedule = <div className="grid min-w-0 gap-1.5">
+  // A schedule whose date was emptied has one action: publish now.
+  const opening = scheduled && !at;
+  const hint = !at && (coordinated || opening);
+  const schedule = !v.live && <div className="grid min-w-0 gap-1.5">
     <Label htmlFor={`${id}-at`}>{t("contentEditor.versionPublishAt")}</Label>
-    <Input id={`${id}-at`} className="h-8 w-full max-w-full sm:w-56" type="datetime-local" value={at} onChange={(e)=>edit({at:e.target.value})} disabled={save.pending || scheduleDisabled} />
+    <Input id={`${id}-at`} className="h-8 w-full max-w-full sm:w-56" type="datetime-local" value={at} onChange={(e)=>edit({at:e.target.value})} disabled={save.pending || scheduleDisabled} aria-describedby={hint ? `${id}-at-hint` : undefined} />
+    {hint && <p id={`${id}-at-hint`} className="text-xs text-muted-foreground">{t("contentManager.publishNowHint")}</p>}
   </div>;
   const readingLayout = !!layoutTrait && spec?.versions.traits?.includes(layoutTrait) && <div className="grid gap-1.5 sm:max-w-xs">
     <Label htmlFor={`${id}-layout`}>{t("contentEditor.readingLayout")}</Label>
@@ -767,7 +818,6 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
   // settings and the Save/Publish that applies to them. Reader works keep settings alone.
   const segments = chapters && !!spec?.segments;
   const showsAccess = showAccess && !content.channel_id && offersAccessChoice(spec);
-  const versionDirty = fields.dirty.length > 0;
   return (
     <div className="grid gap-4 pt-2">
 
@@ -797,7 +847,7 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
             <p className="text-xs text-muted-foreground">{t(showsAccess ? "contentEditor.versionSettingsHint" : "contentEditor.versionSettingsHintNoAccess")}</p>
           </div>
         )}
-        <form className="grid gap-3" onSubmit={(event)=>{event.preventDefault();if (coordinated) event.stopPropagation();else void submit();}}>
+        <form className="grid gap-3" onSubmit={(event)=>{event.preventDefault();if (coordinated) event.stopPropagation();else void submit(opening ? "published" : undefined);}}>
           <LanguageFields languages={model?.languages ?? []} value={langs} many={spec?.versions.languages === "many"} onChange={(langs)=>edit({langs})} />
           {showTraits && !!spec?.versions.traits?.length && (
             <fieldset className="grid gap-1.5">
@@ -816,14 +866,15 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
           {showsAccess && <RuleFields value={rule} onChange={(rule)=>edit({rule})} model={model} kind={content.kind} labels={p.labels} client={client} />}
           {publicationOf(v)?.error && <ErrorLine>{publicationOf(v)!.error}</ErrorLine>}
           <ErrorLine error={save.error} />
+          {pastDate && <ErrorLine>{t("contentManager.scheduleFutureRequired")}</ErrorLine>}
           <div className="flex flex-wrap items-center gap-3">
             {publicationPhase(v) === "failed" && <Button type="button" size="sm" variant="outline" disabled={save.pending || !valid} onClick={() => void submit("published")}>{t("common.retry")}</Button>}
             {!coordinated && <>
               <Button type="submit" size="sm" variant={versionDirty ? "default" : "outline"} disabled={save.pending || !langs.length || !versionDirty}>
-                {save.pending ? t("common.saving") : t("common.save")}
+                {t(save.pending ? "common.saving" : opening ? "contentManager.publish" : "common.save")}
               </Button>
-              <Button type="button" size="sm" variant="outline" disabled={save.pending || !valid} onClick={() => void submit(v.state === "draft" ? "published" : "draft")}>
-                {t(v.state === "draft" ? "contentManager.publish" : "contentManager.unpublish")}
+              <Button type="button" size="sm" variant="outline" disabled={save.pending || !valid} onClick={() => void submit(released ? "draft" : "published")}>
+                {t(scheduled ? "contentManager.cancelSchedule" : released ? "contentManager.unpublish" : parseFuturePublishAt(at) ? "contentManager.schedule" : "contentManager.publish")}
               </Button>
               <Saved show={saved} />
             </>}
