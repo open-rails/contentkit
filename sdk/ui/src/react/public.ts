@@ -129,10 +129,12 @@ export function useAvatar(userId: string | null | undefined, o: { client?: Conte
     };
   }, [own, refresh]);
 
+  const missing = current.error?.code === "not_found";
   return useMemo(() => {
     if (!rule || !userId) return null;
     if (!own) return defaultImage(rule);
     const publication = read?.public?.find((p) => p.preset === rule.name);
-    return publication?.renditions.length ? { preset: rule.name, aspect: rule.aspect, renditions: publication.renditions } : null;
-  }, [rule, userId, own, read]);
+    if (publication?.renditions.length) return { preset: rule.name, aspect: rule.aspect, renditions: publication.renditions };
+    return read || missing ? defaultImage(rule) : null;
+  }, [rule, userId, own, read, missing]);
 }

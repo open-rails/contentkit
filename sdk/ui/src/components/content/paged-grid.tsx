@@ -13,6 +13,7 @@ export const NUMBERED_PAGE_SIZE = 24;
 export function usePage(p: { page?: number; onPageChange?: (page: number) => void }, query: unknown): [number, (page: number) => void] {
   const key = JSON.stringify(query);
   const [own, setOwn] = useState({ key, page: 1 });
+  if (p.page === undefined && own.key !== key) setOwn({ key, page: 1 });
   const ownPage = own.key === key ? own.page : 1;
   const page = Math.max(1, Math.floor(p.page ?? ownPage));
   return [

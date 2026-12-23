@@ -1056,3 +1056,217 @@ test("ContentDetailsEditor preserves attributes when /kinds fails, ReactionButto
     assert.equal(container.querySelector("img"), null, "broken direct poster img replaced by fallback");
   });
 });
+
+test("Batch 2: external links, pagination reset, cross-kind sorts, rail errors, scoped pagination, own default avatar, untyped .srt, and merged entity saves", async () => {
+  const { ContentKitUiProvider, ContentCard, ContentGrid, ContentListing, ContentRail, ScopedEntities } = await import(new URL("../dist/index.js", import.meta.url).href);
+  const { ContentKitProvider, useAvatar, useEntity } = await import(new URL("../dist/react.js", import.meta.url).href);
+  const { createContentKitClient } = await import(new URL("../dist/client.js", import.meta.url).href);
+
+  const patchedIds: string[] = [];
+  const presignedTypes: string[] = [];
+  const entityCursors: (string | null)[] = [];
+  let failRail503 = true;
+
+  const sampleCard = (id: string, title: string) => ({
+    id,
+    kind: "blog",
+    code: id,
+    path: `/posts/${id}`,
+    title,
+    language: "en",
+    cover: [],
+    version: { id: `${id}-v`, code: "v1", languages: ["en"], traits: [] },
+    entities: {},
+    counts: { views: 1, likes: 0, dislikes: 0, favorites: 0, comments: 0 },
+    access: { allowed: true, level: "public" },
+    attributes: {},
+  });
+
+  const makeClient = () =>
+    createContentKitClient({
+      baseUrl: "https://example.test",
+      fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const u = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url, "https://example.test");
+        const p = u.pathname.replace(/^\/v1/, "");
+        const m = (init?.method ?? "GET").toUpperCase();
+        const j = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { "Content-Type": "application/json" } });
+        if (p === "/kinds") {
+          return j({
+            languages: ["en"],
+            tiers: [],
+            avatars: {
+              kind: "avatar", name: "avatar", from: "avatar", base: "", root: "", to: "", widths: [128],
+              default_image: { from: "avatar", preset: "avatar", renditions: [{ url: "https://example.test/default-avatar.png", w: 128, h: 128 }] },
+            },
+            kinds: { blog: { route: "posts", presentation: "article", title_policy: "localized", access_levels: ["public"], access_scope: "content", comment_modes: ["open"], versions: { hidden: true, max: 1, languages: "single" }, attributes: {}, entities: ["tag"] } },
+            entity_kinds: { series: { route: "series" }, character: { route: "characters", scoped_by: "series" }, tag: { route: "tags" } },
+          });
+        }
+        if (p === "/media/presets") return j([]);
+        if (p === "/contents") {
+          if (u.searchParams.get("kind") === "comic" && failRail503) return j({ code: "service_unavailable", error: "Temporary outage" }, 503);
+          if (u.searchParams.get("kind") === "comic") return j({ contents: [], summary: { total: 0 } });
+          if (u.searchParams.get("sort") === "popular" && !u.searchParams.get("kind")) return j({ code: "invalid_request", error: "popular needs kind" }, 400);
+          const page = Number(u.searchParams.get("page") ?? "1");
+          const grp = u.search.includes("comedy") ? "Comedy" : "Action";
+          return j({ contents: [sampleCard(`${grp}-${page}`, `${grp} Page ${page}`)], summary: { total: 2 } });
+        }
+        if (p === "/entities") {
+          const cursor = u.searchParams.get("cursor");
+          entityCursors.push(cursor);
+          if (cursor === "p2") return j({ entities: [{ id: "ch-3", kind: "character", slug: "ch-3", internal: false, state: "active", name: "Char 3", count: 1, attributes: {} }], total: 3 });
+          return j({
+            entities: [
+              { id: "ch-1", kind: "character", slug: "ch-1", internal: false, state: "active", name: "Char 1", count: 3, attributes: {} },
+              { id: "ch-2", kind: "character", slug: "ch-2", internal: false, state: "active", name: "Char 2", count: 2, attributes: {} },
+            ],
+            next_cursor: "p2",
+            total: 3,
+          });
+        }
+        if (m === "GET" && p === "/manage/entities/old-id") {
+          return j({ id: "survivor-id", kind: "tag", slug: "sci-fi", internal: false, state: "active", attributes: {}, revision: 2, name: "Sci-Fi", names: [], text: [] });
+        }
+        if (m === "PATCH" && p.startsWith("/entities/")) {
+          patchedIds.push(p.slice("/entities/".length));
+          return j({ id: "survivor-id", kind: "tag", slug: "sci-fi-2", internal: false, state: "active", attributes: {}, revision: 3 });
+        }
+        if (m === "GET" && p.startsWith("/media/avatar/")) {
+          return j({ access: "public", expires: 9999999999, total: 0, offset: 0, limit: 50, public: [], files: [] });
+        }
+        if (m === "POST" && p.endsWith("/presign")) {
+          const body = JSON.parse(String(init?.body ?? "{}"));
+          presignedTypes.push(body.type);
+          return j({ path: body.path, blob: "b-1", exists: true });
+        }
+        return j({ code: "not_found", error: `unmocked ${m} ${p}` }, 404);
+      },
+    });
+
+  await withJSDOM(async (_dom, container, root) => {
+    const client = makeClient();
+    const navCalls: string[] = [];
+
+    // 1. SDK-6: ContentCard leaves cross-origin links to browser, handles same-origin in SPA
+    await act(async () => {
+      root.render(
+        createElement(
+          ContentKitUiProvider,
+          null,
+          createElement(
+            ContentKitProvider,
+            { client, viewer: "u-me", navigate: (u: string) => navCalls.push(u) },
+            createElement(ContentCard, { card: sampleCard("ext", "External"), href: () => "https://partner.example.com/promo" }),
+            createElement(ContentCard, { card: sampleCard("int", "Internal"), href: () => "/posts/int" }),
+          ),
+        ),
+      );
+    });
+    const links = Array.from(container.querySelectorAll("a"));
+    const extLink = links.find((a) => a.getAttribute("href") === "https://partner.example.com/promo")!;
+    const intLink = links.find((a) => a.getAttribute("href") === "/posts/int")!;
+    await act(async () => {
+      extLink.addEventListener("click", (e) => e.preventDefault(), { once: true });
+      extLink.click();
+      intLink.click();
+    });
+    assert.deepEqual(navCalls, ["/posts/int"], "only same-origin links pass through SPA navigate()");
+
+    // 2. CK-080.1: ContentGrid resets page on filter A (p2) -> B -> A
+    const renderGrid = async (group: string) => {
+      await act(async () => {
+        root.render(
+          createElement(
+            ContentKitUiProvider,
+            null,
+            createElement(ContentKitProvider, { client, viewer: "u-me" }, createElement(ContentGrid, { pagination: "pages", pageSize: 1, query: { groups: [group] } })),
+          ),
+        );
+      });
+      await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    };
+    await renderGrid("action");
+    const page2Btn = Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.trim() === "2")!;
+    await act(async () => { page2Btn.click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    assert.ok(container.textContent?.includes("Action Page 2"), "moved to page 2 on filter A");
+    await renderGrid("comedy");
+    assert.ok(container.textContent?.includes("Comedy Page 1"), "filter B starts on page 1");
+    await renderGrid("action");
+    assert.ok(container.textContent?.includes("Action Page 1"), "returning to filter A resets to page 1");
+
+    // 3. CK-080.2: Cross-kind ContentListing does not request popular sort
+    await act(async () => {
+      root.render(
+        createElement(
+          ContentKitUiProvider,
+          null,
+          createElement(ContentKitProvider, { client, viewer: "u-me" }, createElement(ContentListing, { query: { sort: "popular", window: "week" } })),
+        ),
+      );
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    assert.equal(container.querySelector('[role="alert"]'), null, "cross-kind listing avoids popular HTTP 400");
+
+    // 4. CK-082.2: ContentRail shows error + Retry on 503, hides when empty
+    await act(async () => {
+      root.render(
+        createElement(
+          ContentKitUiProvider,
+          null,
+          createElement(ContentKitProvider, { client, viewer: "u-me" }, createElement(ContentRail, { title: "Recommended", list: { kind: "comic" } })),
+        ),
+      );
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+    assert.ok(container.querySelector('[role="alert"]'), "ContentRail renders error alert on 503");
+    failRail503 = false;
+    const retryBtn = container.querySelector('[role="alert"] button') as HTMLButtonElement | null;
+    assert.ok(retryBtn, "ContentRail renders retry button on 503");
+    await act(async () => { retryBtn!.click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+    assert.equal(container.querySelector('[data-ckui="content-rail"]'), null, "ContentRail still hides when legitimately empty");
+
+    // 5. CK-086.3: ScopedEntities shows Show more & loads page 2 on first click when items.length === limit
+    await act(async () => {
+      root.render(
+        createElement(
+          ContentKitUiProvider,
+          null,
+          createElement(ContentKitProvider, { client, viewer: "u-me" }, createElement(ScopedEntities, { entity: { id: "s-1", kind: "series" }, limit: 2 })),
+        ),
+      );
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+    const showMore = Array.from(container.querySelectorAll("button")).find((b) => /show more/i.test(b.textContent ?? ""));
+    assert.ok(showMore, "ScopedEntities renders Show more when items.length === limit and hasMore");
+    await act(async () => { showMore!.click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+    assert.ok(entityCursors.includes("p2") && container.textContent?.includes("Char 3"), "first click loads next cursor page");
+
+    // 6. CK-018.4 & CK-034.2: useAvatar returns default_image for own viewer; useEntity updates surviving ID
+    const viewerUuid = "01940000-0000-7000-8000-000000000111";
+    let avatarUrl: string | undefined;
+    let entityUpdate: ((patch: { slug: string }) => Promise<unknown>) | undefined;
+    function Probe() {
+      const av = useAvatar(viewerUuid);
+      const ent = useEntity("old-id", { management: true });
+      avatarUrl = av?.renditions?.[0]?.url;
+      entityUpdate = ent.update;
+      return createElement("div", null, ent.entity?.id ?? "loading");
+    }
+    await act(async () => {
+      root.render(createElement(ContentKitProvider, { client, viewer: viewerUuid }, createElement(Probe)));
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    assert.equal(avatarUrl, "https://example.test/default-avatar.png", "own empty avatar falls back to configured default_image");
+    await act(async () => { await entityUpdate!({ slug: "sci-fi-2" }); });
+    assert.deepEqual(patchedIds, ["survivor-id"], "useEntity PATCHes surviving entity ID instead of old merged ID");
+
+    // 7. CK-099.2: MediaClient.upload infers application/x-subrip for untyped .srt files
+    const srt = new File(["1\n00:00:01,000 --> 00:00:02,000\nHi"], "en.srt", { type: "" });
+    const uploaded = await client.media.upload(srt, { ref: { kind: "video", id: "01940000-0000-7000-8000-000000000505" }, path: "subtitles/en" });
+    assert.equal(uploaded.type, "application/x-subrip");
+    assert.deepEqual(presignedTypes, ["application/x-subrip"]);
+  });
+});

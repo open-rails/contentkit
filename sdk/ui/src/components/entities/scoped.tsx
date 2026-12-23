@@ -52,7 +52,8 @@ function ScopedSection(p: ScopedEntitiesProps & { kind: string; title: string })
   const list = useEntities({ kind: p.kind, scope: p.entity.id, language: p.language, displayLanguage: p.displayLanguage, sort: "count" }, { client: p.client, management: p.management });
   if (list.items.length === 0) return null;
   const shown = all ? list.items : list.items.slice(0, limit);
-  const more = (!all && list.items.length > limit) || (all && list.hasMore);
+  const hasHiddenLoaded = !all && list.items.length > limit;
+  const more = hasHiddenLoaded || list.hasMore;
   return (
     <section aria-labelledby={id} className="grid gap-2" data-ckui="scoped-entity-section" data-kind={p.kind}>
       <h2 id={id} className="text-sm font-semibold">
@@ -90,7 +91,13 @@ function ScopedSection(p: ScopedEntitiesProps & { kind: string; title: string })
           size="sm"
           className="justify-self-start"
           disabled={list.loadingMore}
-          onClick={() => (all ? void list.loadMore() : setAll(true))}
+          onClick={() => {
+            if (hasHiddenLoaded) setAll(true);
+            else {
+              setAll(true);
+              void list.loadMore();
+            }
+          }}
         >
           {t("entities.showMore")}
         </Button>

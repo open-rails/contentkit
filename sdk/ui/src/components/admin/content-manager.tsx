@@ -115,12 +115,21 @@ export function ContentManager({ client: own, baseUrl, auth, guard, appearance, 
 
 type Inner = Omit<ContentManagerProps, "client" | "baseUrl" | "auth" | "guard" | "appearance" | "className" | "language" | "messages"> & { client: ContentKitClient };
 
-function Contents({ basePath, navigation, ...p }: Inner) {
+function Contents({ basePath, navigation, onLeaveGuard, ...p }: Inner) {
   const { t } = useMessages(WORDS);
   const loc = useAdminLocation(basePath, navigation);
   const access = useContentManagerAccess({ client: p.client });
   const leaveGuard = useRef<(() => Promise<boolean>) | undefined>(undefined);
-  const registerLeaveGuard = useCallback((guard: (() => Promise<boolean>) | undefined) => { leaveGuard.current = guard; }, []);
+  const registerLeaveGuard = useCallback((guard: (() => Promise<boolean>) | undefined) => {
+    leaveGuard.current = guard;
+    onLeaveGuard?.(guard);
+  }, [onLeaveGuard]);
+  useEffect(() => () => onLeaveGuard?.(undefined), [onLeaveGuard]);
+  const leave = useCallback((to: string) => {
+    void (async () => {
+      if ((await leaveGuard.current?.()) ?? true) loc.go(to);
+    })();
+  }, [loc]);
   // Editor URLs name items by content code; the editor itself works on ids.
   const known = useRef(new Map<string, string>()).current;
   const route = contentEditorRoute(loc.view);
@@ -146,7 +155,7 @@ function Contents({ basePath, navigation, ...p }: Inner) {
       {loc.view === "new" ? (
         <nav aria-label={t("entityEditor.breadcrumb")} className="flex items-center gap-1.5 text-sm text-muted-foreground" data-ckui="content-breadcrumb">
           <HugeiconsIcon icon={ArrowLeft02Icon} strokeWidth={2} className="size-4" />
-          <button type="button" className="underline-offset-4 first-letter:uppercase hover:text-foreground hover:underline" onClick={() => loc.go("")}>
+          <button type="button" className="underline-offset-4 first-letter:uppercase hover:text-foreground hover:underline" onClick={() => leave("")}>
             {p.noun?.other ?? t("contentManager.title")}
           </button>
           <span aria-hidden>/</span>
@@ -159,9 +168,7 @@ function Contents({ basePath, navigation, ...p }: Inner) {
           variant="ghost"
           size="sm"
           className="-ms-2 gap-1.5 text-muted-foreground hover:text-foreground justify-self-start h-8 px-2"
-          onClick={() => void (async () => {
-            if ((await leaveGuard.current?.()) ?? true) loc.go("");
-          })()}
+          onClick={() => leave("")}
         >
           <HugeiconsIcon icon={ArrowLeft02Icon} strokeWidth={2} data-icon="inline-start" />
           {p.noun?.other ? t("contentManager.backToNoun", { noun: p.noun.other }) : t("contentManager.back")}
@@ -307,13 +314,15 @@ function List({ loc, open, editHref, client, kind, languages: offered, contentHr
   const size = PAGE_SIZES.find((n) => n === sizeParam) ?? defaultSize;
   const filters = { q: query, status, deleted: deleted ? "1" : undefined, size: size !== defaultSize ? size : undefined };
   const filter = (next: Partial<typeof filters>) => loc.go("", { ...filters, ...next });
+  const filterRef = useRef(filter);
+  filterRef.current = filter;
   const filtered = !!(query || status);
   const [text, setText] = useState(query);
   useEffect(() => setText(query), [query]);
   // Searches as the admin types; Enter applies at once.
   useEffect(() => {
     if (text.trim() === query) return;
-    const id = setTimeout(() => filter({ q: text.trim() }), 300);
+    const id = setTimeout(() => filterRef.current({ q: text.trim() }), 300);
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text]);
@@ -321,7 +330,7 @@ function List({ loc, open, editHref, client, kind, languages: offered, contentHr
   const presentation = spec?.presentation;
   const hasHiddenVersion = !!spec?.versions.hidden;
   const showEditionAccess = offersAccessChoice(spec);
-  const canSelect = selectable;
+  const canSelect = selectable && (!deleted || hasHiddenVersion);
   const bulkable = presentation === "reader" || presentation === "player";
   const [bulkOpen, setBulkOpen] = useState(false);
   const { store, scope } = useContentScope(client);
@@ -427,8 +436,8 @@ function List({ loc, open, editHref, client, kind, languages: offered, contentHr
         <Segmented
           label={heading}
           options={[
-            { key: "items", label: t("contentManager.items"), pressed: !deleted, onSelect: () => loc.go("", { q: query }) },
-            { key: "deleted", label: t("contentManager.deleted"), pressed: deleted, onSelect: () => loc.go("", { q: query, deleted: "1" }) },
+            { key: "items", label: t("contentManager.items"), pressed: !deleted, onSelect: () => loc.go("", { q: text.trim(), size: filters.size }) },
+            { key: "deleted", label: t("contentManager.deleted"), pressed: deleted, onSelect: () => loc.go("", { q: text.trim(), deleted: "1", size: filters.size }) },
           ]}
         />
         <form
@@ -865,14 +874,15 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
   const formDirty = textDirty || publishAtDirty;
   const unsaved = formDirty || coordinator.dirty;
   const textBase = useRevisionBase(client, ed.version ? { kind: "version", id: ed.version.id } : undefined, ed.version?.revision, textDirty);
+  const confirmLeave = useCallback(async () => !unsaved || await confirm({
+    title: t("contentManager.leaveUnsaved"),
+    description: t("contentManager.discardUnsaved"),
+    confirm: t("readerEditor.discard"),
+  }), [unsaved, confirm, t]);
   useEffect(() => {
-    onLeaveGuard?.(async () => !unsaved || await confirm({
-      title: t("contentManager.leaveUnsaved"),
-      description: t("contentManager.discardUnsaved"),
-      confirm: t("readerEditor.discard"),
-    }));
+    onLeaveGuard?.(confirmLeave);
     return () => onLeaveGuard?.(undefined);
-  }, [onLeaveGuard, unsaved, confirm, t]);
+  }, [onLeaveGuard, confirmLeave]);
   useEffect(() => {
     if (!unsaved) return;
     const ask = (event: BeforeUnloadEvent) => {
@@ -1365,7 +1375,14 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
                   <span className="text-destructive">*</span> {t("entityEditor.required")}
                 </p>
                 {onCancel && (
-                  <Button type="button" variant="outline" disabled={ed.saving} onClick={onCancel}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={ed.saving}
+                    onClick={() => void (async () => {
+                      if (await confirmLeave()) onCancel();
+                    })()}
+                  >
                     {t("common.cancel")}
                   </Button>
                 )}

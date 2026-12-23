@@ -159,6 +159,36 @@ export interface CommitOptions {
 
 type Uploadable = Blob & { name?: string; lastModified?: number };
 
+/** Canonical MIME types for extensions browsers commonly leave empty or nonstandard. */
+export const MEDIA_TYPES_BY_EXTENSION: Readonly<Record<string, string>> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+  avif: "image/avif",
+  mp4: "video/mp4",
+  m4v: "video/mp4",
+  mov: "video/quicktime",
+  mkv: "video/x-matroska",
+  webm: "video/webm",
+  m4a: "audio/mp4",
+  mp3: "audio/mpeg",
+  vtt: "text/vtt",
+  srt: "application/x-subrip",
+  ass: "text/x-ass",
+  ssa: "text/x-ssa",
+  zip: "application/zip",
+};
+
+/** Infers a canonical MIME type from a filename's extension, or undefined when unknown. */
+export function mediaTypeForName(name: string | undefined): string | undefined {
+  if (!name) return undefined;
+  const dot = name.lastIndexOf(".");
+  if (dot < 0 || dot === name.length - 1) return undefined;
+  return MEDIA_TYPES_BY_EXTENSION[name.slice(dot + 1).toLowerCase()];
+}
+
 /** A path names a file by its full path or, for an upload, its stem ("cover" for "cover.png"). */
 export const samePath = (file: string, path: string) => file === path || stem(file) === path;
 
@@ -204,7 +234,7 @@ export class MediaClient {
    * the worker then places a staged upload at the hash of its bytes.
    */
   async upload(file: Uploadable, o: UploadOptions): Promise<UploadedFile> {
-    const type = o.type || file.type;
+    const type = o.type || file.type || mediaTypeForName(file.name);
     if (!type) throw new ContentKitError("invalid_request", "the file has no content type");
     throwIfAborted(o.signal);
     if (o.resume) return this.resumeMultipart(file, o.resume, o);

@@ -114,8 +114,16 @@ export function ContentListing({ kind, query: controlled, onQueryChange, sorts =
     },
     [controlled, onQueryChange],
   );
-  const spec = kind ? model?.kinds[kind] : undefined;
-  const choice: SortChoice = (query.sort && queryChoice(query)) || (spec?.sort ? queryChoice({ sort: spec.sort as ListSort }) : undefined) || sorts[0] || "newest";
+  const effectiveKind = kind ?? query.kind;
+  const offeredSorts = useMemo(() => {
+    const filtered = effectiveKind ? sorts : sorts.filter((s) => !s.startsWith("popular:"));
+    return filtered.length ? filtered : (["newest"] as const);
+  }, [effectiveKind, sorts]);
+  const spec = effectiveKind ? model?.kinds[effectiveKind] : undefined;
+  const requestedChoice = query.sort ? queryChoice(query) : undefined;
+  const specChoice = spec?.sort ? queryChoice({ sort: spec.sort as ListSort }) : undefined;
+  const usable = (c: SortChoice | undefined): SortChoice | undefined => (c && (effectiveKind || !c.startsWith("popular:")) ? c : undefined);
+  const choice: SortChoice = usable(requestedChoice) || usable(specChoice) || offeredSorts[0] || "newest";
   const offered = (name: string) => !filters || filters.includes(name);
   const traits = (spec?.versions.traits ?? []).filter(offered);
   const attributes = Object.entries(spec?.attributes ?? {}).filter(([n, a]) => a.filterable && (a.values?.length || a.type === "bool") && offered(n));
@@ -154,7 +162,7 @@ export function ContentListing({ kind, query: controlled, onQueryChange, sorts =
       >
         <SortMenu<SortChoice>
           value={choice}
-          sorts={sorts}
+          sorts={offeredSorts}
           variant={toolbarVariant}
           className={isGhost ? "sm:order-last sm:ms-auto" : undefined}
           onChange={(s) => set({ ...query, ...choiceQuery(s) })}

@@ -3,7 +3,7 @@ import type { ContentKitClient } from "../../client/client.js";
 import { toContentKitError, type ContentKitError } from "../../client/errors.js";
 import type { FileInfo, RefBody, UploadRule } from "../../client/generated/wire.js";
 import { isSubtitleType, isVideoType } from "../../client/gallery.js";
-import { acceptOf, isPattern, ruleFor } from "../../client/media/rules.js";
+import { acceptOf, isPattern, ruleFor, withMediaType } from "../../client/media/rules.js";
 import type { Progress } from "../../client/media/client.js";
 import { samePath } from "../../client/media/client.js";
 import { isProcessing } from "../../client/media/windows.js";
@@ -102,6 +102,10 @@ export function VideoMediaEditor({ item, client: own, source: givenSource, subti
   const poster = givenPoster === undefined ? derived.poster : givenPoster;
   const subtitles = givenSubtitles === undefined ? derived.subtitles : givenSubtitles;
   const accept = (path: string) => acceptOf(rules.filter((x) => x.path === path));
+  const allowedTypes = (path: string) => {
+    const types = [...new Set(rules.filter((x) => x.path === path).flatMap((x) => x.types))];
+    return types.length ? types : undefined;
+  };
   const uploads = r.read.files.filter((f) => f.upload && !f.unattached);
   const video = source ? uploads.find((f) => samePath(f.path, source)) : undefined;
   const failed = uploads.filter((f) => f.failed);
@@ -138,9 +142,9 @@ export function VideoMediaEditor({ item, client: own, source: givenSource, subti
           </AlertDescription>
         </Alert>
       ))}
-      {source && <div className="border-t border-border pt-4"><SourceSection item={item} path={source} accept={accept(source) ?? "video/*"} video={video} client={client} onError={onError} /></div>}
+      {source && <div className="border-t border-border pt-4"><SourceSection item={item} path={source} accept={accept(source) ?? "video/*"} allowed={allowedTypes(source)} video={video} client={client} onError={onError} /></div>}
       {source && poster && video && <div className="border-t border-border pt-4"><PosterSection item={item} path={poster} video={source} preset={posterPreset} client={client} onError={onError} /></div>}
-      {subtitles && <div className="border-t border-border pt-4"><Subtitles item={item} pattern={subtitles} accept={accept(subtitles)} files={subs} languages={languages} client={client} onError={onError} /></div>}
+      {subtitles && <div className="border-t border-border pt-4"><Subtitles item={item} pattern={subtitles} accept={accept(subtitles)} allowed={allowedTypes(subtitles)} files={subs} languages={languages} client={client} onError={onError} /></div>}
     </div>
   );
 }
@@ -160,7 +164,7 @@ function duration(s?: number): string {
   return `${m}:${String(sec).padStart(2, "0")}`;
 }
 
-function SourceSection({ item, path, accept, video, client, onError }: { item: RefBody; path: string; accept: string; video?: FileInfo } & Inner) {
+function SourceSection({ item, path, accept, allowed, video, client, onError }: { item: RefBody; path: string; accept: string; allowed?: readonly string[]; video?: FileInfo } & Inner) {
   const { t } = useMessages(WORDS);
   const file = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
@@ -170,7 +174,7 @@ function SourceSection({ item, path, accept, video, client, onError }: { item: R
   const replace = async (f: File) => {
     setError(null);
     try {
-      await guarded(() => client.media.put(f, { ref: item, path, wait: false, onProgress: setProgress }));
+      await guarded(() => client.media.put(withMediaType(f, allowed), { ref: item, path, wait: false, onProgress: setProgress }));
     } catch (e) {
       const err = toContentKitError(e);
       setError(err);
@@ -249,7 +253,7 @@ function PosterSection({ item, path, video, preset, client, onError }: { item: R
   );
 }
 
-function Subtitles({ item, pattern, accept, files, languages: offered, client, onError }: { item: RefBody; pattern: string; accept?: string; files: FileInfo[]; languages?: readonly Choice[] } & Inner) {
+function Subtitles({ item, pattern, accept, allowed, files, languages: offered, client, onError }: { item: RefBody; pattern: string; accept?: string; allowed?: readonly string[]; files: FileInfo[]; languages?: readonly Choice[] } & Inner) {
   const { t } = useMessages(WORDS);
   const ids = useId();
   const languages = choices(offered);
@@ -266,7 +270,7 @@ function Subtitles({ item, pattern, accept, files, languages: offered, client, o
     const code = lang.trim();
     const name = `${code}${forced ? "-forced" : ""}`;
     const done = await add.run(() =>
-      client.media.put(file, {
+      client.media.put(withMediaType(file, allowed), {
         ref: item,
         path: pattern.replace("{name}", name),
         wait: false,

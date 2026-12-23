@@ -3,7 +3,8 @@ import { cn } from "cn";
 import { useCallback, useContext, useEffect, useId, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import type { ContentKitClient } from "../../client/client.js";
 import { humanize } from "../../client/entity-fields.js";
-import { isSameOriginUrl, safeUrl } from "../../client/safe-url.js";
+import { safeUrl } from "../../client/safe-url.js";
+import { isClientNavigation } from "../content/in-app-link.js";
 import type { Avatar, EntityCard, EntitiesCover, EntityKind } from "../../client/generated/wire.js";
 import { useMessages } from "../../i18n/context.js";
 import { ContentKitContext } from "../../react/context.js";
@@ -72,7 +73,7 @@ export function EntityLink({ entity, href, className, children }: { entity: Enti
   const url = safeUrl(href ? href(entity) : entity.path);
   const onClick = useCallback(
     (e: MouseEvent<HTMLAnchorElement>) => {
-      if (!navigate || !url || !isSameOriginUrl(url) || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (!navigate || !isClientNavigation(e, url)) return;
       e.preventDefault();
       navigate(url);
     },
@@ -109,8 +110,9 @@ export function EntityPicker({ kind, language, exclude, label, onPick, client, a
   const [text, setText] = useState("");
   const [active, setActive] = useState(0);
   const found = useTypeahead(text, { entity_kinds: [kind], display_language: language, limit: 10, client, management });
-  const results = useMemo(() => found.entities.filter((g) => g.kind === kind && !exclude?.includes(g.id)).slice(0, 8), [found.entities, kind, exclude]);
   const q = text.trim();
+  const fresh = !!q && found.query === q && !found.loading;
+  const results = useMemo(() => (fresh ? found.entities.filter((g) => g.kind === kind && !exclude?.includes(g.id)).slice(0, 8) : []), [fresh, found.entities, kind, exclude]);
   useEffect(() => setActive(0), [q]);
   const pick = (g: EntityCard) => {
     setText("");

@@ -45,6 +45,8 @@ export interface AdminRouteProps {
   basePath?: string;
   /** The host router; without it the history API. */
   navigation?: AdminNavigation;
+  /** Registers an unsaved-changes confirmation check for a parent shell's navigation. */
+  onLeaveGuard?: (guard: (() => Promise<boolean>) | undefined) => void;
 }
 
 function Words({ language, messages, children }: { language?: string; messages?: AdminFlowProps["messages"]; children: ReactNode }) {

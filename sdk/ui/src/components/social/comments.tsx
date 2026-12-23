@@ -126,7 +126,8 @@ export function Comments(p: CommentsProps) {
   const [banning, setBanning] = useState<{ user: { id: string; name: string }; ban?: CommentBan } | null>(null);
   const [lifting, setLifting] = useState<{ id: string; name: string } | null>(null);
   const [reporting, setReporting] = useState<{ id: string; author: string } | null>(null);
-  const [refusal, setRefusal] = useState<BanNoticeData | null>(null);
+  const [refusal, setRefusal] = useState<{ ban: BanNoticeData; standing: CommentStanding | null } | null>(null);
+  if (refusal && standing !== refusal.standing) setRefusal(null);
   useEffect(() => {
     setRefusal(null);
   }, [p.item.type, p.item.id, viewer]);
@@ -145,7 +146,15 @@ export function Comments(p: CommentsProps) {
   const quiet = variant === "quiet";
   // Signed out where the server refuses it: the standing says for comments; reactions require signing in.
   const mustSignIn = (kind: Act) => signedIn === false && (kind === "comment" ? standing?.anonymous === false : true);
-  const ban = standing?.ban ?? refusal;
+  const ban = standing?.ban ?? refusal?.ban ?? null;
+  useEffect(() => {
+    const expiresAt = ban?.until ? Date.parse(ban.until) : NaN;
+    if (!Number.isFinite(expiresAt)) return;
+    const delay = expiresAt - Date.now();
+    if (delay <= 0 || delay > 24 * 60 * 60 * 1000) return;
+    const timer = setTimeout(() => reloadStanding(), delay + 500);
+    return () => clearTimeout(timer);
+  }, [ban?.until, reloadStanding]);
   const canWrite = standing ? standing.can_comment : true;
   const canReply = standing?.comments !== "closed" && !ban && (mustSignIn("comment") ? !!signIn : canWrite);
   const thread: Thread = {
@@ -167,7 +176,7 @@ export function Comments(p: CommentsProps) {
     liftBan: setLifting,
     openReport: setReporting,
     onBanned: (ban) => {
-      setRefusal(ban);
+      setRefusal({ ban, standing });
       reloadStanding();
     },
     onLocked: reloadStanding,

@@ -8,7 +8,7 @@ import { useKinds } from "../../react/entities.js";
 import { Button } from "#ckui/ui/button";
 import { ContentKitUiRoot } from "../../scope.js";
 import { formatDate, relativeTime } from "../social/format.js";
-import { useAction } from "../social/feedback.js";
+import { ErrorLine, useAction } from "../social/feedback.js";
 import { ContentCard } from "./card.js";
 import { CardGrid, cardListMode, type CardListProps } from "./grid.js";
 import { NUMBERED_PAGE_SIZE, NumberedCards, usePage, useStepBack } from "./paged-grid.js";
@@ -128,6 +128,11 @@ function HistoryFrame({
             </ContentKitUiRoot>
           )}
         </div>
+      )}
+      {action.error && (
+        <ContentKitUiRoot appearance={p.appearance}>
+          <ErrorLine error={action.error} />
+        </ContentKitUiRoot>
       )}
       {children(renderCard)}
     </div>

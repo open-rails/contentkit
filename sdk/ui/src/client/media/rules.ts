@@ -1,7 +1,7 @@
 import { ContentKitError } from "../errors.js";
 import type { ErrorDetails, PresetRule, ReadResult, UploadRule } from "../generated/wire.js";
 import type { PublicPreset } from "../public.js";
-import { stem } from "./client.js";
+import { MEDIA_TYPES_BY_EXTENSION, mediaTypeForName, stem } from "./client.js";
 
 const NO_RULES: UploadRule[] = [];
 
@@ -34,31 +34,10 @@ export function filesFor(read: ReadResult | null | undefined, rule: { path: stri
   return (read?.files ?? []).filter((f) => f.upload && !f.unattached && ruleFor(rules, f.path)?.path === rule.path);
 }
 
-const BY_EXTENSION: Record<string, string> = {
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  png: "image/png",
-  webp: "image/webp",
-  gif: "image/gif",
-  avif: "image/avif",
-  mp4: "video/mp4",
-  m4v: "video/mp4",
-  mov: "video/quicktime",
-  mkv: "video/x-matroska",
-  webm: "video/webm",
-  m4a: "audio/mp4",
-  mp3: "audio/mpeg",
-  vtt: "text/vtt",
-  srt: "application/x-subrip",
-  ass: "text/x-ass",
-  ssa: "text/x-ssa",
-  zip: "application/zip",
-};
-
 /** The file with a content type from its extension when the browser left it empty or nonstandard (.mkv, .mov, .srt). */
 export function withMediaType(file: File, allowed?: readonly string[]): File {
   if (file.type && (!allowed || allowed.includes(file.type))) return file;
-  const type = BY_EXTENSION[file.name.split(".").pop()?.toLowerCase() ?? ""];
+  const type = mediaTypeForName(file.name);
   return type && type !== file.type ? new File([file], file.name, { type, lastModified: file.lastModified }) : file;
 }
 
@@ -66,7 +45,7 @@ export function withMediaType(file: File, allowed?: readonly string[]): File {
 export function acceptOf(rules: readonly UploadRule[]): string | undefined {
   const types = [...new Set(rules.flatMap((r) => r.types))];
   if (!types.length) return undefined;
-  const exts = Object.entries(BY_EXTENSION).filter(([, t]) => types.includes(t)).map(([e]) => `.${e}`);
+  const exts = Object.entries(MEDIA_TYPES_BY_EXTENSION).filter(([, t]) => types.includes(t)).map(([e]) => `.${e}`);
   return [...types, ...exts].join(",");
 }
 
@@ -74,7 +53,7 @@ export function acceptOf(rules: readonly UploadRule[]): string | undefined {
 export function acceptsFile(accept: string | undefined, file: { name: string; type: string }): boolean {
   const tokens = (accept ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
   const name = file.name.toLowerCase();
-  const type = (file.type || BY_EXTENSION[/\.([^.]+)$/.exec(name)?.[1] ?? ""] || "").toLowerCase();
+  const type = (file.type || mediaTypeForName(name) || "").toLowerCase();
   return !tokens.length || tokens.some((t) => (t.startsWith(".") ? name.endsWith(t) : t.endsWith("/*") ? type.startsWith(t.slice(0, -1)) : type === t));
 }
 
