@@ -67,6 +67,18 @@ export function ReactionButtons({ item, counts: initial, dislike = true, onSignI
       report(err, "reaction.save");
     });
   };
+  if (r.error && r.counts.likes === undefined && !r.loading) {
+    return (
+      <ContentKitUiRoot appearance={appearance} className={cn("inline-flex flex-wrap items-center gap-2 text-sm", className)} data-ckui="reaction-buttons" data-state="error">
+        <span role="alert" className="text-xs text-destructive">
+          {contentError(m, r.error)}
+        </span>
+        <Button type="button" size="sm" variant="outline" onClick={r.reload}>
+          {t("common.retry")}
+        </Button>
+      </ContentKitUiRoot>
+    );
+  }
   if (r.counts.likes === undefined && !r.loading) return null;
   const btn = size === "sm" ? "sm" : "default";
   const pill = variant === "pill";

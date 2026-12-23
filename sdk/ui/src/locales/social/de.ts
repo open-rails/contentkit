@@ -35,6 +35,7 @@ export const social: typeof en = {
     moreReplies: "Weitere Antworten anzeigen",
     loadingReplies: "Antworten werden geladen…",
     anonymous: "Anonym",
+    deletedAuthor: "Gelöschtes Konto",
     deleted: "Dieser Kommentar wurde gelöscht.",
     edit: "Bearbeiten",
     delete: "Löschen",

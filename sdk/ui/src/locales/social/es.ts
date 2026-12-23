@@ -35,6 +35,7 @@ export const social: typeof en = {
     moreReplies: "Ver más respuestas",
     loadingReplies: "Cargando respuestas…",
     anonymous: "Anónimo",
+    deletedAuthor: "Cuenta eliminada",
     deleted: "Este comentario se eliminó.",
     edit: "Editar",
     delete: "Eliminar",

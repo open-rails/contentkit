@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ContentKitClient } from "../../client/client.js";
 import type { BanScope } from "../../client/content/types.js";
 import type { BanNotice as BanNoticeData, CommentBan, PublicUser } from "../../client/generated/wire.js";
@@ -70,16 +70,26 @@ export function CommentBanDialog({ open, onOpenChange, user, scopes, ban, onSave
   const [until, setUntil] = useState(ban?.until ? localInput(new Date(ban.until)) : localInput(new Date(Date.now() + 7 * DAY)));
   const [reason, setReason] = useState(ban?.reason ?? "");
   const { run, pending, error, setError } = useAction("ban.save", onError);
+  const openedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      openedFor.current = null;
+      return;
+    }
+    if (openedFor.current !== null && openedFor.current !== user.id) {
+      openedFor.current = null;
+      onOpenChange(false);
+      return;
+    }
+    openedFor.current = user.id;
     setScope(initialScope);
     setDuration(ban ? (ban.until ? "custom" : "forever") : "week");
     setUntil(ban?.until ? localInput(new Date(ban.until)) : localInput(new Date(Date.now() + 7 * DAY)));
     setReason(ban?.reason ?? "");
     setError(null);
-    // Reset when it opens.
+    // Reset when it opens; close if the target user changes while open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, user.id]);
   const name = user.name ?? user.id;
   const save = async () => {
     const end = duration === "forever" ? undefined : duration === "custom" ? new Date(until) : new Date(Date.now() + span[duration]);

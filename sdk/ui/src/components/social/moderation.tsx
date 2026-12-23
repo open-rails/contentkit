@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ContentKitClient } from "../../client/client.js";
 import type { AdminCommentStatus, CommentReportAction, CommentReportReason, Decision } from "../../client/content/types.js";
 import { toContentKitError, type ContentKitError } from "../../client/errors.js";
@@ -537,7 +537,7 @@ function AllComments({ loc, view, client, canBan = true, ...p }: SectionProps & 
                   {t("moderation.on")} <ContentTarget kind={c.content_kind} id={c.content_id} title={titles[c.content_id]} href={href} />
                 </span>
               </div>
-              <p className={cn("line-clamp-4 break-words whitespace-pre-wrap", c.deleted && "text-muted-foreground line-through")}>{c.body}</p>
+              <ExpandableBody body={c.body} clamp="line-clamp-4" className={cn(c.deleted && "text-muted-foreground line-through")} />
               {c.deleted && (
                 <p className="text-xs text-muted-foreground" data-ckui="comment-delete-audit">
                   {c.deleted_by_author
@@ -695,7 +695,7 @@ function HeldRow(p: {
         )}
       </div>
       {it.title && <p className="font-medium">{it.title}</p>}
-      <p className="line-clamp-6 break-words whitespace-pre-wrap">{it.body}</p>
+      <ExpandableBody body={it.body} clamp="line-clamp-6" />
       {(it.reason || it.error) && <p className="text-xs text-muted-foreground">{t("moderation.heldBecause", { reason: it.reason || it.error || "" })}</p>}
       {rejecting && (
         <Input value={reason} maxLength={500} placeholder={t("moderation.rejectReason")} aria-label={t("moderation.rejectReason")} onChange={(e) => setReason(e.target.value)} autoFocus />
@@ -821,7 +821,7 @@ function ReportRow(p: {
   const authorName = it.comment_author?.username ?? it.comment_anon_name ?? it.comment_author_id ?? t("comments.anonymous");
   const reporterName = it.reporter?.username ?? it.reporter_id ?? t("comments.anonymous");
   const href = p.itemHref?.({ kind: it.ref.content_kind, id: it.ref.content_id });
-  const reasonLabel = (["spam", "harassment", "spoiler", "illegal", "other"] as readonly string[]).includes(it.reason)
+  const reasonLabel = (["spam", "harassment", "spoilers", "illegal", "other"] as readonly string[]).includes(it.reason)
     ? t(`comments.reportReason_${it.reason as CommentReportReason}`)
     : it.reason;
   const resolve = async (action: CommentReportAction) => {
@@ -862,7 +862,7 @@ function ReportRow(p: {
           {t("moderation.on")} <ContentTarget kind={it.ref.content_kind} id={it.ref.content_id} title={p.title} href={href} />
         </span>
       </div>
-      <p className={cn("line-clamp-6 break-words whitespace-pre-wrap", it.comment_deleted && "text-muted-foreground line-through")}>{it.comment_body}</p>
+      <ExpandableBody body={it.comment_body} clamp="line-clamp-6" className={cn(it.comment_deleted && "text-muted-foreground line-through")} />
       <p className="text-xs text-muted-foreground">
         {t("moderation.reportedBy", { name: reporterName })} · {t("moderation.reportReasonLabel", { reason: reasonLabel })}
         {it.details ? ` — ${it.details}` : ""}
@@ -894,5 +894,49 @@ function ReportRow(p: {
       </div>
       {error && <ErrorLine>{error}</ErrorLine>}
     </li>
+  );
+}
+
+function ExpandableBody({ body = "", clamp, className }: { body?: string; clamp: "line-clamp-4" | "line-clamp-6"; className?: string }) {
+  const { t } = useMessages(WORDS);
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [clamped, setClamped] = useState(false);
+  const lines = clamp === "line-clamp-4" ? 4 : 6;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || expanded) return;
+    const measure = () => {
+      if (el.clientHeight > 0) {
+        setClamped(el.scrollHeight > el.clientHeight + 1);
+      } else {
+        setClamped(body.length > lines * 65 || body.split("\n").length > lines);
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [body, expanded, lines]);
+  return (
+    <div className="grid justify-items-start gap-1">
+      <p ref={ref} className={cn(!expanded && clamp, "break-words whitespace-pre-wrap", className)}>
+        {body}
+      </p>
+      {(clamped || expanded) && (
+        <Button
+          type="button"
+          size="xs"
+          variant="link"
+          className="h-auto p-0 text-xs"
+          aria-expanded={expanded}
+          data-ckui="moderation-expand-body"
+          onClick={() => setExpanded((v) => !v)}
+        >
+          {t(expanded ? "comments.showLess" : "comments.showMore")}
+        </Button>
+      )}
+    </div>
   );
 }

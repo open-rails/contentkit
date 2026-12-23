@@ -230,10 +230,6 @@ export function VideoMiniPlayer({
           shown ? "opacity-100 [&_button]:pointer-events-auto" : "opacity-0",
         )}
       >
-        <div className="absolute inset-x-0 top-0 flex items-center justify-between p-1.5">
-          <ControlButton label={t("player.expand")} icon={SquareArrowExpand01Icon} onClick={expand} className={overlay} data-ckui="mini-expand" />
-          <ControlButton label={t("player.close")} icon={Cancel01Icon} onClick={close} className={overlay} data-ckui="mini-close" />
-        </div>
         <div className="absolute inset-0 m-auto flex h-fit w-fit items-center gap-3 @sm:gap-5">
           <ControlButton
             label={t("player.seekBack", { seconds: JUMP_SEEK })}
@@ -285,6 +281,15 @@ export function VideoMiniPlayer({
           </button>
         </div>
       )}
+      <div
+        className={cn(
+          "pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center justify-between p-1.5 transition-opacity duration-200 focus-within:opacity-100 motion-reduce:transition-none",
+          shown || error ? "opacity-100 [&_button]:pointer-events-auto" : "opacity-0",
+        )}
+      >
+        <ControlButton label={t("player.expand")} icon={SquareArrowExpand01Icon} onClick={expand} className={overlay} data-ckui="mini-expand" />
+        <ControlButton label={t("player.close")} icon={Cancel01Icon} onClick={close} className={overlay} data-ckui="mini-close" />
+      </div>
     </ContentKitUiRoot>
   );
 }
