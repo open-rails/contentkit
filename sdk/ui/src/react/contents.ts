@@ -47,6 +47,10 @@ export interface UseContent {
   /** Publishes now, or schedules for at. */
   publish: (at?: string) => Promise<Content>;
   unpublish: () => Promise<Content>;
+  /** Publishes only the selected edition (now, or scheduled for at). */
+  publishVersion: (at?: string) => Promise<Version>;
+  /** Unpublishes only the selected edition without changing other editions. */
+  unpublishVersion: () => Promise<Version>;
   /** Deletes the selected edition; the last edition deletes its parent too. */
   removeVersion: () => Promise<void>;
   /** Restores the selected edition and its automatically deleted parent. */
@@ -236,6 +240,14 @@ export function useContent(
   );
   const publish = useCallback((at?: string) => run(() => client.contents.publish(need(), at)), [client, run, need]);
   const unpublish = useCallback(() => run(() => client.contents.unpublish(need())), [client, run, need]);
+  const publishVersion = useCallback(
+    (at?: string) => run(() => client.contents.updateVersion(needVersion(), { state: "published", ...(at ? { publish_at: at } : {}) })),
+    [client, run, needVersion],
+  );
+  const unpublishVersion = useCallback(
+    () => run(() => client.contents.updateVersion(needVersion(), { state: "draft" })),
+    [client, run, needVersion],
+  );
   const removeVersion = useCallback(() => run(() => client.contents.removeVersion(needVersion())), [client, run, needVersion]);
   const restoreVersion = useCallback(() => run(() => client.contents.updateVersion(needVersion(), { state: "published" })), [client, run, needVersion]);
   const restore = useCallback(() => run(() => client.contents.restore(need())), [client, run, need]);
@@ -276,6 +288,8 @@ export function useContent(
     saveText,
     publish,
     unpublish,
+    publishVersion,
+    unpublishVersion,
     removeVersion,
     restoreVersion,
     restore,

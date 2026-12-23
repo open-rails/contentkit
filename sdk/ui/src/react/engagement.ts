@@ -11,6 +11,8 @@ export interface UseReaction {
   counts: ReactionCounts;
   loading: boolean;
   error?: ContentKitError;
+  /** Re-reads the reaction counts after a failed load. */
+  reload: () => void;
   /** Sets the caller's reaction at once; rolled back if the server refuses it. */
   set: (value: Reaction) => Promise<void>;
   /** Sets value, or clears it when it is the current one. */
@@ -49,7 +51,7 @@ export function useReaction(target: Target, o: { initial?: ReactionCounts; clien
     [client, store, key, type, id, counts],
   );
   const toggle = useCallback((value: 1 | -1) => set(counts.mine === value ? 0 : value), [set, counts.mine]);
-  return { counts, loading: r.loading || (!r.loaded && o.initial === undefined), error: r.error, set, toggle };
+  return { counts, loading: r.loading || (!r.loaded && o.initial === undefined), error: r.error, reload: r.reload, set, toggle };
 }
 
 export interface UseFavorite {

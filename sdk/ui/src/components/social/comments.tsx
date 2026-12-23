@@ -99,7 +99,8 @@ const useThread = () => useContext(ThreadContext)!;
 const mac = typeof navigator !== "undefined" && /Mac|iP(hone|ad)/.test(navigator.platform);
 const TRUNCATE = 300;
 
-const authorName = (c: Comment, anonymous: string) => c.author?.deleted ? "<Deleted>" : c.author?.username ?? c.anon_name ?? anonymous;
+const authorName = (c: Comment, anonymous: string, deletedAuthor: string) =>
+  c.author?.deleted ? deletedAuthor : c.author?.username ?? c.anon_name ?? anonymous;
 
 /**
  * An item's comment thread: top-level comments a page at a time with
@@ -421,7 +422,7 @@ function Row({ comment: c, onReply }: { comment: Comment; onReply?: (name: strin
   const { t } = m;
   const thread = useThread();
   const { standing } = thread;
-  const name = authorName(c, t("comments.anonymous"));
+  const name = authorName(c, t("comments.anonymous"), t("comments.deletedAuthor"));
   const own = !!standing?.user_id && c.user_id === standing.user_id;
   const canDelete = !c.deleted && (own || !!standing?.moderate);
   const canEdit = canDelete && !c.moderation;
@@ -623,7 +624,7 @@ function Composer(p: ComposerProps) {
       <Textarea
         className={
           thread.variant === "quiet"
-            ? "min-h-10 rounded-none border-0 border-b border-border/65 bg-transparent px-0 py-2 text-sm leading-normal shadow-none focus-visible:border-b-foreground focus-visible:ring-0 dark:bg-transparent md:text-sm"
+            ? "min-h-10 rounded-none border-0 border-b border-border/65 bg-transparent px-0 py-2 text-sm leading-normal shadow-none focus-visible:rounded-xs focus-visible:border-b-foreground focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-offset-1 focus-visible:ring-offset-background focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-transparent dark:bg-transparent md:text-sm"
             : "text-base leading-normal md:text-base"
         }
         ref={area}

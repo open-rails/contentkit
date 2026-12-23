@@ -3,7 +3,7 @@ import type { ContentKitClient } from "../../client/client.js";
 import { toContentKitError, type ContentKitError } from "../../client/errors.js";
 import type { FileInfo, RefBody, UploadRule } from "../../client/generated/wire.js";
 import { isSubtitleType, isVideoType } from "../../client/gallery.js";
-import { acceptOf, isPattern } from "../../client/media/rules.js";
+import { acceptOf, isPattern, ruleFor } from "../../client/media/rules.js";
 import type { Progress } from "../../client/media/client.js";
 import { samePath } from "../../client/media/client.js";
 import { isProcessing } from "../../client/media/windows.js";
@@ -106,7 +106,15 @@ export function VideoMediaEditor({ item, client: own, source: givenSource, subti
   const video = source ? uploads.find((f) => samePath(f.path, source)) : undefined;
   const failed = uploads.filter((f) => f.failed);
   const state: ItemState = !video ? "empty" : failed.length ? "failed" : uploads.some(isProcessing) ? "processing" : "ready";
-  const subs = subtitles ? uploads.filter((f) => f.path.startsWith(under(subtitles))) : [];
+  const matchesSubtitle = (f: FileInfo): boolean => {
+    if (!subtitles) return false;
+    if ((source && samePath(f.path, source)) || (poster && samePath(f.path, poster))) return false;
+    const matched = ruleFor(rules, f.path);
+    if (matched) return matched.path === subtitles && (!f.type || isSubtitleType(f.type));
+    const prefix = under(subtitles);
+    return f.path.startsWith(prefix) && !f.path.slice(prefix.length).includes("/") && isSubtitleType(f.type);
+  };
+  const subs = subtitles ? uploads.filter(matchesSubtitle) : [];
   return (
     <div className="grid gap-4" data-ckui="video-media">
       <div className="flex flex-wrap items-center gap-2">

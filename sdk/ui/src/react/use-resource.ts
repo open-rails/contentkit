@@ -121,7 +121,14 @@ export function usePaged<T extends { id: string }>(
   const offset = (Math.max(1, page) - 1) * limit;
   const r = useResource<Page<T>>(store, key === null ? null : `${key}#${offset}`, tag, async (signal) => {
     const items = await list({ limit: limit + 1, offset }, signal);
-    return { items: items.slice(0, limit), next: items.length > limit ? offset + limit : null };
+    if (items.length > limit) return { items: items.slice(0, limit), next: offset + limit };
+    // Some endpoints cap limit (e.g. 100), so asking for limit + 1 returns at most limit rows.
+    // When a full page comes back, probe one row past the page to tell whether another follows.
+    if (items.length === limit && limit >= 100) {
+      const peek = await list({ limit: 1, offset: offset + limit }, signal);
+      return { items, next: peek.length > 0 ? offset + limit : null };
+    }
+    return { items, next: null };
   });
   return { items: r.data?.items ?? NO_ITEMS, loading: r.loading || (!!key && !r.loaded), error: r.error, hasNext: r.data ? r.data.next !== null : false, reload: r.reload };
 }

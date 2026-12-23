@@ -72,8 +72,8 @@ function Standing(p: Inner) {
   return (
     <>
       {title}
-      {access.allowed.bans && <BanCard {...p} />}
-      {access.allowed.comments && <Recent {...p} />}
+      {access.allowed.bans && <BanCard key={`ban:${p.user}`} {...p} />}
+      {access.allowed.comments && <Recent key={`comments:${p.user}`} {...p} />}
     </>
   );
 }

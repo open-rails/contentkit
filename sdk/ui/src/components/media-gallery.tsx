@@ -13,7 +13,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "cn";
-import { lazy, Suspense, useCallback, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ContentKitUiAppearance } from "../appearance.js";
 import { formatDuration, galleryItems, stageAspect, type GalleryItem, type GalleryMediaItem } from "../client/gallery.js";
 import { useCarousel, useGalleryView, type GalleryViewOptions } from "../react/gallery.js";
@@ -279,7 +279,7 @@ function Slide({ ctx, item, position, active, lightbox }: { ctx: Ctx; item: Gall
   const { t } = useMessages();
   if (item.kind === "locked") return <Locked ctx={ctx} />;
   const f = item.file;
-  if (item.kind === "audio") return <AudioSlide item={item} position={position} />;
+  if (item.kind === "audio") return <AudioSlide item={item} position={position} active={active} />;
   if (item.kind === "image") {
     if (!f.url) return f.failed ? <ImageFailed file={f} /> : <Processing>{t("gallery.processingImage")}</Processing>;
     return (
@@ -321,8 +321,14 @@ function Slide({ ctx, item, position, active, lightbox }: { ctx: Ctx; item: Gall
 
 // An audio file (a ladder's M4A): a native player, its duration and, in a
 // download read, its download.
-function AudioSlide({ item, position }: { item: GalleryMediaItem; position: number }) {
+function AudioSlide({ item, position, active }: { item: GalleryMediaItem; position: number; active: boolean }) {
   const { t } = useMessages();
+  const audioRef = useRef<HTMLAudioElement>(null);
+  useEffect(() => {
+    if (!active && audioRef.current && !audioRef.current.paused) {
+      audioRef.current.pause();
+    }
+  }, [active]);
   const f = item.file;
   const name = (item.dir ?? f.path).replace(/\/$/, "").split("/").pop();
   const label = t("gallery.audio", { index: position + 1 });
@@ -338,7 +344,7 @@ function AudioSlide({ item, position }: { item: GalleryMediaItem; position: numb
           {t("gallery.failedAudio")}
         </p>
       ) : f.url ? (
-        <audio src={f.url} controls preload="metadata" aria-label={label} className="w-full max-w-md" data-ckui-noswipe="" />
+        <audio ref={audioRef} src={f.url} controls preload="metadata" aria-label={label} className="w-full max-w-md" data-ckui-noswipe="" />
       ) : (
         <p className="text-sm text-muted-foreground">{t("gallery.processingAudio")}</p>
       )}

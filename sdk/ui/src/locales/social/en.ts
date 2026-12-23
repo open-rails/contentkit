@@ -34,6 +34,7 @@ export const social = {
     moreReplies: "Show more replies",
     loadingReplies: "Loading replies…",
     anonymous: "Anonymous",
+    deletedAuthor: "Deleted account",
     deleted: "This comment was deleted.",
     edit: "Edit",
     delete: "Delete",

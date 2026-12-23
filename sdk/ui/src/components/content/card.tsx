@@ -4,7 +4,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { ReleaseNotice } from "./release-notice.js";
 import { cn } from "cn";
 import { ChannelAvatar, ChannelLink, type ChannelLike } from "../channels/parts.js";
-import { Fragment, lazy, Suspense, useCallback, useContext, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useCallback, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import type { Card, CardAccess, Chip as EntityChip } from "../../client/generated/wire.js";
 import type { ContentKitClient } from "../../client/client.js";
 import { ratio } from "../../client/aspect.js";
@@ -240,35 +240,34 @@ export function ContentCard({ card, client, href, onOpen, shape = "portrait", as
   ];
   const fitting = chipFit && entityLayout === "inline";
   const chipTotal = entityGroups.reduce((n, g) => n + g.total, 0);
-  const fittedItems = () => {
-    let index = 0;
-    const items = entityGroups.flatMap(({ kind, entities }) => entities.map((entity, i) => {
-      const first = index++ === 0;
-      return <li key={`${kind}:${entity.id}`} data-kind={kind} className={cn(first ? "min-w-0 shrink [&>*]:block [&>*]:truncate" : "shrink-0", atWidth(i))}><Chip url={entity.path} name={entityDisplayName({ ...entity, kind })} variant={entityStyle} /></li>;
-    }));
-    if (!chipOverflow) return items;
-    const shownBase = entityGroups.reduce((n, g) => n + Math.min(g.entities.length, limit.base), 0);
-    const shownLg = entityGroups.reduce((n, g) => n + Math.min(g.entities.length, limit.lg), 0);
-    const base = chipTotal - shownBase;
-    const lg = chipTotal - shownLg;
-    const more = (n: number, cls?: string) => (
-      <li key={`more:${cls ?? ""}`} data-ckui="card-chip-more" className={cn("shrink-0", cls)}>
-        <span aria-hidden><Chip name={`+${n}`} variant={entityStyle} /></span>
-        <span className="sr-only">{m.plural("contents.moreChips", n)}</span>
-      </li>
-    );
-    const overflow = base === lg
-      ? (base > 0 ? [more(base)] : [])
-      : [base > 0 && more(base, "lg:hidden"), lg > 0 && more(lg, "hidden lg:list-item")].filter(Boolean);
-    return [...items, ...overflow];
-  };
+  const fittedCandidates = fitting
+    ? entityGroups.flatMap(({ kind, entities }) =>
+        entities.map((entity, i) => ({
+          key: `${kind}:${entity.id}`,
+          kind,
+          url: entity.path,
+          name: entityDisplayName({ ...entity, kind }),
+          bpClass: atWidth(i),
+        })),
+      )
+    : [];
   const entityList = entityGroups.length > 0 ? entityLayout === "rows" ? (
     <div className="grid gap-1" data-ckui="card-entities" data-layout="rows">
       {entityGroups.map(({ kind, entities, total }) => <ul key={kind} className={entityClassName} aria-label={labelOf(labels, kind)} data-ckui="card-entity-row" data-kind={kind}>{entityItems(kind, entities, total)}</ul>)}
     </div>
+  ) : fitting ? (
+    <FittedChipRow
+      candidates={fittedCandidates}
+      chipTotal={chipTotal}
+      shownBase={entityGroups.reduce((n, g) => n + Math.min(g.entities.length, limit.base), 0)}
+      shownLg={entityGroups.reduce((n, g) => n + Math.min(g.entities.length, limit.lg), 0)}
+      chipOverflow={chipOverflow}
+      entityStyle={entityStyle}
+      m={m}
+    />
   ) : (
-    <ul className={fitting ? cn("flex flex-nowrap items-center overflow-hidden whitespace-nowrap", entityStyle === "text" ? "gap-x-2" : "gap-1") : entityClassName} data-ckui="card-entities" data-layout="inline" data-fit={fitting ? "" : undefined}>
-      {fitting ? fittedItems() : entityGroups.flatMap(({ kind, entities, total }) => entityItems(kind, entities, total))}
+    <ul className={entityClassName} data-ckui="card-entities" data-layout="inline">
+      {entityGroups.flatMap(({ kind, entities, total }) => entityItems(kind, entities, total))}
     </ul>
   ) : null;
   const metaLine = meta.length > 0 && <p className={cn("text-xs text-muted-foreground", compactVideo ? "truncate" : "line-clamp-2 break-words")} data-ckui="card-meta">
@@ -456,5 +455,166 @@ export function PostCard({ card, href, onOpen, tiers, labels, byline, showChanne
       </p>
       {children}
     </article>
+  );
+}
+
+/** One inline chip row that fits whole chips inside its box and keeps any "+N" badge visible. */
+function FittedChipRow({
+  candidates,
+  chipTotal,
+  shownBase,
+  shownLg,
+  chipOverflow,
+  entityStyle,
+  m,
+}: {
+  candidates: readonly { key: string; kind: string; url?: string; name: string; bpClass?: string }[];
+  chipTotal: number;
+  shownBase: number;
+  shownLg: number;
+  chipOverflow: boolean;
+  entityStyle: "chips" | "text";
+  m: Translator;
+}) {
+  const ulRef = useRef<HTMLUListElement>(null);
+  const signature = `${entityStyle}|${chipOverflow ? 1 : 0}|${chipTotal}|${candidates.map((c) => `${c.key}:${c.name}`).join("\0")}`;
+  const cacheRef = useRef<{ signature: string; widths: number[]; activeIndices: number[]; gap: number; moreWidth: number; isLg: boolean } | null>(null);
+  const [fit, setFit] = useState<{ signature: string; indices: number[]; truncateFirst: boolean } | null>(null);
+  const activeFit = fit?.signature === signature ? fit : null;
+
+  useLayoutEffect(() => {
+    const ul = ulRef.current;
+    if (!ul) return;
+
+    const compute = (containerWidth: number) => {
+      const c = cacheRef.current;
+      if (!c || c.signature !== signature || containerWidth <= 0) return;
+      const { widths, activeIndices, gap, moreWidth } = c;
+      const chosen: number[] = [];
+      let used = 0;
+      for (let i = 0; i < activeIndices.length; i++) {
+        const w = widths[i]!;
+        const nextUsed = used + (chosen.length > 0 ? gap : 0) + w;
+        const hidden = chipTotal - (chosen.length + 1);
+        const reserve = chipOverflow && hidden > 0 ? gap + moreWidth : 0;
+        if (nextUsed + reserve <= containerWidth + 0.5) {
+          chosen.push(activeIndices[i]!);
+          used = nextUsed;
+        } else {
+          break;
+        }
+      }
+      const truncateFirst = chosen.length === 0 && activeIndices.length > 0;
+      if (truncateFirst) chosen.push(activeIndices[0]!);
+      setFit((prev) => {
+        if (
+          prev &&
+          prev.signature === signature &&
+          prev.truncateFirst === truncateFirst &&
+          prev.indices.length === chosen.length &&
+          prev.indices.every((v, idx) => v === chosen[idx])
+        ) {
+          return prev;
+        }
+        return { signature, indices: chosen, truncateFirst };
+      });
+    };
+
+    const isLg = typeof window !== "undefined" ? window.innerWidth >= 1024 : false;
+    if (!activeFit) {
+      const containerWidth = ul.clientWidth;
+      if (containerWidth > 0) {
+        const gap = parseFloat(getComputedStyle(ul).columnGap) || (entityStyle === "text" ? 8 : 4);
+        const nodes = ul.querySelectorAll<HTMLLIElement>("li[data-chip-idx]");
+        const widths: number[] = [];
+        const activeIndices: number[] = [];
+        nodes.forEach((li) => {
+          const rect = li.getBoundingClientRect();
+          if (rect.width > 0) {
+            widths.push(rect.width);
+            activeIndices.push(Number(li.dataset.chipIdx));
+          }
+        });
+        let moreWidth = 34;
+        const moreEl = ul.querySelector<HTMLLIElement>('li[data-ckui="card-chip-more"]');
+        if (moreEl) {
+          const mw = moreEl.getBoundingClientRect().width;
+          if (mw > 0) moreWidth = Math.max(mw + 6, 34);
+        }
+        cacheRef.current = { signature, widths, activeIndices, gap, moreWidth, isLg };
+        compute(containerWidth);
+      }
+    }
+
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      const el = ulRef.current;
+      if (!el) return;
+      const nowLg = typeof window !== "undefined" ? window.innerWidth >= 1024 : false;
+      if (cacheRef.current && cacheRef.current.isLg !== nowLg) {
+        cacheRef.current = null;
+        setFit(null);
+        return;
+      }
+      compute(el.clientWidth);
+    });
+    ro.observe(ul);
+    return () => ro.disconnect();
+  }, [signature, activeFit, chipTotal, chipOverflow, entityStyle]);
+
+  const more = (n: number, cls?: string) => (
+    <li key={`more:${cls ?? ""}`} data-ckui="card-chip-more" className={cn("shrink-0", cls)}>
+      <span aria-hidden><Chip name={`+${n}`} variant={entityStyle} /></span>
+      <span className="sr-only">{m.plural("contents.moreChips", n)}</span>
+    </li>
+  );
+
+  let content: ReactNode;
+  if (activeFit) {
+    const hidden = chipTotal - activeFit.indices.length;
+    content = (
+      <>
+        {activeFit.indices.map((idx, pos) => {
+          const item = candidates[idx]!;
+          const trunc = pos === 0 && activeFit.truncateFirst;
+          return (
+            <li key={item.key} data-kind={item.kind} className={trunc ? "min-w-0 shrink overflow-hidden [&>*]:block [&>*]:truncate" : "shrink-0"}>
+              <Chip url={item.url} name={item.name} variant={entityStyle} />
+            </li>
+          );
+        })}
+        {chipOverflow && hidden > 0 && more(hidden)}
+      </>
+    );
+  } else {
+    const base = chipTotal - shownBase;
+    const lg = chipTotal - shownLg;
+    const overflow = chipOverflow
+      ? base === lg
+        ? (base > 0 ? [more(base)] : [])
+        : [base > 0 && more(base, "lg:hidden"), lg > 0 && more(lg, "hidden lg:list-item")].filter(Boolean)
+      : [];
+    content = (
+      <>
+        {candidates.map((item, idx) => (
+          <li key={item.key} data-kind={item.kind} data-chip-idx={idx} className={cn("shrink-0", item.bpClass)}>
+            <Chip url={item.url} name={item.name} variant={entityStyle} />
+          </li>
+        ))}
+        {overflow}
+      </>
+    );
+  }
+
+  return (
+    <ul
+      ref={ulRef}
+      className={cn("flex flex-nowrap items-center overflow-hidden whitespace-nowrap", entityStyle === "text" ? "gap-x-2" : "gap-1")}
+      data-ckui="card-entities"
+      data-layout="inline"
+      data-fit=""
+    >
+      {content}
+    </ul>
   );
 }

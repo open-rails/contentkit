@@ -35,6 +35,7 @@ export const social: typeof en = {
     moreReplies: "답글 더 보기",
     loadingReplies: "답글을 불러오는 중…",
     anonymous: "익명",
+    deletedAuthor: "삭제된 계정",
     deleted: "삭제된 댓글입니다.",
     edit: "수정",
     delete: "삭제",
