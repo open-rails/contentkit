@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import type { ContentKitClient } from "../../client/client.js";
 import type { ContentModel } from "../../client/generated/wire.js";
 import { useMessages } from "../../i18n/context.js";
@@ -90,6 +90,13 @@ function Workbench({ client, basePath, navigation, sections: wanted, contentKind
   const { t } = useMessages(WORDS);
   const id = useId();
   const loc = useAdminLocation(basePath, navigation);
+  const leaveGuard = useRef<(() => Promise<boolean>) | undefined>(undefined);
+  const registerLeaveGuard = useCallback((next: (() => Promise<boolean>) | undefined) => { leaveGuard.current = next; }, []);
+  const go = useCallback((...args: Parameters<AdminLocation["go"]>) => {
+    void (async () => {
+      if ((await leaveGuard.current?.()) ?? true) loc.go(...args);
+    })();
+  }, [loc]);
   const model = useKinds({ client });
   if (model.loading) return <Rows />;
   if (!model.kinds) return <LoadFailed error={model.error} message={t("contentAdmin.modelFailed")} retry={model.reload} />;
@@ -131,7 +138,7 @@ function Workbench({ client, basePath, navigation, sections: wanted, contentKind
       <div className="grid min-w-0 gap-4 sm:grid-cols-[12rem_minmax(0,1fr)]">
         <nav aria-label={t("contentAdmin.navigation")} className="flex gap-1 overflow-x-auto sm:grid sm:content-start">
           {sections.map((s) => (
-            <Button key={s} variant={section === s ? "secondary" : "ghost"} className="justify-start whitespace-nowrap" aria-current={section === s ? "page" : undefined} onClick={() => loc.go(destination(s))}>
+            <Button key={s} variant={section === s ? "secondary" : "ghost"} className="justify-start whitespace-nowrap" aria-current={section === s ? "page" : undefined} onClick={() => go(destination(s))}>
               {names[s]}
             </Button>
           ))}
@@ -147,14 +154,14 @@ function Workbench({ client, basePath, navigation, sections: wanted, contentKind
             <>
               <label className="grid justify-items-start gap-1 text-sm" htmlFor={`${id}-kind`}>
                 {t("contentAdmin.kind")}
-                <select id={`${id}-kind`} className="h-8 rounded-md border border-input bg-background px-2 text-sm" value={kind} onChange={(event) => loc.go(`contents/${encodeURIComponent(event.target.value)}`)}>
+                <select id={`${id}-kind`} className="h-8 rounded-md border border-input bg-background px-2 text-sm" value={kind} onChange={(event) => go(`contents/${encodeURIComponent(event.target.value)}`)}>
                   {kinds.map((k) => <option key={k} value={k}>{labelOf(labels, k)}</option>)}
                 </select>
               </label>
-              <ContentManager key={kind} {...shared} {...content} kind={kind} labels={labels} languages={model.kinds.languages} basePath={`${base}/${prefix}`} navigation={nav} />
+              <ContentManager key={kind} {...shared} {...content} kind={kind} labels={labels} languages={model.kinds.languages} basePath={`${base}/${prefix}`} navigation={nav} onLeaveGuard={registerLeaveGuard} />
             </>
           ) : section === "entities" ? (
-            <EntityManager {...shared} {...entities} labels={labels} entityKinds={managedEntities} basePath={`${base}/entities`} navigation={nav} />
+            <EntityManager {...shared} {...entities} labels={labels} entityKinds={managedEntities} basePath={`${base}/entities`} navigation={nav} onLeaveGuard={registerLeaveGuard} />
           ) : (
             <CommentModeration {...shared} {...moderation} contentKinds={kinds.map((value) => ({ value, label: labelOf(labels, value) }))} basePath={`${base}/moderation`} navigation={nav} />
           )}

@@ -7,6 +7,7 @@ import { ChannelAvatar, ChannelLink, type ChannelLike } from "../channels/parts.
 import { Fragment, lazy, Suspense, useCallback, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import type { Card, CardAccess, Chip as EntityChip } from "../../client/generated/wire.js";
 import type { ContentKitClient } from "../../client/client.js";
+import { isClientNavigation } from "./in-app-link.js";
 import { ratio } from "../../client/aspect.js";
 import { useLanguageName, useMessages } from "../../i18n/context.js";
 import type { Translator } from "../../i18n/messages.js";
@@ -172,7 +173,7 @@ function useLink(url: string | undefined, before?: () => void) {
       if (e.defaultPrevented || e.button !== 0) return;
       const target = e.currentTarget.getAttribute("href") ?? url ?? "";
       before?.();
-      if (!navigate || !url || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (!navigate || !isClientNavigation(e, target)) return;
       e.preventDefault();
       navigate(target);
     },

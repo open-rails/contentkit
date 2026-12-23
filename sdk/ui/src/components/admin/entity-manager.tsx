@@ -67,11 +67,15 @@ export function EntityManager({ client: own, baseUrl, auth, guard, appearance, c
 type Inner = Omit<EntityManagerProps, "client" | "baseUrl" | "auth" | "guard" | "appearance" | "className" | "language" | "messages"> & { client: ContentKitClient };
 type Ctx = Inner & { loc: AdminLocation; href?: (view: string) => string; kind: string; kinds: ContentModel; onLeaveGuard: NonNullable<EntityEditorProps["onLeaveGuard"]>; merged: (into: string) => void };
 
-function Manager({ basePath, navigation, ...p }: Inner) {
+function Manager({ basePath, navigation, onLeaveGuard, ...p }: Inner) {
   const { t } = useMessages();
   const loc = useAdminLocation(basePath, navigation);
   const leaveGuard = useRef<(() => Promise<boolean>) | undefined>(undefined);
-  const registerLeaveGuard = useCallback((guard: (() => Promise<boolean>) | undefined) => { leaveGuard.current = guard; }, []);
+  const registerLeaveGuard = useCallback((guard: (() => Promise<boolean>) | undefined) => {
+    leaveGuard.current = guard;
+    onLeaveGuard?.(guard);
+  }, [onLeaveGuard]);
+  useEffect(() => () => onLeaveGuard?.(undefined), [onLeaveGuard]);
   const go: AdminLocation["go"] = (...args) => {
     void (async () => {
       if ((await leaveGuard.current?.()) ?? true) loc.go(...args);
@@ -147,9 +151,14 @@ function List({ loc, href, kind, kinds, client, contentKind, labels, onError, pa
     deleted: deleted ? "1" : undefined,
   };
   const filter = (next: Partial<typeof filters>) => loc.go(kind, { ...filters, ...next });
+  const filtersRef = useRef({ kind, filters, loc });
+  filtersRef.current = { kind, filters, loc };
   useEffect(() => {
     if (text.trim() === query) return;
-    const timer = setTimeout(() => loc.go(kind, { ...filters, q: text.trim() || undefined }, { replace: true }), 250);
+    const timer = setTimeout(() => {
+      const cur = filtersRef.current;
+      cur.loc.go(cur.kind, { ...cur.filters, q: text.trim() || undefined }, { replace: true });
+    }, 250);
     return () => clearTimeout(timer);
   }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
   const entities = useEntities({ kind, letter, sort, language, contentKind, pageSize, query: query || undefined, deleted }, { client, management: true });

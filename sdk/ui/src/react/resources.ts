@@ -431,7 +431,7 @@ export class ResourceStore {
         this.invalidate((t) => t.type.startsWith("entit") || t.type === "daily-releases");
         break;
       case "contentFilters.changed":
-        this.invalidate((t) => t.type === "cards" || t.type === "channel-feed" || t.type === "history" || t.type === "release-dates" || t.type === "daily-releases");
+        this.invalidate((t) => t.type === "content-filters" || t.type === "cards" || t.type === "channel-feed" || t.type === "history" || t.type === "release-dates" || t.type === "daily-releases");
         break;
       case "access.changed":
         this.invalidate((t) => t.type === "cards" || t.type === "history" || t.type === "content-detail" || t.type === "reader-plan" || t.type.startsWith("entit") || t.type === "daily-releases" || t.type === "standing" || t.type.startsWith("channel"));

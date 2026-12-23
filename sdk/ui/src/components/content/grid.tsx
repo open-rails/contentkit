@@ -358,7 +358,7 @@ export function cardListMode(locked: LockedCards | undefined, mode?: AccessMode)
 }
 
 const LOCKED_LEVELS: readonly string[] = ["tier", "group", "ppv", "group_ppv"];
-const isLockedCard = (card: Card) => !card.access.allowed && !card.access.unknown && LOCKED_LEVELS.includes(card.access.level);
+export const isLockedCard = (card: Card) => !card.access.allowed && !card.access.unknown && LOCKED_LEVELS.includes(card.access.level);
 
 /** Contents as cards (GET /v1/contents): any sort and filter, paged by load more, infinite scroll or numbered pages. */
 export function ContentGrid(p: CardListProps & { query: ContentQuery }) {
@@ -437,7 +437,7 @@ export function ContentRail({ title, similar, history, entity, list: listQuery, 
     : like;
   const surface = p.surface ?? (history ? "history" : entity ? "featured" : listing ? "list" : "similar");
   const source = similar || history || entity || listing;
-  if (!source || rail.unavailable || (!rail.loading && !rail.items.length && !rail.summary?.filtered_count && !rail.summary?.locked_count)) return null;
+  if (!source || rail.unavailable || (!rail.loading && !rail.error && !rail.items.length && !rail.summary?.filtered_count && !rail.summary?.locked_count)) return null;
   const list: SummaryList = { ...rail, loadingMore: false, hasMore: false, loadMore: async () => {} };
   const kind = listQuery?.kind ?? history?.kind ?? q.kind;
   return (

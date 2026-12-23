@@ -1,5 +1,6 @@
 import { useCallback, useContext, type MouseEvent, type ReactNode } from "react";
 import type { ChannelCard } from "../../client/generated/wire.js";
+import { isClientNavigation } from "../content/in-app-link.js";
 import { ContentKitContext } from "../../react/context.js";
 import { ProfileImage } from "../profile-image.js";
 
@@ -11,7 +12,7 @@ export function ChannelLink({ channel, href, className, children }: { channel: C
   const navigate = useContext(ContentKitContext)?.navigate;
   const url = href ? href(channel) : channel.path;
   const click = useCallback((event: MouseEvent<HTMLAnchorElement>) => {
-    if (!navigate || !url || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (!navigate || !isClientNavigation(event, url)) return;
     event.preventDefault(); navigate(url);
   }, [navigate, url]);
   return url ? <a href={url} onClick={click} className={className}>{children}</a> : <span className={className}>{children}</span>;

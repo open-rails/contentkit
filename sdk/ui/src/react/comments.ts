@@ -13,7 +13,7 @@ export function withReaction(counts: ReactionCounts, value: Reaction): ReactionC
 }
 
 const commentLists = ["comments", "replies", "latest", "admin-comments"];
-const reactionStates = new WeakMap<ResourceStore, Map<string, { token: number; inflight: number; baseline: ReactionCounts }>>();
+const reactionStates = new WeakMap<ResourceStore, Map<string, { token: number; confirmedToken: number; inflight: number; baseline: ReactionCounts }>>();
 
 /** Sets the caller's reaction to a comment in every list showing it at once; rolls back to the confirmed baseline on failure unless a newer one started. */
 async function reactToComment(client: ContentKitClient, store: ResourceStore, scope: string, c: Pick<Comment, "id" | "likes" | "dislikes" | "mine">, value: Reaction) {
@@ -21,7 +21,7 @@ async function reactToComment(client: ContentKitClient, store: ResourceStore, sc
   if (!states) reactionStates.set(store, (states = new Map()));
   let state = states.get(c.id);
   if (!state) {
-    state = { token: 0, inflight: 0, baseline: { likes: c.likes, dislikes: c.dislikes, mine: c.mine } };
+    state = { token: 0, confirmedToken: 0, inflight: 0, baseline: { likes: c.likes, dislikes: c.dislikes, mine: c.mine } };
     states.set(c.id, state);
   }
   const token = ++state.token;
@@ -39,8 +39,11 @@ async function reactToComment(client: ContentKitClient, store: ResourceStore, sc
   const next = withReaction({ likes: c.likes, dislikes: c.dislikes, mine: c.mine }, value);
   put(next);
   try {
-    await client.comments.react(c.id, value);
-    state.baseline = next;
+    const confirmed = await client.comments.react(c.id, value);
+    if (token >= state.confirmedToken) {
+      state.confirmedToken = token;
+      state.baseline = confirmed;
+    }
   } catch (e) {
     if (state.token === token) put(state.baseline, true);
     throw e;

@@ -164,10 +164,12 @@ export function useEntity(id: string | null | undefined, o: { language?: string;
     },
     [guarded],
   );
+  const entity = r.data ?? null;
+  const targetId = deleted?.id ?? entity?.id ?? gid;
   const need = useCallback(() => {
-    if (!gid) throw new Error("contentkit-ui: create the group first");
-    return gid;
-  }, [gid]);
+    if (!targetId) throw new Error("contentkit-ui: create the group first");
+    return targetId;
+  }, [targetId]);
 
   const [previews, setPreviews] = useState<Partial<Record<EntityImageSlot, string>>>({});
   const blobs = useRef<string[]>([]);
@@ -176,7 +178,6 @@ export function useEntity(id: string | null | undefined, o: { language?: string;
     return () => urls.forEach((u) => URL.revokeObjectURL(u));
   }, []);
 
-  const entity = r.data ?? null;
   return {
     entity: deleted ? null : entity,
     deleted,

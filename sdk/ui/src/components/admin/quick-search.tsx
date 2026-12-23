@@ -132,30 +132,36 @@ function QuickSearch({ contentKinds, entityKinds, contentHref, entityHref, forma
   const { top } = anchor;
   const empty = !text.trim();
 
+  // AdminQuickSearch remounts QuickSearch whenever the serialized kinds change;
+  // keep latest props in a ref so inline arrays/callbacks never reset useTypeahead.
+  const latest = useRef({ contentKinds, entityKinds });
+  latest.current = { contentKinds, entityKinds };
+
   const request = useCallback(async (query: TypeaheadLookupQuery, signal: AbortSignal) => {
-    const found = await p.client.discovery.adminSuggestions({
+    const { contentKinds: ck, entityKinds: ek } = latest.current;
+    return p.client.discovery.adminSuggestions({
       q: query.q,
       display_language: query.display_language,
-      content_kinds: contentKinds,
-      entity_kinds: entityKinds,
-      include_contents: contentKinds.length > 0,
-      include_entities: entityKinds.length > 0,
+      content_kinds: ck,
+      entity_kinds: ek,
+      include_contents: ck.length > 0,
+      include_entities: ek.length > 0,
       limit: query.limit,
     }, signal);
-    return {
-      contents: found.contents.filter((item) => contentKinds.includes(item.kind) && !!contentHref(item)),
-      entities: found.entities.filter((entity) => entityKinds.includes(entity.kind) && !!entityHref(entity)),
-    };
-  }, [p.client, contentKinds, entityKinds, contentHref, entityHref]);
+  }, [p.client]);
 
   const found = useTypeahead(text, { client: p.client, request, minLength: p.disabled ? Infinity : 1 });
   const current = found.query === text.trim();
   const visible = useMemo<Suggestion[]>(() => {
     if (empty || !current) return [];
-    const contents: Suggestion[] = found.contents.map((card) => ({ type: "content", card }));
-    const entities: Suggestion[] = found.entities.map((entity) => ({ type: "entity", entity }));
+    const contents: Suggestion[] = found.contents
+      .filter((item) => contentKinds.includes(item.kind) && !!contentHref(item))
+      .map((card) => ({ type: "content", card }));
+    const entities: Suggestion[] = found.entities
+      .filter((entity) => entityKinds.includes(entity.kind) && !!entityHref(entity))
+      .map((entity) => ({ type: "entity", entity }));
     return header ? [...contents, ...entities] : [...entities, ...contents];
-  }, [empty, current, header, found.contents, found.entities]);
+  }, [empty, current, header, found.contents, found.entities, contentKinds, entityKinds, contentHref, entityHref]);
 
   const activeIndex = active === null ? Math.min(0, visible.length - 1) : visible.findIndex((s) => suggestionKey(s) === active);
   const selected = visible[activeIndex];
