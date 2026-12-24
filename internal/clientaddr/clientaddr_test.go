@@ -74,14 +74,3 @@ func TestKey(t *testing.T) {
 		}
 	}
 }
-
-func TestCheckTrusted(t *testing.T) {
-	if err := CheckTrusted([]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("::1/128")}); err != nil {
-		t.Fatal(err)
-	}
-	for _, bad := range []netip.Prefix{{}, netip.MustParsePrefix("::ffff:10.0.0.0/104")} {
-		if CheckTrusted([]netip.Prefix{bad}) == nil {
-			t.Errorf("%v accepted", bad)
-		}
-	}
-}

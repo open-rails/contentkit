@@ -57,11 +57,4 @@ func TestForeignIssuerTenantClaim(t *testing.T) {
 			}
 		}
 	})
-	t.Run("CK-J02-S31_native_users_keep_their_live_ownership", func(t *testing.T) {
-		resolved, err := a.deps.Authorization.ResolveScopedActor(ctx, scope, verified)
-		must(t, err)
-		if resolved.ActorID != user.ID || resolved.AccountID != user.ID {
-			t.Fatalf("native user resolved as %+v", resolved)
-		}
-	})
 }

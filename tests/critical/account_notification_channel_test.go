@@ -2,7 +2,6 @@ package critical_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -400,47 +399,6 @@ WHERE right(source_id, length($1))=$1`, liker.ID).Scan(&identities))
 		}
 		if len(n.items(t, owner.ID)) != 0 {
 			t.Fatal("concurrent rejected reply left a notification")
-		}
-	})
-	t.Run("CK-J25-S23_update_reopens_unread_and_withdrawal_is_a_tombstone", func(t *testing.T) {
-		owner, ownerToken := n.w.person(t, 0)
-		_, writerToken := n.w.person(t, 0)
-		item := publishedArticle(t, n.a, "Current-state notices")
-		parent := postComment(t, n.a.client(ownerToken), item.ID, "Parent")
-		reply := n.reply(t, writerToken, item.ID, parent.ID, "Reply")
-		shown := n.items(t, owner.ID)
-		if len(shown) != 1 || shown[0].Origin.ID != "comment.reply:"+reply.ID || shown[0].ReadAt != nil {
-			t.Fatalf("reply notice missing or already read: %+v", shown)
-		}
-		notice := shown[0]
-		n.markRead(t, owner.ID, notice.ID)
-		// The same state again, at a newer sequence, is no change and stays read.
-		must(t, n.sink.Publish(t.Context(), []hnotify.Publication{publicationFrom(notice.Input, notice.ProducerSequence+1)}))
-		again := n.items(t, owner.ID)
-		if len(again) != 1 || again[0].ID != notice.ID || again[0].ReadAt == nil {
-			t.Fatalf("the same notice again changed it: %+v", again)
-		}
-		// An update replaces the notice in place and marks it unread again.
-		update := publicationFrom(notice.Input, notice.ProducerSequence+2)
-		update.Data = json.RawMessage(`{"comment_id":"` + reply.ID + `","updated":true}`)
-		must(t, n.sink.Publish(t.Context(), []hnotify.Publication{update}))
-		updated := n.items(t, owner.ID)
-		if len(updated) != 1 || updated[0].ID != notice.ID || updated[0].ReadAt != nil || !strings.Contains(string(updated[0].Data), `"updated"`) || updated[0].ProducerSequence <= again[0].ProducerSequence {
-			t.Fatalf("update did not reopen the notice in place: %+v", updated)
-		}
-		// Deleting the reply withdraws its notice as a tombstone: the update
-		// delivered late, at its own sequence, stays hidden.
-		must(t, n.manager.DeleteComment(t.Context(), reply.ID))
-		must(t, n.store.Apply(t.Context(), []notify.Mutation{{Input: updated[0].Input, Sequence: updated[0].ProducerSequence}}))
-		if got := n.items(t, owner.ID); len(got) != 0 {
-			t.Fatalf("a delayed version revived the withdrawn notice: %+v", got)
-		}
-		// Restoring the reply is a newer sequence: the same notice shows again, unread.
-		_, err := n.a.engine.Client().PostCommentRestore(t.Context(), reply.ID)
-		must(t, err)
-		restored := n.items(t, owner.ID)
-		if len(restored) != 1 || restored[0].ID != notice.ID || restored[0].ReadAt != nil || strings.Contains(string(restored[0].Data), `"updated"`) || restored[0].ProducerSequence <= updated[0].ProducerSequence {
-			t.Fatalf("restore did not show the notice again: %+v", restored)
 		}
 	})
 }

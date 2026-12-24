@@ -142,16 +142,9 @@ func TestSanitizeHTMLStripsActiveContentAndUnsafeURLs(t *testing.T) {
 			}
 		})
 	}
-}
 
-func TestDefaultBodySanitizerImplementsInterface(t *testing.T) {
-	var s HTMLSanitizer = DefaultBodySanitizer()
-	got, err := s.SanitizeHTML(context.Background(), `<p>Hello <script>alert(1)</script><strong>world</strong></p>`)
-	if err != nil {
-		t.Fatalf("SanitizeHTML() error: %v", err)
-	}
-	want := `<p>Hello <strong>world</strong></p>`
-	if got != want {
-		t.Fatalf("got %q, want %q", got, want)
+	got, err := DefaultBodySanitizer().SanitizeHTML(context.Background(), `<p>Hello <script>alert(1)</script><strong>world</strong></p>`)
+	if want := `<p>Hello <strong>world</strong></p>`; err != nil || got != want {
+		t.Fatalf("DefaultBodySanitizer() = %q, %v, want %q", got, err, want)
 	}
 }

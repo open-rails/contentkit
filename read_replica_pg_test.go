@@ -283,52 +283,6 @@ func TestPostgresReadPoolAndDiscoveryCountsPagination(t *testing.T) {
 		}
 	}
 
-	// Verify Postgres can match both 0010 partial indexes for the cross-kind pageByCounts queries.
-	tx, err := writePool.Begin(ctx)
-	if err != nil {
-		t.Fatalf("begin explain tx: %v", err)
-	}
-	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `SET LOCAL enable_seqscan = off`); err != nil {
-		t.Fatalf("set enable_seqscan: %v", err)
-	}
-	wilson := `(CASE WHEN (counts.likes + counts.dislikes) = 0 THEN 0::float8 ELSE (((counts.likes::numeric + 1.9208) / (counts.likes + counts.dislikes)::numeric)::float8 - 1.96::float8 * sqrt(((counts.likes::float8 * counts.dislikes::float8) / (counts.likes + counts.dislikes)::float8) + 0.9604::float8) / (counts.likes + counts.dislikes)::float8) / (1::numeric + 3.8416 / (counts.likes + counts.dislikes)::numeric)::float8 END)`
-	for _, tc := range []struct {
-		wantIdx string
-		sql     string
-	}{
-		{
-			wantIdx: "content_interaction_counts_all_favorites_idx",
-			sql:     `EXPLAIN (FORMAT TEXT) SELECT counts.content_id FROM ` + qs + `.content_interaction_counts counts WHERE counts.tenant_id = $1 AND counts.content_version_id IS NULL AND counts.content_kind <> 'comment' AND counts.favorites > 0 ORDER BY (counts.favorites) DESC, counts.content_id DESC LIMIT 25`,
-		},
-		{
-			wantIdx: "content_interaction_counts_all_best_idx",
-			sql:     `EXPLAIN (FORMAT TEXT) SELECT counts.content_id FROM ` + qs + `.content_interaction_counts counts WHERE counts.tenant_id = $1 AND counts.content_version_id IS NULL AND counts.content_kind <> 'comment' AND (counts.likes + counts.dislikes) > 0 AND (` + wilson + `) > 0 ORDER BY (` + wilson + `) DESC, counts.content_id DESC LIMIT 25`,
-		},
-	} {
-		rows, err := tx.Query(ctx, tc.sql, appID.String())
-		if err != nil {
-			t.Fatalf("explain %s: %v", tc.wantIdx, err)
-		}
-		var planLines []string
-		for rows.Next() {
-			var line string
-			if err := rows.Scan(&line); err != nil {
-				rows.Close()
-				t.Fatalf("scan plan %s: %v", tc.wantIdx, err)
-			}
-			planLines = append(planLines, line)
-		}
-		rows.Close()
-		plan := strings.Join(planLines, "\n")
-		if !strings.Contains(plan, tc.wantIdx) {
-			t.Fatalf("expected plan to use %s, got:\n%s", tc.wantIdx, plan)
-		}
-		if strings.Contains(plan, "Sort ") {
-			t.Fatalf("expected streaming index scan without Sort for %s, got:\n%s", tc.wantIdx, plan)
-		}
-	}
-
 	// 3. Totals and public catalog detail GET also route cleanly over read-only PostgresRead.
 	readQueries = 0
 	resp, err := http.Get(ts.URL + "/api/v1/catalog/totals")

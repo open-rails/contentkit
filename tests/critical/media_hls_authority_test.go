@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"testing"
 	"time"
 
 	ck "github.com/open-rails/contentkit"
+	"github.com/open-rails/contentkit/content"
 )
 
 func TestMediaHLSAuthorization(t *testing.T) {
@@ -91,5 +93,27 @@ func TestMediaHLSAuthorization(t *testing.T) {
 		// completed withdrawal. It does not share the withdrawn item's scope.
 		_, err = f.Reader.GetMediaHls(t.Context(), other.Kind, other.Version, f.ChildPath, ck.GetMediaHlsQuery{})
 		must(t, err)
+		// Location rules cover HLS playlists as they do media reads, editor flag
+		// or not. A public clip, so that only the rule can refuse a visitor.
+		t.Run("CK-J07-S66_editor_flag_does_not_lift_location_rules_on_HLS", func(t *testing.T) {
+			f.private = false
+			f.setReader()
+			ref := f.addClip(t, "Location-ruled clip")
+			admin := f.app.engine.Client()
+			blocked := f.app.engine.VisitorClient(netip.MustParseAddr("203.0.113.45"), "")
+			uncovered := f.app.engine.VisitorClient(netip.MustParseAddr("203.0.114.45"), "")
+			rule, err := admin.PostModerationLocationRules(t.Context(), content.LocationRuleInput{Locations: []content.LocationEntry{{Network: "203.0.113.0/24"}}, Target: "content", ContentIDs: []string{ref.ID}, Domains: []string{"main"}, Enabled: true})
+			must(t, err)
+			for _, editor := range []bool{false, true} {
+				_, err := blocked.GetMediaHls(t.Context(), ref.Kind, ref.Version, f.MasterPath, ck.GetMediaHlsQuery{Editor: editor})
+				requireError(t, err, 404, "not_found")
+			}
+			master, err := uncovered.GetMediaHls(t.Context(), ref.Kind, ref.Version, f.MasterPath, ck.GetMediaHlsQuery{Editor: true})
+			must(t, err)
+			if master.Status != 200 || len(master.Body) == 0 {
+				t.Fatalf("uncovered visitor lost the published playlist: %d", master.Status)
+			}
+			must(t, admin.DeleteModerationLocationRule(t.Context(), rule.ID))
+		})
 	})
 }

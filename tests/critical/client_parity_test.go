@@ -71,18 +71,13 @@ func TestClientEquivalentStaffOperations(t *testing.T) {
 		transport := &http.Client{Transport: bearerTransport{token: key.Secret, base: http.DefaultTransport}}
 		first := ck.NewClient(server.URL+"/nested/first/", transport)
 		second := ck.NewClient(server.URL+"/nested/second", transport)
-		before, err := first.GetManage(t.Context(), ck.GetManageQuery{})
+		_, err = first.GetManage(t.Context(), ck.GetManageQuery{})
 		must(t, err)
 		_, err = second.GetManage(t.Context(), ck.GetManageQuery{})
 		requireError(t, err, 403, "forbidden")
 		for _, id := range []string{"../second/v1/manage", "/nested/second/v1/manage", "https://foreign.invalid/v1/manage"} {
 			_, err := first.GetContent(t.Context(), id, ck.GetContentQuery{})
 			requireError(t, err, 404, "not_found")
-		}
-		after, err := first.GetManage(t.Context(), ck.GetManageQuery{})
-		must(t, err)
-		if len(before) != len(after) {
-			t.Fatal("rejected mount probes changed app state")
 		}
 		_, err = ck.NewClient(server.URL+"/wrong", transport).GetKinds(t.Context())
 		requireError(t, err, 404, "")

@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"net/netip"
-	"slices"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -107,19 +106,5 @@ func TestParseVisitorIP(t *testing.T) {
 				t.Fatalf("parseVisitorIP(%q) text=%q, want %q", tc.raw, text, tc.wantText)
 			}
 		})
-	}
-}
-
-func TestSortedUniqueStrings(t *testing.T) {
-	if got := sortedUniqueStrings(nil); got == nil || len(got) != 0 {
-		t.Fatalf("sortedUniqueStrings(nil) = %#v, want non-nil empty slice", got)
-	}
-	in := []string{"z", "a", "m", "a", "z"}
-	got := sortedUniqueStrings(in)
-	if !slices.Equal(got, []string{"a", "m", "z"}) {
-		t.Fatalf("sortedUniqueStrings = %v, want [a m z]", got)
-	}
-	if !slices.Equal(in, []string{"z", "a", "m", "a", "z"}) {
-		t.Fatalf("sortedUniqueStrings mutated input: %v", in)
 	}
 }

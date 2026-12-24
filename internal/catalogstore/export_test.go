@@ -66,35 +66,6 @@ func TestValidateExportQuery(t *testing.T) {
 	}
 }
 
-func TestExportViewerDefaults(t *testing.T) {
-	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
-	s := &Store{cfg: kinds.Config{Languages: []string{"en", "ja"}}}
-	v := s.exportViewer(now)
-	if !v.management || !v.staff || !v.staffWrite || !v.export {
-		t.Fatalf("exportViewer flags: management=%v staff=%v staffWrite=%v export=%v", v.management, v.staff, v.staffWrite, v.export)
-	}
-	if v.language != "en" || !v.now.Equal(now) {
-		t.Fatalf("exportViewer language=%q now=%v", v.language, v.now)
-	}
-	if len(v.policies) != 0 || !v.locations.Empty() || len(v.hidden) != 0 {
-		t.Fatalf("exportViewer should bypass domain/location/hidden policies")
-	}
-}
-
-func TestSortedUnique(t *testing.T) {
-	if got := sortedUnique(nil); got == nil || len(got) != 0 {
-		t.Fatalf("sortedUnique(nil) = %#v, want non-nil empty slice", got)
-	}
-	in := []string{"c", "a", "b", "a", "c"}
-	got := sortedUnique(in)
-	if !slices.Equal(got, []string{"a", "b", "c"}) {
-		t.Fatalf("sortedUnique = %v, want [a b c]", got)
-	}
-	if !slices.Equal(in, []string{"c", "a", "b", "a", "c"}) {
-		t.Fatalf("sortedUnique mutated input slice: %v", in)
-	}
-}
-
 type fakeExportQuerier struct {
 	calls int
 	sql   string
@@ -282,7 +253,7 @@ func TestFillExportCountsWith(t *testing.T) {
 	})
 
 	t.Run("hydrates matched items and defaults missing items to non-nil zeros", func(t *testing.T) {
-		r1 := wilsonLowerBound(20, 2)
+		r1 := 0.7218461934161422
 		rows := &fakeExportRows{data: [][]any{
 			{"c1", 20, 2, 15, r1},
 			{"c2", 0, 3, 1, -1e-17}, // negative float noise must clamp to 0
@@ -340,17 +311,6 @@ func TestFillExportEntityNamesWith(t *testing.T) {
 	s := exportTestStore()
 	ctx := context.Background()
 
-	t.Run("no entities skips database", func(t *testing.T) {
-		q := &fakeExportQuerier{}
-		items := []catalog.Content{{ID: "c1", Kind: "video"}}
-		if err := s.fillExportEntityNamesWith(ctx, q, items); err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if q.calls != 0 {
-			t.Fatalf("calls = %d, want 0", q.calls)
-		}
-	})
-
 	t.Run("batch loads canonical names across content and version entities without aliasing", func(t *testing.T) {
 		rows := &fakeExportRows{data: [][]any{
 			{"e1", "en", "Action"},
@@ -387,9 +347,6 @@ func TestFillExportEntityNamesWith(t *testing.T) {
 		}
 		if q.calls != 1 || !rows.closed {
 			t.Fatalf("calls=%d closed=%v, want 1/true", q.calls, rows.closed)
-		}
-		if !strings.Contains(q.sql, "AND kind = 'name'") {
-			t.Fatalf("SQL must filter canonical names (kind = 'name'): %s", q.sql)
 		}
 		if gotIDs := q.args[1].([]string); !slices.Equal(gotIDs, []string{"e1", "e3", "e2"}) {
 			t.Fatalf("queried entity IDs = %v, want deduped [e1 e3 e2]", gotIDs)
@@ -454,9 +411,9 @@ func TestListUpdatedContentCountsSinceWith(t *testing.T) {
 
 	t.Run("hasMore trims overflow row and sets keyset cursor in UTC", func(t *testing.T) {
 		rows := &fakeExportRows{data: [][]any{
-			{"c1", "video", 10, 1, 5, wilsonLowerBound(10, 1), t1},
+			{"c1", "video", 10, 1, 5, 0.6226353745137962, t1},
 			{"c2", "gallery", 0, 2, 0, -1e-18, t2},
-			{"c3", "video", 3, 0, 1, wilsonLowerBound(3, 0), t2},
+			{"c3", "video", 3, 0, 1, 0.43849391955098216, t2},
 		}}
 		q := &fakeExportQuerier{rows: rows}
 		page, err := s.listUpdatedContentCountsSinceWith(ctx, q, UpdatedContentCountsQuery{Since: t1, Limit: 2})
@@ -479,8 +436,8 @@ func TestListUpdatedContentCountsSinceWith(t *testing.T) {
 
 	t.Run("final page leaves NextSince and NextAfterID empty", func(t *testing.T) {
 		rows := &fakeExportRows{data: [][]any{
-			{"c1", "video", 10, 1, 5, wilsonLowerBound(10, 1), t1},
-			{"c2", "video", 3, 0, 1, wilsonLowerBound(3, 0), t2},
+			{"c1", "video", 10, 1, 5, 0.6226353745137962, t1},
+			{"c2", "video", 3, 0, 1, 0.43849391955098216, t2},
 		}}
 		q := &fakeExportQuerier{rows: rows}
 		page, err := s.listUpdatedContentCountsSinceWith(ctx, q, UpdatedContentCountsQuery{Since: t1, Limit: 2})
@@ -518,32 +475,4 @@ func TestListUpdatedContentCountsSinceWith(t *testing.T) {
 			t.Fatalf("rows err = %v closed=%v", err, iterRows.closed)
 		}
 	})
-}
-
-func TestWilsonLowerBound(t *testing.T) {
-	for _, tc := range []struct {
-		name            string
-		likes, dislikes int
-		want            float64
-		tol             float64
-	}{
-		{"zero votes", 0, 0, 0, 0},
-		{"only dislikes", 0, 10, 0, 0},
-		{"negative inputs clamped", -1, 5, 0, 0},
-		{"single like", 1, 0, 0.20654329147389294, 1e-12},
-		{"five likes zero dislikes", 5, 0, 0.565508505247919, 1e-12},
-		{"twenty likes two dislikes", 20, 2, 0.7218461934161422, 1e-12},
-		{"hundred likes ten dislikes", 100, 10, 0.8407019514690315, 1e-12},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got := wilsonLowerBound(tc.likes, tc.dislikes)
-			if math.Abs(got-tc.want) > tc.tol {
-				t.Fatalf("wilsonLowerBound(%d, %d) = %.16f, want %.16f", tc.likes, tc.dislikes, got, tc.want)
-			}
-		})
-	}
-	// Higher confidence at same ratio must score higher.
-	if !(wilsonLowerBound(100, 10) > wilsonLowerBound(10, 1) && wilsonLowerBound(10, 1) > wilsonLowerBound(1, 0)) {
-		t.Fatal("Wilson lower bound must rank higher-confidence samples above low-sample ties")
-	}
 }

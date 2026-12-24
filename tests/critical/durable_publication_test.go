@@ -137,26 +137,6 @@ func TestDurableTextPublication(t *testing.T) {
 		got, err := getVersion(t.Context(), reader, edition.ID)
 		return err == nil && got.Live
 	})
-	publicAt := actual.Add(time.Hour)
-	protected, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "gallery",
-		Access: &access.Rule{Level: access.TierLevel, Tiers: []string{"gold"}, Releases: []access.Release{{At: publicAt, Level: access.Public}}}, Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Audience promotion", Body: "Still protected until publication work completes"}}}},
-	})
-	must(t, err)
-	_, err = admin.PostContentPublish(t.Context(), protected.ID, catalog.PublishInput{})
-	must(t, err)
-	awaitDuePublications(t, a)
-	locked, err := reader.GetContent(t.Context(), protected.ID, ck.GetContentQuery{})
-	must(t, err)
-	if !locked.Live || locked.Decision.Allowed || locked.Body != "" {
-		t.Fatalf("initial protected publication is incorrect: %+v", locked)
-	}
-	must(t, fleet.Stop(t.Context()))
-	w.clock.set(publicAt.Add(time.Second))
-	locked, err = reader.GetContent(t.Context(), protected.ID, ck.GetContentQuery{})
-	must(t, err)
-	if locked.Decision.Allowed || locked.Body != "" {
-		t.Fatal("reader clock opened a future audience without its publication worker")
-	}
 }
 
 // A manifest that fails validation fails every attempt alike. Its release

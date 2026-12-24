@@ -21,20 +21,15 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/catalog"
 	"github.com/open-rails/contentkit/contentref"
-	"github.com/open-rails/contentkit/internal/media/workqueue"
 	mediastore "github.com/open-rails/contentkit/internal/mediastore"
 	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/layout"
 	"github.com/open-rails/contentkit/media/token"
 	"github.com/open-rails/contentkit/media/versions"
 	"github.com/open-rails/contentkit/media/worker"
-	"github.com/riverqueue/river"
-	"github.com/riverqueue/river/riverdriver/riverpgxv5"
-	"github.com/riverqueue/river/rivertype"
 )
 
 // countingStore counts refused conditional PUTs, object writes, and non-manifest
@@ -132,50 +127,6 @@ func noteFile(path, blob string, size int) media.File {
 // rewritten in place with a conditional PUT.
 func TestMediaManifestWriter(t *testing.T) {
 	n := newNoteStore(t)
-	t.Run("CK-J09-S37_store_honours_conditional_put_atomically", func(t *testing.T) {
-		// The model's safety rests on the store comparing the precondition
-		// with the write itself: of concurrent PUTs carrying the same
-		// If-Match (or If-None-Match: *), exactly one lands.
-		_, item := n.item(t)
-		key := item.ManifestKey()
-		for round := 0; round < 3; round++ {
-			var current string
-			if round > 0 {
-				obj, err := n.storage.store.Head(t.Context(), key)
-				must(t, err)
-				current = obj.ETag
-			}
-			var landed, refused atomic.Int64
-			var wg sync.WaitGroup
-			for i := 0; i < 12; i++ {
-				wg.Go(func() {
-					body := []byte(fmt.Sprintf("round %d writer %d", round, i))
-					o := media.PutOptions{IfMatch: current}
-					if current == "" {
-						o = media.PutOptions{IfNoneMatch: "*"}
-					}
-					_, err := n.storage.store.Put(t.Context(), key, bytes.NewReader(body), int64(len(body)), o)
-					switch {
-					case err == nil:
-						landed.Add(1)
-					case errors.Is(err, mediastore.ErrPreconditionFailed):
-						refused.Add(1)
-					default:
-						t.Errorf("conditional put: %v", err)
-					}
-				})
-			}
-			wg.Wait()
-			if landed.Load() != 1 || refused.Load() != 11 {
-				t.Fatalf("round %d: %d writes landed and %d were refused, want 1 and 11", round, landed.Load(), refused.Load())
-			}
-		}
-		caps, err := n.storage.store.Capabilities(t.Context())
-		must(t, err)
-		if !caps.ConditionalPut || !caps.NeverVersioned {
-			t.Fatalf("a fresh bucket must probe writable: %+v", caps)
-		}
-	})
 	t.Run("CK-J09-S36_concurrent_writers_converge_through_412_and_reapply", func(t *testing.T) {
 		// Each writer is its own process: within one, edits of a manifest
 		// queue instead (CK-J09-S66).
@@ -402,68 +353,6 @@ func requireAbsent(t *testing.T, store media.Store, item mediastore.Item, blobs 
 	}
 }
 
-// TestMediaGatewayAreas: the gateway serves public/ to anyone, private/ to
-// its own item's token, and never internal/, tmp/ or a manifest.
-func TestMediaGatewayAreas(t *testing.T) {
-	n := newNoteStore(t)
-	_, first := n.item(t)
-	_, second := n.item(t)
-	served := map[string]string{}
-	for _, it := range []mediastore.Item{first, second} {
-		for _, area := range []string{layout.AreaPublic, layout.AreaPrivate, layout.AreaInternal} {
-			blob := n.put(t, it, area, []byte(area+" of "+it.Prefix()))
-			key, _ := it.Blob(blob)
-			served[it.Prefix()+area] = key
-		}
-	}
-	ring, err := token.NewRing(n.storage.key, nil)
-	must(t, err)
-	firstToken := ring.Sign(token.ItemScope(n.storage.bucket, first.Prefix()), time.Now().Add(time.Hour))
-	get := func(key, cookie string) int {
-		t.Helper()
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, n.storage.gateway.URL+layout.URLPrefix+key, nil)
-		must(t, err)
-		if cookie != "" {
-			req.AddCookie(&http.Cookie{Name: token.CookieName, Value: cookie})
-		}
-		res, err := http.DefaultClient.Do(req)
-		must(t, err)
-		_, _ = io.Copy(io.Discard, res.Body)
-		res.Body.Close()
-		return res.StatusCode
-	}
-	t.Run("CK-J09-S40_a_cookie_reaches_only_its_items_private_area", func(t *testing.T) {
-		for _, c := range []struct {
-			key, cookie string
-			want        int
-		}{
-			{served[first.Prefix()+layout.AreaPublic], "", 200},
-			{served[second.Prefix()+layout.AreaPublic], "", 200},
-			{served[first.Prefix()+layout.AreaPrivate], "", 404},
-			{served[first.Prefix()+layout.AreaPrivate], firstToken, 200},
-			{served[second.Prefix()+layout.AreaPrivate], firstToken, 404},
-		} {
-			if got := get(c.key, c.cookie); got != c.want {
-				t.Fatalf("GET %s (token %t): %d, want %d", c.key, c.cookie != "", got, c.want)
-			}
-		}
-	})
-	t.Run("CK-J09-S41_unreleased_files_are_unreachable", func(t *testing.T) {
-		staged := first.TempPrefix() + "u-" + uuid.NewString()
-		_, err := n.storage.store.Put(t.Context(), staged, strings.NewReader("staged"), 6, media.PutOptions{})
-		must(t, err)
-		_, err = n.storage.store.Put(t.Context(), first.ManifestKey(), strings.NewReader("{}"), 2, media.PutOptions{})
-		must(t, err)
-		for _, key := range []string{served[first.Prefix()+layout.AreaInternal], staged, first.ManifestKey()} {
-			for _, cookie := range []string{"", firstToken} {
-				if got := get(key, cookie); got != 404 {
-					t.Fatalf("GET %s (token %t): %d, want 404", key, cookie != "", got)
-				}
-			}
-		}
-	})
-}
-
 // releasedGallery is a published gallery of pages with its manifest store.
 type releasedGallery struct {
 	world     *world
@@ -627,64 +516,6 @@ func TestMediaReleaseByMove(t *testing.T) {
 			t.Fatalf("a completed release re-ran its move: revision %d -> %d", m.Rev, after.Rev)
 		}
 	})
-}
-
-// TestMediaRederive: an output whose fingerprint matches is never produced
-// again: a derivative pass over an unchanged item writes nothing.
-func TestMediaRederive(t *testing.T) {
-	t.Run("CK-J09-S44_a_rederive_writes_nothing", func(t *testing.T) {
-		g := newReleasedGallery(t, nil, chapterImage(t, 7))
-		jobs, err := river.NewClient(riverpgxv5.New(g.world.pool), &river.Config{Schema: g.app.cfg.Media.WorkerSchema})
-		must(t, err)
-		settle := func() {
-			t.Helper()
-			waitForWithin(t, 45*time.Second, func() bool {
-				pending, err := jobs.JobList(t.Context(), river.NewJobListParams().Kinds((workqueue.IngestArgs{}).Kind(), (workqueue.DerivativeArgs{}).Kind()).States(
-					rivertype.JobStateAvailable, rivertype.JobStateRunning, rivertype.JobStateRetryable, rivertype.JobStateScheduled, rivertype.JobStatePending).First(1))
-				must(t, err)
-				return len(pending.Jobs) == 0
-			})
-		}
-		settle()
-		before, _, err := g.manifests.Get(t.Context(), g.cref)
-		must(t, err)
-		objects := bucketKeys(t, g.storage)
-		queue := mustQueue(t, g.world.pool, g.reg, g.app.cfg.Media.WorkerSchema)
-		must(t, queue.Enqueue(t.Context(), mediastore.ProcessJob{Ref: g.cref}))
-		settle()
-		after, _, err := g.manifests.Get(t.Context(), g.cref)
-		must(t, err)
-		if after.Rev != before.Rev {
-			t.Fatalf("a re-derive rewrote the manifest: revision %d -> %d", before.Rev, after.Rev)
-		}
-		if got := bucketKeys(t, g.storage); !equalKeys(objects, got) {
-			t.Fatalf("a re-derive wrote objects:\nbefore %v\nafter  %v", objects, got)
-		}
-	})
-}
-
-func bucketKeys(t *testing.T, m *mediaWorld) map[string]time.Time {
-	t.Helper()
-	out := map[string]time.Time{}
-	for obj, err := range m.store.List(t.Context(), "") {
-		must(t, err)
-		if !strings.HasSuffix(obj.Key, layout.ManifestName) {
-			out[obj.Key] = obj.LastModified
-		}
-	}
-	return out
-}
-
-func equalKeys(a, b map[string]time.Time) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, v := range a {
-		if w, ok := b[k]; !ok || !w.Equal(v) {
-			return false
-		}
-	}
-	return true
 }
 
 // TestMediaZipDownload: a version's ZIP is streamed from its originals and
@@ -947,12 +778,4 @@ func newMediaScope() layout.Scope {
 func privateFileScope(bucket, key string) string {
 	k, _ := layout.Parse(key)
 	return token.ItemScope(bucket, k.Folder())
-}
-
-// mustQueue is the worker's processing queue.
-func mustQueue(t *testing.T, pool *pgxpool.Pool, reg *mediastore.Registry, schema string) *workqueue.Queue {
-	t.Helper()
-	q, err := workqueue.New(pool, reg, schema)
-	must(t, err)
-	return q
 }

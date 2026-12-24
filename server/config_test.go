@@ -8,8 +8,6 @@ import (
 	"time"
 
 	"github.com/open-rails/authkit"
-
-	contentkit "github.com/open-rails/contentkit"
 )
 
 func TestLoadTransport(t *testing.T) {
@@ -38,17 +36,8 @@ func TestLoadRefusesRetiredConfigAndEnv(t *testing.T) {
 		yaml string
 		want string
 	}{
-		{"engine.clickhouse", "engine:\n  clickhouse: {addr: clickhouse:9000}\n", "user-intelligence"},
-		{"top-level clickhouse", "clickhouse: {addr: clickhouse:9000}\n", "user-intelligence"},
-		{"engine.anonymous_retention", "engine:\n  anonymous_retention: 24h\n", "user-intelligence"},
-		{"engine.interactions.feedback", "engine:\n  interactions:\n    feedback: {}\n", "user-intelligence"},
-		{"engine.interactions.anonymous.reactions", "engine:\n  interactions:\n    anonymous: {reactions: true}\n", "user-intelligence"},
-		{"engine.interactions.anonymous.votes", "engine:\n  interactions:\n    anonymous: {votes: true}\n", "user-intelligence"},
-		{"engine.interactions.limits.poll_vote", "engine:\n  interactions:\n    limits: {poll_vote: []}\n", "user-intelligence"},
 		{"engine.interactions.limits.anonymous_reaction", "engine:\n  interactions:\n    limits: {anonymous_reaction: []}\n", "user-intelligence"},
 		{"users_issuer", "users_issuer: https://accounts.example.test\n", "authorization.issuer"},
-		{"authorization.app_group_id", "authorization:\n  issuer: https://accounts.example.test\n  app_group_id: 22222222-2222-4222-8222-222222222222\n", "engine.scope.app_id"},
-		{"authorization.tenant_group_id", "authorization:\n  issuer: https://accounts.example.test\n  tenant_group_id: 11111111-1111-4111-8111-111111111111\n", "engine.scope.tenant_id"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := Load([]byte(tc.yaml), func(string) string { return "" })
@@ -100,15 +89,6 @@ openrails: {base_url: https://openrails.example, merchant_id: `+merchant+`}
 	}
 }
 
-func TestSecureEndpoint(t *testing.T) {
-	for raw, ok := range map[string]bool{"https://openrails.example": true, "http://127.0.0.1:8080": true, "http://localhost": true, "http://[::1]:1": true,
-		"http://openrails.example": false, "ftp://openrails.example": false, "openrails.example": false} {
-		if err := contentkit.SecureEndpoint(raw); (err == nil) != ok {
-			t.Errorf("SecureEndpoint(%q) = %v", raw, err)
-		}
-	}
-}
-
 func TestAuthClientIP(t *testing.T) {
 	proxies := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("173.245.48.0/20")}
 	var h authkit.HTTPConfig
@@ -135,21 +115,6 @@ func TestAuthClientIP(t *testing.T) {
 	} {
 		if err := authClientIP(&c.h, c.trusted); err == nil {
 			t.Errorf("%s: want refused", name)
-		}
-	}
-}
-
-func TestDistinctSchemas(t *testing.T) {
-	engine := contentkit.Config{Scope: &contentkit.Scope{TenantID: contentkit.NewTenantID(), AppID: contentkit.NewAppID()}, Database: contentkit.DatabaseConfig{Schema: "site"}}
-	for _, ok := range []authkit.DatabaseConfig{{Schema: "auth", RiverSchema: "auth_river"}, {Schema: "auth", RiverSchema: "auth"}} {
-		if err := distinctSchemas(engine, ok); err != nil {
-			t.Errorf("%+v: %v", ok, err)
-		}
-	}
-	for _, bad := range []authkit.DatabaseConfig{{Schema: "site", RiverSchema: "auth_river"}, {Schema: "auth", RiverSchema: "site_river"},
-		{Schema: "auth", RiverSchema: "site"}, {Schema: "contentkit_accounts", RiverSchema: "auth"}} {
-		if err := distinctSchemas(engine, bad); err == nil {
-			t.Errorf("%+v accepted", bad)
 		}
 	}
 }

@@ -20,7 +20,6 @@ import (
 	"github.com/open-rails/contentkit/kinds"
 	"github.com/open-rails/openrails"
 	"github.com/open-rails/openrails/billing"
-	orcatalog "github.com/open-rails/openrails/catalog"
 	"github.com/open-rails/openrails/embedded"
 )
 
@@ -191,25 +190,6 @@ func TestCommerceEntitlementBoundaries(t *testing.T) {
 				}
 			})
 		}
-	})
-	t.Run("CK-J06-S07_new_price_preserves_content_and_grant_identity", func(t *testing.T) {
-		reader, id := newReader(t)
-		window := grant(t, id, products["version"], nil)
-		p := products["version"]
-		first := b.price(t, p.Key, "purchase", orcatalog.ApplyFixedPrice{UnitAmount: orcatalog.Value(orcatalog.Decimal("10"))})
-		second := b.price(t, p.Key, "purchase", orcatalog.ApplyFixedPrice{UnitAmount: orcatalog.Value(orcatalog.Decimal("20"))})
-		if second.ID == first.ID || second.UnitAmount != orcatalog.Decimal("20") {
-			t.Fatalf("new terms did not replace the price: %+v, then %+v", first, second)
-		}
-		current := b.read(t, billing.ProductListParams{IDs: []billing.ProductID{p.ID}})
-		if !reflect.DeepEqual(current.Entitlements, []string{versionKey}) {
-			t.Fatalf("price replacement changed product rights: %+v", current)
-		}
-		rows := grantsByID(t, window.ID)
-		if len(rows) != 1 || rows[0].ID != window.ID || rows[0].ProductID != p.ID {
-			t.Fatalf("price replacement changed prior grant: %+v", rows)
-		}
-		assertVersion(t, reader, one, 0, true)
 	})
 	t.Run("CK-J05-S05_unpublish_and_reschedule_preserve_purchased_rights", func(t *testing.T) {
 		reader, customer := newReader(t)

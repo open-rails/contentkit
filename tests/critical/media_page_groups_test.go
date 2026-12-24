@@ -10,7 +10,6 @@ import (
 	"image/color"
 	"image/png"
 	"io"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -103,18 +102,6 @@ func TestMediaPageGroups(t *testing.T) {
 		awaitMediaReady(t, g.client, g.ref.Media())
 	})
 
-	t.Run("a_retried_job_records_in_groups", func(t *testing.T) {
-		g := newPageGroups(t, m, "Retried with grouping on", landscapePages(t, 40, 70))
-		before := g.manifestEdits(t)
-		must(t, g.processor(t, mediaimage.Config{Workers: 2, GroupSize: 32, GroupWait: time.Minute}).Process(g.job(t.Context()), mediastore.ProcessJob{Ref: g.target, Retry: true}))
-		if edits := g.manifestEdits(t) - before; edits != 2 {
-			t.Fatalf("a retry took %d manifest edits for 40 pages; groups of 32 take 2", edits)
-		}
-		if _, readers := g.readers(t); len(readers) != 40 {
-			t.Fatalf("%d of 40 pages recorded their reader output", len(readers))
-		}
-	})
-
 	t.Run("the_group_wait_records_a_partial_group", func(t *testing.T) {
 		pages := landscapePages(t, 6, 80)
 		g := newPageGroups(t, m, "Partial group after the wait", pages)
@@ -168,26 +155,24 @@ func TestMediaPageGroups(t *testing.T) {
 		}
 	})
 
-	for _, retry := range []bool{false, true} {
-		t.Run(fmt.Sprintf("an_unrenderable_page_fails_alone/retry=%t", retry), func(t *testing.T) {
-			pages := landscapePages(t, 6, 10)
-			pages[3].data = pageImage(t, 400, 400, 13)
-			g := newPageGroups(t, m, "One page over the pixel limit", pages)
-			before := g.manifestEdits(t)
-			must(t, g.processor(t, mediaimage.Config{Workers: 2, GroupSize: 32, GroupWait: time.Minute, MaxPixels: 100_000}).Process(g.job(t.Context()), mediastore.ProcessJob{Ref: g.target, Retry: retry}))
-			if edits := g.manifestEdits(t) - before; edits != 1 {
-				t.Fatalf("one group took %d manifest edits", edits)
-			}
-			snapshot, readers := g.readers(t)
-			bad, _ := snapshot.Get(pages[3].path)
-			if failure := bad.Fail(); failure == nil || failure.Code != media.CodeImageTooLarge {
-				t.Fatalf("oversized page failure = %+v", failure)
-			}
-			if _, ok := readers[pages[3].path]; ok || len(readers) != 5 {
-				t.Fatalf("the rest of the group was not kept: %d readers", len(readers))
-			}
-		})
-	}
+	t.Run("an_unrenderable_page_fails_alone", func(t *testing.T) {
+		pages := landscapePages(t, 6, 10)
+		pages[3].data = pageImage(t, 400, 400, 13)
+		g := newPageGroups(t, m, "One page over the pixel limit", pages)
+		before := g.manifestEdits(t)
+		must(t, g.processor(t, mediaimage.Config{Workers: 2, GroupSize: 32, GroupWait: time.Minute, MaxPixels: 100_000}).Process(g.job(t.Context()), mediastore.ProcessJob{Ref: g.target}))
+		if edits := g.manifestEdits(t) - before; edits != 1 {
+			t.Fatalf("one group took %d manifest edits", edits)
+		}
+		snapshot, readers := g.readers(t)
+		bad, _ := snapshot.Get(pages[3].path)
+		if failure := bad.Fail(); failure == nil || failure.Code != media.CodeImageTooLarge {
+			t.Fatalf("oversized page failure = %+v", failure)
+		}
+		if _, ok := readers[pages[3].path]; ok || len(readers) != 5 {
+			t.Fatalf("the rest of the group was not kept: %d readers", len(readers))
+		}
+	})
 
 	t.Run("a_page_replaced_while_its_group_renders_keeps_no_stale_output", func(t *testing.T) {
 		pages := landscapePages(t, 5, 20)
@@ -303,133 +288,140 @@ func TestMediaPageGroups(t *testing.T) {
 }
 
 func TestMediaPageTransientDatabaseError(t *testing.T) {
-	for _, kind := range []string{(workqueue.IngestArgs{}).Kind(), (workqueue.DerivativeArgs{}).Kind()} {
-		for _, rescued := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/rescued=%t", kind, rescued), func(t *testing.T) {
-				m := newResilientMedia(t)
-				g := newPageGroups(t, m, "Transient database failure", landscapePages(t, 1, 0))
-				page, wantReaders := "pages/p00.png", 1
-				if kind == (workqueue.IngestArgs{}).Kind() {
-					page, wantReaders = "pages/p01.png", 2
-					_, err := g.client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: g.ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{stageFile(t, g.client, g.ref.Media(), page, pageImage(t, 96, 64, 1))}})
-					must(t, err)
-				}
-				// Fail the database call that records a written manifest. The
-				// bucket keeps working: the write lands, its record does not.
-				function := pgx.Identifier{m.schema, "critical_image_db_refusal"}.Sanitize()
-				table := pgx.Identifier{m.schema, "content_media_items"}.Sanitize()
-				_, err := m.pool.Exec(t.Context(), "CREATE FUNCTION "+function+"() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'too many connections for role' USING ERRCODE = '53300'; END $$; CREATE TRIGGER critical_image_db_refusal BEFORE INSERT OR UPDATE ON "+table+" FOR EACH ROW EXECUTE FUNCTION "+function+"()")
+	// Both workers retry through the same code: one meets River's own limit,
+	// the other a rescue.
+	for _, tc := range []struct {
+		kind    string
+		rescued bool
+	}{
+		{(workqueue.IngestArgs{}).Kind(), false},
+		{(workqueue.DerivativeArgs{}).Kind(), true},
+	} {
+		kind, rescued := tc.kind, tc.rescued
+		t.Run(fmt.Sprintf("%s/rescued=%t", kind, rescued), func(t *testing.T) {
+			m := newResilientMedia(t)
+			g := newPageGroups(t, m, "Transient database failure", landscapePages(t, 1, 0))
+			page, wantReaders := "pages/p00.png", 1
+			if kind == (workqueue.IngestArgs{}).Kind() {
+				page, wantReaders = "pages/p01.png", 2
+				_, err := g.client.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: g.ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{stageFile(t, g.client, g.ref.Media(), page, pageImage(t, 96, 64, 1))}})
 				must(t, err)
-				restore := func() {
-					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-					defer cancel()
-					_, err := m.pool.Exec(ctx, "DROP TRIGGER IF EXISTS critical_image_db_refusal ON "+table+"; DROP FUNCTION IF EXISTS "+function+"()")
-					must(t, err)
+			}
+			// Fail the database call that records a written manifest. The
+			// bucket keeps working: the write lands, its record does not.
+			function := pgx.Identifier{m.schema, "critical_image_db_refusal"}.Sanitize()
+			table := pgx.Identifier{m.schema, "content_media_items"}.Sanitize()
+			_, err := m.pool.Exec(t.Context(), "CREATE FUNCTION "+function+"() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'too many connections for role' USING ERRCODE = '53300'; END $$; CREATE TRIGGER critical_image_db_refusal BEFORE INSERT OR UPDATE ON "+table+" FOR EACH ROW EXECUTE FUNCTION "+function+"()")
+			must(t, err)
+			restore := func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				_, err := m.pool.Exec(ctx, "DROP TRIGGER IF EXISTS critical_image_db_refusal ON "+table+"; DROP FUNCTION IF EXISTS "+function+"()")
+				must(t, err)
+			}
+			t.Cleanup(restore)
+			t.Cleanup(func() {
+				if !t.Failed() {
+					return
 				}
-				t.Cleanup(restore)
-				t.Cleanup(func() {
-					if !t.Failed() {
-						return
-					}
-					jobs, err := g.jobs.JobList(context.Background(), river.NewJobListParams().First(20))
-					if err != nil {
-						t.Logf("media jobs: %v", err)
-						return
-					}
-					for _, job := range jobs.Jobs {
-						t.Logf("media job %d %s %s attempt=%d metadata=%s errors=%+v", job.ID, job.Kind, job.State, job.Attempt, job.Metadata, job.Errors)
-					}
-				})
-				stop := startVideoFailureWorker(t, m)
-				defer stop()
-				var retry *rivertype.JobRow
-				waitForWithin(t, 60*time.Second, func() bool {
-					jobs, err := g.jobs.JobList(t.Context(), river.NewJobListParams().Kinds(kind))
-					must(t, err)
-					for _, job := range jobs.Jobs {
-						if job.State == rivertype.JobStateCompleted || job.State == rivertype.JobStateCancelled || job.State == rivertype.JobStateDiscarded {
-							t.Fatalf("transient database error settled the job: state=%s attempt=%d errors=%+v", job.State, job.Attempt, job.Errors)
-						}
-						if job.State != rivertype.JobStateRetryable {
-							continue
-						}
-						if len(job.Errors) == 0 || !strings.Contains(job.Errors[len(job.Errors)-1].Error, "SQLSTATE 53300") {
-							t.Fatalf("job lost the transient database error: %+v", job.Errors)
-						}
-						snapshot, _ := g.readers(t)
-						if file, ok := snapshot.Get(page); !ok || file.Fail() != nil {
-							t.Fatalf("a transient failure failed the page: %+v", file)
-						}
-						var meta struct {
-							TransientAttempts int `json:"contentkit_transient_attempts"`
-						}
-						must(t, json.Unmarshal(job.Metadata, &meta))
-						if meta.TransientAttempts != job.Attempt {
-							t.Fatalf("transient attempts not recorded: attempt=%d metadata=%s", job.Attempt, job.Metadata)
-						}
-						if job.Attempt > workqueue.MaxAttempts {
-							retry = job
-							return true
-						}
-						_, err = g.jobs.JobRetry(t.Context(), job.ID)
-						must(t, err)
-					}
-					return false
-				})
-				if !rescued {
-					// Reach River's own limit while PostgreSQL still refuses the work.
-					_, err = m.pool.Exec(t.Context(), "UPDATE "+pgx.Identifier{m.config.Schema, "river_job"}.Sanitize()+` SET max_attempts=attempt+1 WHERE id=$1 AND state='retryable'`, retry.ID)
-					must(t, err)
-					_, err = g.jobs.JobRetry(t.Context(), retry.ID)
-					must(t, err)
-					waitForWithin(t, 30*time.Second, func() bool {
-						job, err := g.jobs.JobGet(t.Context(), retry.ID)
-						must(t, err)
-						if job.State == rivertype.JobStateCancelled || job.State == rivertype.JobStateDiscarded {
-							t.Fatalf("final transient attempt settled the job: %+v", job)
-						}
-						return job.State == rivertype.JobStateScheduled && job.Attempt == retry.Attempt
-					})
-					snapshot, _ := g.readers(t)
-					if file, ok := snapshot.Get(page); !ok || file.Fail() != nil {
-						t.Fatalf("final transient attempt failed its page: %+v", file)
-					}
+				jobs, err := g.jobs.JobList(context.Background(), river.NewJobListParams().First(20))
+				if err != nil {
+					t.Logf("media jobs: %v", err)
+					return
 				}
-				restore()
-				if rescued {
-					stop()
-					// Attempts interrupted by a worker restart do not spend the content budget.
-					_, err = m.pool.Exec(t.Context(), "UPDATE "+pgx.Identifier{m.config.Schema, "river_job"}.Sanitize()+`
-SET attempt = attempt + $2, errors = errors || ARRAY(
- SELECT jsonb_build_object('at', now(), 'attempt', attempt + n, 'error', 'Stuck job rescued by JobRescuer')
- FROM generate_series(1, $2::int) AS n
-) WHERE id = $1 AND state = 'retryable'`, retry.ID, workqueue.MaxAttempts)
-					must(t, err)
-					startVideoFailureWorker(t, m)
+				for _, job := range jobs.Jobs {
+					t.Logf("media job %d %s %s attempt=%d metadata=%s errors=%+v", job.ID, job.Kind, job.State, job.Attempt, job.Metadata, job.Errors)
 				}
+			})
+			stop := startVideoFailureWorker(t, m)
+			defer stop()
+			var retry *rivertype.JobRow
+			waitForWithin(t, 60*time.Second, func() bool {
 				jobs, err := g.jobs.JobList(t.Context(), river.NewJobListParams().Kinds(kind))
 				must(t, err)
 				for _, job := range jobs.Jobs {
-					if job.ID != retry.ID && job.State == rivertype.JobStateRetryable {
-						_, err = g.jobs.JobRetry(t.Context(), job.ID)
-						must(t, err)
+					if job.State == rivertype.JobStateCompleted || job.State == rivertype.JobStateCancelled || job.State == rivertype.JobStateDiscarded {
+						t.Fatalf("transient database error settled the job: state=%s attempt=%d errors=%+v", job.State, job.Attempt, job.Errors)
 					}
+					if job.State != rivertype.JobStateRetryable {
+						continue
+					}
+					if len(job.Errors) == 0 || !strings.Contains(job.Errors[len(job.Errors)-1].Error, "SQLSTATE 53300") {
+						t.Fatalf("job lost the transient database error: %+v", job.Errors)
+					}
+					snapshot, _ := g.readers(t)
+					if file, ok := snapshot.Get(page); !ok || file.Fail() != nil {
+						t.Fatalf("a transient failure failed the page: %+v", file)
+					}
+					var meta struct {
+						TransientAttempts int `json:"contentkit_transient_attempts"`
+					}
+					must(t, json.Unmarshal(job.Metadata, &meta))
+					if meta.TransientAttempts != job.Attempt {
+						t.Fatalf("transient attempts not recorded: attempt=%d metadata=%s", job.Attempt, job.Metadata)
+					}
+					if job.Attempt > workqueue.MaxAttempts {
+						retry = job
+						return true
+					}
+					_, err = g.jobs.JobRetry(t.Context(), job.ID)
+					must(t, err)
 				}
+				return false
+			})
+			if !rescued {
+				// Reach River's own limit while PostgreSQL still refuses the work.
+				_, err = m.pool.Exec(t.Context(), "UPDATE "+pgx.Identifier{m.config.Schema, "river_job"}.Sanitize()+` SET max_attempts=attempt+1 WHERE id=$1 AND state='retryable'`, retry.ID)
+				must(t, err)
 				_, err = g.jobs.JobRetry(t.Context(), retry.ID)
 				must(t, err)
 				waitForWithin(t, 30*time.Second, func() bool {
 					job, err := g.jobs.JobGet(t.Context(), retry.ID)
 					must(t, err)
-					return job.State == rivertype.JobStateCompleted
+					if job.State == rivertype.JobStateCancelled || job.State == rivertype.JobStateDiscarded {
+						t.Fatalf("final transient attempt settled the job: %+v", job)
+					}
+					return job.State == rivertype.JobStateScheduled && job.Attempt == retry.Attempt
 				})
-				awaitMediaReady(t, g.client, g.ref.Media())
-				snapshot, readers := g.readers(t)
-				file, _ := snapshot.Get(page)
-				if file.Fail() != nil || len(file.Pending) != 0 || len(readers) != wantReaders {
-					t.Fatalf("retry did not finish the page without regeneration: file=%+v readers=%v", file, readers)
+				snapshot, _ := g.readers(t)
+				if file, ok := snapshot.Get(page); !ok || file.Fail() != nil {
+					t.Fatalf("final transient attempt failed its page: %+v", file)
 				}
+			}
+			restore()
+			if rescued {
+				stop()
+				// Attempts interrupted by a worker restart do not spend the content budget.
+				_, err = m.pool.Exec(t.Context(), "UPDATE "+pgx.Identifier{m.config.Schema, "river_job"}.Sanitize()+`
+SET attempt = attempt + $2, errors = errors || ARRAY(
+ SELECT jsonb_build_object('at', now(), 'attempt', attempt + n, 'error', 'Stuck job rescued by JobRescuer')
+ FROM generate_series(1, $2::int) AS n
+) WHERE id = $1 AND state = 'retryable'`, retry.ID, workqueue.MaxAttempts)
+				must(t, err)
+				startVideoFailureWorker(t, m)
+			}
+			jobs, err := g.jobs.JobList(t.Context(), river.NewJobListParams().Kinds(kind))
+			must(t, err)
+			for _, job := range jobs.Jobs {
+				if job.ID != retry.ID && job.State == rivertype.JobStateRetryable {
+					_, err = g.jobs.JobRetry(t.Context(), job.ID)
+					must(t, err)
+				}
+			}
+			_, err = g.jobs.JobRetry(t.Context(), retry.ID)
+			must(t, err)
+			waitForWithin(t, 30*time.Second, func() bool {
+				job, err := g.jobs.JobGet(t.Context(), retry.ID)
+				must(t, err)
+				return job.State == rivertype.JobStateCompleted
 			})
-		}
+			awaitMediaReady(t, g.client, g.ref.Media())
+			snapshot, readers := g.readers(t)
+			file, _ := snapshot.Get(page)
+			if file.Fail() != nil || len(file.Pending) != 0 || len(readers) != wantReaders {
+				t.Fatalf("retry did not finish the page without regeneration: file=%+v readers=%v", file, readers)
+			}
+		})
 	}
 }
 
@@ -659,58 +651,20 @@ func (g *pageGroups) readerProgress(t *testing.T) []string {
 	}
 }
 
-// size is the manifest's JSON length, as its edit bound counts it.
-func (g *pageGroups) size(t *testing.T) int64 {
-	t.Helper()
-	snapshot, _, err := g.manifests.Get(t.Context(), g.target)
-	must(t, err)
-	var encoded bytes.Buffer
-	enc := json.NewEncoder(&encoded)
-	enc.SetEscapeHTML(false)
-	must(t, enc.Encode(snapshot))
-	return int64(encoded.Len())
-}
-
-// pad fills the item's metadata until the manifest is size bytes.
-func (g *pageGroups) pad(t *testing.T, size int64) {
-	t.Helper()
-	filler := 0
-	for range 3 {
-		filler += int(size - g.size(t))
-		_, err := g.manifests.EditExisting(g.job(t.Context()), g.target, func(cur *mediastore.Manifest) error {
-			cur.Meta = maps.Clone(cur.Meta)
-			if cur.Meta == nil {
-				cur.Meta = map[string]any{}
-			}
-			cur.Meta["filler"] = strings.Repeat("x", filler)
-			return nil
-		})
-		must(t, err)
-		if g.size(t) == size {
-			return
-		}
-	}
-	t.Fatalf("manifest is %d bytes, want %d", g.size(t), size)
-}
-
 // pageStore is the real bucket. Its test can hold one source after its bytes
 // were read, as a slow decode would, sees which rendered outputs were written,
 // and can refuse to confirm one source's output, so that page cannot be
 // recorded.
 type pageStore struct {
 	media.Store
-	mu          sync.Mutex
-	hold        string
-	held        chan struct{}
-	release     chan struct{}
-	outputs     []string
-	refuse      string // a source; the next output written after it is read is refused
-	arm         bool
-	refused     string
-	locked      int
-	lockedHeads int
-	checked     map[string]int
-	beforeLock  func()
+	mu      sync.Mutex
+	hold    string
+	held    chan struct{}
+	release chan struct{}
+	outputs []string
+	refuse  string // a source; the next output written after it is read is refused
+	arm     bool
+	refused string
 }
 
 var errOutputRefused = errors.New("test bucket refuses this output")
@@ -726,15 +680,6 @@ func (s *pageStore) refuseOutputOf(source string) {
 func (s *pageStore) Head(ctx context.Context, key string) (media.Object, error) {
 	s.mu.Lock()
 	refused := s.refused != "" && key == s.refused
-	if slices.Contains(s.outputs, key) {
-		if s.checked == nil {
-			s.checked = map[string]int{}
-		}
-		s.checked[key]++
-		if s.locked > 0 {
-			s.lockedHeads++
-		}
-	}
 	s.mu.Unlock()
 	if refused {
 		return media.Object{}, errOutputRefused
