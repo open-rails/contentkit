@@ -401,7 +401,7 @@ func TestEncodeLoopLeavesFailedRunForRegeneration(t *testing.T) {
 	rungs, err := stages(p, pl)
 	must(t, err)
 	spec := runSpec(p, encoder.fp(p, f))
-	must(t, c.insertRuns(ctx, ref, f.Path, f.Blob, key, "etag", spec, "", pr, rungs, [][][2]int64{{{0, 5000}, {5000, 10000}}}, 0, ""))
+	must(t, c.insertRuns(ctx, ref, f.Path, f.Blob, "etag", spec, pr, rungs, [][][2]int64{{{0, 5000}, {5000, 10000}}}, 0, ""))
 	_, err = pool.Exec(ctx, "UPDATE "+c.chunkTable()+" SET state = 'done' WHERE ordinal = 0")
 	must(t, err)
 

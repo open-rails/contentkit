@@ -259,7 +259,7 @@ SELECT id FROM `+runs+`
 WHERE ref = $1 AND state IN ('planned', 'encoding', 'assembling')
 ORDER BY file_name, source_name, source_etag, spec, rung, id FOR UPDATE
 )
-UPDATE `+runs+` AS r SET state = 'cancelled', updated_at = now()
+UPDATE `+runs+` AS r SET state = 'cancelled'
 FROM targets WHERE r.id = targets.id`, refJSON); err != nil {
 		return 0, err
 	}
