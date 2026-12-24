@@ -7,21 +7,15 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type fakeServer struct {
-	mu      sync.Mutex
-	locks   map[string]*fakeConn
-	waiters map[string][]chan struct{}
+	mu    sync.Mutex
+	locks map[string]*fakeConn
 }
 
 func newFakeServer() *fakeServer {
-	return &fakeServer{
-		locks:   map[string]*fakeConn{},
-		waiters: map[string][]chan struct{}{},
-	}
+	return &fakeServer{locks: map[string]*fakeConn{}}
 }
 
 func (srv *fakeServer) tryLock(c *fakeConn, key string) bool {
@@ -39,7 +33,6 @@ func (srv *fakeServer) unlock(c *fakeConn, key string) {
 	defer srv.mu.Unlock()
 	if srv.locks[key] == c {
 		delete(srv.locks, key)
-		srv.notifyLocked(key)
 	}
 }
 
@@ -49,33 +42,6 @@ func (srv *fakeServer) closeConn(c *fakeConn) {
 	for k, owner := range srv.locks {
 		if owner == c {
 			delete(srv.locks, k)
-			srv.notifyLocked(k)
-		}
-	}
-}
-
-func (srv *fakeServer) notifyLocked(key string) {
-	for _, ch := range srv.waiters[key] {
-		close(ch)
-	}
-	delete(srv.waiters, key)
-}
-
-func (srv *fakeServer) lock(ctx context.Context, c *fakeConn, key string) error {
-	for {
-		srv.mu.Lock()
-		if owner, ok := srv.locks[key]; !ok || owner == c {
-			srv.locks[key] = c
-			srv.mu.Unlock()
-			return nil
-		}
-		ch := make(chan struct{})
-		srv.waiters[key] = append(srv.waiters[key], ch)
-		srv.mu.Unlock()
-		select {
-		case <-ch:
-		case <-ctx.Done():
-			return ctx.Err()
 		}
 	}
 }
@@ -106,12 +72,8 @@ func (c *fakeConn) TryLock(ctx context.Context, key string) (bool, error) {
 	return c.srv.tryLock(c, key), nil
 }
 
-func (c *fakeConn) Lock(ctx context.Context, key string) error {
-	if c.closed.Load() {
-		return errors.New("conn closed")
-	}
-	return c.srv.lock(ctx, c, key)
-}
+// Lock is the waiting path, which tests/critical covers on real Postgres.
+func (c *fakeConn) Lock(context.Context, string) error { return errors.New("unexpected Lock") }
 
 func (c *fakeConn) Unlock(ctx context.Context, key string) error {
 	if c.onUnlock != nil {
@@ -327,121 +289,5 @@ func TestAcquireRespectsCallerContextWhileSharedSessionBusy(t *testing.T) {
 	close(unblockTry)
 	if rel := <-doneSlow; rel != nil {
 		rel()
-	}
-}
-
-type panicDeadlineCtx struct{ context.Context }
-
-func (panicDeadlineCtx) Deadline() (time.Time, bool) { panic("unexpected Deadline() call") }
-
-func TestTryDoesNotCallDeadlineOnUncontendedAcquire(t *testing.T) {
-	srv := newFakeServer()
-	locks := newTestLocks(func(context.Context) (lockConn, error) {
-		return &fakeConn{srv: srv}, nil
-	})
-	defer locks.Close()
-
-	rel, ok, err := locks.Acquire(panicDeadlineCtx{context.Background()}, "uncontended", true)
-	if err != nil || !ok {
-		t.Fatalf("uncontended acquire failed: ok=%v err=%v", ok, err)
-	}
-	rel()
-}
-
-func TestConnectErrorClassification(t *testing.T) {
-	for i, code := range []string{"53300", "53000", "53100", "53200", "53400", "28P01", "57P03", "08006"} {
-		cause := &pgconn.PgError{Code: code, Message: "refused"}
-		locks := newTestLocks(func(context.Context) (lockConn, error) {
-			return nil, cause
-		})
-		_, ok, err := locks.Acquire(context.Background(), "k", true)
-		wantContended := i < 5
-		if ok || !errors.Is(err, cause) || errors.Is(err, ErrContended) != wantContended {
-			t.Fatalf("code=%s: ok=%v err=%v wantContended=%v", code, ok, err, wantContended)
-		}
-	}
-}
-
-func TestLostSessionReconnects(t *testing.T) {
-	srv := newFakeServer()
-	var dials atomic.Int32
-	var first *fakeConn
-	locks := newTestLocks(func(context.Context) (lockConn, error) {
-		c := &fakeConn{srv: srv}
-		if dials.Add(1) == 1 {
-			first = c
-		}
-		return c, nil
-	})
-	defer locks.Close()
-
-	rel1, ok, err := locks.Acquire(context.Background(), "k1", false)
-	if err != nil || !ok {
-		t.Fatalf("initial acquire: ok=%v err=%v", ok, err)
-	}
-	// Simulate server terminating the shared backend.
-	_ = first.Close(context.Background())
-
-	// First try on the terminated connection observes the closed error and drops it.
-	if _, ok, err := locks.Acquire(context.Background(), "k2", false); err == nil || ok {
-		t.Fatalf("expected error on closed session, got ok=%v err=%v", ok, err)
-	}
-	// Next acquire dials a fresh session and succeeds.
-	rel2, ok, err := locks.Acquire(context.Background(), "k2", false)
-	if err != nil || !ok {
-		t.Fatalf("reconnect acquire: ok=%v err=%v", ok, err)
-	}
-	if dials.Load() != 2 {
-		t.Fatalf("dials = %d, want 2", dials.Load())
-	}
-	rel2()
-	rel1()
-}
-
-func TestContendedKeyWaitsOnDedicatedConnectionAndTimesOut(t *testing.T) {
-	srv := newFakeServer()
-	var dials atomic.Int32
-	locks := newTestLocks(func(context.Context) (lockConn, error) {
-		dials.Add(1)
-		return &fakeConn{srv: srv}, nil
-	})
-	defer locks.Close()
-
-	rel1, ok, err := locks.Acquire(context.Background(), "hot", true)
-	if err != nil || !ok {
-		t.Fatalf("first acquire: ok=%v err=%v", ok, err)
-	}
-	// Contended waiter times out with ErrContended + DeadlineExceeded without
-	// disturbing the shared session's lock.
-	_, ok, err = locks.Acquire(context.Background(), "hot", true)
-	if ok || !errors.Is(err, ErrContended) || !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("contended timeout: ok=%v err=%v", ok, err)
-	}
-	if srv.heldBy("hot") == nil {
-		t.Fatal("shared lock lost after contended waiter timed out")
-	}
-	// A waiter succeeds as soon as the holder releases.
-	got := make(chan func(), 1)
-	errs := make(chan error, 1)
-	go func() {
-		rel, ok, err := locks.Acquire(context.Background(), "hot", true)
-		if err != nil || !ok {
-			errs <- err
-			return
-		}
-		got <- rel
-	}()
-	time.Sleep(20 * time.Millisecond)
-	rel1()
-	select {
-	case err := <-errs:
-		t.Fatalf("waiter failed: %v", err)
-	case rel2 := <-got:
-		rel2()
-	case <-time.After(time.Second):
-		t.Fatal("waiter did not acquire after release")
-	}
-	if srv.heldBy("hot") != nil {
-		t.Fatal("lock remained held after waiter released")
 	}
 }

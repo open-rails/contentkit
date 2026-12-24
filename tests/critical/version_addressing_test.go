@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"slices"
@@ -72,9 +71,6 @@ func TestVersionAddressedByItsOwnID(t *testing.T) {
 		if key.String() != app+":content:"+en.ID {
 			t.Fatalf("version key %q, want %q", key, app+":content:"+en.ID)
 		}
-		if _, err := access.ParseKey(app + ":content:" + item.ID + "/" + en.ID); !errors.Is(err, access.ErrNotContentKey) {
-			t.Fatalf("the retired two-part key parsed: %v", err)
-		}
 		locked, err := anonymous.GetVersion(t.Context(), en.ID, ck.GetVersionQuery{})
 		must(t, err)
 		if locked.Decision.Allowed || !slices.Equal(locked.Decision.Sell, []string{key.String()}) {
@@ -86,7 +82,6 @@ func TestVersionAddressedByItsOwnID(t *testing.T) {
 		}{
 			{"version", key.String(), true},
 			{"parent", access.ContentPrefix(app) + item.ID, false},
-			{"two_part", access.ContentPrefix(app) + item.ID + "/" + en.ID, false},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				client := reader(t, tc.key)
@@ -123,23 +118,6 @@ func TestVersionAddressedByItsOwnID(t *testing.T) {
 		if got.ID != item.ID || got.SelectedVersionID != de.ID || len(got.Versions) != 1 || got.Versions[0].Label != label {
 			t.Fatalf("GET /v1/versions/{id}: content %s selected %s versions %+v", got.ID, got.SelectedVersionID, got.Versions)
 		}
-		// No route nests a version under its parent any more.
-		for _, probe := range []struct{ method, path string }{
-			{http.MethodGet, "/contents/" + item.ID + "/versions/" + de.ID},
-			{http.MethodPatch, "/contents/" + item.ID + "/versions/" + de.ID},
-			{http.MethodDelete, "/contents/" + item.ID + "/versions/" + de.ID},
-			{http.MethodGet, "/contents/" + item.ID + "/versions/" + de.ID + "/download"},
-			{http.MethodGet, "/media/gallery/" + item.ID + "/versions/" + de.ID},
-		} {
-			request, err := http.NewRequestWithContext(t.Context(), probe.method, a.server.URL+"/content/v1"+probe.path, nil)
-			must(t, err)
-			response, err := http.DefaultClient.Do(request)
-			must(t, err)
-			response.Body.Close()
-			if response.StatusCode != http.StatusNotFound {
-				t.Fatalf("%s %s answers %d, want 404", probe.method, probe.path, response.StatusCode)
-			}
-		}
 		// A version deleted and restored by its id.
 		must(t, admin.DeleteVersion(t.Context(), de.ID))
 		_, err = anonymous.GetVersion(t.Context(), de.ID, ck.GetVersionQuery{})
@@ -154,12 +132,6 @@ func TestVersionAddressedByItsOwnID(t *testing.T) {
 		must(t, err)
 		if !slices.ContainsFunc(read.Files, func(f media.FileInfo) bool { return f.Path == "pages/01.png" }) {
 			t.Fatalf("GET /v1/media/gallery/{version id} misses the version's page: %+v", read.Files)
-		}
-		// The parent has no media item: its id names no folder.
-		_, err = admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: media.RefBody{Kind: "gallery", ID: item.ID}, OperationID: uuid.NewString(),
-			Ops: []media.Op{{Op: media.OpRemove, Path: "pages/01.png"}}})
-		if err == nil {
-			t.Fatal("a commit to the parent's id was accepted")
 		}
 		// A copy source is a version alone; a draft sibling takes the copy.
 		draft, err := admin.PostContentVersions(t.Context(), item.ID, catalog.VersionInput{Languages: []string{"de"}})

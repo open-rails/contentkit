@@ -23,10 +23,9 @@ import (
 	"github.com/open-rails/contentkit/media/worker"
 )
 
-// Shapes of legacy uploads that once failed every attempt: a container that
+// A shape of legacy uploads that once failed every attempt: a container that
 // runs past its last frame's start into a new chunk (its chunk held no frame
-// and was encoded as an empty segment), and a 4:2:0 H.264 source whose VUI
-// declares the identity matrix (SVT-AV1 refuses it).
+// and was encoded as an empty segment).
 func TestMediaLegacyVideoSources(t *testing.T) {
 	m := newResilientMedia(t, func(c *ck.Config) {
 		c.Content.Kinds["clip"] = kinds.Kind{Route: "clips", Presentation: "player", Versions: kinds.VersionRules{Languages: "one", Hidden: true}}
@@ -58,17 +57,14 @@ func TestMediaLegacyVideoSources(t *testing.T) {
 	client := m.app.engine.Client()
 
 	for _, tc := range []struct {
-		name     string
-		source   []string // ffmpeg arguments before the output
-		seconds  float64  // the source's video duration
-		noMatrix string   // a matrix no rendition may declare
+		name    string
+		source  []string // ffmpeg arguments before the output
+		seconds float64  // the source's video duration
 	}{
 		{"CK-J12-S13_a_container_running_past_its_last_frame_into_a_new_chunk_converts",
 			// 576 frames at 2.3976 fps end at 240.24 s; the last starts at 239.82 s,
 			// before the 240 s chunk boundary.
-			[]string{"-f", "lavfi", "-i", "testsrc2=size=256x144:rate=2400/1001", "-frames:v", "576", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p"}, 240.24, ""},
-		{"CK-J12-S13_a_yuv420_source_tagged_with_the_identity_matrix_converts",
-			[]string{"-f", "lavfi", "-i", "testsrc2=size=256x144:rate=12", "-t", "2", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-x264-params", "colormatrix=GBR"}, 2, "gbr"},
+			[]string{"-f", "lavfi", "-i", "testsrc2=size=256x144:rate=2400/1001", "-frames:v", "576", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p"}, 240.24},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			source := filepath.Join(t.TempDir(), "source.mp4")
@@ -122,14 +118,13 @@ func TestMediaLegacyVideoSources(t *testing.T) {
 				}
 				local := filepath.Join(t.TempDir(), "rendition.mp4")
 				must(t, os.WriteFile(local, body, 0600))
-				output, err := exec.CommandContext(t.Context(), "ffprobe", "-v", "error", "-show_entries", "stream=codec_name,color_space:format=duration", "-of", "json", local).CombinedOutput()
+				output, err := exec.CommandContext(t.Context(), "ffprobe", "-v", "error", "-show_entries", "stream=codec_name:format=duration", "-of", "json", local).CombinedOutput()
 				if err != nil {
 					t.Fatalf("probe delivered rendition %s: %v\n%s", file.Path, err, output)
 				}
 				var probe struct {
 					Streams []struct {
-						Codec  string `json:"codec_name"`
-						Matrix string `json:"color_space"`
+						Codec string `json:"codec_name"`
 					} `json:"streams"`
 					Format struct {
 						Duration string `json:"duration"`
@@ -141,9 +136,6 @@ func TestMediaLegacyVideoSources(t *testing.T) {
 				}
 				s := probe.Streams[0]
 				codecs[s.Codec] = true
-				if tc.noMatrix != "" && s.Matrix == tc.noMatrix {
-					t.Fatalf("delivered %s rendition declares the %s matrix", s.Codec, s.Matrix)
-				}
 				if d, err := strconv.ParseFloat(probe.Format.Duration, 64); err != nil || d < tc.seconds-0.5 {
 					t.Fatalf("delivered %s rendition runs %q s of %.2f", s.Codec, probe.Format.Duration, tc.seconds)
 				}

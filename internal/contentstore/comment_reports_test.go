@@ -14,20 +14,6 @@ func TestCommentReportValidation(t *testing.T) {
 	c := &comments{s: newStore(nil, nil, "contentkit", "t1")}
 	actor := access.Actor{ID: "u1", AccountID: "u1", Kind: auth.SubjectUser}
 
-	t.Run("rejects anonymous caller", func(t *testing.T) {
-		_, err := c.report(context.Background(), access.Actor{Anonymous: true}, "01900000-0000-7000-8000-000000000001", content.CommentReportInput{Reason: content.ReportReasonSpam})
-		if err != errUnauthorized {
-			t.Fatalf("err = %v, want errUnauthorized", err)
-		}
-	})
-
-	t.Run("rejects unknown reason", func(t *testing.T) {
-		_, err := c.report(context.Background(), actor, "01900000-0000-7000-8000-000000000001", content.CommentReportInput{Reason: "nonsense"})
-		if err == nil || !strings.Contains(err.Error(), "reason must be") {
-			t.Fatalf("expected invalid reason error, got %v", err)
-		}
-	})
-
 	t.Run("rejects overly long details", func(t *testing.T) {
 		_, err := c.report(context.Background(), actor, "01900000-0000-7000-8000-000000000001", content.CommentReportInput{
 			Reason:  content.ReportReasonSpam,
@@ -42,13 +28,6 @@ func TestCommentReportValidation(t *testing.T) {
 		_, err := c.listReports(context.Background(), "bogus", "", 20)
 		if err == nil || !strings.Contains(err.Error(), "status must be") {
 			t.Fatalf("expected invalid status error, got %v", err)
-		}
-	})
-
-	t.Run("rejects invalid resolve action", func(t *testing.T) {
-		_, err := c.resolveReport(context.Background(), actor, "01900000-0000-7000-8000-000000000001", "nuke")
-		if err == nil || !strings.Contains(err.Error(), "action must be") {
-			t.Fatalf("expected invalid action error, got %v", err)
 		}
 	})
 

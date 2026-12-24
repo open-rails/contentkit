@@ -28,7 +28,6 @@ import (
 	ck "github.com/open-rails/contentkit"
 	"github.com/open-rails/contentkit/access"
 	"github.com/open-rails/contentkit/catalog"
-	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/layout"
 	medias3 "github.com/open-rails/contentkit/media/s3"
 	"github.com/open-rails/openrails/billing"
@@ -397,27 +396,4 @@ CREATE TRIGGER critical_pause_restore BEFORE UPDATE ON %s.content_versions FOR E
 		_, err = admin.GetContent(t.Context(), restored.ID, ck.GetContentQuery{})
 		must(t, err)
 	})
-}
-
-func newPurgeJobs(t *testing.T, w *world, a *application, store media.Store) (*mediastore.Registry, *mediastore.Jobs) {
-	t.Helper()
-	config, err := a.cfg.MediaKinds()
-	must(t, err)
-	registry, err := mediastore.NewRegistry(config, mediastore.Hooks{})
-	must(t, err)
-	jobs, err := mediastore.NewJobs(mediastore.JobsConfig{Manifests: mustManifests(t, store, registry), Now: w.clock.now})
-	must(t, err)
-	return registry, jobs
-}
-
-type purgeDeleteHook struct {
-	media.Store
-	beforeDelete func(context.Context, string) error
-}
-
-func (s *purgeDeleteHook) Delete(ctx context.Context, key string) error {
-	if err := s.beforeDelete(ctx, key); err != nil {
-		return err
-	}
-	return s.Store.Delete(ctx, key)
 }

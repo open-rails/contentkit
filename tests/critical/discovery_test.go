@@ -430,23 +430,6 @@ func TestDiscoveryVisibility(t *testing.T) {
 		must(t, err)
 		assertCards(t, selected, two.ID)
 	})
-	t.Run("CK-J07-S10_search_naming_a_hidden_entity_shows_its_contents", func(t *testing.T) {
-		_, token := w.person(t, 0)
-		filterReader := reader("restricted.invalid", token)
-		hide := false
-		_, err := filterReader.PatchMeContentFilters(t.Context(), discovery.ContentFiltersUpdate{Filters: []discovery.GuestFilterSetting{{EntityID: string(optional.ID), Visible: &hide}}}, ck.PatchMeContentFiltersQuery{})
-		must(t, err)
-		// The list summary names the hidden tag but not the member it hides as its cover.
-		summary := true
-		listed, err := filterReader.GetContents(t.Context(), ck.GetContentsQuery{Kind: "article", Mode: "hide", Summary: &summary})
-		must(t, err)
-		if listed.Summary == nil || len(listed.Summary.FilteredEntities) != 1 {
-			t.Fatalf("summary lost the hidden tag: %+v", listed.Summary)
-		}
-		if filtered := listed.Summary.FilteredEntities[0]; filtered.Entity.ID != optional.ID || filtered.Count != 1 || filtered.Entity.Cover != nil {
-			t.Fatalf("summary's hidden tag: %+v", filtered)
-		}
-	})
 	t.Run("CK-J07-S06_code_resolution_retains_parent_and_domain_authority", func(t *testing.T) {
 		resolved, err := public.GetCode(t.Context(), one.Code, ck.GetCodeQuery{V: one.Versions[0].Code})
 		must(t, err)

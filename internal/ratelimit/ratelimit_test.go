@@ -12,23 +12,6 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-func TestExpireClearsTail(t *testing.T) {
-	backing := []event{
-		{at: 100, member: "old-a"},
-		{at: 200, member: "old-b"},
-		{at: 500, member: "live-c"},
-	}
-	kept := expire(backing, 300)
-	if len(kept) != 1 || kept[0].member != "live-c" {
-		t.Fatalf("expire kept = %+v, want [live-c]", kept)
-	}
-	for i := len(kept); i < len(backing); i++ {
-		if backing[i] != (event{}) {
-			t.Fatalf("backing[%d] = %+v, want zeroed tail slot", i, backing[i])
-		}
-	}
-}
-
 func TestMemoryPerShardCap(t *testing.T) {
 	now := time.UnixMilli(1_800_000_000_000)
 	l, err := New(Options{

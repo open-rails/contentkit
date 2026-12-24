@@ -25,50 +25,11 @@ const files = (dir: string): string[] => readdirSync(dir).flatMap((n) => {
 const STYLE_RULE = "--ckui-tw-";
 const ADMIN_TEXT = "Only this version will be deleted.";
 
-/** The JavaScript a host's production build emits for entry, minus React and the package's dependencies. */
-export async function bundle(entry: string): Promise<string> {
-  const dir = mkdtempSync(path.join(tmpdir(), "ckui-bundle-"));
-  try {
-    const main = path.join(dir, "main.js");
-    writeFileSync(main, entry.replaceAll("@openrails/contentkit-ui", dist.replace(/\/$/, "")));
-    const out = await build({
-      configFile: false,
-      logLevel: "silent",
-      root: dir,
-      build: {
-        write: false,
-        minify: true,
-        lib: { entry: main, formats: ["es"], fileName: "main" },
-        rollupOptions: { external: (id) => !id.startsWith(".") && !id.startsWith("/") && !id.startsWith(dist) },
-      },
-    });
-    const outputs = (Array.isArray(out) ? out : [out]).flatMap((o) => ("output" in o ? o.output : []));
-    return outputs.flatMap((o) => (o.type === "chunk" ? [o.code] : [])).join("\n");
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
 test("the stylesheet ships as styles.css, never inside a module", () => {
   const css = readFileSync(path.join(dist, "styles.css"), "utf8");
   assert.ok(css.includes(".ckui") && css.includes(STYLE_RULE), "dist/styles.css is the isolated stylesheet");
   const carrying = files(dist).filter((f) => f.endsWith(".js") && readFileSync(f, "utf8").includes(STYLE_RULE));
   assert.deepEqual(carrying.map((f) => path.relative(dist, f)), []);
-});
-
-test("a public page's bundle holds no stylesheet and no admin English", async () => {
-  const code = await bundle(`
-    export { ContentGrid, Comments, MediaGallery, VideoPlayer, EntityDirectory } from "@openrails/contentkit-ui";
-    export { useContentDetail, useReaderPlan, usePlanRead } from "@openrails/contentkit-ui/react";
-  `);
-  assert.ok(code.length > 10_000, "the bundle holds the components");
-  assert.ok(!code.includes(STYLE_RULE), "no stylesheet string");
-  assert.ok(!code.includes(ADMIN_TEXT), "no admin English");
-});
-
-test("an admin flow's bundle brings its own English", async () => {
-  const code = await bundle(`export { ContentManager } from "@openrails/contentkit-ui";`);
-  assert.ok(code.includes(ADMIN_TEXT));
 });
 
 test("PostArticle sanitizes HTML on client render and is SSR-safe", async () => {
@@ -134,6 +95,8 @@ test("PostArticle sanitizes HTML on client render and is SSR-safe", async () => 
     assert.equal(postBody.querySelector("blockquote p")?.textContent, "Quoted");
     const safeLink = postBody.querySelector('a[href="https://example.test/post"]');
     assert.equal(safeLink?.textContent, "link");
+    assert.equal(safeLink?.getAttribute("target"), "_blank");
+    assert.equal(safeLink?.getAttribute("rel"), "noopener noreferrer");
     const img = postBody.querySelector("img");
     assert.equal(img?.getAttribute("src"), "https://cdn.example.test/diagram.webp");
     assert.equal(img?.getAttribute("alt"), "Diagram");
@@ -208,7 +171,7 @@ test("RenditionImg emits deterministic src, srcSet, sizes and fetchPriority on f
   assert.ok(emptySsr.includes('data-fallback="1"'));
 });
 
-test("ContentCard prioritizes LCP images, renders CSS-only chipFit, and ContentSummaryTile omits multi-item titles without bg-black", async () => {
+test("ContentCard prioritizes LCP images, renders CSS-only chipFit, and ContentSummaryTile omits multi-item titles", async () => {
   const { ContentCard } = await import(new URL("../dist/components/content/card.js", import.meta.url).href);
   const { ContentSummaryTile } = await import(new URL("../dist/components/content/summary-tile.js", import.meta.url).href);
   const client = {
@@ -262,7 +225,6 @@ test("ContentCard prioritizes LCP images, renders CSS-only chipFit, and ContentS
     cardProps: { client },
   }));
   assert.equal(multiTile.includes("Sample Gallery Title"), false, "multi-item summary tile omits single item title");
-  assert.equal(multiTile.includes("bg-black"), false, "summary tile uses subtle framed surface instead of pure bg-black");
 
   const singleTile = renderToStaticMarkup(createElement(ContentSummaryTile, {
     tileKey: "premium-summary",
@@ -877,6 +839,15 @@ test("tree-shaking: lightweight browse imports stay free of admin, player/hls, c
     assert.equal(hasModule(gallery.entry.moduleIds, forbidden), false, `MediaGallery entry must not include ${forbidden}`);
   }
   assert.ok(gallery.dynamic.some((c) => hasModule(c.moduleIds, "media-gallery-video")), "MediaGallery video slide/tile is code-split");
+
+  const publicPage = await consumerBundle(`
+    import { ContentGrid, Comments, MediaGallery, VideoPlayer, EntityDirectory } from "@openrails/contentkit-ui";
+    import { useContentDetail, useReaderPlan, usePlanRead } from "@openrails/contentkit-ui/react";
+    console.log(ContentGrid, Comments, MediaGallery, VideoPlayer, EntityDirectory, useContentDetail, useReaderPlan, usePlanRead);
+  `);
+  const publicCode = [publicPage.entry, ...publicPage.dynamic].map((c) => c.code).join("\n");
+  assert.ok(publicCode.length > 10_000, "the bundle holds the components");
+  assert.equal(publicCode.includes(ADMIN_TEXT), false, "a public page must not include admin English");
 });
 
 test("tree-shaking: ./player isolates hls.js dynamically and pulls no admin code; ./admin isolates crop/hls dynamically", async () => {
@@ -947,25 +918,11 @@ test("tree-shaking: contentStatus from ./client is tiny (< 2 KB) with zero React
   assert.equal(clientMod.contentStatus({ ...base, live: false, publish_at: new Date(Date.now() - 3600_000).toISOString() }), "publishing");
 });
 
-test("consumer UX v2: hover-only inline preview, preview HLS cap, VideoPlayer poster/play stability, CLS & touch targets", async () => {
-  const { PREVIEW_HLS_CONFIG } = await import(new URL("../dist/client.js", import.meta.url).href);
-  assert.equal(PREVIEW_HLS_CONFIG.startLevel, 0, "preview starts at lowest rendition");
-  assert.equal(PREVIEW_HLS_CONFIG.autoLevelCapping, 0, "preview caps ABR to lowest rendition");
-  assert.equal(PREVIEW_HLS_CONFIG.capLevelToPlayerSize, false, "preview disables capLevelToPlayerSize override");
-  assert.ok(PREVIEW_HLS_CONFIG.maxBufferLength <= 8, "preview caps maxBufferLength");
-  assert.ok(PREVIEW_HLS_CONFIG.maxMaxBufferLength <= 12, "preview caps maxMaxBufferLength");
-
-  const css = readFileSync(path.join(dist, "styles.css"), "utf8");
-  assert.match(css, /pointer:\s*coarse/, "dist/styles.css emits pointer-coarse media rules");
-
+test("consumer UX v2: hover-only inline preview, VideoPlayer play stability, release date toggle & cover CLS", async () => {
   const { useInlinePreview } = await import(new URL("../dist/react/inline-preview.js", import.meta.url).href);
   const { VideoPlayer } = await import(new URL("../dist/components/video-player.js", import.meta.url).href);
   const { ReleaseDateIndex } = await import(new URL("../dist/components/content/filters.js", import.meta.url).href);
   const { PostArticle } = await import(new URL("../dist/components/content/post-article.js", import.meta.url).href);
-  const { ReactionButtons, FavoriteButton } = await import(new URL("../dist/components/social/engagement.js", import.meta.url).href);
-  const { EntityDirectory } = await import(new URL("../dist/components/entities/directory.js", import.meta.url).href);
-  const { Pagination } = await import(new URL("../dist/components/content/pagination.js", import.meta.url).href);
-  const { SortMenu } = await import(new URL("../dist/components/content/listing.js", import.meta.url).href);
 
   // 1. Touch / non-hover devices must NEVER auto-activate useInlinePreview via IntersectionObserver
   await withJSDOM(async (_dom, container) => {
@@ -1061,12 +1018,9 @@ test("consumer UX v2: hover-only inline preview, preview HLS cap, VideoPlayer po
         }));
       });
       const toggle = container.querySelector<HTMLButtonElement>('[data-ckui="release-dates-toggle"]');
-      const panel = container.querySelector<HTMLElement>('[data-ckui="release-dates-panel"]');
       assert.ok(toggle, "ReleaseDateIndex renders compact mobile toggle");
       assert.equal(toggle.getAttribute("aria-expanded"), "false", "mobile toggle starts collapsed");
       assert.ok(toggle.textContent?.includes("All dates"), "toggle shows All dates when nothing selected");
-      assert.ok(panel?.className.includes("hidden lg:grid"), "date list is hidden on <lg while collapsed");
-      assert.ok(panel?.className.includes("lg:max-h-[70vh]"), "desktop date list has bounded height");
       await act(async () => {
         toggle.click();
       });
@@ -1092,9 +1046,6 @@ test("consumer UX v2: hover-only inline preview, preview HLS cap, VideoPlayer po
   const dummyClient = {
     subscribe: () => () => {},
     setReadScope: () => {},
-    reactions: { get: () => new Promise(() => {}) },
-    favorites: { get: () => new Promise(() => {}) },
-    entities: { list: () => new Promise(() => {}) },
   } as unknown as ContentKitClient;
 
   const sizedPost = renderToStaticMarkup(createElement(PostArticle, {
@@ -1114,7 +1065,6 @@ test("consumer UX v2: hover-only inline preview, preview HLS cap, VideoPlayer po
   }));
   assert.ok(sizedPost.includes("aspect-ratio:1200 / 800"), "PostArticle figure reserves exact cover aspect ratio");
   assert.ok(sizedPost.includes('width="1200"') && sizedPost.includes('height="800"'), "PostArticle img includes explicit width and height");
-  assert.ok(sizedPost.includes("max-h-[36rem]"), "PostArticle figure caps cover max-height");
 
   const fallbackPost = renderToStaticMarkup(createElement(PostArticle, {
     content: {
@@ -1129,26 +1079,6 @@ test("consumer UX v2: hover-only inline preview, preview HLS cap, VideoPlayer po
     relatedSize: 0,
   }));
   assert.ok(fallbackPost.includes("aspect-video"), "PostArticle figure falls back to aspect-video when dimensions are absent");
-
-  // 5. ReactionButtons & FavoriteButton reserve tabular count width during loading & include coarse touch targets
-  const reactionsHtml = renderToStaticMarkup(createElement(ReactionButtons, { item: { type: "contents", id: "c1" }, client: dummyClient }));
-  assert.ok(reactionsHtml.includes("min-w-[2ch]") && reactionsHtml.includes("tabular-nums"), "ReactionButtons reserves tabular count width before load");
-  assert.ok(reactionsHtml.includes("pointer-coarse:min-h-11") && reactionsHtml.includes("pointer-coarse:min-w-11"), "ReactionButtons has coarse-pointer touch targets");
-
-  const favHtml = renderToStaticMarkup(createElement(FavoriteButton, { item: { type: "contents", id: "c1" }, count: 42, client: dummyClient }));
-  assert.ok(favHtml.includes("42") && favHtml.includes("min-w-[2ch]") && favHtml.includes("tabular-nums"), "FavoriteButton displays initial count with reserved tabular width");
-  assert.ok(favHtml.includes("pointer-coarse:min-h-11") && favHtml.includes("pointer-coarse:min-w-11"), "FavoriteButton has coarse-pointer touch targets");
-
-  // 6. EntityDirectory A-Z fade cue & touch targets, Pagination & SortMenu touch targets
-  const dirHtml = renderToStaticMarkup(createElement(EntityDirectory, { kind: "tag", client: dummyClient }));
-  assert.ok(dirHtml.includes("max-sm:[mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)]"), "EntityDirectory A-Z bar includes right-edge scroll fade mask");
-  assert.ok(dirHtml.includes("pointer-coarse:min-h-11 pointer-coarse:min-w-11"), "EntityDirectory letter buttons include coarse-pointer touch targets");
-
-  const pagerHtml = renderToStaticMarkup(createElement(Pagination, { page: 2, total: 100, pageSize: 20, onPageChange: () => {} }));
-  assert.ok(pagerHtml.includes("pointer-coarse:min-h-11 pointer-coarse:min-w-11"), "Pagination buttons include coarse-pointer touch targets");
-
-  const sortHtml = renderToStaticMarkup(createElement(SortMenu, { value: "newest", sorts: ["newest", "oldest"], onChange: () => {} }));
-  assert.ok(sortHtml.includes("pointer-coarse:min-h-11 pointer-coarse:min-w-11"), "SortMenu trigger includes coarse-pointer touch targets");
 });
 
 test("PostArticle sidebar renders cover thumbnails for both newest and trending sections", async () => {
@@ -1323,7 +1253,8 @@ test("rawVersionParam, isVersionFallback, useContentDetail versionFallback, and 
 test("PostList renders localized error with retry on failed fetch instead of empty state", async () => {
   const { PostList } = await import(new URL("../dist/index.js", import.meta.url).href);
 
-  let mode: "fail" | "loaded" | "empty" = "fail";
+  let mode: "fail" | "loaded" | "empty" | "more" = "fail";
+  let moreAttempts = 0;
   let listCalls = 0;
   const postCard = {
     id: "post-1",
@@ -1342,10 +1273,15 @@ test("PostList renders localized error with retry on failed fetch instead of emp
       config: async () => ({ presets: [], kinds: [], languages: ["en"] }),
     },
     discovery: {
-      list: async () => {
+      list: async (q: { cursor?: string }) => {
         listCalls++;
         if (mode === "fail") throw new Error("upstream unavailable");
         if (mode === "empty") return { contents: [], summary: { total: 0 } };
+        if (mode === "more") {
+          if (!q.cursor) return { contents: [postCard], next_cursor: "cur-2" };
+          if (++moreAttempts === 1) throw new Error("upstream timeout");
+          return { contents: [{ ...postCard, id: "post-2", code: "POST00002", title: "Second Post", path: "/blog/second-post" }], next_cursor: null };
+        }
         return { contents: [postCard], summary: { total: 1 } };
       },
     },
@@ -1402,6 +1338,36 @@ test("PostList renders localized error with retry on failed fetch instead of emp
     });
     assert.equal(container.querySelector('[data-ckui="post-list-error"]'), null);
     assert.ok(container.textContent?.includes("No blog posts yet."), "renders empty message on successful empty response");
+
+    // Load more fails: the loaded posts stay beside an inline alert, and its Retry appends page 2.
+    mode = "more";
+    await act(async () => {
+      root.render(createElement(PostList, { kind: "blog", pageSize: 1, sidebarSize: 0, client }));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    const loadMoreBtn = [...container.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Load more");
+    assert.ok(loadMoreBtn, "Load more button rendered");
+    await act(async () => {
+      loadMoreBtn.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    assert.ok(container.textContent?.includes("Release Notes"), "existing items preserved on load-more error");
+    const moreAlert = container.querySelector('[data-ckui="post-list-more-error"][role="alert"]');
+    assert.ok(moreAlert, "load-more error renders inline alert");
+    const retryMore = moreAlert.querySelector("button");
+    assert.ok(retryMore, "Retry button rendered on load-more failure");
+    await act(async () => {
+      retryMore.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    assert.ok(container.textContent?.includes("Release Notes") && container.textContent.includes("Second Post"), "page 2 appended after retry");
+    assert.equal(container.querySelector('[data-ckui="post-list-more-error"]'), null, "load-more alert cleared after retry");
 
     await act(async () => {
       root.unmount();

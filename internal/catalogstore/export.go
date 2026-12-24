@@ -458,25 +458,6 @@ func clampNonNegativeRating(r float64) float64 {
 	return r
 }
 
-// wilsonLowerBound computes the 95% Wilson lower bound matching
-// contentstore.RatingSQL (z = 1.96, z² = 3.8416, z²/2 = 1.9208, z²/4 = 0.9604).
-func wilsonLowerBound(likes, dislikes int) float64 {
-	if likes <= 0 {
-		return 0
-	}
-	if dislikes < 0 {
-		dislikes = 0
-	}
-	l := float64(likes)
-	d := float64(dislikes)
-	n := l + d
-	if n <= 0 {
-		return 0
-	}
-	score := ((l+1.9208)/n - 1.96*math.Sqrt((l*d)/n+0.9604)/n) / (1 + 3.8416/n)
-	return clampNonNegativeRating(score)
-}
-
 func sortedUnique(in []string) []string {
 	if len(in) == 0 {
 		return []string{}

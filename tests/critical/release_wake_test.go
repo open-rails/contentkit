@@ -191,7 +191,8 @@ func TestReleaseWakesWhenProcessingSettles(t *testing.T) {
 	waitForWithin(t, 45*time.Second, func() bool { return slices.Equal(paths(served(gallery)), pages[:2]) })
 	waiting := func() {
 		t.Helper()
-		waitFor(t, func() bool {
+		// Each wake waits for River's 5s scheduler, and a follow-up adds another.
+		waitForWithin(t, 45*time.Second, func() bool {
 			job := currentPublicationJob(t, m.app, gallery.Version)
 			return job.State == "scheduled" && job.Due.After(time.Now().Add(30*time.Minute))
 		})

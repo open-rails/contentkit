@@ -80,25 +80,6 @@ func TestCommentDeletedAuthorSentinelRejected(t *testing.T) {
 	})
 }
 
-func TestErrAuthorDeletedClassificationAndValidation(t *testing.T) {
-	status, code, msg := classifyErr(ErrAuthorDeleted)
-	if status != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403", status)
-	}
-	if code != content.CodeCommentAuthorDeleted {
-		t.Fatalf("code = %q, want %q", code, content.CodeCommentAuthorDeleted)
-	}
-	if !strings.Contains(strings.ToLower(msg), "author") {
-		t.Fatalf("unexpected error message: %q", msg)
-	}
-
-	c := &comments{s: newStore(nil, nil, "contentkit", "t1")}
-	mod := access.Actor{ID: "mod-1", AccountID: "mod-1", Kind: auth.SubjectUser}
-	if err := c.restore(context.Background(), mod, "not-a-uuid"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("restore(malformed): err = %v, want ErrNotFound", err)
-	}
-}
-
 type stubStaffAuth struct {
 	auth.Authenticator
 	staff map[string]bool
@@ -187,6 +168,9 @@ func TestCommentDeleteRestoreAuditFromPostgres(t *testing.T) {
 	}
 	if err := rt.comments.restore(t.Context(), mod, authorDeleted.ID); !errors.Is(err, ErrAuthorDeleted) {
 		t.Fatalf("restore author-deleted comment = %v, want ErrAuthorDeleted", err)
+	}
+	if err := rt.comments.restore(t.Context(), mod, "not-a-uuid"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("restore(malformed) = %v, want ErrNotFound", err)
 	}
 
 	// 2. Author creates a second comment; moderator deletes and restores it.

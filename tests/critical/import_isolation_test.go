@@ -289,45 +289,19 @@ func TestImportIsolatesBadRecords(t *testing.T) {
 			}
 		})
 	}
-}
 
-// A batch of one record keeps the old fallback: a failed write is retried
-// once alone, leaving its recount to the chunk. A record that fails for
-// good fails after those two writes with its own error; one whose first
-// write failed for a passing reason lands on the retry, recounted once. A
-// record bad on its own fails the same way without a write.
-func TestImportSingleRecordRetry(t *testing.T) {
-	w := newWorld(t, func(cfg *ck.Config) { cfg.Interactions.Limits.Disabled = true })
-	a := w.apps[0]
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-	defer cancel()
-	s := newIsolation(t, ctx, w)
-	must(t, a.engine.AnonymizeAccount(ctx, erasedAccount))
-	item := publishedArticle(t, a, "Single record retry")
-	on := importer.TargetRef{Content: &importer.Ref{ID: item.ID}}
-	for _, c := range []struct {
-		user   string
-		failed []importFailure
-		writes int
-		after  importCounts
-	}{
-		{user: poisonAccount(1), failed: []importFailure{{importer.SectionFavorites, 0, importer.CodeInvalid}}, writes: 2},
-		{user: flakyAccount, failed: []importFailure{}, writes: 2, after: importCounts{favorites: 1}},
-		{user: erasedAccount, failed: []importFailure{{importer.SectionFavorites, 0, importer.CodeErased}}, after: importCounts{favorites: 1}},
-		{user: "", failed: []importFailure{{importer.SectionFavorites, 0, importer.CodeInvalid}}, after: importCounts{favorites: 1}},
-	} {
-		before, rewrites := s.writes(), s.recounts(item.ID)
-		result, err := a.engine.Client().PostImport(ctx, importer.Batch{Source: "single-record", Favorites: []importer.FavoriteRecord{{Target: on, UserID: c.user}}})
+	// A batch of one record whose first write failed for a passing reason
+	// lands on its retry alone, recounted once.
+	t.Run("single_record_retry", func(t *testing.T) {
+		item := publishedArticle(t, a, "Single record retry")
+		result, err := a.engine.Client().PostImport(ctx, importer.Batch{Source: "single-record", Favorites: []importer.FavoriteRecord{
+			{Target: importer.TargetRef{Content: &importer.Ref{ID: item.ID}}, UserID: flakyAccount}}})
 		must(t, err)
-		written := result.Written[importer.SectionFavorites]
-		if got := importFailures(result); !reflect.DeepEqual(got, c.failed) || written != 1-len(c.failed) {
-			t.Fatalf("%q: wrote %d and failed %+v; want %d and %+v", c.user, written, got, 1-len(c.failed), c.failed)
+		if len(result.Failed) != 0 || result.Written[importer.SectionFavorites] != 1 {
+			t.Fatalf("retried record wrote %v and failed %+v", result.Written, result.Failed)
 		}
-		if n := s.writes() - before; n != c.writes {
-			t.Fatalf("%q: %d insert statements; want %d", c.user, n, c.writes)
+		if got, n := s.counts(item.ID), s.recounts(item.ID); got != (importCounts{favorites: 1}) || n != 1 {
+			t.Fatalf("counts %+v rewritten %d times; want one favorite rewritten once", got, n)
 		}
-		if got, recounted := s.counts(item.ID), s.recounts(item.ID)-rewrites; got != c.after || recounted != written {
-			t.Fatalf("%q: counts %+v rewritten %d times; want %+v rewritten %d times", c.user, got, recounted, c.after, written)
-		}
-	}
+	})
 }

@@ -240,29 +240,6 @@ func TestImportUnknownInteractionTimes(t *testing.T) {
 	})
 }
 
-// A legacy reading without its last read time is refused, not dated by the
-// import: reading state has no read of unknown time.
-func TestImportLegacyReadingNeedsItsTime(t *testing.T) {
-	x := newAnalyticsWorld(t)
-	item := x.article(t, "Legacy reading without a time", 10)
-	reader := uuid.New()
-	target := importer.TargetRef{Content: &importer.Ref{ID: item.ID}}
-	t.Run("CK-J27-S17_a_legacy_reading_without_its_time_is_refused", func(t *testing.T) {
-		res, err := x.a.engine.Client().PostImport(t.Context(), importer.Batch{Source: "legacy-reading-time", LegacyReading: []importer.LegacyReadingRecord{
-			{Target: target, UserID: reader.String(), Progress: 3, ProgressMax: 10},
-			{Target: target, UserID: uuid.NewString(), LastReadAt: x.clock.now().Add(-time.Minute), Progress: 3, ProgressMax: 10},
-		}})
-		must(t, err)
-		if got := importFailures(res); !reflect.DeepEqual(got, []importFailure{{importer.SectionLegacyReading, 0, importer.CodeInvalid}}) ||
-			res.Written[importer.SectionLegacyReading] != 1 {
-			t.Fatalf("a reading of unknown time was not refused alone: %+v", res)
-		}
-		if got, ok := x.state(t, reader, item.ID); ok {
-			t.Fatalf("a reading of unknown time was stored: %+v", got)
-		}
-	})
-}
-
 // A legacy reading without its first read keeps its first day unknown, never
 // its last read's, and a later read with a known first day leaves it so: the
 // unknown one may be the earliest.
@@ -296,6 +273,26 @@ func TestImportLegacyReadingKeepsAnUnknownFirstRead(t *testing.T) {
 		must(t, err)
 		if got, _ := x.state(t, unknown, item.ID); got.firstDay != nil || got.furthest != 4 {
 			t.Fatalf("a later read dated the unknown first day: %+v", got)
+		}
+	})
+
+	// A legacy reading without its last read time is refused, not dated by the
+	// import: reading state has no read of unknown time.
+	t.Run("CK-J27-S17_a_legacy_reading_without_its_time_is_refused", func(t *testing.T) {
+		item := x.article(t, "Legacy reading without a time", 10)
+		reader := uuid.New()
+		target := importer.TargetRef{Content: &importer.Ref{ID: item.ID}}
+		res, err := x.a.engine.Client().PostImport(t.Context(), importer.Batch{Source: "legacy-reading-time", LegacyReading: []importer.LegacyReadingRecord{
+			{Target: target, UserID: reader.String(), Progress: 3, ProgressMax: 10},
+			{Target: target, UserID: uuid.NewString(), LastReadAt: x.clock.now().Add(-time.Minute), Progress: 3, ProgressMax: 10},
+		}})
+		must(t, err)
+		if got := importFailures(res); !reflect.DeepEqual(got, []importFailure{{importer.SectionLegacyReading, 0, importer.CodeInvalid}}) ||
+			res.Written[importer.SectionLegacyReading] != 1 {
+			t.Fatalf("a reading of unknown time was not refused alone: %+v", res)
+		}
+		if got, ok := x.state(t, reader, item.ID); ok {
+			t.Fatalf("a reading of unknown time was stored: %+v", got)
 		}
 	})
 }

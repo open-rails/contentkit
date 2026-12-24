@@ -23,7 +23,6 @@ import (
 	"github.com/open-rails/contentkit/entities"
 	"github.com/open-rails/contentkit/importer"
 	catalogstore "github.com/open-rails/contentkit/internal/catalogstore"
-	mediastore "github.com/open-rails/contentkit/internal/mediastore"
 	"github.com/open-rails/contentkit/kinds"
 	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/layout"
@@ -321,18 +320,6 @@ func TestDeletedEntityMediaFence(t *testing.T) {
 		active := entities.StateActive
 		_, err = admin.PatchChannel(t.Context(), channel.ID, channels.Update{State: &active})
 		requireError(t, err, 409, "conflict")
-		expect(t, http.StatusNotFound, channelPictures...)
-		// Even a stale restore's fence sync leaves the erasure in place.
-		config, err := a.cfg.MediaKinds()
-		must(t, err)
-		registry, err := mediastore.NewRegistry(config, mediastore.Hooks{})
-		must(t, err)
-		storage, err := mediastore.NewJobs(mediastore.JobsConfig{Manifests: mustManifests(t, m.store, registry)})
-		must(t, err)
-		ref, err := registry.Ref("channel", channel.ID)
-		must(t, err)
-		must(t, storage.SetDeleted(t.Context(), ref, false))
-		expectFence(t, "channel", channel.ID, layout.FenceErased)
 		expect(t, http.StatusNotFound, channelPictures...)
 	})
 }

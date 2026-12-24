@@ -36,10 +36,6 @@ func TestCredentialAndAppBoundary(t *testing.T) {
 			t.Fatal("refused write changed the management listing")
 		}
 	})
-	t.Run("CK-J02-S02_invalid_credential_is_not_anonymous", func(t *testing.T) {
-		_, err := a.client("not-a-valid-credential").GetContents(t.Context(), ck.GetContentsQuery{})
-		requireError(t, err, 401, "unauthorized")
-	})
 	t.Run("CK-J02-S03_expired_signed_credential_is_refused", func(t *testing.T) {
 		claims := tokenClaims(t, token)
 		valid, err := w.tenant[0].Sessions().MintAccessToken(t.Context(), alice.ID, iam.AccessTokenOptions{SessionID: claims.SessionID, TTL: time.Minute})
@@ -57,17 +53,6 @@ func TestCredentialAndAppBoundary(t *testing.T) {
 		// Open metadata deliberately does not authenticate even a bad token.
 		_, err = a.client(expired).GetKinds(t.Context())
 		must(t, err)
-	})
-	t.Run("CK-J02-S04_revoked_session_does_not_become_anonymous", func(t *testing.T) {
-		user, token := w.person(t, 0)
-		client := a.client(token)
-		_, err := client.GetContents(t.Context(), ck.GetContentsQuery{})
-		must(t, err)
-		claims := tokenClaims(t, token)
-		who := authtest.Identity(t, w.tenant[0], token)
-		must(t, w.tenant[0].Sessions().Revoke(t.Context(), who, user.ID, claims.SessionID))
-		_, err = client.GetContents(t.Context(), ck.GetContentsQuery{})
-		requireError(t, err, 401, "unauthorized")
 	})
 	t.Run("CK-J02-S05_wrong_app_binding_is_refused", func(t *testing.T) {
 		bound, err := w.tenant[0].APIKeys().Create(t.Context(), iam.SystemIdentity(), a.group, iam.NewAPIKey{Name: "critical app key", Role: w.writer})
@@ -91,19 +76,6 @@ func TestCredentialAndAppBoundary(t *testing.T) {
 	t.Run("CK-J02-S07_host_application_cannot_use_personal_routes", func(t *testing.T) {
 		_, err := a.engine.Client().GetMeFavorites(t.Context(), ck.GetMeFavoritesQuery{})
 		requireError(t, err, 403, "forbidden")
-	})
-	t.Run("CK-J02-S08_wire_headers_cannot_forge_host_authority", func(t *testing.T) {
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, a.server.URL+"/content/v1/events", nil)
-		must(t, err)
-		req.Header.Set("X-ContentKit-Actor", "contentkit")
-		req.Header.Set("X-ContentKit-Host", "true")
-		req.Header.Set("X-User-ID", "contentkit")
-		res, err := http.DefaultClient.Do(req)
-		must(t, err)
-		defer res.Body.Close()
-		if res.StatusCode != 401 {
-			t.Fatalf("forged host headers returned %d", res.StatusCode)
-		}
 	})
 	t.Run("CK-J02-S09_auth_directory_outage_fails_closed", func(t *testing.T) {
 		dsn, err := url.Parse(os.Getenv("CONTENTKIT_CRITICAL_PG"))

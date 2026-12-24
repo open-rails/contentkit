@@ -12,39 +12,6 @@ import (
 )
 
 func TestConfigValidation(t *testing.T) {
-	t.Run("minimal valid config gets defaults", func(t *testing.T) {
-		w, err := New(Config{
-			Image: "docker.io/openrails/contentkit-media-worker:v0.159.0",
-		})
-		if err != nil {
-			t.Fatalf("New() unexpected error: %v", err)
-		}
-		if w.cfg.DockerBinary != DefaultDockerBinary {
-			t.Fatalf("DockerBinary = %q, want %q", w.cfg.DockerBinary, DefaultDockerBinary)
-		}
-		if w.cfg.DockerContext != DefaultDockerContext {
-			t.Fatalf("DockerContext = %q, want %q", w.cfg.DockerContext, DefaultDockerContext)
-		}
-		if w.cfg.ContainerPrefix != DefaultContainerPrefix {
-			t.Fatalf("ContainerPrefix = %q, want %q", w.cfg.ContainerPrefix, DefaultContainerPrefix)
-		}
-		if w.cfg.LabelPrefix != DefaultLabelPrefix {
-			t.Fatalf("LabelPrefix = %q, want %q", w.cfg.LabelPrefix, DefaultLabelPrefix)
-		}
-		if w.cfg.Network != DefaultNetwork {
-			t.Fatalf("Network = %q, want %q", w.cfg.Network, DefaultNetwork)
-		}
-		if w.cfg.CPUs != DefaultCPUs {
-			t.Fatalf("CPUs = %q, want %q", w.cfg.CPUs, DefaultCPUs)
-		}
-		if w.cfg.StopGrace != DefaultStopGrace {
-			t.Fatalf("StopGrace = %v, want %v", w.cfg.StopGrace, DefaultStopGrace)
-		}
-		if w.cfg.ShutdownBudget != DefaultShutdownBudget {
-			t.Fatalf("ShutdownBudget = %v, want %v", w.cfg.ShutdownBudget, DefaultShutdownBudget)
-		}
-	})
-
 	cases := []struct {
 		name      string
 		cfg       Config

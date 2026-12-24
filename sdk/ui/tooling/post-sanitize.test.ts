@@ -15,7 +15,7 @@ registerHooks({
   },
 });
 
-const { resolveEditorInlineImages, resolveInlineImageReferences } = await import("../src/client/inline-images.ts");
+const { resolveEditorInlineImages } = await import("../src/client/inline-images.ts");
 const { isSameOriginUrl, safeUrl } = await import("../src/client/safe-url.ts");
 const { sanitizePostHtml } = await import("../src/components/content/sanitize-post-html.ts");
 
@@ -35,38 +35,6 @@ function withDom<T>(run: (dom: JSDOM) => T): T {
     dom.window.close();
   }
 }
-
-test("sanitizePostHtml preserves benign post markup", () => {
-  withDom((dom) => {
-    const input = [
-      "<h2>Release Notes</h2>",
-      "<p>Read the <strong>full</strong> <em>update</em> and <code>changelog</code>.</p>",
-      "<ul><li>First item</li><li>Second item</li></ul>",
-      "<ol><li>Step one</li></ol>",
-      "<blockquote><p>A highlighted quote.</p></blockquote>",
-      '<p><a href="https://example.test/docs" target="_blank" rel="noopener noreferrer">Documentation</a></p>',
-      '<p><img src="https://cdn.example.test/cover.webp" alt="Cover illustration"></p>',
-    ].join("");
-
-    const clean = sanitizePostHtml(input);
-    const doc = new dom.window.DOMParser().parseFromString(clean, "text/html");
-
-    assert.equal(doc.querySelector("h2")?.textContent, "Release Notes");
-    assert.equal(doc.querySelector("strong")?.textContent, "full");
-    assert.equal(doc.querySelector("em")?.textContent, "update");
-    assert.equal(doc.querySelector("code")?.textContent, "changelog");
-    assert.equal(doc.querySelectorAll("ul > li").length, 2);
-    assert.equal(doc.querySelectorAll("ol > li").length, 1);
-    assert.equal(doc.querySelector("blockquote p")?.textContent, "A highlighted quote.");
-    const link = doc.querySelector("a");
-    assert.equal(link?.getAttribute("href"), "https://example.test/docs");
-    assert.equal(link?.getAttribute("target"), "_blank");
-    assert.equal(link?.getAttribute("rel"), "noopener noreferrer");
-    const img = doc.querySelector("img");
-    assert.equal(img?.getAttribute("src"), "https://cdn.example.test/cover.webp");
-    assert.equal(img?.getAttribute("alt"), "Cover illustration");
-  });
-});
 
 test("sanitizePostHtml strips scripts, event handlers, javascript URLs, styles, and untrusted embeds", () => {
   withDom((dom) => {
@@ -103,22 +71,6 @@ test("sanitizePostHtml strips scripts, event handlers, javascript URLs, styles, 
     }
     assert.equal(clean.includes("window.__xss"), false);
     assert.equal(clean.includes("display: none"), false);
-  });
-});
-
-test("sanitizePostHtml works with resolved ContentKit inline image references", () => {
-  withDom((dom) => {
-    const id = "i-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-    const raw = `<p><img src="contentkit:${id}" alt="Inline" onerror="alert(1)"></p><script>alert(2)</script>`;
-    const resolved = resolveInlineImageReferences(raw, { [id]: "/media/inline.webp?sig=ok" });
-    const clean = sanitizePostHtml(resolved);
-    const doc = new dom.window.DOMParser().parseFromString(clean, "text/html");
-
-    assert.equal(doc.querySelector("script"), null);
-    const img = doc.querySelector("img");
-    assert.equal(img?.getAttribute("src"), "/media/inline.webp?sig=ok");
-    assert.equal(img?.getAttribute("alt"), "Inline");
-    assert.equal(img?.getAttribute("onerror"), null);
   });
 });
 

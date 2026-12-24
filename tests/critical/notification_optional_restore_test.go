@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	ck "github.com/open-rails/contentkit"
+	"github.com/open-rails/contentkit/content"
 )
 
 func TestOptionalInboxRestoreErasure(t *testing.T) {
@@ -16,7 +17,10 @@ func TestOptionalInboxRestoreErasure(t *testing.T) {
 	user, token := w.person(t, 0)
 	item := publishedArticle(t, a, "Optional inbox erasure restore")
 	comment := postComment(t, a.client(token), item.ID, "Keep the discussion")
-	_, err := a.client(token).PostContentFavorite(t.Context(), item.ID)
+	_, writerToken := w.person(t, 0)
+	_, err := a.client(writerToken).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Reply without notification storage", ReplyToID: comment.ID})
+	must(t, err)
+	_, err = a.client(token).PostContentFavorite(t.Context(), item.ID)
 	must(t, err)
 	sibling := newOptionalInboxApplication(t, w, w.apps[1])
 	siblingItemID := publishedArticle(t, sibling, "Sibling keeps its activity").ID
@@ -30,6 +34,13 @@ func TestOptionalInboxRestoreErasure(t *testing.T) {
 	}
 	must(t, engine.AnonymizeAccount(t.Context(), user.ID))
 	must(t, engine.AnonymizeAccount(t.Context(), user.ID))
+	for _, schema := range []string{cfg.Database.Schema, cfg.Accounts.Schema} {
+		var inboxTables int
+		must(t, w.pool.QueryRow(t.Context(), `SELECT count(*) FROM pg_tables WHERE schemaname=$1 AND tablename LIKE 'notification%'`, schema).Scan(&inboxTables))
+		if inboxTables != 0 {
+			t.Fatalf("ContentKit created %d inbox tables with no publisher", inboxTables)
+		}
+	}
 	got := readComment(t, a, item.ID, comment.ID)
 	if got.UserID != "" || got.AnonName != "<Deleted>" || got.Body != comment.Body {
 		t.Fatalf("anonymization changed retained discussion: %+v", got)

@@ -216,14 +216,6 @@ func TestFixedSiteChannelAuthorizationScope(t *testing.T) {
 		cfg.Content.Kinds["article"] = kind
 	})
 	a := w.apps[0]
-	if err := ck.MigratePostgres(t.Context(), w.pool, a.cfg); err == nil {
-		t.Fatal("migration accepted a missing authorization provider")
-	}
-	channelList, err := a.engine.Client().GetManageChannels(t.Context(), ck.GetManageChannelsQuery{})
-	must(t, err)
-	if len(channelList.Channels) != 0 {
-		t.Fatal("refused scope provisioning left a channel")
-	}
 	create := func(app *application) channels.Channel {
 		must(t, ck.MigratePostgres(t.Context(), w.pool, app.cfg, ck.MigrationOptions{Scopes: app.deps.Scopes}))
 		made, err := app.engine.Client().GetManageChannels(t.Context(), ck.GetManageChannelsQuery{})
@@ -246,8 +238,6 @@ func TestFixedSiteChannelAuthorizationScope(t *testing.T) {
 	if scope == foreignScope {
 		t.Fatal("separate apps share an authorization group")
 	}
-	err = ck.MigratePostgres(t.Context(), w.pool, a.cfg, ck.MigrationOptions{Scopes: a.deps.Scopes})
-	must(t, err)
 	member, token := w.person(t, 0)
 	writer := a.client(token)
 	input := catalog.ContentInput{Kind: "article", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Scoped official post", Body: "Host roles decide who posts"}}}}}

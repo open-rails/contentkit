@@ -104,6 +104,34 @@ func TestGatewayCapabilities(t *testing.T) {
 		deny(t, unreleased, item, "")
 		deny(t, unreleased, ring.Sign(m.bucket+"/"+unreleased, time.Now().Add(time.Minute)), "")
 	})
+	t.Run("CK-J09-S40_a_cookie_reaches_only_its_items_private_area", func(t *testing.T) {
+		get := func(key, cookie string) (*http.Response, []byte) {
+			t.Helper()
+			var headers map[string]string
+			if cookie != "" {
+				headers = map[string]string{"Cookie": token.CookieName + "=" + cookie}
+			}
+			return request(t, m.gateway.URL, "GET", key, "", "", headers)
+		}
+		cookie := itemToken(folder)
+		if res, body := get(first, cookie); res.StatusCode != 200 || !bytes.Equal(body, data) {
+			t.Fatalf("an item's cookie did not open its private file: %d %q", res.StatusCode, body)
+		}
+		otherFolder := layout.Prefix("gallery", uuid.NewString())
+		other, staged := otherFolder+"private/"+name(), folder+"tmp/u-"+uuid.NewString()
+		seed(t, other)
+		seed(t, staged)
+		control(t, other, itemToken(otherFolder))
+		// Another item's private file, and this item's unreleased files,
+		// staged uploads and manifest, stay closed with or without the cookie.
+		for _, key := range []string{other, unreleased, staged, folder + layout.ManifestName} {
+			for _, c := range []string{"", cookie} {
+				if res, body := get(key, c); res.StatusCode != 404 || bytes.Contains(body, data) {
+					t.Fatalf("GET %s (cookie %t): %d, want 404", key, c != "", res.StatusCode)
+				}
+			}
+		}
+	})
 	t.Run("CK-J13-S03_expiry_and_key_rotation", func(t *testing.T) {
 		control(t, first, grant(first))
 		deny(t, first, ring.Sign(privateFileScope(m.bucket, first), time.Now().Truncate(time.Second)), "")

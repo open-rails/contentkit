@@ -17,6 +17,7 @@ func TestSecure(t *testing.T) {
 		"ftp://contentkit.example":           false,
 		"https://user:pw@contentkit.example": false,
 		"/api":                               false,
+		"openrails.example":                  false,
 		"":                                   false,
 	} {
 		if _, err := Secure(raw); (err == nil) != ok {

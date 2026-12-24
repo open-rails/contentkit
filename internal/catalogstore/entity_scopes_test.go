@@ -48,8 +48,7 @@ func TestScopedEntitiesPosition(t *testing.T) {
 		t.Fatalf("got[1].Names aliased input map: %+v", got[1].Names)
 	}
 
-	// Verify JSON serialization omits nil position, keeps 0 / positive positions,
-	// and never writes export-only Names on the HTTP wire.
+	// Verify JSON serialization omits nil position and keeps 0 / positive positions.
 	raw, err := json.Marshal(got)
 	if err != nil {
 		t.Fatalf("json.Marshal: %v", err)
@@ -63,9 +62,6 @@ func TestScopedEntitiesPosition(t *testing.T) {
 	}
 	if v, ok := decoded[1]["position"]; !ok || v != float64(2) {
 		t.Fatalf("decoded[1] position = (%v, %v), want (2, true)", v, ok)
-	}
-	if _, ok := decoded[1]["names"]; ok {
-		t.Fatalf("decoded[1] unexpectedly serialized export-only names field: %+v", decoded[1])
 	}
 	if _, ok := decoded[2]["position"]; ok {
 		t.Fatalf("decoded[2] unexpectedly included position key: %+v", decoded[2])

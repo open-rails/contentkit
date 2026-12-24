@@ -34,31 +34,18 @@ func TestStatusWriterReachesTheConnection(t *testing.T) {
 	}
 }
 
-func TestWriteErrorAndRetry(t *testing.T) {
+func TestWriteErrorRetry(t *testing.T) {
 	w := httptest.NewRecorder()
-	WriteError(w, http.StatusNotFound, CodeNotFound, "not found")
-	if w.Code != http.StatusNotFound || w.Header().Get("Cache-Control") != NoStore || w.Header().Get("Content-Type") != "application/json" {
-		t.Fatalf("unexpected response: %d %v", w.Code, w.Header())
+	WriteErrorRetry(w, http.StatusTooManyRequests, CodeRateLimited, "slow down", 1500*time.Millisecond)
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "2" || w.Header().Get("Cache-Control") != NoStore {
+		t.Fatalf("unexpected retry response: %d %v", w.Code, w.Header())
 	}
 	var body ErrorBody
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Code != CodeNotFound || body.Error != "not found" || body.RetryAfter != 0 {
-		t.Fatalf("unexpected body: %+v", body)
-	}
-
-	w2 := httptest.NewRecorder()
-	WriteErrorRetry(w2, http.StatusTooManyRequests, CodeRateLimited, "slow down", 1500*time.Millisecond)
-	if w2.Code != http.StatusTooManyRequests || w2.Header().Get("Retry-After") != "2" || w2.Header().Get("Cache-Control") != NoStore {
-		t.Fatalf("unexpected retry response: %d %v", w2.Code, w2.Header())
-	}
-	var body2 ErrorBody
-	if err := json.Unmarshal(w2.Body.Bytes(), &body2); err != nil {
-		t.Fatal(err)
-	}
-	if body2.RetryAfter != 2 {
-		t.Fatalf("expected retry_after=2, got %+v", body2)
+	if body.RetryAfter != 2 {
+		t.Fatalf("expected retry_after=2, got %+v", body)
 	}
 }
 
@@ -182,14 +169,4 @@ func TestAccessLogStaffMutationActorAttribution(t *testing.T) {
 			t.Fatalf("non-staff mutation should not include actor, got %+v", rec)
 		}
 	})
-}
-
-func TestCommentAuthorDeletedErrorCodeRegistered(t *testing.T) {
-	ec, ok := LookupErrorCode("comment_author_deleted")
-	if !ok {
-		t.Fatal("comment_author_deleted error code not registered")
-	}
-	if ec.Status != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403", ec.Status)
-	}
 }

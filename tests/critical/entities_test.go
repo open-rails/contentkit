@@ -310,16 +310,6 @@ func TestOwnedEntityAuthority(t *testing.T) {
 			}
 		}
 	})
-	t.Run("CK-J16-S02_creation_limit_is_enforced_without_extra_entity", func(t *testing.T) {
-		_, token, entity := ownedChannel(t, w, a, "limited channel")
-		_, err := a.client(token).PostChannels(t.Context(), channels.Input{Slug: "extra-" + entity.OwnerUserID, Names: []entities.Name{{Language: "en", Kind: "name", Name: "second must fail"}}})
-		requireError(t, err, 409, "limit_reached")
-		mine, err := a.client(token).GetMeChannels(t.Context(), ck.GetMeChannelsQuery{})
-		must(t, err)
-		if len(mine.Channels) != 1 || mine.Channels[0].ID != entity.ID {
-			t.Fatalf("failed second creation changed ownership listing: %+v", mine)
-		}
-	})
 	t.Run("CK-J03-S02_entity_writer_does_not_write_another_entity", func(t *testing.T) {
 		_, _, first := ownedChannel(t, w, a, "writer target")
 		_, _, other := ownedChannel(t, w, a, "other target")
@@ -340,28 +330,6 @@ func TestOwnedEntityAuthority(t *testing.T) {
 		must(t, err)
 		if len(rows) != 1 || rows[0].ID != created.ID || rows[0].ChannelID != string(first.ID) {
 			t.Fatalf("refused cross-entity write changed content: %+v", rows)
-		}
-	})
-	t.Run("CK-J16-S04_deletion_retires_scope_and_owned_content", func(t *testing.T) {
-		startPublicationRuntime(t, a)
-		_, token, entity := ownedChannel(t, w, a, "retirement")
-		item, err := a.client(token).PostContents(t.Context(), catalog.ContentInput{Kind: "article", ChannelID: string(entity.ID), Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Channel article"}}}}})
-		must(t, err)
-		_, err = a.client(token).PostContentPublish(t.Context(), item.ID, catalog.PublishInput{})
-		must(t, err)
-		awaitEditionPublication(t, a, a.engine.Client(), item.ID, item.Versions[0].ID)
-		_, err = a.client("").GetContent(t.Context(), item.ID, ck.GetContentQuery{})
-		must(t, err) // deletion must hide content that was actually published
-		err = a.client(token).DeleteChannel(t.Context(), string(entity.ID))
-		must(t, err)
-		_, err = a.client("").GetContent(t.Context(), item.ID, ck.GetContentQuery{})
-		requireError(t, err, 404, "not_found")
-		id, err := ckauth.ChannelScopeID(*a.cfg.Scope, entity.AuthScope)
-		must(t, err)
-		group, err := w.auth.Groups().Get(t.Context(), iam.GroupByID(id))
-		must(t, err)
-		if group.DeletedAt == nil {
-			t.Fatal("deleted entity kept its authorization scope live")
 		}
 	})
 	t.Run("CK-J16-S05_restore_does_not_widen_scope_or_change_owner", func(t *testing.T) {

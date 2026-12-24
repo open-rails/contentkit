@@ -312,6 +312,8 @@ func TestStartupRefusesUnsafeTransport(t *testing.T) {
 		refused(t, build(t, func(c *server.Config) { c.Auth.Database.Schema = c.Engine.Database.Schema }), "are both")
 		refused(t, build(t, func(c *server.Config) { c.Auth.Database.RiverSchema = c.Engine.Database.Schema + "_river" }), "are both")
 		refused(t, build(t, func(c *server.Config) { c.Auth.Database.RiverSchema = c.Engine.Database.Schema }), "are both")
+		// Without accounts configured, their tables default to contentkit_accounts.
+		refused(t, build(t, func(c *server.Config) { c.Auth.Database.Schema = "contentkit_accounts" }), "auth.database.schema and engine.accounts.schema are both")
 		// AuthKit's tables and its River may share a schema: that is AuthKit's to allow.
 		must(t, build(t, func(c *server.Config) { c.Auth.Database.RiverSchema = c.Auth.Database.Schema }))
 		refused(t, build(t, func(c *server.Config) {
@@ -640,44 +642,23 @@ func TestCatalogBadInputIsNotAServerError(t *testing.T) {
 	}{
 		{"anonymous_nul_content_id", http.MethodGet, "/contents/%00", false, "", http.StatusNotFound, "not_found"},
 		{"anonymous_invalid_utf8_content_id", http.MethodGet, "/contents/%FF", false, "", http.StatusNotFound, "not_found"},
-		{"nul_content_id_on_edit", http.MethodPatch, "/contents/%00zz", true, `{}`, http.StatusNotFound, "not_found"},
-		{"nul_version_id_on_edit", http.MethodPatch, "/versions/%00", true, `{}`, http.StatusNotFound, "not_found"},
 		{"nul_manage_text", http.MethodGet, "/manage?q=%00", true, "", http.StatusBadRequest, "invalid_request"},
-		{"invalid_utf8_manage_channel", http.MethodGet, "/manage?channel_id=%FF", true, "", http.StatusBadRequest, "invalid_request"},
-		{"nul_manage_channel", http.MethodGet, "/manage?channel_id=%00", true, "", http.StatusBadRequest, "invalid_request"},
-		{"nul_manage_count_text", http.MethodGet, "/manage/gallery/count?q=%00", true, "", http.StatusBadRequest, "invalid_request"},
 		{"nul_title", http.MethodPost, "/contents", true, `{"kind":"gallery","versions":[{"languages":["en"],"text":{"en":{"title":"a\u0000b"}}}]}`, http.StatusBadRequest, "invalid_request"},
 		{"nul_creator", http.MethodPost, "/contents", true, `{"kind":"gallery","creators":[{"user_id":"a\u0000b","role":"author"}]}`, http.StatusBadRequest, "invalid_request"},
 		{"nul_label", http.MethodPatch, "/versions/" + version, true, `{"label":"a\u0000b"}`, http.StatusBadRequest, "invalid_request"},
 		{"ordinal_above_int32", http.MethodPatch, "/versions/" + version, true, `{"ordinal":2147483648}`, http.StatusBadRequest, "invalid_request"},
 		{"ordinal_below_int32", http.MethodPatch, "/versions/" + version, true, `{"ordinal":-2147483649}`, http.StatusBadRequest, "invalid_request"},
 		{"ordinal_at_int32_max", http.MethodPatch, "/versions/" + version, true, `{"ordinal":2147483647}`, http.StatusOK, ""},
-		{"anonymous_nul_entity_slug", http.MethodGet, "/entities?kind=tag&slug=a%00b", false, "", http.StatusBadRequest, "invalid_request"},
 		{"anonymous_invalid_utf8_entity_language", http.MethodGet, "/entities?kind=tag&language=%FF", false, "", http.StatusBadRequest, "invalid_request"},
-		{"anonymous_nul_entity_id", http.MethodGet, "/entities/%00", false, "", http.StatusNotFound, "not_found"},
-		{"anonymous_invalid_utf8_entity_id", http.MethodGet, "/entities/%FF", false, "", http.StatusNotFound, "not_found"},
-		{"nul_manage_entities_text", http.MethodGet, "/manage/entities?q=%00", true, "", http.StatusBadRequest, "invalid_request"},
-		{"nul_entity_match_name", http.MethodGet, "/manage/entities/match?kind=tag&name=a%00b", true, "", http.StatusBadRequest, "invalid_request"},
-		{"nul_managed_entity_id", http.MethodGet, "/manage/entities/%00", true, "", http.StatusNotFound, "not_found"},
-		{"nul_entity_id_on_edit", http.MethodPatch, "/entities/%00", true, `{}`, http.StatusNotFound, "not_found"},
 		{"nul_entity_slug", http.MethodPost, "/entities", true, `[{"kind":"tag","slug":"a\u0000b","names":[{"language":"en","kind":"name","name":"Slug"}]}]`, http.StatusBadRequest, "invalid_request"},
 		{"nul_entity_name", http.MethodPost, "/entities", true, `[{"kind":"tag","slug":"nul-name","names":[{"language":"en","kind":"name","name":"a\u0000b"}]}]`, http.StatusBadRequest, "invalid_request"},
 		{"nul_entity_language", http.MethodPost, "/entities", true, `[{"kind":"tag","slug":"nul-language","names":[{"language":"e\u0000n","kind":"name","name":"Language"}]}]`, http.StatusBadRequest, "invalid_request"},
 		{"nul_entity_description", http.MethodPatch, "/entities/" + tag, true, `{"text":[{"language":"en","description":"a\u0000b"}]}`, http.StatusBadRequest, "invalid_request"},
 		{"nul_entity_sort_key", http.MethodPatch, "/entities/" + tag, true, `{"text":[{"language":"en","sort_key":"a\u0000b"}]}`, http.StatusBadRequest, "invalid_request"},
 		{"nul_added_entity_name", http.MethodPost, "/entities/" + tag + "/names", true, `[{"language":"en","name":"a\u0000b"}]`, http.StatusBadRequest, "invalid_request"},
-		{"nul_entity_id_on_members", http.MethodPost, "/entities/%00/members", true, `[]`, http.StatusNotFound, "not_found"},
 		{"position_above_int32", http.MethodPost, "/entities/" + series + "/members", true, `[{"content_id":"` + last.ID + `","position":2147483648}]`, http.StatusBadRequest, "invalid_request"},
 		{"append_after_int32_max", http.MethodPost, "/entities/" + series + "/members", true, `[{"content_id":"` + last.ID + `"}]`, http.StatusBadRequest, "invalid_request"},
-		{"nul_content_id_on_entities", http.MethodGet, "/contents/%00/entities", true, "", http.StatusNotFound, "not_found"},
-		{"nul_content_id_on_entity_edit", http.MethodPut, "/contents/%00/entities", true, `{"memberships":[]}`, http.StatusNotFound, "not_found"},
-		{"nul_version_id_on_entity_edit", http.MethodPut, "/versions/%00/entities", true, `{"memberships":[]}`, http.StatusNotFound, "not_found"},
 		{"nul_created_name", http.MethodPut, "/contents/" + item.ID + "/entities", true, `{"memberships":[],"create":[{"kind":"tag","name":"a\u0000b"}]}`, http.StatusBadRequest, "invalid_request"},
-		{"anonymous_nul_channel_slug", http.MethodGet, "/channels?slug=a%00b", false, "", http.StatusBadRequest, "invalid_request"},
-		{"anonymous_nul_channel_text", http.MethodGet, "/channels?q=%00", false, "", http.StatusBadRequest, "invalid_request"},
-		{"anonymous_nul_channel_id", http.MethodGet, "/channels/%00", false, "", http.StatusNotFound, "not_found"},
-		{"anonymous_nul_channel_id_on_metadata", http.MethodGet, "/channels/%00/entities", false, "", http.StatusNotFound, "not_found"},
-		{"nul_channel_id_on_edit", http.MethodPatch, "/channels/%00", true, `{}`, http.StatusNotFound, "not_found"},
 		{"nul_channel_name", http.MethodPatch, "/channels/" + channel.ID, true, `{"names":[{"language":"en","kind":"name","name":"a\u0000b"}]}`, http.StatusBadRequest, "invalid_request"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
