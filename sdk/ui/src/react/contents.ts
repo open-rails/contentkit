@@ -5,7 +5,7 @@ import type { VersionText, Content, ContentInput, ContentPatch, Version } from "
 import { IMAGE_SCHEME, imageRef, imageRefs, type ManageQuery } from "../client/contents.js";
 import { resolveEditorInlineImages } from "../client/inline-images.js";
 import { selectedEdition } from "../client/edition-access.js";
-import { nextPublicationRefresh } from "../client/publication.js";
+import { nextPublicationRefresh, publishEarliest } from "../client/publication.js";
 import { useMediaRead } from "./read.js";
 import { useGuarded } from "./context.js";
 import { keyOf, offsetPages, useContentScope, useList, useResource, type UseList } from "./use-resource.js";
@@ -47,7 +47,7 @@ export interface UseContent {
   /** Publishes now, or schedules for at. */
   publish: (at?: string) => Promise<Content>;
   unpublish: () => Promise<Content>;
-  /** Publishes only the selected edition (now, or scheduled for at). */
+  /** Publishes the selected edition (now, or scheduled for at), and its draft item with it. */
   publishVersion: (at?: string) => Promise<Version>;
   /** Unpublishes only the selected edition without changing other editions. */
   unpublishVersion: () => Promise<Version>;
@@ -241,8 +241,12 @@ export function useContent(
   const publish = useCallback((at?: string) => run(() => client.contents.publish(need(), at)), [client, run, need]);
   const unpublish = useCallback(() => run(() => client.contents.unpublish(need())), [client, run, need]);
   const publishVersion = useCallback(
-    (at?: string) => run(() => client.contents.updateVersion(needVersion(), { state: "published", ...(at ? { publish_at: at } : {}) })),
-    [client, run, needVersion],
+    (at?: string) => run(async () => {
+      const published = await client.contents.updateVersion(needVersion(), { state: "published", ...(at ? { publish_at: at } : {}) });
+      await publishEarliest(client.contents, need(), published);
+      return published;
+    }),
+    [client, run, need, needVersion],
   );
   const unpublishVersion = useCallback(
     () => run(() => client.contents.updateVersion(needVersion(), { state: "draft" })),

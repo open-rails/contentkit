@@ -1,4 +1,31 @@
+import type { ContentsClient } from "./contents.js";
 import type { Content, Version } from "./generated/wire.js";
+
+const time = (at: string | undefined) => Date.parse(at ?? "") || 0;
+
+/** When a version opens (ms since the epoch): the later of its own date and its content's. */
+export function opensAt(content: Partial<Pick<Content, "publish_at">>, version: Pick<Version, "publish_at">): number {
+  return Math.max(time(content.publish_at), time(version.publish_at));
+}
+
+/** When the first of a content's published versions opens. */
+export function contentOpensAt(content: Pick<Content, "publish_at"> & Partial<Pick<Content, "versions">>): number {
+  const published = content.versions?.filter((version) => version.state === "published") ?? [];
+  return published.length ? Math.min(...published.map((version) => opensAt(content, version))) : opensAt(content, {});
+}
+
+/** Opens a content with its earliest published version. saved is the one just published, as its write answered (a read may lag); the others keep their time. */
+export async function publishEarliest(contents: Pick<ContentsClient, "get" | "publish" | "updateVersion">, id: string, saved: Pick<Version, "id" | "publish_at">): Promise<void> {
+  const content = await contents.get(id);
+  if (content.live) return;
+  const now = Date.now();
+  const others = content.versions.filter((v) => v.id !== saved.id && v.state === "published")
+    .map((v) => ({ id: v.id, own: time(v.publish_at), opens: opensAt(content, v) }));
+  // An undated version of a draft content has no date to keep: it opens with the content.
+  const first = Math.min(time(saved.publish_at), ...others.filter((v) => content.state === "published" || v.own > now).map((v) => v.opens));
+  for (const v of others) if (v.opens > Math.max(v.own, first, now)) await contents.updateVersion(v.id, { publish_at: new Date(v.opens).toISOString() });
+  await contents.publish(content.id, first > now ? new Date(first).toISOString() : undefined);
+}
 
 /** Editor-only status of the accepted publication operation. Older responses
  * may omit it; reader availability is always the separate version.live value.
@@ -27,8 +54,7 @@ export function publicationPendingNow(content: Pick<Content, "live" | "state" | 
     if (phase === "scheduled") return false;
     if (phase !== null) return true;
     if (publicationOf(version)) return false;
-    const scheduled = Math.max(Date.parse(content.publish_at ?? "") || 0, Date.parse(version.publish_at ?? "") || 0);
-    return content.state === "published" && !version.live && scheduled <= now;
+    return content.state === "published" && !version.live && opensAt(content, version) <= now;
   });
 }
 
@@ -41,7 +67,7 @@ export function nextPublicationRefresh(content: (Pick<Content, "versions"> & Par
       // Text-only catalogs use the existing publication worker without a
       // media-copy request. Their intended state still needs observation.
       if (content?.state !== "published" || version.state !== "published" || version.live) return [];
-      const scheduled = Math.max(Date.parse(content.publish_at ?? "") || 0, Date.parse(version.publish_at ?? "") || 0);
+      const scheduled = opensAt(content, version);
       return [scheduled > now ? scheduled : now + 2000];
     }
     if (phase === null || phase === "failed") return [];

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"iter"
 	"log/slog"
+	"math/rand/v2"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -190,10 +191,10 @@ const (
 	// gcParallel bounds GC's requests in flight.
 	gcParallel = 8
 	// stampBytes is what a deleting stamp adds to a retired entry's JSON.
-	stampBytes = len(`,"deleting":"2006-01-02T15:04:05.000Z"`)
+	stampBytes = len(`,"deleting":"2006-01-02T15:04:05.000000000Z","answered":true`)
 	// retiredBytes is a retired entry's JSON without its path, stamp
 	// included.
-	retiredBytes = 200
+	retiredBytes = 221
 )
 
 // ScheduleDefaultGC queues collection for retirements recorded by
@@ -298,12 +299,13 @@ func (j *Jobs) Collect(ctx context.Context, ref contentref.ContentRef) (time.Tim
 // drain stamps, deletes and drops cur's retired entries until nothing is
 // due. It returns the manifest as last read or written.
 func (j *Jobs) drain(ctx context.Context, item Item, cur *Manifest) (*Manifest, error) {
-	unsent := map[string]time.Time{} // this run's stamps it never sent
-	sent := map[string]bool{}        // an erased item's entries this run deleted
+	unsent := map[string]time.Time{}   // this run's stamps it never sent
+	answered := map[string]time.Time{} // and those the bucket answered, not yet recorded
+	sent := map[string]bool{}          // an erased item's entries this run deleted
 	var errs []error
 	var last time.Time
 	for round := 0; round < 256 && ctx.Err() == nil; round++ {
-		next, stamp, keepGoing, roundErr := j.drainRound(ctx, item, cur, last, unsent, sent)
+		next, stamp, keepGoing, roundErr := j.drainRound(ctx, item, cur, last, unsent, answered, sent)
 		cur, last = next, stamp
 		if roundErr != nil {
 			errs = append(errs, roundErr)
@@ -315,7 +317,7 @@ func (j *Jobs) drain(ctx context.Context, item Item, cur *Manifest) (*Manifest, 
 	return cur, errors.Join(errs...)
 }
 
-func (j *Jobs) drainRound(ctx context.Context, item Item, cur *Manifest, last time.Time, unsent map[string]time.Time, sent map[string]bool) (*Manifest, time.Time, bool, error) {
+func (j *Jobs) drainRound(ctx context.Context, item Item, cur *Manifest, last time.Time, unsent, answered map[string]time.Time, sent map[string]bool) (*Manifest, time.Time, bool, error) {
 	settle := j.manifests.settle
 	now := j.cfg.Now().UTC()
 	var settled []Retired
@@ -329,14 +331,15 @@ func (j *Jobs) drainRound(ctx context.Context, item Item, cur *Manifest, last ti
 	due := slices.ContainsFunc(cur.Retired, func(r Retired) bool {
 		return r.Deleting == nil && !r.Due.After(now) || r.Deleting != nil && (unsent[r.Blob].Equal(*r.Deleting) || wasErased && !sent[r.Blob])
 	})
-	if len(gone) == 0 && len(present) == 0 && !due {
+	if len(gone) == 0 && len(present) == 0 && len(answered) == 0 && !due {
 		return cur, last, false, headErr
 	}
-	stamp := now.Truncate(time.Millisecond)
+	// Random nanoseconds tell this run's stamps from another's of the same millisecond.
+	stamp := now.Truncate(time.Millisecond).Add(rand.N(time.Millisecond))
 	if !stamp.After(last) {
 		stamp = last.Add(time.Millisecond) // each round's stamp is its own
 	}
-	out, editErr := j.stampRetired(ctx, item, now, stamp, gone, present, unsent)
+	out, editErr := j.stampRetired(ctx, item, now, stamp, gone, present, unsent, answered)
 	if editErr != nil {
 		return cur, stamp, false, errors.Join(headErr, editErr)
 	}
@@ -360,18 +363,22 @@ func (j *Jobs) drainRound(ctx context.Context, item Item, cur *Manifest, last ti
 	}
 	done, delErrs := j.send(ctx, keys, lastSend)
 	clear(unsent)
+	clear(answered)
 	for i, blob := range ours {
-		if !done[i] {
+		switch {
+		case !done[i]:
 			unsent[blob] = stamp
-		} else if erased {
+		case erased:
 			sent[blob] = true
+		case delErrs[i] == nil:
+			answered[blob] = stamp
 		}
 	}
 	progress := len(gone) > 0 || len(unsent) < len(ours)
 	return cur, stamp, progress, errors.Join(append([]error{headErr}, delErrs...)...)
 }
 
-func (j *Jobs) stampRetired(ctx context.Context, item Item, now, stamp time.Time, gone, present, unsent map[string]time.Time) (*Manifest, error) {
+func (j *Jobs) stampRetired(ctx context.Context, item Item, now, stamp time.Time, gone, present, unsent, answered map[string]time.Time) (*Manifest, error) {
 	matches := func(set map[string]time.Time, r Retired) bool {
 		at, ok := set[r.Blob]
 		return ok && r.Deleting != nil && r.Deleting.Equal(at)
@@ -380,14 +387,15 @@ func (j *Jobs) stampRetired(ctx context.Context, item Item, now, stamp time.Time
 		n := len(m.Retired)
 		m.Retired = slices.DeleteFunc(m.Retired, func(r Retired) bool { return matches(gone, r) })
 		changed := len(m.Retired) != n
-		room := min(gcBatch, (maxStoredBytes-m.size)/int64(stampBytes))
+		room := min(gcBatch, (maxStoredBytes-m.size)/int64(stampBytes)-int64(len(answered)))
 		for i := range m.Retired {
-			if room <= 0 {
-				break
-			}
 			r := &m.Retired[i]
-			if r.Deleting == nil && !r.Due.After(now) || matches(present, *r) || matches(unsent, *r) {
-				r.Deleting = &stamp
+			if matches(answered, *r) {
+				r.Answered, changed = true, true
+				continue
+			}
+			if room > 0 && (r.Deleting == nil && !r.Due.After(now) || matches(present, *r) || matches(unsent, *r)) {
+				r.Deleting, r.Answered = &stamp, false
 				changed = true
 				room--
 			}
@@ -429,7 +437,7 @@ func (j *Jobs) heads(ctx context.Context, item Item, entries []Retired) (gone, p
 }
 
 // send DELETEs keys, gcParallel at a time, none at or after lastSend (zero:
-// no bound). It reports which it sent.
+// no bound). It reports which it sent and each one's error.
 func (j *Jobs) send(ctx context.Context, keys []string, lastSend time.Time) ([]bool, []error) {
 	sent := make([]bool, len(keys))
 	errs := make([]error, len(keys))
@@ -448,7 +456,7 @@ func (j *Jobs) send(ctx context.Context, keys []string, lastSend time.Time) ([]b
 		})
 	}
 	wg.Wait()
-	return sent, slices.DeleteFunc(errs, func(err error) bool { return err == nil })
+	return sent, errs
 }
 
 // deleteAll DELETEs keys no manifest fences (an erased item's loose keys).

@@ -9,7 +9,7 @@ interface Change {
 
 interface DraftHistory {
   record: (change: Omit<Change, "at">) => void;
-  clear: (preserveKey?: string) => void;
+  clear: () => void;
   undo: () => void;
   redo: () => void;
   canUndo: boolean;
@@ -38,10 +38,8 @@ export function DraftHistoryProvider({ children }: { children: ReactNode }) {
     state.position = state.changes.length;
     refresh((n) => n + 1);
   }, []);
-  const clear = useCallback((preserveKey?: string) => {
-    const state = history.current;
-    const keep = (change: Change) => preserveKey !== undefined && change.key.startsWith(`${preserveKey}:`);
-    history.current = { changes: state.changes.filter(keep), position: state.changes.slice(0, state.position).filter(keep).length };
+  const clear = useCallback(() => {
+    history.current = { changes: [], position: 0 };
     refresh((n) => n + 1);
   }, []);
   const undo = useCallback(() => {

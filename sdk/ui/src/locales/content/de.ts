@@ -20,7 +20,7 @@ export const content: typeof en = {
   },
   contentEditor: {
     chapterMarkersHint: "Wähle die erste Datei jedes Kapitels. Alle Dateien bis zur nächsten Markierung gehören dazu, auch später eingefügte Dateien. Ein zukünftiges Datum zieht ein bereits veröffentlichtes Kapitel bis zu diesem Datum zurück.",
-    publication_pending: "Veröffentlichung vorgemerkt",
+    publication_pending: "Wird veröffentlicht",
     publication_waiting: "Warten auf Medien",
     publication_running: "Wird veröffentlicht",
     publication_failed: "Veröffentlichung fehlgeschlagen",

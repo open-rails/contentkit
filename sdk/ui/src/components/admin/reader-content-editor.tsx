@@ -3,7 +3,7 @@ import { MediaReadinessNotice } from "../media-readiness-notice.js";
 import { Delete02Icon, ImageAdd01Icon, MoreHorizontalIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { parseAttributes } from "../../client/entity-fields.js";
+import { futurePublishInput, parseAttributes, parseFuturePublishAt } from "../../client/entity-fields.js";
 import { toContentKitError } from "../../client/errors.js";
 import type { Content, ContentModel, FileInfo, EntityCard, Membership, NewEntity, RefBody, Version, VersionText } from "../../client/generated/wire.js";
 import { stem } from "../../client/media/client.js";
@@ -37,17 +37,16 @@ import { ImageCropDialog } from "../image-crop-dialog.js";
 import { MediaFolderEditor } from "../media-folder-editor.js";
 import { useRevisionBase } from "../../react/revision-base.js";
 import { useDraft } from "../../react/use-draft.js";
-import { RuleFields, cleanRule, complete, VersionEditor, VersionStatus, SegmentsEditor, AddVersion, versionLabel, defaultAccessRule } from "../content/editors.js";
+import { RuleFields, cleanRule, complete, VersionEditor, VersionStatus, SegmentsEditor, AddVersion, useNotice, versionLabel, defaultAccessRule, type Notice } from "../content/editors.js";
 import { contentAccess, saveContentAccess, selectedEdition } from "../../client/edition-access.js";
-import { publicationOf } from "../../client/publication.js";
+import { opensAt, publicationOf, publishEarliest } from "../../client/publication.js";
 import { ErrorLine, contentError, formatDate, useAction } from "../social/parts.js";
-import { localInput } from "../social/bans.js";
 import { EditorSaveContext, useEditorSaveCoordinator } from "../content/editor-save.js";
 import { ReaderManifestEditor } from "./reader-manifest.js";
 import { isAudioRule } from "./page-picker.js";
 import { PageNotices } from "./page-notices.js";
 import { LoadFailed, NoAccess, Rows, useConfirm } from "./shell.js";
-import { contentStatus } from "../../client/content-status.js";
+import { contentStatus, versionStatus } from "../../client/content-status.js";
 import type { ContentEditorProps } from "./content-manager.js";
 import { fileTitle } from "./bulk-drafts.js";
 import { readerEditor, editor, contentManager, readerManifest } from "../../locales/admin/en.js";
@@ -116,7 +115,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
   const [allocating, setAllocating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>();
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<Notice>(null);
   const [versionScheduleTarget, setVersionScheduleTarget] = useState<HTMLDivElement | null>(null);
   const [versionActionsTarget, setVersionActionsTarget] = useState<HTMLDivElement | null>(null);
   const [versionReaderTarget, setVersionReaderTarget] = useState<HTMLDivElement | null>(null);
@@ -125,8 +124,6 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
   const [stagedLanguage, setStagedLanguage] = useState<{ version: string; language: string } | null>(null);
   const [coverChoices, setCoverChoices] = useState(false);
   const [draftGeneration, setDraftGeneration] = useState(0);
-  const publication = useDraft(useMemo(() => ({ at: item?.publish_at ? localInput(new Date(item.publish_at)) : "" }), [item?.publish_at]));
-  const publishAt = publication.value.at;
   const [addingVersion, setAddingVersion] = useState(false);
   const [toolsExpanded, setToolsExpanded] = useState(false);
   // A page tile picked as the thumbnail's source, and the cover upload being cropped.
@@ -136,6 +133,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
   const selectedCode = p.versionCode ?? chosen;
   const version = selectedCode ? versions.find((v) => v.code === selectedCode) : versions.find((v) => v.state !== "deleted") ?? versions[0];
   const editionDeleted = version?.state === "deleted";
+  const noticeText = useNotice(notice, p.kind, item, version, client);
   const { id: contentID, versionCode, onVersionChange, onLeaveGuard } = p;
   const canonical = useRef("");
   useEffect(() => {
@@ -318,7 +316,6 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
   };
   const dirty =
     fileDraft.dirty ||
-    publication.dirty.length > 0 ||
     texts.dirty.length > 0 ||
     details.dirty.length > 0 ||
     associations.dirty.length > 0 ||
@@ -338,7 +335,9 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
   const save = async (publish: boolean) => {
     if (saving || editionDeleted) return;
     setError(undefined);
-    setNotice("");
+    setNotice(null);
+    const publishAt = parseFuturePublishAt(versionSchedule);
+    const redated = !!publishAt && released && !!item && !!version && versionSchedule !== futurePublishInput(new Date(opensAt(item, version)).toISOString(), version.live);
     const state = latest.current;
     const active = state.texts.get()[state.language];
     const activeDisplayTitle = state.texts.get()[state.editionLanguage]?.title ?? "";
@@ -354,6 +353,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
       return fail(e instanceof RangeError ? new ValidationError(e.message) : e);
     }
     if (publish && publishingBlocked) return setError(t("readerEditor.filesNotReady"));
+    if (versionSchedule && !publishAt) return setError(t("contentManager.scheduleFutureRequired"));
     setSaving(true);
     const settleTexts = state.texts.checkpoint(),
       settleDetails = state.details.checkpoint(),
@@ -457,7 +457,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
       await fileDraft.commit();
       if (!settleFiles()) throw new ValidationError(t("readerEditor.changedDuringSave"));
       draftSaved = true;
-      history.clear(publication.dirty.length ? publication.historyKey : undefined);
+      history.clear();
       if (publish) {
         const fresh = sourceFolderRef.current;
         if (!ref || fresh.busy || fresh.error || fresh.queue.items.some((q) => q.status === "failed"))
@@ -466,18 +466,17 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
         if (!edition) throw new ValidationError(t("readerEditor.versionMissing"));
         // The same action also retries an unfinished publication of an
         // already-live edition; it never withdraws its active reader snapshot.
-        await client.contents.updateVersion(edition.id, { state: "published" });
+        const published = await client.contents.updateVersion(edition.id, { state: "published", publish_at: publishAt });
         if (!current()) return;
-        const settlePublication = publication.checkpoint();
-        if (!content.live) {
-          const at = versionSchedule || publishAt;
-          const published = await guarded(() => client.contents.publish(content.id, at ? new Date(at).toISOString() : undefined));
-          settlePublication({ at: published.publish_at ? localInput(new Date(published.publish_at)) : "" });
-        }
+        await guarded(() => publishEarliest(client.contents, content.id, published));
         ed.reload();
         history.clear();
-      }
-      setNotice(t(publish ? "contentManager.publishedNotice" : "pollEditor.saved"));
+        setNotice({ at: publishAt ? Date.parse(publishAt) : 0 });
+      } else if (redated && version) {
+        await guarded(() => publishEarliest(client.contents, content.id, { id: version.id, publish_at: publishAt }));
+        ed.reload();
+        setNotice({ at: Date.parse(publishAt!) });
+      } else setNotice(t("pollEditor.saved"));
     } catch (e) {
       if (draftSaved && publish) {
         report(toContentKitError(e), "content.save");
@@ -514,6 +513,11 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
   }, [onLeaveGuard, unsaved, confirm, t]);
   if (p.id && !item) return ed.error ? <LoadFailed error={ed.error} message={t("contentManager.loadFailed")} retry={ed.reload} /> : <Rows />;
   const status = item ? contentStatus(item) : "draft";
+  const edition = item && version ? versionStatus(item, version) : "draft";
+  const released = edition !== "draft", scheduled = edition === "scheduled";
+  // A schedule whose date was emptied has one action: publish now.
+  const opening = scheduled && unsaved && !versionSchedule;
+  const withdraw = t(scheduled ? "contentManager.cancelSchedule" : "contentManager.unpublish");
   const changeDetails = (patch: Partial<typeof details.value>) => details.edit((d) => ({ ...d, ...patch }));
   // The host's label for a language, unless it is only the code.
   const nameOf = (l: string) => { const label = languages.find((x) => x.value === l)?.label; return label && label !== l ? label : languageName(l); };
@@ -524,10 +528,10 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
     setDraftGeneration((value) => value + 1);
     texts.checkpoint()(Object.fromEntries(languages.map((l) => [l.value, editableText(version, l.value)])));
     details.checkpoint()({ originalTitle: version?.original_title ?? "", comments: item!.comments, attributes: formOf(spec.attributes ?? {}, item!.attributes ?? {}), access: contentAccess(item!, version?.id) ?? defaultAccessRule(model, p.kind) });
-    publication.checkpoint()({ at: item!.publish_at ? localInput(new Date(item!.publish_at)) : "" });
     associations.checkpoint()({ memberships: membership.memberships.filter((a) => !a.version_id && sharedKinds.includes(membership.entities.get(a.group_id ?? "")?.kind ?? "")), create: [] });
     versionAssociations.checkpoint()({ memberships: [], create: [] });
     history.clear();
+    setNotice(null);
   };
   const chooseVersion = async (code: string) => {
     const next = versions.find((v) => v.code === code);
@@ -618,16 +622,16 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
             <span role="status" className="text-sm text-muted-foreground" data-ckui="editor-saved">
               {t("readerEditor.allSaved")}
             </span>
-          ) : (
+          ) : (!opening || saving) && (
             <Button disabled={saving || allocating || folder.updating || !unsaved} onClick={() => void save(false)}>
-              {saving ? t("common.saving") : t(item?.live ? "readerEditor.saveChanges" : "readerEditor.saveDraft")}
+              {saving ? t("common.saving") : t(item?.live || released ? "readerEditor.saveChanges" : "readerEditor.saveDraft")}
             </Button>
           ))}
           <Button variant="outline" size="sm" disabled={saving || editionDeleted || !history.canUndo} onClick={history.undo}>{t("editor.undo")}</Button>
           <Button variant="outline" size="sm" disabled={saving || editionDeleted || !history.canRedo} onClick={history.redo}>{t("editor.redo")}</Button>
-          {!editionDeleted && (!item?.live || version?.state === "draft") && (
+          {!editionDeleted && !version?.live && (!released || opening) && (
             <Button variant="outline" disabled={saving || publishingBlocked} onClick={() => void save(true)}>
-              {versionSchedule || publishAt ? t("readerEditor.schedule") : t("contentManager.publish")}
+              {t(parseFuturePublishAt(versionSchedule) ? "contentManager.schedule" : "contentManager.publish")}
             </Button>
           )}
           {item && item.state !== "deleted" && (
@@ -654,13 +658,13 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
               </DropdownMenuContent>
             </DropdownMenu>
           )}
+          {error != null && <ErrorLine className="w-full">{typeof error === "string" ? error : contentError(m, toContentKitError(error))}</ErrorLine>}
+          {noticeText && (
+            <p role="status" className="w-full text-sm text-muted-foreground">
+              {noticeText}
+            </p>
+          )}
         </div>
-        {error != null && <ErrorLine>{typeof error === "string" ? error : contentError(m, toContentKitError(error))}</ErrorLine>}
-        {notice && (
-          <p role="status" className="text-sm text-muted-foreground">
-            {notice}
-          </p>
-        )}
         <fieldset disabled={saving || actions.pending || editionDeleted} className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]">
           <div className="grid min-w-0 gap-5">
             <Panel title={t("readerEditor.details")}>
@@ -814,14 +818,12 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
                 <div className="grid gap-1 text-sm">
                   <div className="flex flex-wrap items-center gap-2 font-medium">
                     <span>{version.languages.map(nameOf).join(", ")}</span>
-                    <VersionStatus version={version} />
+                    <VersionStatus content={item} version={version} />
                   </div>
                   {publicationOf(version)?.error && <ErrorLine>{publicationOf(version)!.error}</ErrorLine>}
-                  {version.state === "published" && !item?.live && status !== "published" && (
+                  {version.state === "published" && !version.live && (status === "draft" || scheduled) && (
                     <p className="text-pretty text-muted-foreground">
-                      {status === "scheduled"
-                        ? item.publish_at && Date.parse(item.publish_at) > Date.now() ? t("readerEditor.hiddenUntilDate", { date: formatDate(m, item.publish_at) }) : t("readerEditor.hiddenUntilLive")
-                        : status === "publishing" ? t("contentEditor.publication_pending") : t(`readerEditor.hidden_${status}`)}
+                      {status === "draft" ? t("readerEditor.hidden_draft") : t("readerEditor.hiddenUntilDate", { date: formatDate(m, new Date(opensAt(item, version)).toISOString()) })}
                     </p>
                   )}
                 </div>
@@ -846,14 +848,14 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
               <div className="flex flex-wrap items-center justify-end gap-2">
                 {/* A ready version of a never-published gallery is not live, so
                     there is nothing to unpublish yet. */}
-                {version?.state === "published" && item?.state === "published" && (
+                {version && released && (
                   <Button variant="outline" disabled={actions.pending} onClick={() => void actions.run(async () => {
-                    if (!(await confirm({ title: t("contentManager.unpublish"), description: t(versions.some((v) => v.id !== version.id && v.state === "published") ? (unsaved ? "readerEditor.discardBeforeUnpublish" : "readerEditor.confirmUnpublish") : (unsaved ? "readerEditor.discardBeforeUnpublishLast" : "readerEditor.confirmUnpublishLast")), confirm: t("contentManager.unpublish") }))) return false;
+                    if ((!scheduled || unsaved) && !(await confirm({ title: withdraw, description: t(scheduled ? "readerEditor.discardBeforeCancelSchedule" : versions.some((v) => v.id !== version.id && v.state === "published") ? (unsaved ? "readerEditor.discardBeforeUnpublish" : "readerEditor.confirmUnpublish") : (unsaved ? "readerEditor.discardBeforeUnpublishLast" : "readerEditor.confirmUnpublishLast")), confirm: scheduled ? t("readerEditor.discard") : withdraw }))) return false;
                     await client.contents.updateVersion(version.id, { state: "draft" });
-                    if (current()) { discardLocalEdits(); ed.reload(); }
+                    if (current()) { discardLocalEdits(); ed.reload(); setError(undefined); setNotice(t("contentManager.unpublishedNotice")); }
                     return true;
                   })}>
-                    {t("contentManager.unpublish")}
+                    {withdraw}
                   </Button>
                 )}
                 <div ref={setVersionActionsTarget} className="contents" data-ckui="version-destructive-actions" />

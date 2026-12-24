@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { saveContentAccess, contentAccess, selectedEdition } from "../src/client/edition-access.ts";
+import { publishEarliest } from "../src/client/publication.ts";
 import type { Content, Rule, Version, VersionInput } from "../src/client/generated/wire.ts";
 
 function edition(id: string, access: Rule): Version {
@@ -73,4 +74,22 @@ test("channel content edits one parent policy without writing individual edition
   assert.deepEqual(contentAccess(saved, first.id), access);
   assert.deepEqual(contentAccess(saved, second.id), access);
   assert.deepEqual(saved.versions, [first, second]);
+});
+
+test("one edition's date moves its content without moving its siblings", async () => {
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+  const [soon, late] = [day(1), day(2)];
+  const run = async (state: string, contentAt: string | undefined, editedAt: string | undefined, siblingAt?: string) => {
+    const calls: unknown[] = [];
+    const versions = [{ id: "edited", state: "draft" }, { id: "sibling", state: "published", publish_at: siblingAt }];
+    await publishEarliest({
+      async get() { return { id: "video", state, publish_at: contentAt, versions } as Content; },
+      async updateVersion(id: string, patch: VersionInput) { calls.push([id, patch.publish_at]); return {} as Version; },
+      async publish(_id: string, at?: string) { calls.push(["content", at]); return {} as Content; },
+    }, "video", { id: "edited", publish_at: editedAt });
+    return calls;
+  };
+  assert.deepEqual(await run("published", soon, undefined), [["sibling", soon], ["content", undefined]]);
+  assert.deepEqual(await run("published", soon, late), [["content", soon]]);
+  assert.deepEqual(await run("draft", undefined, soon, late), [["content", soon]]);
 });

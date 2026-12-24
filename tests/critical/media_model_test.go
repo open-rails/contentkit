@@ -207,6 +207,21 @@ func TestMediaManifestWriter(t *testing.T) {
 	})
 }
 
+var errUnanswered = errors.New("the bucket did not answer")
+
+// unansweredStore runs a DELETE and, while unanswered, loses its answer.
+type unansweredStore struct {
+	media.Store
+	unanswered atomic.Bool
+}
+
+func (s *unansweredStore) Delete(ctx context.Context, key string) error {
+	if err := s.Store.Delete(ctx, key); err != nil || !s.unanswered.Load() {
+		return err
+	}
+	return errUnanswered
+}
+
 // TestMediaGarbageCollection: GC deletes only what the manifest retired and
 // nothing references any more.
 func TestMediaGarbageCollection(t *testing.T) {
@@ -216,7 +231,8 @@ func TestMediaGarbageCollection(t *testing.T) {
 		var clock atomic.Pointer[time.Time]
 		clock.Store(&now)
 		tick := func() time.Time { return *clock.Load() }
-		manifests, err := mediastore.NewManifests(n.storage.store, n.reg, mediastore.ManifestOptions{Grace: time.Hour, Settle: 10 * time.Minute, Now: tick})
+		store := &unansweredStore{Store: n.storage.store}
+		manifests, err := mediastore.NewManifests(store, n.reg, mediastore.ManifestOptions{Grace: time.Hour, Settle: 10 * time.Minute, Now: tick})
 		must(t, err)
 		jobs, err := mediastore.NewJobs(mediastore.JobsConfig{Manifests: manifests, Now: tick})
 		must(t, err)
@@ -253,19 +269,20 @@ func TestMediaGarbageCollection(t *testing.T) {
 		requireObjects(t, n.storage.store, item, a, b, c, d)
 		later := now.Add(2 * time.Hour)
 		clock.Store(&later)
-		next, err := jobs.Collect(t.Context(), ref)
-		must(t, err)
+		store.unanswered.Store(true)
+		if _, err = jobs.Collect(t.Context(), ref); !errors.Is(err, errUnanswered) {
+			t.Fatalf("collect with an unanswered DELETE: %v", err)
+		}
+		store.unanswered.Store(false)
 		requireObjects(t, n.storage.store, item, b, c, d)
 		requireAbsent(t, n.storage.store, item, a)
-		if next.IsZero() {
-			t.Fatal("a deleted entry must stay until its delete has settled")
-		}
 		// While a's DELETE may still land, its hash is not referenced again.
 		n.put(t, item, layout.AreaPrivate, []byte("a"))
-		_, err = manifests.Edit(t.Context(), ref, func(m *mediastore.Manifest) error {
+		nameA := func(m *mediastore.Manifest) error {
 			m.Files = append(m.Files, noteFile("files/a-again.txt", a, 1))
 			return nil
-		})
+		}
+		_, err = manifests.Edit(t.Context(), ref, nameA)
 		var settling *mediastore.SettlingError
 		if !errors.As(err, &settling) {
 			t.Fatalf("re-referencing a deleting hash: %v, want SettlingError", err)
@@ -278,6 +295,25 @@ func TestMediaGarbageCollection(t *testing.T) {
 		_, err = jobs.Collect(t.Context(), ref)
 		must(t, err)
 		requireAbsent(t, n.storage.store, item, a)
+		// The bucket answered this DELETE, so only the missing bytes refuse
+		// a writer whose copy it removed.
+		_, err = manifests.Edit(t.Context(), ref, nameA)
+		var missing *mediastore.MissingObjectError
+		if !errors.As(err, &missing) {
+			t.Fatalf("re-referencing a deleted hash: %v, want MissingObjectError", err)
+		}
+		// A fresh stamp fences again, whatever the last DELETE's answer.
+		n.put(t, item, layout.AreaPrivate, []byte("a"))
+		settled = settled.Add(20 * time.Minute)
+		clock.Store(&settled)
+		store.unanswered.Store(true)
+		if _, err = jobs.Collect(t.Context(), ref); !errors.Is(err, errUnanswered) {
+			t.Fatalf("collect with an unanswered DELETE: %v", err)
+		}
+		store.unanswered.Store(false)
+		if _, err = manifests.Edit(t.Context(), ref, nameA); !errors.As(err, &settling) {
+			t.Fatalf("re-referencing a re-stamped hash: %v, want SettlingError", err)
+		}
 		settled = settled.Add(20 * time.Minute)
 		clock.Store(&settled)
 		_, err = jobs.Collect(t.Context(), ref)

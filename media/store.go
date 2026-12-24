@@ -97,6 +97,8 @@ type Store interface {
 	Put(ctx context.Context, key string, body io.Reader, size int64, opts PutOptions) (Object, error)
 	Get(ctx context.Context, key string, opts GetOptions) (io.ReadCloser, Object, error)
 	Head(ctx context.Context, key string) (Object, error)
+	// Delete makes one attempt. After nil or ErrNotFound, no DELETE of key
+	// may still be running, behind a proxy either.
 	Delete(ctx context.Context, key string) error
 	// DeleteIfMatch deletes the object with this ETag, returning ErrPrecondition
 	// if the object is missing or has a different ETag.
