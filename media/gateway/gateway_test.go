@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestGatewayDrainsErrorBodiesForKeepAlive(t *testing.T) {
@@ -120,5 +121,55 @@ func TestGatewayFenceHeadOmitsRange(t *testing.T) {
 	}
 	if !getSawRange.Load() {
 		t.Fatal("object GET did not forward client Range header")
+	}
+}
+
+func TestGatewayDropsAReaderThatStopsReading(t *testing.T) {
+	streamWriteTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { streamWriteTimeout = 60 * time.Second })
+
+	closed := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			w.WriteHeader(http.StatusNotFound) // no fence
+			return
+		}
+		defer close(closed)
+		w.Header().Set("Content-Type", "video/mp4")
+		chunk := make([]byte, 64<<10)
+		for {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+		}
+	}))
+	t.Cleanup(upstream.Close)
+	h, err := New(Config{
+		Routes:          []Route{{Host: "media.example", Bucket: "b1"}},
+		Endpoint:        upstream.URL,
+		AccessKeyID:     "ak",
+		SecretAccessKey: "sk",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+
+	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	target := "/v1/gallery/0190a000-0000-7000-8000-000000000001/public/" + strings.Repeat("a", 64)
+	if _, err := conn.Write([]byte("GET " + target + " HTTP/1.1\r\nHost: media.example\r\n\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	// The client reads nothing: once the socket buffers fill, a write waits
+	// past its deadline and the gateway closes the upstream stream.
+	select {
+	case <-closed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the gateway kept streaming to a reader that stopped reading")
 	}
 }
