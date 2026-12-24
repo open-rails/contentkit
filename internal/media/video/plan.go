@@ -36,11 +36,9 @@ type encodeRun struct {
 	Ref         contentref.ContentRef
 	File        string
 	Source      string
-	SourceKey   string
 	SourceETag  string
 	Spec        string
 	Rung        int
-	Class       media.VideoJobClass
 	State       string
 	Probe       probeResult
 	Passthrough media.Codec
@@ -104,7 +102,7 @@ func (c WorkerConfig) planVideo(ctx context.Context, args workqueue.DerivativeAr
 				return errors.Join(errs...)
 			}
 		}
-		if len(encode) > 0 && !settle(f, c.planUpload(ctx, item, f, encode, args.Class)) {
+		if len(encode) > 0 && !settle(f, c.planUpload(ctx, item, f, encode)) {
 			return errors.Join(errs...)
 		}
 	}
@@ -146,7 +144,7 @@ func (e *Encoder) force(ctx context.Context, item mediastore.Item, preset string
 // planUpload probes upload f and records the runs of its stale encode
 // presets. An MP4 at a rung an HLS run of this plan encodes in H.264 is
 // remuxed by that run.
-func (c WorkerConfig) planUpload(ctx context.Context, item mediastore.Item, f media.File, presets []*media.Private, class media.VideoJobClass) error {
+func (c WorkerConfig) planUpload(ctx context.Context, item mediastore.Item, f media.File, presets []*media.Private) error {
 	e := c.Encoder
 	in := mediastore.Input(f) // renditions derive from the master
 	key, _ := item.Blob(in.Blob)
@@ -198,7 +196,7 @@ func (c WorkerConfig) planUpload(ctx context.Context, item mediastore.Item, f me
 			}
 			continue
 		}
-		if err := c.planRuns(ctx, item, f, p, fp, obj, pr, pl, st, done, class); err != nil {
+		if err := c.planRuns(ctx, item, f, p, fp, obj, pr, pl, st, done); err != nil {
 			return err
 		}
 	}
@@ -314,7 +312,7 @@ func work(pl plan, presets []*media.Private, codecs []media.Codec) float64 {
 
 // planRuns sizes a preset's stages into chunks and records them.
 func (c WorkerConfig) planRuns(ctx context.Context, item mediastore.Item, f media.File, p *media.Private, fp string, obj media.Object,
-	pr probeResult, pl plan, st []rung, done int, class media.VideoJobClass) error {
+	pr probeResult, pl plan, st []rung, done int) error {
 	codecs := c.Encoder.codecs(p)
 	bounds := make([][][2]int64, len(st))
 	for i, stage := range st {
@@ -335,8 +333,7 @@ func (c WorkerConfig) planRuns(ctx context.Context, item mediastore.Item, f medi
 			c.Logger.DebugContext(ctx, "media/video: no passthrough", "ref", item.Ref().String(), "path", f.Path, "codec", codec, "reason", why)
 		}
 	}
-	key, _ := item.Blob(mediastore.Input(f).Blob)
-	return c.insertRuns(ctx, item.Ref(), f.Path, f.Blob, key, obj.ETag, runSpec(p, fp), class, pr, st, bounds, done, passthrough)
+	return c.insertRuns(ctx, item.Ref(), f.Path, f.Blob, obj.ETag, runSpec(p, fp), pr, st, bounds, done, passthrough)
 }
 
 // measured records the upload's display size and duration, and marks the
@@ -480,7 +477,7 @@ func chunkBounds(p plan, rungs []rung, codecs int, target time.Duration) ([][2]i
 	return bounds, nil
 }
 
-func (c WorkerConfig) insertRuns(ctx context.Context, ref contentref.ContentRef, file, source, key, etag, spec string, class media.VideoJobClass, pr probeResult, stages []rung, bounds [][][2]int64, done int, passthrough media.Codec) error {
+func (c WorkerConfig) insertRuns(ctx context.Context, ref contentref.ContentRef, file, source, etag, spec string, pr probeResult, stages []rung, bounds [][][2]int64, done int, passthrough media.Codec) error {
 	probeJSON, err := json.Marshal(pr)
 	if err != nil {
 		return err
@@ -512,10 +509,10 @@ ON CONFLICT (run_id, ordinal) DO NOTHING`, id, ordinal, bound[0], bound[1]); err
 		}
 		var id string
 		err := tx.QueryRow(ctx, `INSERT INTO `+c.runTable()+`
-  (tenant_id, ref, file_name, source_name, source_key, source_etag, spec, rung, class, probe, passthrough_codec)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+  (ref, file_name, source_name, source_etag, spec, rung, probe, passthrough_codec)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (ref, file_name, source_name, source_etag, spec, rung) DO NOTHING
-RETURNING id::text`, ref.TenantID, refJSON, file, source, key, etag, spec, stage.n, string(class), probeJSON, string(copyCodec)).Scan(&id)
+RETURNING id::text`, refJSON, file, source, etag, spec, stage.n, probeJSON, string(copyCodec)).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			if err := tx.QueryRow(ctx, `SELECT id::text FROM `+c.runTable()+`
 WHERE ref = $1 AND file_name = $2 AND source_name = $3 AND source_etag = $4 AND spec = $5 AND rung = $6`,
@@ -543,7 +540,7 @@ WHERE ref = $1 AND file_name = $2 AND source_name = $3 AND source_etag = $4 AND 
 			}
 			spent = append(spent, keys...)
 			if _, err := tx.Exec(ctx, `UPDATE `+c.runTable()+`
-SET state = 'complete', updated_at = now() WHERE id = $1`, id); err != nil {
+SET state = 'complete' WHERE id = $1`, id); err != nil {
 				return err
 			}
 		} else if i >= done && (state == "cancelled" || state == "complete") {
@@ -568,7 +565,7 @@ SET state = 'planned', output = NULL, finished_at = NULL WHERE run_id = $1`, id)
 				return err
 			}
 			if _, err := tx.Exec(ctx, `UPDATE `+c.runTable()+`
-SET state = 'planned', class = $2, updated_at = now() WHERE id = $1`, id, string(class)); err != nil {
+SET state = 'planned' WHERE id = $1`, id); err != nil {
 				return err
 			}
 		}
@@ -582,10 +579,10 @@ SET state = 'planned', class = $2, updated_at = now() WHERE id = $1`, id, string
 func (c WorkerConfig) loadRun(ctx context.Context, id string) (encodeRun, error) {
 	var run encodeRun
 	var refJSON, probeJSON []byte
-	err := c.Pool.QueryRow(ctx, `SELECT id::text, ref, file_name, source_name, source_key, source_etag,
-  spec, rung, class, state, probe, passthrough_codec FROM `+c.runTable()+` WHERE id = $1`, id).Scan(
-		&run.ID, &refJSON, &run.File, &run.Source, &run.SourceKey, &run.SourceETag,
-		&run.Spec, &run.Rung, &run.Class, &run.State, &probeJSON, &run.Passthrough)
+	err := c.Pool.QueryRow(ctx, `SELECT id::text, ref, file_name, source_name, source_etag,
+  spec, rung, state, probe, passthrough_codec FROM `+c.runTable()+` WHERE id = $1`, id).Scan(
+		&run.ID, &refJSON, &run.File, &run.Source, &run.SourceETag,
+		&run.Spec, &run.Rung, &run.State, &probeJSON, &run.Passthrough)
 	if err != nil {
 		return run, err
 	}

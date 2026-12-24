@@ -42,7 +42,7 @@ func Validate(ctx context.Context, pool *pgxpool.Pool, schema string, log *slog.
 		return fmt.Errorf("media/workqueue: run Migrate for %s: %w", schema, err)
 	}
 	name := pgx.Identifier{schema}.Sanitize()
-	if _, err := pool.Exec(ctx, `SELECT id,tenant_id,ref,state FROM `+name+`.encode_run LIMIT 0; SELECT run_id,ordinal,state FROM `+name+`.encode_chunk LIMIT 0`); err != nil {
+	if _, err := pool.Exec(ctx, `SELECT id,ref,state FROM `+name+`.encode_run LIMIT 0; SELECT run_id,ordinal,state FROM `+name+`.encode_chunk LIMIT 0`); err != nil {
 		return fmt.Errorf("media/workqueue: storage missing; run Migrate for %s: %w", schema, err)
 	}
 	return nil

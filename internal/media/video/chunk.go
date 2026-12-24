@@ -320,7 +320,7 @@ func (c WorkerConfig) cancelRun(ctx context.Context, id string) error {
 		return err
 	}
 	_, err := c.Pool.Exec(ctx, `UPDATE `+c.runTable()+`
-SET state = 'cancelled', updated_at = now() WHERE id = $1 AND state != 'complete'`, id)
+SET state = 'cancelled' WHERE id = $1 AND state != 'complete'`, id)
 	return err
 }
 
