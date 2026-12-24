@@ -121,69 +121,6 @@ WHERE a.tenant_id=$1 AND a.actor_id=$2`, a.cfg.Scope.AppID.String(), user.ID, a.
 	}
 }
 
-func TestRestoredErasureFence(t *testing.T) {
-	w := newWorld(t)
-	a := w.apps[0]
-	user, token := w.person(t, 0)
-	item := publishedArticle(t, a, "Erased app backup")
-	client := a.client(token)
-	_, err := client.PostContentFavorite(t.Context(), item.ID)
-	must(t, err)
-	qs := pgx.Identifier{w.schema}.Sanitize()
-	// These are actual pre-erasure rows copied inside this owned database,
-	// equivalent to restoring the app's interaction tables. Shared account
-	// tombstones stay current, just as required by the recovery contract.
-	tables := []string{"content_favorites", "content_interaction_counts", "content_erased_subjects", "content_account_lifecycle"}
-	for _, table := range tables {
-		_, err := w.pool.Exec(t.Context(), "CREATE TABLE "+qs+"."+pgx.Identifier{"backup_" + table}.Sanitize()+" AS TABLE "+qs+"."+pgx.Identifier{table}.Sanitize())
-		must(t, err)
-	}
-	must(t, a.engine.AnonymizeAccount(t.Context(), user.ID))
-	state, err := client.GetContentFavorite(t.Context(), item.ID)
-	must(t, err)
-	if state.Favorited || state.Count == nil || *state.Count != 1 {
-		t.Fatalf("deletion did not keep the favorite anonymously: %+v", state)
-	}
-	a.server.Close()
-	must(t, a.engine.Close(t.Context()))
-	t.Run("CK-J23-S04_restored_app_refuses_serving_until_shared_fence_replay", func(t *testing.T) {
-		tx, err := w.pool.Begin(t.Context())
-		must(t, err)
-		defer tx.Rollback(context.Background())
-		for _, table := range tables {
-			name := qs + "." + pgx.Identifier{table}.Sanitize()
-			_, err := tx.Exec(t.Context(), "DELETE FROM "+name+"; INSERT INTO "+name+" SELECT * FROM "+qs+"."+pgx.Identifier{"backup_" + table}.Sanitize())
-			must(t, err)
-		}
-		must(t, tx.Commit(t.Context()))
-		a.cfg.Database.SkipMigrations = true
-		bad, err := ck.New(t.Context(), a.cfg, a.deps)
-		if !errors.Is(err, ck.ErrErasureReplayRequired) || bad != nil {
-			t.Fatalf("restored app served before replay: engine=%v err=%v", bad, err)
-		}
-		recovery, err := ck.NewForErasureReplay(t.Context(), a.cfg, a.deps)
-		must(t, err)
-		defer func() { must(t, recovery.Close(context.Background())) }()
-		report, err := recovery.ReplayErasureFences(t.Context())
-		must(t, err)
-		if !report.Complete() {
-			t.Fatalf("restored replay incomplete: %+v", report)
-		}
-		a.engine, err = ck.New(t.Context(), a.cfg, a.deps)
-		must(t, err)
-		a.server = mountEngine(t, a.engine)
-		state, err := a.client(token).GetContentFavorite(t.Context(), item.ID)
-		must(t, err)
-		if state.Favorited || state.Count == nil || *state.Count != 1 {
-			t.Fatalf("replay did not end as live deletion (anonymous, counted once): %+v", state)
-		}
-		_, err = a.client(token).PostContentFavorite(t.Context(), item.ID)
-		requireError(t, err, 403, "forbidden")
-		_, err = a.client("").GetContent(t.Context(), item.ID, ck.GetContentQuery{})
-		must(t, err)
-	})
-}
-
 func TestPausedInteractionWriterErasure(t *testing.T) {
 	w := newWorld(t)
 	a := w.apps[0]

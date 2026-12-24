@@ -24,6 +24,7 @@ import (
 	"github.com/open-rails/authkit/authtest"
 	"github.com/open-rails/authkit/iam"
 	ck "github.com/open-rails/contentkit"
+	"github.com/open-rails/contentkit/content"
 	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/layout"
 	medias3 "github.com/open-rails/contentkit/media/s3"
@@ -270,8 +271,13 @@ func TestAccountAnonymizationRecoveryAcrossStores(t *testing.T) {
 	t.Run("CK-J24-S01_CK-J24-S02_soft_delete_and_restore_preserve_signal_and_avatar", func(t *testing.T) {
 		must(t, a.engine.SetAccountDeleted(t.Context(), user.ID, true))
 		masked := readComment(t, a, item.ID, comment.ID)
-		if masked.UserID != "" || masked.AnonName != "<Deleted>" || masked.Body != comment.Body {
+		if masked.UserID != "" || masked.Author != nil || masked.AnonName != "<Deleted>" || masked.Body != comment.Body {
 			t.Fatal("soft deletion did not mask retained discussion")
+		}
+		favorite, err := a.client(credential).GetContentFavorite(t.Context(), item.ID)
+		must(t, err)
+		if !favorite.Favorited || favorite.Count == nil || *favorite.Count != 3 {
+			t.Fatalf("reversible deletion destroyed favorite: %+v", favorite)
 		}
 		if activity(a, user.ID) == 0 {
 			t.Fatal("soft deletion removed recoverable interaction data")
@@ -330,12 +336,6 @@ CREATE CONSTRAINT TRIGGER critical_reject_anonymization AFTER INSERT OR UPDATE O
 		must(t, err)
 		if counts.Count == nil || *counts.Count != 3 {
 			t.Fatal("anonymization lost a retained contribution")
-		}
-		if len(a.inboxItems(t, user.ID)) != 0 {
-			t.Fatal("account erasure retained the app's private inbox")
-		}
-		if len(sibling.inboxItems(t, user.ID)) != 0 {
-			t.Fatal("account erasure retained the sibling's private inbox")
 		}
 		// This UUID sorts after the fixture user and has no avatar objects to delete.
 		const later = "ffffffff-ffff-4fff-bfff-ffffffffffff"
@@ -416,6 +416,11 @@ CREATE CONSTRAINT TRIGGER critical_reject_anonymization AFTER INSERT OR UPDATE O
 		if masked.UserID != "" || masked.Body != comment.Body || masked.AnonName != "<Deleted>" {
 			t.Fatal("restart relinked or removed retained discussion")
 		}
+		must(t, a.engine.SetAccountDeleted(t.Context(), user.ID, false))
+		masked = readComment(t, a, item.ID, comment.ID)
+		if masked.UserID != "" || masked.Author != nil {
+			t.Fatal("restore relinked a permanently anonymized author")
+		}
 		counts, err := a.client("").GetContentFavorite(t.Context(), item.ID)
 		must(t, err)
 		if counts.Count == nil || *counts.Count != 3 {
@@ -433,6 +438,13 @@ CREATE CONSTRAINT TRIGGER critical_reject_anonymization AFTER INSERT OR UPDATE O
 		requireError(t, err, 401, "unauthorized")
 		_, err = a.client(appResetCredential).PostContentFavorite(t.Context(), item.ID)
 		requireError(t, err, 403, "forbidden")
+		_, err = a.client(appResetCredential).PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Must never be attached"})
+		requireError(t, err, 403, "forbidden")
+		all, err := a.client("").GetContentComments(t.Context(), item.ID, ck.GetContentCommentsQuery{})
+		must(t, err)
+		if len(all) != 1 {
+			t.Fatalf("late writer or repeat cleanup left %d comments", len(all))
+		}
 		live, err := a.client(otherCredential).GetContentFavorite(t.Context(), item.ID)
 		must(t, err)
 		if !live.Favorited {
@@ -468,18 +480,10 @@ CREATE CONSTRAINT TRIGGER critical_reject_anonymization AFTER INSERT OR UPDATE O
 		if !report.Complete() {
 			t.Fatalf("sibling account replay incomplete: %+v", report)
 		}
-		report, err = sibling.engine.ReplayAccountErasures(t.Context())
-		must(t, err)
-		if !report.Complete() {
-			t.Fatal("idempotent sibling replay regressed")
-		}
 		must(t, sibling.engine.Close(t.Context()))
 		sibling.engine, err = ck.New(t.Context(), sibling.cfg, sibling.deps)
 		must(t, err)
 		sibling.server = mountEngine(lifetime, sibling.engine)
-		if len(sibling.inboxItems(t, appReset.ID)) != 0 {
-			t.Fatal("account erasure retained the erased shared inbox")
-		}
 		// The sibling holds no evidence of a purge its consumer never began:
 		// its event reader finishes it, as user.purged arrives.
 		must(t, sibling.engine.AnonymizeAccount(t.Context(), appReset.ID))

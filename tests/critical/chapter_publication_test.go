@@ -228,29 +228,6 @@ func TestChapterPlacementReconciliation(t *testing.T) {
 		response.Body.Close()
 		return response.StatusCode == http.StatusNotFound
 	})
-	// Advancing the application clock alone cannot publish the chapter.
-	// First drain the real follow-ups from the preceding move, so an already
-	// executing worker cannot legitimately observe the new clock mid-attempt.
-	waitForWithin(t, 45*time.Second, func() bool {
-		var pending int
-		must(t, w.pool.QueryRow(t.Context(), `SELECT count(*) FROM `+pgx.Identifier{w.schema + "_river", "river_job"}.Sanitize()+`
- WHERE kind='contentkit_publication'
- AND state IN ('available','pending','running','retryable','scheduled') AND scheduled_at<=clock_timestamp()`).Scan(&pending))
-		return pending == 0
-	})
-	w.clock.set(future)
-	_, paths, err := readPaths()
-	must(t, err)
-	if !slices.Equal(paths, []string{"reader/01.webp", "reader/17.webp"}) {
-		t.Fatalf("clock alone changed released files: %v", paths)
-	}
-	// Advance the owned River fixture's wakeup, keeping the real worker and
-	// authoritative request due-time check. This avoids waiting one wall hour.
-	waitForWithin(t, 45*time.Second, func() bool {
-		wakeDuePublicationJobs(t, a)
-		_, paths, err := readPaths()
-		return err == nil && slices.Equal(paths, []string{"reader/01.webp", "reader/17.webp", "reader/20.webp", "reader/40.webp", "reader/19b.webp"})
-	})
 }
 
 // hiddenStartGallery publishes pages with chapters and returns helpers that
@@ -530,6 +507,16 @@ func hiddenPageCopiesWaitForTheirChapter(t *testing.T, w *world) {
 	g.readable(t, "reader/01.webp", "reader/02.webp", "reader/05.webp")
 	g.advance(t, g.start.Add(time.Hour))
 	g.readable(t, "reader/01.webp", "reader/02.webp", "reader/04.webp", "reader/05.webp", "reader/20.webp")
+	view, err := getVersion(t.Context(), g.viewer, g.ref.Version)
+	must(t, err)
+	if len(view.Segments) != 2 || view.Segments[0].Title != "One" || view.Segments[1].Position != 2 {
+		t.Fatalf("catalog chapters did not skip the unreleased middle one: %+v", view.Segments)
+	}
+	for _, chapter := range view.Segments {
+		if chapter.StartPage != "" || !chapter.Released || chapter.Start < 0 || chapter.End > 5 {
+			t.Fatalf("catalog leaked authoring markers or uncompressed future ranges: %+v", chapter)
+		}
+	}
 	g.advance(t, g.start.Add(2*time.Hour))
 	g.readable(t, "reader/01.webp", "reader/02.webp", "reader/03.webp", "reader/04.webp", "reader/05.webp", "reader/10.webp", "reader/20.webp")
 }

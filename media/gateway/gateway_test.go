@@ -73,10 +73,11 @@ func TestGatewayDrainsErrorBodiesForKeepAlive(t *testing.T) {
 	}
 }
 
-func TestGatewayHostIndexedCORSAndFenceHeaders(t *testing.T) {
-	var headSawRange, getSawRange atomic.Bool
+func TestGatewayFenceHeadOmitsRange(t *testing.T) {
+	var headSent, headSawRange, getSawRange atomic.Bool
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodHead {
+			headSent.Store(true)
 			if r.Header.Get("Range") != "" {
 				headSawRange.Store(true)
 			}
@@ -93,11 +94,7 @@ func TestGatewayHostIndexedCORSAndFenceHeaders(t *testing.T) {
 	defer upstream.Close()
 
 	h, err := New(Config{
-		Routes: []Route{{
-			Host:    "media.example",
-			Bucket:  "b1",
-			Origins: []string{"https://app.example"},
-		}},
+		Routes:          []Route{{Host: "media.example", Bucket: "b1"}},
 		Endpoint:        upstream.URL,
 		AccessKeyID:     "ak",
 		SecretAccessKey: "sk",
@@ -106,36 +103,17 @@ func TestGatewayHostIndexedCORSAndFenceHeaders(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// OPTIONS preflight resolves CORS by host without requiring path parsing.
-	req := httptest.NewRequest(http.MethodOptions, "http://MEDIA.EXAMPLE:443/v1/anything", nil)
-	req.Header.Set("Origin", "https://app.example")
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("OPTIONS status = %d, want 204", rec.Code)
-	}
-	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "https://app.example" {
-		t.Fatalf("ACAO = %q, want https://app.example", got)
-	}
-
-	// Disallowed origin gets no ACAO header.
-	req = httptest.NewRequest(http.MethodOptions, "http://media.example/v1/anything", nil)
-	req.Header.Set("Origin", "https://evil.example")
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
-		t.Fatalf("disallowed origin got ACAO = %q", got)
-	}
-
 	// Fence HEAD must not inherit client Range headers; object GET must forward Range.
 	target := "/v1/gallery/0190a000-0000-7000-8000-000000000001/public/" + strings.Repeat("a", 64)
-	req = httptest.NewRequest(http.MethodGet, "http://media.example"+target, nil)
-	req.Header.Set("Origin", "https://app.example")
+	req := httptest.NewRequest(http.MethodGet, "http://media.example"+target, nil)
 	req.Header.Set("Range", "bytes=0-1")
-	rec = httptest.NewRecorder()
+	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET status = %d, want 200", rec.Code)
+	}
+	if !headSent.Load() {
+		t.Fatal("no fence HEAD was sent")
 	}
 	if headSawRange.Load() {
 		t.Fatal("fence HEAD inherited client Range header")

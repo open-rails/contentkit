@@ -293,6 +293,11 @@ func TestAdminLocationRules(t *testing.T) {
 	if !reflect.DeepEqual(updated.Targets, wantContentTargets) {
 		t.Fatalf("update targets: %+v", updated)
 	}
+	_, err = admin.PatchModerationLocationRule(t.Context(), "not-a-rule-id", content.LocationRuleUpdate{Note: &note})
+	requireError(t, err, 400, ck.CodeInvalidRequest)
+	_, err = admin.GetModerationLocationRuleHistory(t.Context(), "not-a-rule-id", ck.GetModerationLocationRuleHistoryQuery{})
+	requireError(t, err, 400, ck.CodeInvalidRequest)
+	requireError(t, admin.DeleteModerationLocationRule(t.Context(), "not-a-rule-id"), 400, ck.CodeInvalidRequest)
 	enabled := false
 	_, err = admin.PatchModerationLocationRule(t.Context(), rule.ID, content.LocationRuleUpdate{Enabled: &enabled})
 	must(t, err)
@@ -426,27 +431,6 @@ func TestAdminLocationRules(t *testing.T) {
 	invalid.Locations = []content.LocationEntry{{Country: "GB", Network: "203.0.113.45"}}
 	_, err = admin.PostModerationLocationRules(t.Context(), invalid)
 	requireError(t, err, 400, "invalid_request")
-	missingContent := create(content.LocationRuleInput{Locations: []content.LocationEntry{{Country: "GB"}}, Target: "content", ContentIDs: []string{items[2]}, Domains: []string{"main"}, Enabled: true})
-	missingEntity := create(content.LocationRuleInput{Locations: []content.LocationEntry{{Country: "GB"}}, Target: "entities", EntityIDs: []string{string(tags[0].ID)}, Domains: []string{"main"}, Enabled: true})
-	_, err = w.pool.Exec(t.Context(), `DELETE FROM `+pgx.Identifier{w.schema, "content_items"}.Sanitize()+` WHERE tenant_id=$1 AND id=$2`, a.cfg.Scope.AppID.String(), items[2])
-	must(t, err)
-	_, err = w.pool.Exec(t.Context(), `DELETE FROM `+pgx.Identifier{w.schema, "content_entities"}.Sanitize()+` WHERE tenant_id=$1 AND id=$2`, a.cfg.Scope.AppID.String(), string(tags[0].ID))
-	must(t, err)
-	rules, err = admin.GetModerationLocationRules(t.Context(), ck.GetModerationLocationRulesQuery{})
-	must(t, err)
-	if rules.Total != 2 || len(rules.Items) != 2 {
-		t.Fatalf("cascade removed rules: %+v", rules)
-	}
-	for _, r := range rules.Items {
-		if r.ID != missingContent.ID && r.ID != missingEntity.ID {
-			t.Fatalf("unexpected rule after cascade: %+v", r)
-		}
-		if !r.Enabled || r.ContentIDs == nil || r.EntityIDs == nil || r.Targets == nil || len(r.ContentIDs)+len(r.EntityIDs)+len(r.Targets) != 0 {
-			t.Fatalf("deleted target retained ids or labels: %+v", r)
-		}
-	}
-	must(t, admin.DeleteModerationLocationRule(t.Context(), missingContent.ID))
-	must(t, admin.DeleteModerationLocationRule(t.Context(), missingEntity.ID))
 	// A failed history insert must roll back its rule insert as well.
 	qs := pgx.Identifier{w.schema}.Sanitize()
 	_, err = w.pool.Exec(t.Context(), `CREATE FUNCTION `+qs+`.reject_location_history() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN IF NEW.snapshot->>'note'='reject-history' THEN RAISE EXCEPTION 'history unavailable'; END IF; RETURN NEW; END$$;

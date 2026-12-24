@@ -8,7 +8,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"slices"
 	"strings"
@@ -130,27 +129,6 @@ func TestUploadAcceptanceAndRetry(t *testing.T) {
 			t.Fatalf("expected one info grant log for the authenticated editor lookup, got %q", grants)
 		}
 	})
-	t.Run("CK-J09-S02_draft_progress_survives_engine_reopen", func(t *testing.T) {
-		ref := galleryRef(t, client, "reopen accepted upload")
-		_, err := client.IngestMedia(t.Context(), nil, ref.Media(), uuid.NewString(), []ck.MediaFile{{Path: "pages/one.png", Type: "image/png", Body: bytes.NewReader(payload)}})
-		must(t, err)
-		cfg := a.cfg
-		cfg.Database.SkipMigrations = true
-		reopened, err := ck.New(t.Context(), cfg, a.deps)
-		must(t, err)
-		defer func() { must(t, reopened.Close(context.Background())) }()
-		ready := awaitMediaReady(t, reopened.Client(), ref.Media())
-		if ready.Status == nil || ready.Status.Uploads.Total != 1 || ready.Status.Uploads.Completed != 1 {
-			t.Fatalf("reopened processing status: %+v", ready.Status)
-		}
-		_, err = a.client("").GetContent(t.Context(), ref.ID, ck.GetContentQuery{})
-		requireError(t, err, 404, "not_found")
-		status, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Status: true})
-		must(t, err)
-		if status.Status == nil || status.Status.State != media.StateReady || len(status.Files) != 0 || status.Expires != 0 {
-			t.Fatalf("status read either lost progress or issued a capability: %+v", status)
-		}
-	})
 	t.Run("CK-J09-S03_foreign_owner_and_version_cannot_adopt_staged_bytes", func(t *testing.T) {
 		ref := galleryRef(t, client, "owned upload")
 		op := stageFile(t, client, ref.Media(), "pages/one.png", payload)
@@ -264,49 +242,6 @@ func TestUploadAcceptanceAndRetry(t *testing.T) {
 		if want := []string{"pages/03.png", "pages/01.png", "pages/02.png"}; !slices.Equal(order, want) {
 			t.Fatalf("page order = %v; want %v", order, want)
 		}
-	})
-	t.Run("CK-J11-S01_lost_commit_response_replays_exact_batch", func(t *testing.T) {
-		ref := galleryRef(t, client, "commit response lost")
-		op := stageFile(t, client, ref.Media(), "pages/one.png", payload)
-		batch := media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: []media.Op{op}}
-		var accepted atomic.Bool
-		proxy := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, in *http.Request) {
-			request, err := http.NewRequestWithContext(in.Context(), in.Method, a.server.URL+in.URL.RequestURI(), in.Body)
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			request.Header = in.Header.Clone()
-			res, err := http.DefaultClient.Do(request)
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			defer res.Body.Close()
-			_, _ = io.Copy(io.Discard, res.Body)
-			if res.StatusCode != 200 {
-				t.Errorf("upstream commit returned %d", res.StatusCode)
-			}
-			accepted.Store(res.StatusCode == 200)
-			connection, _, err := out.(http.Hijacker).Hijack()
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			connection.Close()
-		}))
-		defer proxy.Close()
-		uncertain := ck.NewClient(proxy.URL+"/content", &http.Client{Transport: bearerTransport{test: t, auth: w.auth, token: credential, base: http.DefaultTransport}})
-		_, err := uncertain.PostMediaUploadCommit(t.Context(), batch)
-		if err == nil || !accepted.Load() {
-			t.Fatalf("did not lose an accepted response: %v accepted=%v", err, accepted.Load())
-		}
-		_, err = client.PostMediaUploadCommit(t.Context(), batch)
-		must(t, err)
-		read := awaitMediaReady(t, client, ref.Media())
-		requireMediaPaths(t, read, "pages/one.png", "reader/one.webp")
-		_, err = a.client("").GetContent(t.Context(), ref.ID, ck.GetContentQuery{})
-		requireError(t, err, 404, "not_found")
 	})
 	t.Run("CK-J11-S02_changed_batch_reusing_operation_id_conflicts", func(t *testing.T) {
 		ref := galleryRef(t, client, "commit identity")

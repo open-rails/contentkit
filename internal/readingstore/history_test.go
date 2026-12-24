@@ -59,17 +59,3 @@ func TestHistoryBoundsAndMalformed(t *testing.T) {
 		t.Fatal("active buckets")
 	}
 }
-
-func TestSurfaceOf(t *testing.T) {
-	artist := func(name string) bool { return name == "artist" }
-	for name, want := range map[string]Surface{
-		"": SurfaceOutside, "home": SurfaceHome, "list": SurfaceList, "channel": SurfaceList, "popular": SurfacePopular,
-		"similar": SurfaceSimilar, "Search": SurfaceSearch, "search_suggestions": SurfaceSearch, "featured": SurfaceEntity,
-		"artist": SurfaceEntity, "for-you": SurfaceRecommended, "recommendations": SurfaceRecommended, "history": SurfaceContinue,
-		"continue": SurfaceContinue, "favorites": SurfaceFavorites, "newsletter": SurfaceOther,
-	} {
-		if got := SurfaceOf(name, artist); got != want {
-			t.Errorf("SurfaceOf(%q) = %d, want %d", name, got, want)
-		}
-	}
-}

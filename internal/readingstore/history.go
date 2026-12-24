@@ -5,7 +5,6 @@ import (
 	"errors"
 	"math/bits"
 	"slices"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -57,38 +56,6 @@ const (
 	// SurfaceOther is any other surface name.
 	SurfaceOther Surface = 15
 )
-
-// SurfaceOf maps an open's surface name to its Surface; entityKind reports
-// whether a name is one of the site's entity kinds.
-func SurfaceOf(name string, entityKind func(string) bool) Surface {
-	name = strings.ReplaceAll(strings.ToLower(strings.TrimSpace(name)), "-", "_")
-	switch name {
-	case "":
-		return SurfaceOutside
-	case "home":
-		return SurfaceHome
-	case "list", "channel":
-		return SurfaceList
-	case "popular":
-		return SurfacePopular
-	case "similar":
-		return SurfaceSimilar
-	case "search", "search_suggestions":
-		return SurfaceSearch
-	case "featured", "entity":
-		return SurfaceEntity
-	case "recommendations", "recommended", "for_you":
-		return SurfaceRecommended
-	case "continue", "continue_reading", "history":
-		return SurfaceContinue
-	case "favorites":
-		return SurfaceFavorites
-	}
-	if entityKind != nil && entityKind(name) {
-		return SurfaceEntity
-	}
-	return SurfaceOther
-}
 
 // maxQueryBytes bounds a search's stored query.
 const maxQueryBytes = 255

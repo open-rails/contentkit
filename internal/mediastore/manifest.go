@@ -86,14 +86,16 @@ type Deletion struct {
 }
 
 // Retired is an object no file references. Due is when GC may delete it;
-// Deleting, once set, fences re-reference of the hash until the delete has
-// settled (TSettle).
+// Deleting, once set, fences re-reference of the hash until the bucket
+// answers the DELETE or ManifestOptions.Settle has passed.
 type Retired struct {
 	Blob     string     `json:"blob"`
 	Path     string     `json:"path,omitempty"`
 	At       time.Time  `json:"at"`
 	Due      time.Time  `json:"due"`
 	Deleting *time.Time `json:"deleting,omitempty"`
+	// Answered is that the bucket answered the DELETE: none is in flight.
+	Answered bool `json:"answered,omitempty"`
 }
 
 // NewFailure records err for upload f: an ImageError or UploadError keeps

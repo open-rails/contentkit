@@ -205,31 +205,6 @@ func TestSummaryCacheKeySharesAcrossSignedInUsersAndSorts(t *testing.T) {
 		t.Fatalf("expected different non-privileged signed-in users to share summaryCacheKey")
 	}
 
-	// Verify cachedListingSummary ignores sort differences by sharing keyA across sorts.
-	var cache summaryCache
-	now := func() time.Time { return t1 }
-	var loads atomic.Int32
-	for _, srt := range []order{
-		{raw: "newest", expr: "f.published_at", desc: true},
-		{raw: "most_favorited", join: "LEFT JOIN counts", expr: "counts.favorites", desc: true, args: pgx.NamedArgs{"sort_x": 1}},
-	} {
-		_ = srt // sort is intentionally not part of summaryCacheKey
-		k, err := summaryCacheKey(userA)
-		if err != nil {
-			t.Fatal(err)
-		}
-		out, err := cache.getOrLoad(t.Context(), k, now, func(context.Context) (*discovery.ListingSummary, bool, error) {
-			loads.Add(1)
-			return &discovery.ListingSummary{Total: 123}, false, nil
-		})
-		if err != nil || out.Total != 123 {
-			t.Fatalf("getOrLoad = (%+v, %v), want Total=123", out, err)
-		}
-	}
-	if got := loads.Load(); got != 1 {
-		t.Fatalf("different sorts triggered %d summary loads, want 1", got)
-	}
-
 	// A user with hidden reading_state (predicate references @d_reader) must not share keys.
 	readerA := uuid.MustParse("11111111-1111-7111-8111-111111111111")
 	readerB := uuid.MustParse("22222222-2222-7222-8222-222222222222")

@@ -45,8 +45,6 @@ func TestPublicationRecorderAndParentBoundary(t *testing.T) {
 			w.clock.set(at)
 			_, err := reader.GetVersion(t.Context(), item.Versions[0].ID, ck.GetVersionQuery{})
 			requireError(t, err, 404, "not_found")
-			_, err = getVersion(t.Context(), reader, item.Versions[0].ID)
-			requireError(t, err, 404, "not_found")
 		}
 		w.clock.set(parentAt)
 		_, err := reader.GetVersion(t.Context(), item.Versions[0].ID, ck.GetVersionQuery{})

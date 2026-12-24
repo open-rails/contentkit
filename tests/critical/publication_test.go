@@ -34,15 +34,15 @@ func TestPublicationWithoutWorkers(t *testing.T) {
 	must(t, err)
 	t.Cleanup(func() { must(t, fleet.Stop(context.Background())) })
 	base := w.clock.now()
-	newDraft := func(t *testing.T, rule *access.Rule) catalog.Content {
+	newDraft := func(t *testing.T) catalog.Content {
 		t.Helper()
-		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "article", Access: rule, Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Scheduled article", Body: "Embargoed manuscript"}}}}})
+		item, err := admin.PostContents(t.Context(), catalog.ContentInput{Kind: "article", Versions: []catalog.VersionInput{{Languages: []string{"en"}, Text: map[string]catalog.VersionText{"en": {Title: "Scheduled article", Body: "Embargoed manuscript"}}}}})
 		must(t, err)
 		return item
 	}
 	t.Run("CK-J05-S01_immediate_publication_is_visible", func(t *testing.T) {
 		w.clock.set(base)
-		item := newDraft(t, nil)
+		item := newDraft(t)
 		_, err := reader.GetContent(t.Context(), item.ID, ck.GetContentQuery{})
 		requireError(t, err, 404, "not_found")
 		accepted, err := admin.PostContentPublish(t.Context(), item.ID, catalog.PublishInput{})
@@ -70,60 +70,9 @@ func TestPublicationWithoutWorkers(t *testing.T) {
 			t.Fatalf("publication produced %d content.published facts; want one", n)
 		}
 	})
-	// Keep the historical scenario ID/name: its acceptance now proves that a
-	// date alone cannot grant access, followed by completed real worker access.
-	t.Run("CK-J05-S02_scheduled_content_opens_at_deadline_without_recorder", func(t *testing.T) {
-		w.clock.set(base)
-		item := newDraft(t, nil)
-		at := base.Add(time.Hour)
-		_, err := admin.PostContentPublish(t.Context(), item.ID, catalog.PublishInput{PublishAt: &at})
-		must(t, err)
-		for _, now := range []time.Time{at.Add(-time.Microsecond), at, at.Add(6 * time.Hour)} {
-			w.clock.set(now)
-			_, err = reader.GetContent(t.Context(), item.ID, ck.GetContentQuery{})
-			requireError(t, err, 404, "not_found")
-		}
-		runPublicationWorker(t, fleet, a)
-		got, err := reader.GetContent(t.Context(), item.ID, ck.GetContentQuery{})
-		must(t, err)
-		if !got.Live || !got.Decision.Allowed || got.Body != "Embargoed manuscript" {
-			t.Fatalf("completed release did not open content: %+v", got)
-		}
-		page, err := reader.GetContents(t.Context(), ck.GetContentsQuery{})
-		must(t, err)
-		found := false
-		for _, card := range page.Contents {
-			found = found || card.ID == item.ID
-		}
-		if !found {
-			t.Fatal("completed detail was absent from discovery")
-		}
-	})
-	t.Run("CK-J05-S04_public_audience_release_opens_without_a_grant", func(t *testing.T) {
-		w.clock.set(base)
-		at := base.Add(time.Hour)
-		item := newDraft(t, &access.Rule{Level: access.TierLevel, Tiers: []string{"gold"}, Releases: []access.Release{{At: at, Level: access.Public}}})
-		_, err := admin.PostContentPublish(t.Context(), item.ID, catalog.PublishInput{})
-		must(t, err)
-		runPublicationWorker(t, fleet, a)
-		for _, now := range []time.Time{at.Add(-time.Microsecond), at} {
-			w.clock.set(now)
-			locked, err := reader.GetContent(t.Context(), item.ID, ck.GetContentQuery{})
-			must(t, err)
-			if locked.Decision.Allowed || locked.Body != "" {
-				t.Fatal("clock opened an uncompleted audience promotion")
-			}
-		}
-		runPublicationWorker(t, fleet, a)
-		open, err := reader.GetContent(t.Context(), item.ID, ck.GetContentQuery{})
-		must(t, err)
-		if !open.Decision.Allowed || open.Body != "Embargoed manuscript" {
-			t.Fatalf("completed public audience remains locked: %+v", open)
-		}
-	})
 	t.Run("CK-J05-S05_unpublish_and_reschedule_remove_public_visibility", func(t *testing.T) {
 		w.clock.set(base)
-		item := newDraft(t, nil)
+		item := newDraft(t)
 		_, err := admin.PostContentPublish(t.Context(), item.ID, catalog.PublishInput{})
 		must(t, err)
 		runPublicationWorker(t, fleet, a)

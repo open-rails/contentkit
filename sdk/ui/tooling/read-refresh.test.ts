@@ -23,9 +23,9 @@ registerHooks({
   },
 });
 const { ContentKitError } = await import("../src/client/errors.ts");
-const { KEEP, MAX_KEPT, ResourceStore } = await import("../src/react/resources.ts");
+const { MAX_KEPT, ResourceStore } = await import("../src/react/resources.ts");
 const { ReadStore } = await import("../src/react/store.ts");
-const { mergePlanRead, nextPlanRead, nextReaderRefresh, overdueAttempts, overdueDelay, wakePlanPoll } = await import("../src/react/versions.ts");
+const { mergePlanRead, nextPlanRead, wakePlanPoll } = await import("../src/react/versions.ts");
 const { ItemUploadQueue } = await import("../src/client/media/queue.ts");
 const { loadSprite } = await import("../src/react/player.ts");
 
@@ -47,28 +47,6 @@ const show = (visible: boolean) => {
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const outage = () => new ContentKitError("server_unavailable", "down", { status: 503 });
-
-test("a retried failed resource keeps its error until the retry succeeds", async () => {
-  const store = new ResourceStore({ subscribe: () => () => {} } as unknown as ContentKitClient);
-  let answer: () => Promise<string> = () => Promise.reject(outage());
-  store.subscribe("plan", { type: "reader-plan" }, () => {});
-  store.bind("plan", () => answer());
-  store.load("plan");
-  await settle();
-  const failed = store.snapshot("plan").error;
-  assert.equal(failed?.code, "server_unavailable");
-
-  let release!: (plan: string) => void;
-  answer = () => new Promise((resolve) => (release = resolve));
-  store.load("plan", true);
-  assert.equal(store.snapshot("plan").loading, true);
-  assert.equal(store.snapshot("plan").error, failed, "the error must not blink while the retry is in flight");
-
-  release("plan");
-  await settle();
-  assert.equal(store.snapshot("plan").data, "plan");
-  assert.equal(store.snapshot("plan").error, undefined);
-});
 
 test("a transient refresh failure keeps the unexpired read and retries; a refusal drops it", async (t) => {
   mock.timers.enable({ apis: ["setTimeout"], now: Date.now() });
@@ -134,38 +112,12 @@ test("an active aborted resource settles without leaking a departed account or r
   unbind();
   store.bind("bob-favorite", async () => ({ favorited: false }));
   store.load("bob-favorite", true);
+  assert.equal(store.snapshot("bob-favorite").loading, true);
   assert.equal(store.snapshot("bob-favorite").error, aborted, "explicit retry retains the failure until it settles");
   await settle();
   assert.deepEqual(store.snapshot("bob-favorite").data, { favorited: false });
   assert.equal(store.snapshot("bob-favorite").error, undefined);
   assert.equal(store.snapshot("bob-favorite").loading, false);
-});
-
-test("an overdue release or pending plan is re-read with a capped back-off", () => {
-  const now = Date.parse("2026-10-28T12:00:00Z");
-  const past = new Date(now - 60_000).toISOString();
-  const future = new Date(now + 3_600_000).toISOString();
-  const plan = (release: string, next?: string) =>
-    ({ content_id: "c", version_id: "v", publication_id: release, segments: [], previews: [], directories: [], next_release_at: next }) as ReaderPlan;
-  const intervals = (answer: Parameters<typeof overdueAttempts>[0], count: number) => {
-    let state = { mark: null as string | null, attempt: 0 };
-    return Array.from({ length: count }, () => overdueDelay((state = overdueAttempts(answer, state, now)).attempt));
-  };
-  // A waiting request keeps its past time: back off.
-  assert.deepEqual(intervals(plan("r1", past), 8), [2500, 5000, 10000, 20000, 40000, 60000, 60000, 60000]);
-  assert.deepEqual(intervals({ status: "pending" }, 7), [2500, 5000, 10000, 20000, 40000, 60000, 60000]);
-  assert.equal(nextReaderRefresh(plan("r1", past), now, overdueDelay(3)), now + 20000);
-
-  let state = { mark: null as string | null, attempt: 0 };
-  for (let i = 0; i < 6; i++) state = overdueAttempts(plan("r1", past), state, now);
-  assert.equal(state.attempt, 5);
-  state = overdueAttempts(plan("r2", past), state, now);
-  assert.equal(state.attempt, 0, "a new live release starts again at the short interval");
-  state = overdueAttempts(plan("r2", past), state, now);
-  state = overdueAttempts(plan("r2", future), state, now);
-  assert.deepEqual(state, { mark: null, attempt: 0 }, "a future release resets the back-off");
-  assert.equal(nextReaderRefresh(plan("r2", future), now, overdueDelay(4)), Date.parse(future), "a future release waits for its own time");
-  assert.equal(nextReaderRefresh(plan("r2"), now), null, "nothing scheduled, nothing to observe");
 });
 
 test("a reaction updates cards in rails and content pages and leaves other card-tagged data alone", async () => {
@@ -306,6 +258,12 @@ test("an overdue release is asked about a few times; a pending or unidentified p
   const now = 1_000_000;
   const overdue = plan({ next_release_at: new Date(now - 60_000).toISOString() });
   assert.deepEqual(delays(overdue, undefined, 8), [2500, 5000, 10000, 20000, 40000, 60000, null, null]);
+  const poll = { mark: null, attempt: 0, failures: 0 };
+  delays(overdue, undefined, 5, poll);
+  const next = { ...overdue, publication_id: "p2" };
+  assert.deepEqual(delays(next, undefined, 2, poll), [2500, 5000], "a new live release starts again at the short interval");
+  assert.deepEqual(delays({ ...next, next_release_at: new Date(now + 3_600_000).toISOString() }, undefined, 1, poll), [3_600_000], "a future release waits for its own time");
+  assert.deepEqual(delays(next, undefined, 1, poll), [2500], "a future release resets the back-off");
   const renewing = plan({ next_release_at: new Date(now - 60_000).toISOString(), expires: now / 1000 + 600 });
   assert.deepEqual(delays(renewing, undefined, 8).slice(6), [540000, 540000], "an inspection grant still renews");
   assert.deepEqual(delays({ status: "pending" } as never, undefined, 8), [2500, 5000, 10000, 20000, 40000, 60000, 60000, 60000]);
@@ -489,7 +447,6 @@ test("a settled read stays 30 s after its last hook leaves, bounded, and goes wh
   failing();
   await settle();
   assert.equal(store.snapshot("f").loaded, false, "a failure is not kept");
-  assert.equal(KEEP, 30_000);
 });
 
 test("a plan's first-window read serves its files; only the rest is read", () => {

@@ -33,16 +33,6 @@ func TestRetainedLog(t *testing.T) {
 	a := w.apps[0]
 	admin := a.engine.Client()
 	baseTime := w.clock.now()
-	t.Run("CK-J26-S01_committed_domain_effect_and_event_agree", func(t *testing.T) {
-		before, err := admin.ListEvents(t.Context(), catalog.EventQuery{Types: []string{"content.created"}})
-		must(t, err)
-		item := publishedArticle(t, a, "committed event")
-		page, err := admin.ListEvents(t.Context(), catalog.EventQuery{After: before.NextCursor, Types: []string{"content.created"}})
-		must(t, err)
-		if len(page.Events) != 1 || page.Events[0].ContentID != item.ID || page.Events[0].Scope != a.cfg.Scope.AppID.String() || page.Events[0].Type != "content.created" {
-			t.Fatalf("committed public item has wrong source fact: %+v", page)
-		}
-	})
 	t.Run("CK-J26-S03_filtered_pagination_has_no_gaps_or_duplicates", func(t *testing.T) {
 		first, err := admin.ListEvents(t.Context(), catalog.EventQuery{Types: []string{"content.created"}})
 		must(t, err)
@@ -57,6 +47,9 @@ func TestRetainedLog(t *testing.T) {
 			for _, event := range page.Events {
 				if event.Type != "content.created" {
 					t.Fatal("filter returned an unselected type")
+				}
+				if event.Scope != a.cfg.Scope.AppID.String() {
+					t.Fatalf("committed item has wrong source fact: %+v", event)
 				}
 				got = append(got, event.ContentID)
 			}

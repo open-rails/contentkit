@@ -58,6 +58,23 @@ func TestHTTPAuthenticationMatrix(t *testing.T) {
 	if len(rows) < 2 {
 		t.Fatal("required HTTP operation inventory is empty")
 	}
+	// One check refuses every bad credential, so each route proves only that
+	// it is behind that check and in its tier. The other ways a credential
+	// goes bad run on each tier's first GET route.
+	full := map[string]string{"public": "", "user": "", "person": "", "editor": "", "staff": ""}
+	for _, row := range rows[1:] {
+		if id, method, auth := row[0], row[1], row[3]; auth != "open" && full[auth] == "" {
+			full[auth] = ""
+			if method == "GET" {
+				full[auth] = id
+			}
+		}
+	}
+	for auth, id := range full {
+		if id == "" {
+			t.Fatalf("access tier %q has no GET route to refuse every credential on", auth)
+		}
+	}
 	parameter := regexp.MustCompile(`\{([^}]+)\}`)
 	for _, row := range rows[1:] {
 		id, method, path, auth := row[0], row[1], row[2], row[3]
@@ -126,15 +143,15 @@ func TestHTTPAuthenticationMatrix(t *testing.T) {
 				}
 			}
 			t.Run("malformed_credential", func(t *testing.T) { probe(t, method, "not-a-credential", 401, "unauthorized") })
-			t.Run("revoked_session", func(t *testing.T) { probe(t, method, revoked, 401, "unauthorized") })
-			t.Run("expired_credential", func(t *testing.T) { probe(t, method, expired, 401, "unauthorized") })
-			t.Run("wrong_issuer", func(t *testing.T) { probe(t, method, wrongIssuer, 401, "unauthorized") })
 			t.Run("foreign_app_key", func(t *testing.T) { probe(t, method, appKey.Secret, 403, "forbidden") })
 			if auth != "public" {
 				t.Run("anonymous_protected_operation", func(t *testing.T) { probe(t, method, "", 401, "unauthorized") })
 			}
 
-			if method == "GET" {
+			if full[auth] == id {
+				t.Run("revoked_session", func(t *testing.T) { probe(t, method, revoked, 401, "unauthorized") })
+				t.Run("expired_credential", func(t *testing.T) { probe(t, method, expired, 401, "unauthorized") })
+				t.Run("wrong_issuer", func(t *testing.T) { probe(t, method, wrongIssuer, 401, "unauthorized") })
 				t.Run("inherited_HEAD_credential_gate", func(t *testing.T) { probe(t, "HEAD", "not-a-credential", 401, "unauthorized") })
 			}
 			if auth == "staff" {

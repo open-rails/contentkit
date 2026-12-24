@@ -20,7 +20,7 @@ export const content: typeof en = {
   },
   contentEditor: {
     chapterMarkersHint: "Elige el primer archivo de cada capítulo. Los archivos hasta el siguiente marcador pertenecen al capítulo, incluidos los que añadas después. Cambiar un capítulo publicado a una fecha futura lo retira hasta esa fecha.",
-    publication_pending: "Publicación en cola",
+    publication_pending: "Publicando",
     publication_waiting: "Esperando los archivos",
     publication_running: "Publicando",
     publication_failed: "Error de publicación",

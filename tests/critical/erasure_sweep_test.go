@@ -160,7 +160,7 @@ func TestPurgeLeavesNoAccountID(t *testing.T) {
 	authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(user.ID), w.contributor)
 	client := a.client(token)
 	suffix := strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
-	channel, err := client.PostChannels(ctx, channels.Input{Slug: "swept-" + suffix, Names: []entities.Name{{Language: "en", Kind: "name", Name: "Swept channel"}}})
+	_, err := client.PostChannels(ctx, channels.Input{Slug: "swept-" + suffix, Names: []entities.Name{{Language: "en", Kind: "name", Name: "Swept channel"}}})
 	must(t, err)
 	credits := []catalog.Creator{{UserID: user.ID, Role: "author"}}
 	item, err := client.PostContents(ctx, catalog.ContentInput{Kind: "article", Creators: &credits,
@@ -235,9 +235,6 @@ func TestPurgeLeavesNoAccountID(t *testing.T) {
 		}
 		if len(after) != 0 {
 			t.Fatalf("the purge left the account id in %v", after)
-		}
-		if channel.ID == "" || item.ID == "" {
-			t.Fatal("swept records lost their identity")
 		}
 	})
 	t.Run("CK-J24-S11_purge_leaves_no_id_in_the_bucket", func(t *testing.T) {

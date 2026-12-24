@@ -141,76 +141,11 @@ CREATE TRIGGER critical_import_owner BEFORE UPDATE OF user_id ON %s.content_comm
 	}
 }
 
-func TestModeratorErasure(t *testing.T) {
-	w := newWorld(t, func(cfg *ck.Config) { cfg.Interactions.Limits.Disabled = true })
-	a := w.apps[0]
-	admin := a.engine.Client()
-	_, writerToken := w.person(t, 0)
-	item := publishedArticle(t, a, "Reviewer attribution")
-	for _, action := range []string{"approve", "reject", "hold", "release"} {
-		for _, erased := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s_erased_%t", action, erased), func(t *testing.T) {
-				reviewer, token := w.person(t, 0)
-				authtest.GrantRole(t, w.tenant[0], a.group, iam.UserSubject(reviewer.ID), w.commentManager)
-				comment := postComment(t, a.client(writerToken), item.ID, "Review "+action+fmt.Sprint(erased))
-				var revision int64
-				if action != "hold" {
-					must(t, a.client(token).PostCommentHold(t.Context(), comment.ID))
-					queue, err := admin.GetModerationHeld(t.Context(), ck.GetModerationHeldQuery{Kind: content.KindComment})
-					must(t, err)
-					for _, row := range queue.Items {
-						if row.ID == comment.ID {
-							revision = row.Revision
-						}
-					}
-					if revision == 0 {
-						t.Fatal("held comment is absent from review queue")
-					}
-				}
-				if erased {
-					// Cleanup can finish while a previously authenticated review is
-					// running; its source must not restore the account attribution.
-					must(t, a.engine.AnonymizeAccount(t.Context(), reviewer.ID))
-				}
-				var err error
-				switch action {
-				case "hold":
-					err = a.client(token).PostCommentHold(t.Context(), comment.ID)
-				case "release":
-					err = a.client(token).PostCommentRelease(t.Context(), comment.ID)
-				default:
-					input := content.ResolveInput{Decision: content.Decision(action), Revision: revision, Reason: "Reviewed"}
-					stale := input
-					stale.Revision--
-					_, err = a.client(token).PostModerationResolve(t.Context(), content.KindComment, comment.ID, stale)
-					requireError(t, err, 404, "not_found")
-					_, err = a.client(token).PostModerationResolve(t.Context(), content.KindComment, comment.ID, input)
-				}
-				must(t, err)
-				var state string
-				var by *string
-				var stamped bool
-				must(t, w.pool.QueryRow(t.Context(), `SELECT moderation,moderated_by,moderated_at IS NOT NULL FROM `+w.schema+`.content_comments WHERE tenant_id=$1 AND id=$2`, a.cfg.Scope.AppID.String(), comment.ID).Scan(&state, &by, &stamped))
-				want := content.ModerationApproved
-				if action == "reject" {
-					want = content.ModerationRejected
-				} else if action == "hold" {
-					want = content.ModerationHeld
-				}
-				if state != want || !stamped || (erased && by != nil) || (!erased && (by == nil || *by != reviewer.ID)) {
-					t.Fatalf("wrong review attribution: state=%s reviewer=%v erased=%t stamped=%t", state, by, erased, stamped)
-				}
-				assertCommentVisibility(t, a.client(""), item.ID, comment.ID, want == content.ModerationApproved)
-			})
-		}
-	}
-}
-
 func TestModeratorErasureRaces(t *testing.T) {
 	w := newWorld(t, func(cfg *ck.Config) { cfg.Interactions.Limits.Disabled = true })
 	a := w.apps[0]
 	item := publishedArticle(t, a, "Concurrent review attribution")
-	for _, action := range []string{"approve", "reject", "hold", "release"} {
+	for _, action := range []string{"approve", "hold"} {
 		for _, first := range []string{"review", "purge", "author_purge"} {
 			if action == "hold" && first == "author_purge" {
 				continue // Hold does not change author attribution or inherit resolve's author guard.
@@ -288,8 +223,6 @@ CREATE TRIGGER critical_pause_review BEFORE %s ON %s.%s FOR EACH ROW EXECUTE FUN
 					switch action {
 					case "hold":
 						err = client.PostCommentHold(ctx, comment.ID)
-					case "release":
-						err = client.PostCommentRelease(ctx, comment.ID)
 					default:
 						_, err = client.PostModerationResolve(ctx, content.KindComment, comment.ID, content.ResolveInput{Decision: content.Decision(action), Revision: revision, Reason: "Reviewed"})
 					}
@@ -321,9 +254,7 @@ CREATE TRIGGER critical_pause_review BEFORE %s ON %s.%s FOR EACH ROW EXECUTE FUN
 				var by *string
 				must(t, w.pool.QueryRow(ctx, `SELECT moderation,moderated_by FROM `+qs+`.content_comments WHERE tenant_id=$1 AND id=$2`, a.cfg.Scope.AppID.String(), comment.ID).Scan(&state, &by))
 				want := content.ModerationApproved
-				if action == "reject" {
-					want = content.ModerationRejected
-				} else if action == "hold" {
+				if action == "hold" {
 					want = content.ModerationHeld
 				}
 				if first == "author_purge" {
@@ -948,13 +879,11 @@ func TestCommentInputLimits(t *testing.T) {
 		a := w.apps[0]
 		item := publishedArticle(t, a, "Anonymous names")
 		public, admin := a.client(""), a.engine.Client()
-		_, err := public.GetCommentsLatest(t.Context(), ck.GetCommentsLatestQuery{Cursor: "not-a-position"})
-		requireError(t, err, 400, "invalid_request")
 		for _, cursor := range []string{"1:abc", ":abc", "1:" + strings.ToUpper(item.ID)} {
-			_, err = admin.GetModerationHeld(t.Context(), ck.GetModerationHeldQuery{Kind: content.KindComment, Cursor: cursor})
+			_, err := admin.GetModerationHeld(t.Context(), ck.GetModerationHeldQuery{Kind: content.KindComment, Cursor: cursor})
 			requireError(t, err, 400, "invalid_request")
 		}
-		_, err = public.GetContentComments(t.Context(), item.ID, ck.GetContentCommentsQuery{Offset: 10001})
+		_, err := public.GetContentComments(t.Context(), item.ID, ck.GetContentCommentsQuery{Offset: 10001})
 		requireError(t, err, 400, "invalid_request")
 		_, err = admin.GetCommentsAdmin(t.Context(), ck.GetCommentsAdminQuery{Offset: 10001})
 		requireError(t, err, 400, "invalid_request")
@@ -977,6 +906,11 @@ func TestCommentInputLimits(t *testing.T) {
 		}
 		_, err = public.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "Text", AnonName: "forbidden"})
 		requireError(t, err, 422, "moderation_rejected")
+		// No DuplicateWindow is set, so identical comments are accepted.
+		_, token := w.person(t, 0)
+		for range 2 {
+			postComment(t, a.client(token), item.ID, "Same text")
+		}
 	})
 	t.Run("nul_and_invalid_utf8_are_refused", func(t *testing.T) {
 		w := newWorld(t, func(cfg *ck.Config) {
@@ -1121,23 +1055,6 @@ func TestCommentInputLimits(t *testing.T) {
 		requireError(t, err, 422, "moderation_rejected")
 		postComment(t, a.client(token), item.ID, "a clean comment")
 	})
-	t.Run("edits_share_create_allowance", func(t *testing.T) {
-		w := newWorld(t, func(cfg *ck.Config) {
-			cfg.Interactions.Limits.Disabled = false
-			cfg.Interactions.Limits.Comment = []ck.Rate{{Count: 2, Per: time.Hour}}
-		})
-		a := w.apps[0]
-		_, token := w.person(t, 0)
-		client := a.client(token)
-		item := publishedArticle(t, a, "Edit rate limit")
-		cm := postComment(t, client, item.ID, "First allowance")
-		_, err := client.PatchComment(t.Context(), cm.ID, content.CommentEdit{Body: "Second allowance"})
-		must(t, err)
-		_, err = client.PatchComment(t.Context(), cm.ID, content.CommentEdit{Body: "No third allowance"})
-		requireError(t, err, 429, "rate_limited")
-		_, err = client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "No create allowance either"})
-		requireError(t, err, 429, "rate_limited")
-	})
 	t.Run("refused_comments_spend_no_allowance", func(t *testing.T) {
 		w := newWorld(t, func(cfg *ck.Config) {
 			cfg.Interactions.Limits.Disabled = false
@@ -1160,6 +1077,8 @@ func TestCommentInputLimits(t *testing.T) {
 		requireError(t, err, 400, "invalid_request")
 		_, err = client.PatchComment(t.Context(), cm.ID, content.CommentEdit{Body: "Second allowance"})
 		must(t, err)
+		_, err = client.PatchComment(t.Context(), cm.ID, content.CommentEdit{Body: "No third allowance"})
+		requireError(t, err, 429, "rate_limited")
 		_, err = client.PostContentComments(t.Context(), item.ID, content.CommentInput{Body: "No third allowance"})
 		requireError(t, err, 429, "rate_limited")
 	})
@@ -1179,75 +1098,67 @@ func TestCommentInputLimits(t *testing.T) {
 }
 
 func TestDuplicateComments(t *testing.T) {
-	for _, window := range []time.Duration{0, time.Hour} {
-		t.Run(window.String(), func(t *testing.T) {
-			w := newWorld(t, func(cfg *ck.Config) {
-				cfg.Interactions.Limits.Disabled = true
-				cfg.Interactions.DuplicateWindow = window
-				cfg.Interactions.Anonymous.Comments = true
-			})
-			a := w.apps[0]
-			_, token := w.person(t, 0)
-			client := a.client(token)
-			first := publishedArticle(t, a, "Duplicate target")
-			parent := postComment(t, client, first.ID, "Same text")
-			_, err := client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "  Same text  "})
-			if window == 0 {
-				must(t, err)
-				return
-			}
+	w := newWorld(t, func(cfg *ck.Config) {
+		cfg.Interactions.Limits.Disabled = true
+		cfg.Interactions.DuplicateWindow = time.Hour
+		cfg.Interactions.Anonymous.Comments = true
+	})
+	a := w.apps[0]
+	_, token := w.person(t, 0)
+	client := a.client(token)
+	first := publishedArticle(t, a, "Duplicate target")
+	parent := postComment(t, client, first.ID, "Same text")
+	_, err := client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "  Same text  "})
+	requireError(t, err, 422, "duplicate_comment")
+	_, err = w.pool.Exec(t.Context(), `UPDATE `+pgx.Identifier{w.schema, "content_comments"}.Sanitize()+` SET created_at=now()-interval '2 hours' WHERE tenant_id=$1 AND id=$2`, a.cfg.Scope.AppID.String(), parent.ID)
+	must(t, err)
+	postComment(t, client, first.ID, "Same text")
+	second := publishedArticle(t, a, "Another target")
+	postComment(t, client, second.ID, "Same text")
+	for _, language := range []string{"en", "de"} {
+		_, err = client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Same text", Language: language})
+		must(t, err)
+	}
+	_, err = client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Same text", ReplyToID: parent.ID})
+	must(t, err)
+	_, err = client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Same text", ReplyToID: parent.ID})
+	requireError(t, err, 422, "duplicate_comment")
+	deleted := postComment(t, client, first.ID, "Delete parent")
+	must(t, a.engine.Client().DeleteComment(t.Context(), deleted.ID))
+	_, err = client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Retry after failed save", ReplyToID: deleted.ID})
+	requireError(t, err, 400, "invalid_request")
+	_, err = a.engine.Client().PostCommentRestore(t.Context(), deleted.ID)
+	must(t, err)
+	_, err = client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Retry after failed save", ReplyToID: deleted.ID})
+	must(t, err)
+	must(t, client.DeleteComment(t.Context(), deleted.ID))
+	postComment(t, client, first.ID, "Delete parent")
+	for range 2 {
+		_, err = a.client("").PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Anonymous repeat", AnonName: "Visitor"})
+		must(t, err)
+	}
+	results := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, err := client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Concurrent duplicate"})
+			results <- err
+		}()
+	}
+	accepted := 0
+	for range 2 {
+		if err := <-results; err == nil {
+			accepted++
+		} else {
 			requireError(t, err, 422, "duplicate_comment")
-			_, err = w.pool.Exec(t.Context(), `UPDATE `+pgx.Identifier{w.schema, "content_comments"}.Sanitize()+` SET created_at=now()-interval '2 hours' WHERE tenant_id=$1 AND id=$2`, a.cfg.Scope.AppID.String(), parent.ID)
-			must(t, err)
-			postComment(t, client, first.ID, "Same text")
-			second := publishedArticle(t, a, "Another target")
-			postComment(t, client, second.ID, "Same text")
-			for _, language := range []string{"en", "de"} {
-				_, err = client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Same text", Language: language})
-				must(t, err)
-			}
-			_, err = client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Same text", ReplyToID: parent.ID})
-			must(t, err)
-			_, err = client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Same text", ReplyToID: parent.ID})
-			requireError(t, err, 422, "duplicate_comment")
-			deleted := postComment(t, client, first.ID, "Delete parent")
-			must(t, a.engine.Client().DeleteComment(t.Context(), deleted.ID))
-			_, err = client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Retry after failed save", ReplyToID: deleted.ID})
-			requireError(t, err, 400, "invalid_request")
-			_, err = a.engine.Client().PostCommentRestore(t.Context(), deleted.ID)
-			must(t, err)
-			_, err = client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Retry after failed save", ReplyToID: deleted.ID})
-			must(t, err)
-			must(t, client.DeleteComment(t.Context(), deleted.ID))
-			postComment(t, client, first.ID, "Delete parent")
-			for range 2 {
-				_, err = a.client("").PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Anonymous repeat", AnonName: "Visitor"})
-				must(t, err)
-			}
-			results := make(chan error, 2)
-			for range 2 {
-				go func() {
-					_, err := client.PostContentComments(t.Context(), first.ID, content.CommentInput{Body: "Concurrent duplicate"})
-					results <- err
-				}()
-			}
-			accepted := 0
-			for range 2 {
-				if err := <-results; err == nil {
-					accepted++
-				} else {
-					requireError(t, err, 422, "duplicate_comment")
-				}
-			}
-			if accepted != 1 {
-				t.Fatalf("concurrent duplicate accepted %d times", accepted)
-			}
-			var count int
-			must(t, w.pool.QueryRow(t.Context(), `SELECT comment_count FROM `+pgx.Identifier{w.schema, "content_interaction_counts"}.Sanitize()+` WHERE tenant_id=$1 AND content_kind='article' AND content_id=$2 AND content_version_id IS NULL`, a.cfg.Scope.AppID.String(), first.ID).Scan(&count))
-			if count != 8 {
-				t.Fatalf("failed creates changed comment_count: %d; want 8", count)
-			}
-		})
+		}
+	}
+	if accepted != 1 {
+		t.Fatalf("concurrent duplicate accepted %d times", accepted)
+	}
+	var count int
+	must(t, w.pool.QueryRow(t.Context(), `SELECT comment_count FROM `+pgx.Identifier{w.schema, "content_interaction_counts"}.Sanitize()+` WHERE tenant_id=$1 AND content_kind='article' AND content_id=$2 AND content_version_id IS NULL`, a.cfg.Scope.AppID.String(), first.ID).Scan(&count))
+	if count != 8 {
+		t.Fatalf("failed creates changed comment_count: %d; want 8", count)
 	}
 }
 

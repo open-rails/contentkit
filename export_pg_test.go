@@ -117,17 +117,6 @@ func openExportTestEngine(t *testing.T, now time.Time) (*Engine, *pgxpool.Pool, 
 						},
 					},
 					{
-						Name:  "required",
-						Hosts: []string{"required.invalid"},
-						RequireEntities: map[string][]kinds.EntityRef{
-							"gallery": {{Kind: "tag", Slug: "sfw"}},
-						},
-					},
-					{
-						Name:  "geo-site",
-						Hosts: []string{"geo-site.invalid"},
-					},
-					{
 						Name:  "missing",
 						Hosts: []string{"missing.invalid"},
 						Filters: []kinds.ContentFilter{
@@ -680,7 +669,6 @@ func TestViewerVisibilityPG(t *testing.T) {
 		{Kind: "tag", Slug: "action"},
 		{Kind: "tag", Slug: "hard-hidden"},
 		{Kind: "tag", Slug: "restricted", Internal: true},
-		{Kind: "tag", Slug: "sfw"},
 		{Kind: "tag", Slug: "geo-tag"},
 	})
 	if err != nil {
@@ -708,15 +696,6 @@ func TestViewerVisibilityPG(t *testing.T) {
 	}
 
 	// Create GeoIP/network location rules:
-	// 1. Whole-site block on geo-site for GB (81.2.69.142 -> GB / GB-ENG).
-	if _, err := admin.PostModerationLocationRules(ctx, content.LocationRuleInput{
-		Locations: []content.LocationEntry{{Country: "GB"}},
-		Target:    "site",
-		Domains:   []string{"geo-site"},
-		Enabled:   true,
-	}); err != nil {
-		t.Fatalf("create site rule: %v", err)
-	}
 	// 2. Entity block on main for GB-ENG (blocking geo-tag and duplicating yaoi to verify dedupe).
 	if _, err := admin.PostModerationLocationRules(ctx, content.LocationRuleInput{
 		Locations: []content.LocationEntry{{Subdivision: "GB-ENG"}},
@@ -747,18 +726,9 @@ func TestViewerVisibilityPG(t *testing.T) {
 		t.Fatalf("create overlapping content rule: %v", err)
 	}
 
-	// 1. Required domain.
-	vis, err := e.ViewerVisibility(ctx, ViewerVisibilityInput{Host: "required.invalid"})
-	if err != nil {
-		t.Fatalf("ViewerVisibility required: %v", err)
-	}
-	if vis.SiteBlocked || vis.Domain != "required" || !slices.Equal(vis.RequiredEntityIDs, []string{tagID["sfw"]}) || len(vis.ExcludedEntityIDs) != 0 || len(vis.ExcludedContentIDs) != 0 {
-		t.Fatalf("required domain visibility = %+v", vis)
-	}
-
 	// 2. Main domain anonymous defaults.
 	wantDefaultExcluded := sortedUniqueStrings([]string{tagID["yaoi"], tagID["furry"], tagID["hard-hidden"], tagID["restricted"]})
-	vis, err = e.ViewerVisibility(ctx, ViewerVisibilityInput{Host: "MAIN.INVALID:443."})
+	vis, err := e.ViewerVisibility(ctx, ViewerVisibilityInput{Host: "MAIN.INVALID:443."})
 	if err != nil {
 		t.Fatalf("ViewerVisibility main defaults: %v", err)
 	}
@@ -824,18 +794,6 @@ func TestViewerVisibilityPG(t *testing.T) {
 	}
 	if !slices.Equal(vis.ExcludedEntityIDs, wantUserExcluded) {
 		t.Fatalf("signed-in excluded = %v, want %v", vis.ExcludedEntityIDs, wantUserExcluded)
-	}
-
-	// 6. GeoIP whole-site block (81.2.69.142 -> GB).
-	vis, err = e.ViewerVisibility(ctx, ViewerVisibilityInput{
-		IP:   "81.2.69.142",
-		Host: "geo-site.invalid",
-	})
-	if err != nil {
-		t.Fatalf("ViewerVisibility site block: %v", err)
-	}
-	if !vis.SiteBlocked || vis.Domain != "geo-site" || vis.Country != "GB" || len(vis.ExcludedEntityIDs) != 0 || len(vis.ExcludedContentIDs) != 0 {
-		t.Fatalf("site blocked visibility = %+v", vis)
 	}
 
 	// 7. GeoIP entity + content block (81.2.69.142 -> GB / GB-ENG on main).

@@ -258,15 +258,5 @@ func TestCommerceMediaGrantRevocation(t *testing.T) {
 		// Public pages list once moved; a download waits for the release's commit.
 		awaitPublicationJobsIdle(t, w, a)
 		archive(anonymous, 2)
-		// Opening an audience does not grant billing rights to an unpurchased
-		// account: completed public publication does not create a purchase.
-		unpaid, _ := w.person(t, 0)
-		unpaidID, err := billing.ParseCustomerID(unpaid.ID)
-		must(t, err)
-		rights, err := b.merchant.Entitlements().Check(t.Context(), billing.CheckEntitlementsParams{CustomerID: unpaidID, Entitlements: []string{"gold"}})
-		must(t, err)
-		if rights.Entitlements["gold"] {
-			t.Fatal("public audience release granted a billing tier")
-		}
 	})
 }

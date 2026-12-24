@@ -12,7 +12,6 @@ import (
 	"github.com/open-rails/contentkit/kinds"
 	"github.com/open-rails/contentkit/media"
 	"github.com/open-rails/contentkit/media/layout"
-	versions "github.com/open-rails/contentkit/media/versions"
 )
 
 func TestReleaseAccessTightening(t *testing.T) {
@@ -231,7 +230,4 @@ func TestAssignWantAreas(t *testing.T) {
 	if got := want["pages/01.png"]; got != layout.AreaInternal {
 		t.Fatalf("page original = %q, want internal", got)
 	}
-
-	// Verify PageSpan type import stays used for span assertions if expanded
-	_ = versions.PageSpan{}
 }

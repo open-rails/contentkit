@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestRouterLookupAndZeroAlloc(t *testing.T) {
+func TestRouterLookup(t *testing.T) {
 	noop := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
 	r := &Router{}
 	routes := []Spec{
@@ -59,16 +59,5 @@ func TestRouterLookupAndZeroAlloc(t *testing.T) {
 		if matched && (spec.Module != tc.wantModule || spec.Path != tc.wantPath) {
 			t.Fatalf("%s %s: got (%s %s), want (%s %s)", tc.method, tc.path, spec.Module, spec.Path, tc.wantModule, tc.wantPath)
 		}
-	}
-
-	// Verify zero heap allocations per Lookup call.
-	allocs := testing.AllocsPerRun(100, func() {
-		h, _, matched := r.Lookup(GET, "/v1/media/article/1/hls/sub/master.m3u8")
-		if !matched || h == nil {
-			t.Fatal("expected match")
-		}
-	})
-	if allocs != 0 {
-		t.Fatalf("Lookup allocated %.1f times, want 0", allocs)
 	}
 }

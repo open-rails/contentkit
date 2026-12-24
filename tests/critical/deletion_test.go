@@ -49,12 +49,10 @@ func TestVersionDeletionDerivesParent(t *testing.T) {
 		_, err = a.client("").GetVersion(t.Context(), item.Versions[1].ID, ck.GetVersionQuery{})
 		must(t, err)
 	})
-	t.Run("CK-J08-S02_last_version_also_deletes_parent", func(t *testing.T) {
-		item := publishedArticle(t, a, "last edition")
-		if len(item.Versions) != 1 {
-			t.Fatal("hidden-version fixture is not one edition")
-		}
-		must(t, admin.DeleteVersion(t.Context(), item.Versions[0].ID))
+	t.Run("CK-J08-S03_restore_version_recovers_only_derived_parent", func(t *testing.T) {
+		item := publishedArticle(t, a, "restore last edition")
+		version := item.Versions[0].ID
+		must(t, admin.DeleteVersion(t.Context(), version))
 		_, err := a.client("").GetContent(t.Context(), item.ID, ck.GetContentQuery{})
 		requireError(t, err, 404, "not_found")
 		deleted, err := admin.GetManage(t.Context(), ck.GetManageQuery{State: "deleted", Ids: []string{item.ID}})
@@ -62,12 +60,7 @@ func TestVersionDeletionDerivesParent(t *testing.T) {
 		if len(deleted) != 1 || deleted[0].State != "deleted" || deleted[0].DeletedAt == nil {
 			t.Fatalf("last version did not tombstone its parent in management: %+v", deleted)
 		}
-	})
-	t.Run("CK-J08-S03_restore_version_recovers_only_derived_parent", func(t *testing.T) {
-		item := publishedArticle(t, a, "restore last edition")
-		version := item.Versions[0].ID
-		must(t, admin.DeleteVersion(t.Context(), version))
-		_, err := admin.PatchVersion(t.Context(), version, catalog.VersionInput{State: "published"})
+		_, err = admin.PatchVersion(t.Context(), version, catalog.VersionInput{State: "published"})
 		must(t, err)
 		awaitEditionPublication(t, a, admin, item.ID, version)
 		got, err := a.client("").GetContent(t.Context(), item.ID, ck.GetContentQuery{})

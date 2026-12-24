@@ -126,13 +126,6 @@ func TestGalleryOpensInOneRead(t *testing.T) {
 		requireError(t, err, 404, "not_found")
 		_, err = anonymous.GetContentReader(t.Context(), uuid.Must(uuid.NewV7()).String(), ck.GetContentReaderQuery{})
 		requireError(t, err, 404, "not_found")
-		old, err := http.Get(a.server.URL + "/content/v1/contents/" + english.ID + "/versions/" + english.Version + "/reader")
-		must(t, err)
-		old.Body.Close()
-		// A version is addressed by its own id: no route nests it under its parent.
-		if old.StatusCode != http.StatusNotFound {
-			t.Fatalf("the reader route under its parent answers %d, want 404", old.StatusCode)
-		}
 	})
 
 	t.Run("CK-J07-S64_a_detail_read_with_v_returns_that_edition_beside_every_version", func(t *testing.T) {

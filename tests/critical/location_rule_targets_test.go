@@ -53,32 +53,3 @@ func TestLocationRuleKeepsDeletedTargets(t *testing.T) {
 	})
 	must(t, admin.DeleteModerationLocationRule(t.Context(), rule.ID))
 }
-
-func TestLocationRulePathIDs(t *testing.T) {
-	w := newWorld(t)
-	admin, ctx := w.apps[0].engine.Client(), t.Context()
-	rule, err := admin.PostModerationLocationRules(ctx, content.LocationRuleInput{
-		Locations: []content.LocationEntry{{Country: "GB"}}, Target: "site", Domains: []string{"main"},
-	})
-	must(t, err)
-	note := "valid update"
-	for _, op := range []struct {
-		name string
-		call func(string) error
-	}{
-		{"patch", func(id string) error {
-			_, err := admin.PatchModerationLocationRule(ctx, id, content.LocationRuleUpdate{Note: &note})
-			return err
-		}},
-		{"history", func(id string) error {
-			_, err := admin.GetModerationLocationRuleHistory(ctx, id, ck.GetModerationLocationRuleHistoryQuery{})
-			return err
-		}},
-		{"delete", func(id string) error { return admin.DeleteModerationLocationRule(ctx, id) }},
-	} {
-		t.Run(op.name, func(t *testing.T) {
-			must(t, op.call(rule.ID))
-			requireError(t, op.call("not-a-rule-id"), 400, ck.CodeInvalidRequest)
-		})
-	}
-}
