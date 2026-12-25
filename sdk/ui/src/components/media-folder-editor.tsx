@@ -154,7 +154,7 @@ const NO_ITEM: RefBody = { kind: "", id: "" };
 
 function FolderView(p: MediaFolderEditorViewProps & { folder: UseMediaFolder }) {
   const { folder, ref, label, layout, inputLabel, toolbar, rowActions, footer, aspects = ASPECTS, confirmRemove, disabled, className, appearance, selectedPage, onSelectPage } = p;
-  const { t, error: errorText } = useMessages();
+  const { t, plural, error: errorText } = useMessages();
   const { groups, queue, read, options } = folder;
   useImperativeHandle(ref, () => ({ discard: folder.discard, commit: folder.commit, folder }), [folder]);
   const auto = options.commit === "auto";
@@ -196,7 +196,7 @@ function FolderView(p: MediaFolderEditorViewProps & { folder: UseMediaFolder }) 
 
   const removeSelected = async () => {
     const paths = [...selected];
-    const ok = confirmRemove === false ? true : confirmRemove ? await confirmRemove(paths.length) : globalThis.confirm?.(t("folder.confirmRemove", { count: paths.length })) ?? true;
+    const ok = confirmRemove === false ? true : confirmRemove ? await confirmRemove(paths.length) : globalThis.confirm?.(plural("folder.confirmRemove", paths.length)) ?? true;
     if (!ok) return;
     await folder.remove(paths).then(() => setSelected(new Set()), () => {});
   };

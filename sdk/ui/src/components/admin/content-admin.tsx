@@ -155,7 +155,7 @@ function Workbench({ client, basePath, navigation, sections: wanted, contentKind
               <label className="grid justify-items-start gap-1 text-sm" htmlFor={`${id}-kind`}>
                 {t("contentAdmin.kind")}
                 <select id={`${id}-kind`} className="h-8 rounded-md border border-input bg-background px-2 text-sm" value={kind} onChange={(event) => go(`contents/${encodeURIComponent(event.target.value)}`)}>
-                  {kinds.map((k) => <option key={k} value={k}>{labelOf(labels, k)}</option>)}
+                  {kinds.map((k) => <option key={k} value={k}>{labelOf(labels, k, "other")}</option>)}
                 </select>
               </label>
               <ContentManager key={kind} {...shared} {...content} kind={kind} labels={labels} languages={model.kinds.languages} basePath={`${base}/${prefix}`} navigation={nav} onLeaveGuard={registerLeaveGuard} />
@@ -163,7 +163,7 @@ function Workbench({ client, basePath, navigation, sections: wanted, contentKind
           ) : section === "entities" ? (
             <EntityManager {...shared} {...entities} labels={labels} entityKinds={managedEntities} basePath={`${base}/entities`} navigation={nav} onLeaveGuard={registerLeaveGuard} />
           ) : (
-            <CommentModeration {...shared} {...moderation} contentKinds={kinds.map((value) => ({ value, label: labelOf(labels, value) }))} basePath={`${base}/moderation`} navigation={nav} />
+            <CommentModeration {...shared} {...moderation} contentKinds={kinds.map((value) => ({ value, label: labelOf(labels, value, "other") }))} basePath={`${base}/moderation`} navigation={nav} />
           )}
         </div>
         </NestedPageHeadings>

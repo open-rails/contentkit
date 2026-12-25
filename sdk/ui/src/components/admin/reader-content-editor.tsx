@@ -544,7 +544,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
   };
   const renderEntities = (kinds: readonly string[], draft: typeof associations, scopedVersion?: string) => kinds.map((kind) => {
     const rows = draft.value.memberships.map((a, index) => ({ a, index })).filter(({ a }) => cards.get(a.group_id ?? "")?.kind === kind);
-    return <EntityChips key={`${kind}:${scopedVersion ?? "shared"}`} kind={kind} label={scopedVersion ? t("readerEditor.versionKind", { kind: labelOf(p.labels, kind) }) : labelOf(p.labels, kind)} memberships={rows.map(({ a }) => a)} cards={cards}
+    return <EntityChips key={`${kind}:${scopedVersion ?? "shared"}`} kind={kind} label={scopedVersion ? t("readerEditor.versionKind", { kind: labelOf(p.labels, kind, "other") }) : labelOf(p.labels, kind, "other")} memberships={rows.map(({ a }) => a)} cards={cards}
       spec={model.entity_kinds[kind] ?? {}} labels={p.labels} allowVersionChange={false}
       versionLabel={(id) => versionChoices.find((v) => v.id === id)?.label ?? id} language={language} management={p.management} client={client}
       disabled={!!item && membership.loading} created={draft.value.create.filter((c) => c.kind === kind).map((c) => c.name)}
@@ -594,7 +594,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
                 <span aria-hidden className={cn("size-2 shrink-0 rounded-full", statusDot[status])} />
                 {t("readerEditor.galleryStatus", { status: t(`contentManager.${status}`) })}
               </Badge>
-              {version && <span>{t("contentEditor.pageCount", { count: folder.read.read ? selectedPages : version.pages ?? 0 })}</span>}
+              {version && <span>{m.plural("contentEditor.pageCount", folder.read.read ? selectedPages : version.pages ?? 0)}</span>}
               {allocating && <span role="status">{t("common.saving")}</span>}
             </div>
           </div>

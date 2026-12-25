@@ -254,7 +254,7 @@ export function ContentCard({ card, client, href, onOpen, shape = "portrait", as
     : [];
   const entityList = entityGroups.length > 0 ? entityLayout === "rows" ? (
     <div className="grid gap-1" data-ckui="card-entities" data-layout="rows">
-      {entityGroups.map(({ kind, entities, total }) => <ul key={kind} className={entityClassName} aria-label={labelOf(labels, kind)} data-ckui="card-entity-row" data-kind={kind}>{entityItems(kind, entities, total)}</ul>)}
+      {entityGroups.map(({ kind, entities, total }) => <ul key={kind} className={entityClassName} aria-label={labelOf(labels, kind, "other")} data-ckui="card-entity-row" data-kind={kind}>{entityItems(kind, entities, total)}</ul>)}
     </div>
   ) : fitting ? (
     <FittedChipRow

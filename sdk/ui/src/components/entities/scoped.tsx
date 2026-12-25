@@ -37,7 +37,7 @@ export function ScopedEntities(p: ScopedEntitiesProps) {
   return (
     <div className={cn("grid gap-4", p.className)} data-ckui="scoped-entitys">
       {scoped.map(([kind, spec]) => (
-        <ScopedSection key={kind} {...p} kind={kind} title={labelOf(p.labels, spec.route ?? kind)} />
+        <ScopedSection key={kind} {...p} kind={kind} title={labelOf(p.labels, spec.route ?? kind, "other")} />
       ))}
     </div>
   );

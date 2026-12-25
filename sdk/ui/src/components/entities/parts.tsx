@@ -19,7 +19,7 @@ export type EntityLike = Pick<EntityCard, "id" | "kind" | "name" | "slug" | "pat
 /** Display names of kinds, attributes, roles and values by identifier; a missing one shows the identifier humanized. A kind may name one and many apart, and may include a helper description. */
 export type Labels = Readonly<Record<string, string | { one: string; other: string; description?: string }>>;
 
-/** Simple English plural fallback for humanized kind identifiers when no host label is supplied. */
+/** Simple English plural of a humanized kind identifier without a host label. */
 function pluralizeWord(word: string): string {
   if (!word) return word;
   const lower = word.toLowerCase();
@@ -29,8 +29,8 @@ function pluralizeWord(word: string): string {
   return `${word}s`;
 }
 
-/** A label in its plural form unless one is asked for. */
-export const labelOf = (labels: Labels | undefined, id: string, form: "one" | "other" = "other") => {
+/** A label; a kind's plural only when asked for, since traits, tiers, attributes and values have none. */
+export const labelOf = (labels: Labels | undefined, id: string, form: "one" | "other" = "one") => {
   const label = labels?.[id];
   if (label !== undefined) return typeof label === "string" ? label : label[form];
   const base = humanize(id);
