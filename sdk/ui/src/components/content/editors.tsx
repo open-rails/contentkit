@@ -494,17 +494,29 @@ export function useNotice(notice: Notice, kind: string, content: Content | null 
   return t(processing(read) ? "contentManager.preparingNotice" : "contentManager.publishingNotice");
 }
 
-export function VersionStatus({ content, version }: { content: Pick<Content, "state">; version: Version }) {
+/** Whether a version lacks an upload its kind requires: publishing it would wait for that file. */
+export function useFileMissing(kind: string, version: Version | null | undefined, enabled: boolean, client: ContentKitClient): boolean {
+  const item = useMemo(() => ({ kind, id: version?.id ?? "none" }), [kind, version?.id]);
+  const { read } = useMediaRead(item, { editor: true, read: enabled && version ? undefined : null, client });
+  return read?.state === "missing";
+}
+
+function MediaVersionStatus({ content, version, client }: { content: Content; version: Version; client: ContentKitClient }) {
+  const missing = useFileMissing(content.kind, version, content.state === "draft" && version.state === "published", client);
+  return <VersionStatus content={content} version={version} fileMissing={missing} />;
+}
+
+export function VersionStatus({ content, version, fileMissing = false }: { content: Pick<Content, "state">; version: Version; fileMissing?: boolean }) {
   const { t } = useMessages(WORDS);
   if (version.state === "deleted") {
     return <span className="text-sm text-muted-foreground" data-ckui="version-status" data-state="deleted">{t("contentManager.deleted")}</span>;
   }
   const draft = content.state === "draft";
   const phase = draft ? null : publicationPhase(version);
-  const color = version.live ? "bg-success" : version.state === "draft" ? "bg-muted-foreground/50" : "bg-sky-500";
+  const color = version.live ? "bg-success" : version.state === "draft" || fileMissing ? "bg-muted-foreground/50" : "bg-sky-500";
   const label = version.live ? t("contentEditor.live") : version.state === "draft" ? t("contentManager.draft")
     : phase ? phase === "scheduled" ? t("contentManager.scheduled") : t(`contentEditor.publication_${phase}`)
-      : !draft && version.publish_at && Date.parse(version.publish_at) > Date.now() ? t("contentManager.scheduled") : t("readerEditor.ready");
+      : !draft && version.publish_at && Date.parse(version.publish_at) > Date.now() ? t("contentManager.scheduled") : t(fileMissing ? "contentManager.noFile" : "readerEditor.ready");
   return (
     <span className="inline-flex items-center gap-1.5 text-sm text-foreground" data-ckui="version-status" data-state={version.live ? "live" : version.state}>
       <span aria-hidden className={cn("size-2 shrink-0 rounded-full", color)} />
@@ -556,7 +568,7 @@ export function VersionsEditor({ content, media = true, activeVersion, showAcces
           <span className="font-medium">{versionLabel(v, languageName, p.labels)}</span>
           <span className="ms-2 font-mono text-xs text-muted-foreground">{v.code}</span>
         </span>
-        <VersionStatus content={content} version={v} />
+        {media ? <MediaVersionStatus content={content} version={v} client={client} /> : <VersionStatus content={content} version={v} />}
         {v.access && <span className="text-sm text-muted-foreground">{t(`contentEditor.level_${v.access.level}`)}</span>}
         {v.pages ? <span className="text-xs text-muted-foreground">{plural("contentEditor.pageCount", v.pages)}</span> : null}
         <Button type="button" size="sm" variant="outline" aria-expanded={open === v.id} onClick={() => open === v.id ? setOpen(null) : reveal(v.id)}>
@@ -782,6 +794,8 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
   // A schedule whose date was emptied has one action: publish now.
   const opening = scheduled && !at;
   const hint = !at && (coordinated || opening);
+  const fileMissing = useFileMissing(content.kind, v, media && !coordinated && !v.live && v.state !== "deleted", client);
+  const needsFile = fileMissing && !parseFuturePublishAt(at) && (!released || opening);
   const schedule = !v.live && <div className="grid min-w-0 gap-1.5">
     <Label htmlFor={`${id}-at`}>{t("contentEditor.versionPublishAt")}</Label>
     <Input id={`${id}-at`} className="h-8 w-full max-w-full sm:w-56" type="datetime-local" value={at} onChange={(e)=>edit({at:e.target.value})} disabled={save.pending || scheduleDisabled} aria-describedby={hint ? `${id}-at-hint` : undefined} />
@@ -870,12 +884,13 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
           <div className="flex flex-wrap items-center gap-3">
             {publicationPhase(v) === "failed" && <Button type="button" size="sm" variant="outline" disabled={save.pending || !valid} onClick={() => void submit("published")}>{t("common.retry")}</Button>}
             {!coordinated && <>
-              <Button type="submit" size="sm" variant={versionDirty ? "default" : "outline"} disabled={save.pending || !langs.length || !versionDirty}>
+              <Button type="submit" size="sm" variant={versionDirty ? "default" : "outline"} disabled={save.pending || !langs.length || !versionDirty || opening && needsFile}>
                 {t(save.pending ? "common.saving" : opening ? "contentManager.publish" : "common.save")}
               </Button>
-              <Button type="button" size="sm" variant="outline" disabled={save.pending || !valid} onClick={() => void submit(released ? "draft" : "published")}>
+              <Button type="button" size="sm" variant="outline" disabled={save.pending || !valid || !released && needsFile} onClick={() => void submit(released ? "draft" : "published")}>
                 {t(scheduled ? "contentManager.cancelSchedule" : released ? "contentManager.unpublish" : parseFuturePublishAt(at) ? "contentManager.schedule" : "contentManager.publish")}
               </Button>
+              {needsFile && <span className="text-xs text-muted-foreground">{t("contentManager.fileRequired")}</span>}
               <Saved show={saved} />
             </>}
             {actionsTarget === undefined ? destructive : actionsTarget && createPortal(destructive, actionsTarget)}
