@@ -206,13 +206,13 @@ test("ContentCard prioritizes LCP images, renders CSS-only chipFit, and ContentS
 
   const eagerHtml = renderToStaticMarkup(createElement(ContentCard, { card, client, priority: true, chipFit: true, chipOverflow: true, chips: 2 }));
   assert.ok(eagerHtml.includes('loading="eager"'));
-  assert.ok(eagerHtml.includes('fetchPriority="high"') || eagerHtml.includes('fetchpriority="high"'));
+  assert.match(eagerHtml, /fetchpriority="high"/i);
   assert.ok(eagerHtml.includes('data-fit=""'));
   assert.ok(eagerHtml.includes("+2"), "CSS chipFit with chipOverflow shows +N without DOM measurement");
 
   const lazyHtml = renderToStaticMarkup(createElement(ContentCard, { card, client, priority: false }));
   assert.ok(lazyHtml.includes('loading="lazy"'));
-  assert.equal(lazyHtml.includes('fetchpriority="high"'), false);
+  assert.doesNotMatch(lazyHtml, /fetchpriority="high"/i);
 
   const multiTile = renderToStaticMarkup(createElement(ContentSummaryTile, {
     tileKey: "premium-summary",
@@ -730,7 +730,7 @@ test("Admin helpers: contentSubtitle, resolveAuthorTarget, AttributeFields hints
 });
 
 interface ConsumerBundleResult {
-  entry: { fileName: string; code: string; moduleIds: string[] };
+  entry: { fileName: string; code: string; moduleIds: string[]; imports: string[] };
   dynamic: Array<{ fileName: string; code: string; moduleIds: string[] }>;
 }
 
@@ -766,7 +766,7 @@ async function consumerBundle(source: string): Promise<ConsumerBundleResult> {
     const entry = chunks.find((c) => c.isEntry);
     assert.ok(entry, "consumer build produced an entry chunk");
     return {
-      entry: { fileName: entry.fileName, code: entry.code, moduleIds: entry.moduleIds },
+      entry: { fileName: entry.fileName, code: entry.code, moduleIds: entry.moduleIds, imports: entry.imports },
       dynamic: chunks.filter((c) => !c.isEntry).map((c) => ({ fileName: c.fileName, code: c.code, moduleIds: c.moduleIds })),
     };
   } finally {
@@ -896,6 +896,8 @@ test("tree-shaking: contentStatus from ./client is tiny (< 2 KB) with zero React
     console.log(contentStatus);
   `);
   assert.ok(clientStatus.entry.code.length < 2048, `contentStatus from ./client should be < 2 KB raw JS, got ${clientStatus.entry.code.length} bytes`);
+  // React is external here, so it shows as an import, never as a module.
+  assert.deepEqual(clientStatus.entry.imports, [], "./client contentStatus imports nothing, React included");
   for (const forbidden of ["react", "components/admin/", "@base-ui/react", "hls.js"]) {
     assert.equal(hasModule(clientStatus.entry.moduleIds, forbidden), false, `./client contentStatus must not pull ${forbidden}`);
   }
@@ -925,7 +927,7 @@ test("consumer UX v2: hover-only inline preview, VideoPlayer play stability, rel
   const { ReleaseDateIndex } = await import(new URL("../dist/components/content/filters.js", import.meta.url).href);
   const { PostArticle } = await import(new URL("../dist/components/content/post-article.js", import.meta.url).href);
 
-  // 1. Touch / non-hover devices must NEVER auto-activate useInlinePreview via IntersectionObserver
+  // 1. Hovering starts a preview with a fine pointer, and never on a touch device
   await withJSDOM(async (_dom, container) => {
     const prevMatchMedia = globalThis.matchMedia;
     const prevIO = globalThis.IntersectionObserver;
@@ -962,14 +964,17 @@ test("consumer UX v2: hover-only inline preview, VideoPlayer play stability, rel
 
     const root = createRoot(container);
     try {
-      await act(async () => {
-        root.render(createElement(Probe));
-        await new Promise((r) => setTimeout(r, 200));
-      });
+      const hoverProbe = async (key: string) => {
+        await act(async () => root.render(createElement(Probe, { key })));
+        await act(async () => {
+          container.querySelector("[data-probe]")!.dispatchEvent(new MouseEvent("pointerenter"));
+          await new Promise((r) => setTimeout(r, 560));
+        });
+      };
+      await hoverProbe("touch");
       assert.equal(ioConstructed, 0, "touch device must not construct IntersectionObserver for inline preview");
       assert.equal(started, 0, "touch device must never auto-start inline preview");
 
-      // 2. Main Watch VideoPlayer never auto-previews even on fine-pointer hover and keeps Play button visible
       globalThis.matchMedia = ((q: string) => ({
         matches: q.includes("hover: hover") && q.includes("pointer: fine"),
         media: q,
@@ -980,6 +985,10 @@ test("consumer UX v2: hover-only inline preview, VideoPlayer play stability, rel
         removeListener: () => {},
         dispatchEvent: () => false,
       })) as typeof globalThis.matchMedia;
+      await hoverProbe("fine");
+      assert.equal(started, 1, "a fine pointer's hover starts the preview");
+
+      // 2. Main Watch VideoPlayer never auto-previews even on fine-pointer hover and keeps Play button visible
       await act(async () => {
         root.render(createElement(VideoPlayer, {
           base: "https://cdn.example.test/v/hls/",
