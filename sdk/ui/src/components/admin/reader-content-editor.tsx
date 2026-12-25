@@ -231,7 +231,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
     setAllocating(true);
     const l = originalAndVersion ? latest.current.editionLanguage : latest.current.language;
     const before = latest.current.texts.get()[l] ?? blank();
-    const title = before.title?.trim() || fileTitle(suggested ?? "") || t("readerEditor.untitled");
+    const title = before.title?.trim() || (originalAndVersion && latest.current.details.get().originalTitle.trim()) || fileTitle(suggested ?? "") || t("readerEditor.untitled");
     if (!before.title.trim()) latest.current.texts.edit((all) => ({ ...all, [l]: { ...(all[l] ?? blank()), title } }));
     const input = {
       kind: p.kind,
@@ -312,7 +312,8 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
     const added = [...input];
     if (!added.length) return;
     folder.add(added);
-    void ensure(added.find((f) => /\.zip$/i.test(f.name))?.name ?? added[0]?.name).catch(fail);
+    // A ZIP carries the gallery's name; a loose page is just "01.png".
+    void ensure(added.find((f) => /\.zip$/i.test(f.name))?.name).catch(fail);
   };
   const dirty =
     fileDraft.dirty ||
@@ -341,7 +342,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
     const state = latest.current;
     const active = state.texts.get()[state.language];
     const activeDisplayTitle = state.texts.get()[state.editionLanguage]?.title ?? "";
-    if (!(originalAndVersion ? activeDisplayTitle : active?.title)?.trim()) return setError(t("contentManager.titleRequired"));
+    if (!(originalAndVersion ? activeDisplayTitle : active?.title)?.trim()) return setError(t(originalAndVersion ? "readerEditor.displayTitleRequired" : "contentManager.titleRequired"));
     const problem = coordinator.problem();
     if (problem) return setError(t("readerEditor.fixSection", { section: problem }));
     if (!complete(state.details.get().access) || (state.details.get().access.level === "tier" && !state.details.get().access.tiers?.length))
@@ -488,7 +489,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
   };
 
   const customCover = async (file: File) => {
-    const content = await ensure(file.name);
+    const content = await ensure();
     const v = version ? content.versions.find((v) => v.id === version.id) : content.versions[0];
     if (!v || !current()) return;
     const target = { kind: p.kind, id: v.id };
