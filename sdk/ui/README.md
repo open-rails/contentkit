@@ -1271,7 +1271,7 @@ clears the visible queue, without resuming the other account's work.
 
 `MediaReadinessNotice` uses shared `useMediaRead` SSE observation with an
 editor-only status read, without signing image URLs. It shows ZIP extraction,
-per-preset completion counts, encoding progress and failures. Observation stops
+one completion percentage over all presets, encoding progress and failures. Observation stops
 when the item is ready or storage capacity blocks progress. Reopening the
 editor reads current server state; browser upload records are not processing
 state. Account or item changes and unmount cancel the stream. A disconnect

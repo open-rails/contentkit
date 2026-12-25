@@ -282,7 +282,7 @@ function RuleTargetSummary({ rule, t }: { rule: LocationRule; t: Translator["t"]
 
 /** Where an address resolves, and which rules cover it on each domain, with a way to open them. */
 function CheckAddress({ client, rules, onEdit }: { client: ContentKitClient; rules: LocationRule[]; onEdit: (r: LocationRule) => void }) {
-  const { t } = useMessages(WORDS);
+  const { t, plural } = useMessages(WORDS);
   const ids = useId();
   const entryName = useEntryName();
   const country = useCountryName();
@@ -342,7 +342,7 @@ function CheckAddress({ client, rules, onEdit }: { client: ContentKitClient; rul
                     ? t("locationRules.noRuleApplies")
                     : matches.some((x) => x.target === "site")
                       ? t("locationRules.siteBlocked")
-                      : t("locationRules.someHidden", { count: matches.length })}
+                      : plural("locationRules.someHidden", matches.length)}
                 </p>
                 {matches.map((x) => {
                   const r = rules.find((r) => r.id === x.rule_id);

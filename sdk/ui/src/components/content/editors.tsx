@@ -521,7 +521,7 @@ export function VersionStatus({ content, version }: { content: Pick<Content, "st
  * hidden shows only that version's segments and media.
  */
 export function VersionsEditor({ content, media = true, activeVersion, showAccess = true, onUnsavedChange, ...p }: Common & { content: Content; media?: boolean; activeVersion?: string; showAccess?: boolean; onUnsavedChange?: (version: string, unsaved: boolean) => void }) {
-  const { t } = useMessages(WORDS);
+  const { t, plural } = useMessages(WORDS);
   const client = useContentKitClient(p.client);
   const languageName = useLanguageName();
   const { model, spec } = useKind(content.kind, p.client);
@@ -558,7 +558,7 @@ export function VersionsEditor({ content, media = true, activeVersion, showAcces
         </span>
         <VersionStatus content={content} version={v} />
         {v.access && <span className="text-sm text-muted-foreground">{t(`contentEditor.level_${v.access.level}`)}</span>}
-        {v.pages ? <span className="text-xs text-muted-foreground">{t("contentEditor.pageCount", { count: v.pages })}</span> : null}
+        {v.pages ? <span className="text-xs text-muted-foreground">{plural("contentEditor.pageCount", v.pages)}</span> : null}
         <Button type="button" size="sm" variant="outline" aria-expanded={open === v.id} onClick={() => open === v.id ? setOpen(null) : reveal(v.id)}>
           {t(open === v.id ? "contentEditor.close" : "contentEditor.edit")}
         </Button>

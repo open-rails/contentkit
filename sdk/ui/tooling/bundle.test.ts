@@ -271,7 +271,8 @@ test("Admin helpers: contentSubtitle, resolveAuthorTarget, AttributeFields hints
   assert.equal(contentSubtitle({ title: "Series Title Episode 2", attributes: { episode: 2 } }, undefined, ep), undefined);
   assert.equal(contentSubtitle({ title: "Series Title", attributes: {} }, { ordinal: 3 }, ep), "Episode 3");
 
-  // labelOf pluralizes default English kind identifiers for "other" form
+  // labelOf pluralizes default English kind identifiers only for the "other" form
+  assert.equal(labelOf(undefined, "uncensored"), "Uncensored");
   assert.equal(labelOf(undefined, "artist", "other"), "Artists");
   assert.equal(labelOf(undefined, "series", "other"), "Series");
   assert.equal(labelOf(undefined, "category", "other"), "Categories");
