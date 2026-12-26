@@ -30,7 +30,7 @@ import { Textarea } from "#ckui/ui/textarea";
 import { contentError, ErrorLine, formatDate, RelativeTime, useAction } from "../social/parts.js";
 import { ReaderContentEditor } from "./reader-content-editor.js";
 import { ContentUploadBody } from "./content-upload.js";
-import { AccessEditor, ContentDetailsEditor, VersionsEditor, offersAccessChoice, useNotice, versionLabel, type Notice } from "../content/editors.js";
+import { AccessEditor, ContentDetailsEditor, VersionsEditor, offersAccessChoice, useFileMissing, useNotice, versionLabel, type Notice } from "../content/editors.js";
 import { EditorSaveContext, useEditorSaveCoordinator } from "../content/editor-save.js";
 import { MembershipEditor } from "../entities/memberships.js";
 import { labelOf, type Labels } from "../entities/parts.js";
@@ -859,6 +859,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
   const multiEdition = !hidden && versionChoices.length > 1 && !!ed.version;
   const activeLive = multiEdition ? !!ed.version?.live : !!item?.live;
   const activeState = multiEdition ? (ed.version?.state ?? item?.state) : item?.state;
+  const fileMissing = useFileMissing(kind, ed.version, !post && !activeLive && activeState !== "deleted", client);
   const storedPublishAt = futurePublishInput(item?.publish_at, item?.live);
   const showPublishAt = (!item || hidden) && !activeLive;
   const textDirty = !!form && (form.title.trim() !== (loaded?.title ?? "") || form.description.trim() !== (loaded?.description ?? "") || form.body !== (loaded?.body ?? ""));
@@ -1031,6 +1032,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
   const dated = showPublishAt ? !!parseFuturePublishAt(f.publishAt) : !hidden && Date.parse(ed.version?.publish_at ?? "") > Date.now();
   // A schedule whose date was emptied has one action: publish now.
   const opening = scheduled && publishAtDirty && !f.publishAt;
+  const needsFile = fileMissing && !dated && (!scheduled || opening);
   const problem = error === t("contentManager.versionUnsaved") && !unsavedVersions.has(ed.version?.id ?? "") ? null : error;
   const messages = <>
     {problem && <ErrorLine>{typeof problem === "string" ? problem : contentError(m, problem)}</ErrorLine>}
@@ -1120,7 +1122,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
                           type="button"
                           size="sm"
                           variant="default"
-                          disabled={ed.saving || coordinator.pending}
+                          disabled={ed.saving || coordinator.pending || needsFile}
                           onClick={() => void publish(true)}
                         >
                           {t(dated ? "contentManager.schedule" : "contentManager.publish")}
@@ -1250,6 +1252,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
                   )}
                 </div>
               )}
+              {needsFile && <p className="text-sm text-muted-foreground" data-ckui="file-required">{t("contentManager.fileRequired")}</p>}
               {item && messages}
             </header>
 

@@ -347,20 +347,39 @@ func (h *Handler) relay(w http.ResponseWriter, r *http.Request, key string, resp
 		// credentialed CORS access to private files or changing denial headers.
 		hdr.Set("Cross-Origin-Resource-Policy", "cross-origin")
 	}
-	if body && r.Method != http.MethodHead {
-		// A file may outlast the server's ReadTimeout or WriteTimeout.
-		rc := http.NewResponseController(w)
-		_ = rc.SetReadDeadline(time.Time{})
-		_ = rc.SetWriteDeadline(time.Time{})
-	}
 	w.WriteHeader(resp.StatusCode)
 	if r.Method == http.MethodHead || !body {
 		drainBody(resp.Body)
 		return
 	}
-	if _, err := io.Copy(w, resp.Body); err != nil && r.Context().Err() == nil {
+	// A file may outlast the server's ReadTimeout or WriteTimeout; each write
+	// gets its own deadline instead, so a reader that stops taking bytes is
+	// dropped and its upstream stream closed.
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Time{})
+	if _, err := io.Copy(&deadlineWriter{w: w, rc: rc}, resp.Body); err != nil && r.Context().Err() == nil {
 		h.cfg.Logger.Warn("media-gateway: stream", "key", key, "err", err)
 	}
+}
+
+// streamWriteTimeout bounds each write of a file body, not the whole file.
+var streamWriteTimeout = 60 * time.Second
+
+// deadlineWriter renews the connection's write deadline at most once a second.
+type deadlineWriter struct {
+	w       io.Writer
+	rc      *http.ResponseController
+	renewed time.Time
+}
+
+func (d *deadlineWriter) Write(p []byte) (int, error) {
+	if now := time.Now(); now.Sub(d.renewed) >= time.Second {
+		if err := d.rc.SetWriteDeadline(now.Add(streamWriteTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			return 0, err
+		}
+		d.renewed = now
+	}
+	return d.w.Write(p)
 }
 
 func (h *Handler) cors(w http.ResponseWriter, r *http.Request, route *compiledRoute) {

@@ -52,7 +52,7 @@ export function ReaderStats({ labels, completedLabels, kinds, tiers, showDislike
   const unavailable = showKinds.some((kind) => data.completed[kind] === undefined) || showTiers.some((tier) => data.access_seconds?.[tier] === undefined);
   const stats: [string, string, string?][] = [
     ...showTiers.map((tier): [string, string, string] => [t("myStats.accessFor", { tier: labelOf(labels, tier) }), tenure(data.access_seconds?.[tier]), t("myStats.accessDescription")]),
-    ...showKinds.map((kind): [string, string] => [completedLabels?.[kind] ?? t("myStats.completed", { kind: labelOf(labels, kind) }), number(data.completed[kind])]),
+    ...showKinds.map((kind): [string, string] => [completedLabels?.[kind] ?? t("myStats.completed", { kind: labelOf(labels, kind, "other") }), number(data.completed[kind])]),
     [t("myStats.comments"), number(data.comments)],
     [t("myStats.likes"), number(data.comment_likes)],
     ...(showDislikes ? [[t("myStats.dislikes"), number(data.comment_dislikes)] as [string, string]] : []),

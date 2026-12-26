@@ -293,7 +293,7 @@ export function EntityMembers(p: EntityMembersProps) {
       ) : (
         byKind.map(([kind, items]) => (
           <section key={kind || "other"} className="grid gap-2" data-ckui="entity-members-kind" data-kind={kind}>
-            {byKind.length > 1 && kind && <h4 className="text-xs font-medium text-muted-foreground uppercase">{labelOf(p.labels, kind)}</h4>}
+            {byKind.length > 1 && kind && <h4 className="text-xs font-medium text-muted-foreground uppercase">{labelOf(p.labels, kind, "other")}</h4>}
             <ul className={cn("grid gap-3", shapeOf(kind) >= 1 ? "grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]" : "grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))]")}>{items.map(card)}</ul>
           </section>
         ))

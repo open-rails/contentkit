@@ -106,7 +106,7 @@ function Manager({ basePath, navigation, onLeaveGuard, ...p }: Inner) {
           <TabsList variant="line" className="flex-wrap group-data-horizontal/tabs:h-auto">
             {list.map((x) => (
               <TabsTrigger key={x} value={x} className="h-7.5">
-                {labelOf(p.labels, x)}
+                {labelOf(p.labels, x, "other")}
               </TabsTrigger>
             ))}
           </TabsList>

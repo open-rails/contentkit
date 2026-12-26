@@ -231,7 +231,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
     setAllocating(true);
     const l = originalAndVersion ? latest.current.editionLanguage : latest.current.language;
     const before = latest.current.texts.get()[l] ?? blank();
-    const title = before.title?.trim() || fileTitle(suggested ?? "") || t("readerEditor.untitled");
+    const title = before.title?.trim() || (originalAndVersion && latest.current.details.get().originalTitle.trim()) || fileTitle(suggested ?? "") || t("readerEditor.untitled");
     if (!before.title.trim()) latest.current.texts.edit((all) => ({ ...all, [l]: { ...(all[l] ?? blank()), title } }));
     const input = {
       kind: p.kind,
@@ -312,7 +312,8 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
     const added = [...input];
     if (!added.length) return;
     folder.add(added);
-    void ensure(added.find((f) => /\.zip$/i.test(f.name))?.name ?? added[0]?.name).catch(fail);
+    // A ZIP carries the gallery's name; a loose page is just "01.png".
+    void ensure(added.find((f) => /\.zip$/i.test(f.name))?.name).catch(fail);
   };
   const dirty =
     fileDraft.dirty ||
@@ -341,7 +342,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
     const state = latest.current;
     const active = state.texts.get()[state.language];
     const activeDisplayTitle = state.texts.get()[state.editionLanguage]?.title ?? "";
-    if (!(originalAndVersion ? activeDisplayTitle : active?.title)?.trim()) return setError(t("contentManager.titleRequired"));
+    if (!(originalAndVersion ? activeDisplayTitle : active?.title)?.trim()) return setError(t(originalAndVersion ? "readerEditor.displayTitleRequired" : "contentManager.titleRequired"));
     const problem = coordinator.problem();
     if (problem) return setError(t("readerEditor.fixSection", { section: problem }));
     if (!complete(state.details.get().access) || (state.details.get().access.level === "tier" && !state.details.get().access.tiers?.length))
@@ -488,7 +489,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
   };
 
   const customCover = async (file: File) => {
-    const content = await ensure(file.name);
+    const content = await ensure();
     const v = version ? content.versions.find((v) => v.id === version.id) : content.versions[0];
     if (!v || !current()) return;
     const target = { kind: p.kind, id: v.id };
@@ -544,7 +545,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
   };
   const renderEntities = (kinds: readonly string[], draft: typeof associations, scopedVersion?: string) => kinds.map((kind) => {
     const rows = draft.value.memberships.map((a, index) => ({ a, index })).filter(({ a }) => cards.get(a.group_id ?? "")?.kind === kind);
-    return <EntityChips key={`${kind}:${scopedVersion ?? "shared"}`} kind={kind} label={scopedVersion ? t("readerEditor.versionKind", { kind: labelOf(p.labels, kind) }) : labelOf(p.labels, kind)} memberships={rows.map(({ a }) => a)} cards={cards}
+    return <EntityChips key={`${kind}:${scopedVersion ?? "shared"}`} kind={kind} label={scopedVersion ? t("readerEditor.versionKind", { kind: labelOf(p.labels, kind, "other") }) : labelOf(p.labels, kind, "other")} memberships={rows.map(({ a }) => a)} cards={cards}
       spec={model.entity_kinds[kind] ?? {}} labels={p.labels} allowVersionChange={false}
       versionLabel={(id) => versionChoices.find((v) => v.id === id)?.label ?? id} language={language} management={p.management} client={client}
       disabled={!!item && membership.loading} created={draft.value.create.filter((c) => c.kind === kind).map((c) => c.name)}
@@ -594,7 +595,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
                 <span aria-hidden className={cn("size-2 shrink-0 rounded-full", statusDot[status])} />
                 {t("readerEditor.galleryStatus", { status: t(`contentManager.${status}`) })}
               </Badge>
-              {version && <span>{t("contentEditor.pageCount", { count: folder.read.read ? selectedPages : version.pages ?? 0 })}</span>}
+              {version && <span>{m.plural("contentEditor.pageCount", folder.read.read ? selectedPages : version.pages ?? 0)}</span>}
               {allocating && <span role="status">{t("common.saving")}</span>}
             </div>
           </div>

@@ -302,11 +302,11 @@ function BackgroundRow({ index, cue: c, names, media, anchors, problems, onChang
 }
 
 function MatchReport({ match }: { match: AudioMatch & { replaced: number } }) {
-  const { t } = useMessages(WORDS);
+  const { t, plural } = useMessages(WORDS);
   return (
     <div className="grid gap-1 rounded-md bg-muted p-2 text-xs" role="status">
       <p>
-        {match.foreground.length ? t("readerManifest.matched", { count: match.foreground.length }) : t("readerManifest.matchedNone")}
+        {match.foreground.length ? plural("readerManifest.matched", match.foreground.length) : t("readerManifest.matchedNone")}
         {match.replaced > 0 && ` ${t("readerManifest.replacedCues", { count: match.replaced })}`}
       </p>
       {match.unmatchedPages.length > 0 && <p>{t("readerManifest.pagesWithoutAudio", { names: match.unmatchedPages.join(", ") })}</p>}

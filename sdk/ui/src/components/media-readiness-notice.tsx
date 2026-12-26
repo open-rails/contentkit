@@ -53,10 +53,11 @@ export function MediaReadinessNotice({ item, read: given, prefix, description, c
   if (!r.read || (!failed && !busy)) return null;
   const names = failures.map((f) => f.path.split("/").pop()!);
   const progress = status?.encoding ?? uploads.find((f) => isVideoType(f.type) && isProcessing(f) && f.progress)?.progress;
+  const files = (status?.presets ?? []).reduce((n, preset) => ({ completed: n.completed + preset.completed, total: n.total + preset.total }), { completed: 0, total: 0 });
   const stages = status ? [
     ...(status.archives.total > 0 ? [{ key: "archives", label: t("readiness.archives"), ...status.archives }] : []),
     ...(status.archives.pages ? [{ key: "archive-pages", label: t("readiness.archivePages"), ...status.archives.pages }] : []),
-    ...status.presets.map((preset) => ({ key: `preset:${preset.name}`, label: preset.name, ...preset })),
+    ...(busy && !progress && files.total > 0 ? [{ key: "files", label: t("readiness.files"), percent: Math.floor(100 * files.completed / files.total), ...files }] : []),
   ] : [];
   return (
     <ContentKitUiRoot appearance={appearance} className={cn("w-full", className)} data-ckui="readiness" data-state={failed ? "failed" : "processing"}>
@@ -67,7 +68,9 @@ export function MediaReadinessNotice({ item, read: given, prefix, description, c
           {description ?? t(failed ? "readiness.failedHint" : "readiness.processingHint")}
           {failures.length > 0 && <ul>{failures.map((failure, index) => <li key={`${failure.path}:${failure.code}:${index}`}>{failure.path}: {failure.message}</li>)}</ul>}
           {stages.map((stage) => {
-            const label = t("readiness.stageProgress", { name: stage.label, completed: stage.completed, total: stage.total });
+            const label = "percent" in stage
+              ? t("readiness.stagePercent", { name: stage.label, percent: stage.percent })
+              : t("readiness.stageProgress", { name: stage.label, completed: stage.completed, total: stage.total });
             return <div key={stage.key} className="grid gap-1" data-ckui="media-stage" data-stage={stage.key}>
               <p className="tabular-nums">{label}</p>
               <ProgressBar value={stage.total > 0 ? 100 * stage.completed / stage.total : null} aria-label={stage.label} aria-valuetext={label} />

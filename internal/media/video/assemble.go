@@ -266,14 +266,14 @@ WHERE run_id = $1 AND ordinal = ANY($2)`, run.ID, missing); err != nil {
 		return false, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE `+c.runTable()+`
-SET state = 'encoding', updated_at = now() WHERE id = $1`, run.ID); err != nil {
+SET state = 'encoding' WHERE id = $1`, run.ID); err != nil {
 		return false, err
 	}
 	return true, tx.Commit(ctx)
 }
 
 func (c WorkerConfig) finishRun(ctx context.Context, run encodeRun) error {
-	_, err := c.Pool.Exec(ctx, `UPDATE `+c.runTable()+` SET state = 'complete', updated_at = now()
+	_, err := c.Pool.Exec(ctx, `UPDATE `+c.runTable()+` SET state = 'complete'
  WHERE id = $1 AND state != 'cancelled'`, run.ID)
 	return err
 }

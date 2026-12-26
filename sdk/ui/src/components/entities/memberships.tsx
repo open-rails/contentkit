@@ -144,7 +144,7 @@ export function MembershipEditor(p: MembershipEditorProps) {
       {entityKinds.map((kind) => {
         const spec: EntityKind = kinds?.entity_kinds?.[kind] ?? {};
         const rows = draft.filter((x) => cards.get(x.group_id ?? "")?.kind === kind);
-        const label = labelOf(p.labels, kind);
+        const label = labelOf(p.labels, kind, "other");
         return (
           <div key={kind} data-ckui="membership-kind" data-entity-kind={kind}>
             <EntityChips

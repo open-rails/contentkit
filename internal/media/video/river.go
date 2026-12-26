@@ -135,7 +135,7 @@ next:
 				return err
 			}
 			if pending {
-				if _, err := c.Pool.Exec(ctx, `UPDATE `+c.runTable()+` SET state = 'encoding', updated_at = now() WHERE id = $1 AND state != 'cancelled'`, id); err != nil {
+				if _, err := c.Pool.Exec(ctx, `UPDATE `+c.runTable()+` SET state = 'encoding' WHERE id = $1 AND state != 'cancelled'`, id); err != nil {
 					return err
 				}
 				if err := c.encodeChunk(ctx, run, work, chunk, job.ID); err != nil {
@@ -146,7 +146,7 @@ next:
 				}
 			}
 			if !pending {
-				if _, err := c.Pool.Exec(ctx, `UPDATE `+c.runTable()+` SET state = 'assembling', updated_at = now() WHERE id = $1 AND state != 'cancelled'`, id); err != nil {
+				if _, err := c.Pool.Exec(ctx, `UPDATE `+c.runTable()+` SET state = 'assembling' WHERE id = $1 AND state != 'cancelled'`, id); err != nil {
 					return err
 				}
 				if err := c.assemble(ctx, run, work, job.ID); err != nil {
