@@ -155,6 +155,22 @@ func TestSelectionOfDedupBeforeSpreadCoverage(t *testing.T) {
 	}
 }
 
+func TestCurrentPathsKeepsThePagesOwnFileWhenACoverHasTheSameBytes(t *testing.T) {
+	shared := testBlob("same-bytes")
+	reader := media.File{Path: "reader/renamed.webp", From: "pages/renamed.png", Preset: "reader", Blob: shared}
+	cover := media.File{Path: "cover.webp", From: "cover.png", Preset: media.CoverPreset, Blob: shared}
+	for _, files := range [][]media.File{{reader, cover}, {cover, reader}} {
+		pages := []page{{Files: []rendition{{Preset: "reader", Path: "reader/01.webp", Blob: shared}}}}
+		if !currentPaths(pages, &mediastore.Manifest{Files: files}) || pages[0].Files[0].Path != reader.Path {
+			t.Fatalf("page file resolved to %q, want its own %q", pages[0].Files[0].Path, reader.Path)
+		}
+	}
+	pages := []page{{Files: []rendition{{Preset: "reader", Blob: shared}}}}
+	if currentPaths(pages, &mediastore.Manifest{Files: []media.File{{Path: "reader/01.webp", Preset: "reader", Blob: testBlob("other")}}}) {
+		t.Fatal("a page resolved after its bytes were gone")
+	}
+}
+
 func TestTracksOfSkipsFailedAudioAndIgnoresLegacyM4A(t *testing.T) {
 	k := testRegisteredKind(t)
 	goodBlob := testBlob("good-wav")

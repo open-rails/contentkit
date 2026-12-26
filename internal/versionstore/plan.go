@@ -78,24 +78,9 @@ func (s *Service) plan(ctx context.Context, actor access.Actor, t versions.Targe
 	if err != nil {
 		return nil, verdict, nil, err
 	}
-	paths := make(map[string]string, len(m.Files))
-	for _, f := range m.Files {
-		if f.Blob != "" && !f.Gone {
-			paths[f.Blob] = f.Path
-		}
-	}
-	// Paths are mutable display metadata; a snapshot grants only its exact
-	// immutable blobs. A renamed file still resolves without broadening access.
 	snap := view.Pages
-	for i := range snap.Pages {
-		for j := range snap.Pages[i].Files {
-			r := &snap.Pages[i].Files[j]
-			p, ok := paths[r.Blob]
-			if !ok {
-				return nil, verdict, nil, ErrNotReady
-			}
-			r.Path = p
-		}
+	if !currentPaths(snap.Pages, m) {
+		return nil, verdict, nil, ErrNotReady
 	}
 	open := verdict.Accessible || verdict.Editor
 	showLength := open || s.o.Kinds.Kinds[v.Kind].LockedView().Shows(kinds.ShowLength)
@@ -105,6 +90,12 @@ func (s *Service) plan(ctx context.Context, actor access.Actor, t versions.Targe
 	}
 	var tracks []versions.PlanTrack
 	if k.Publish.Playback != "" && open && len(view.Playback.Tracks) > 0 {
+		paths := make(map[string]string, len(m.Files))
+		for _, f := range m.Files {
+			if f.Blob != "" && !f.Gone {
+				paths[f.Blob] = f.Path
+			}
+		}
 		tracks = make([]versions.PlanTrack, 0, len(view.Playback.Tracks))
 		for _, tr := range view.Playback.Tracks {
 			p, ok := paths[tr.File.Blob]
@@ -129,6 +120,38 @@ func (s *Service) plan(ctx context.Context, actor access.Actor, t versions.Targe
 		nextAt:     view.Next,
 	})
 	return plan, verdict, m, err
+}
+
+// currentPaths moves pages' files to their paths in m, or reports false when m
+// no longer holds one. Paths are mutable display metadata; a snapshot grants
+// only its exact immutable blobs, so a renamed file still resolves without
+// broadening access. A cover made from a page can hold the same bytes as the
+// page's own rendition, so the file of the same preset comes first: a read of
+// the page signs only that one.
+func currentPaths(pages []page, m *mediastore.Manifest) bool {
+	type key struct{ preset, blob string }
+	own := make(map[key]string, len(m.Files))
+	paths := make(map[string]string, len(m.Files))
+	for _, f := range m.Files {
+		if f.Blob != "" && !f.Gone {
+			own[key{f.Preset, f.Blob}] = f.Path
+			paths[f.Blob] = f.Path
+		}
+	}
+	for i := range pages {
+		for j := range pages[i].Files {
+			r := &pages[i].Files[j]
+			p, ok := own[key{r.Preset, r.Blob}]
+			if !ok {
+				p, ok = paths[r.Blob]
+			}
+			if !ok {
+				return false
+			}
+			r.Path = p
+		}
+	}
+	return true
 }
 
 type planInput struct {
