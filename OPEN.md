@@ -1,6 +1,6 @@
 # Open release candidate
 
-`rc/0.174.12`, becoming `v0.174.12`: drop the unused access-history start table and the media fixes from the 2026-12-24 status review.
+`rc/0.174.13`, becoming `v0.174.13`: keep v0.174.11 and older releases running on the new media worker schema.
 
 Feature pull requests target the open release candidate, never `master`. A release candidate's first commit names its
 `rc/<version>` branch and purpose here; its last commit before it merges into `master` resets this file. So on `master`, and
