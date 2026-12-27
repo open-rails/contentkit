@@ -116,24 +116,30 @@ test("the reporter batches opens, skips a repeated open and pauses when unauthor
   r.open("a"); // a later open counts again
   await r.flush();
   assert.equal(sent.length, 2);
-  let attempts = 0;
-  const off = new ActivityReporter(
-    {
-      discovery: {
-        activity: async () => {
-          attempts++;
-          throw new ContentKitError("unauthorized", "sign in");
-        },
-      } as never,
-    },
-    { delay: 60_000, recheck: 60_000 },
-    () => now,
-  );
-  off.open("b");
-  await off.flush();
-  off.open("c");
-  await off.flush();
-  assert.equal(attempts, 1, "subsequent sends pause after unauthorized");
+  for (const [code, pauses] of [["unauthorized", true], ["not_configured", true], ["unavailable", true], ["server_unavailable", true], ["rate_limited", false]] as const) {
+    let attempts = 0;
+    const off = new ActivityReporter(
+      {
+        discovery: {
+          activity: async () => {
+            attempts++;
+            throw new ContentKitError(code, code);
+          },
+        } as never,
+      },
+      { delay: 60_000, recheck: 60_000 },
+      () => now,
+    );
+    off.open("b");
+    await off.flush();
+    off.open("c");
+    await off.flush();
+    assert.equal(attempts, pauses ? 1 : 2, `${code} ${pauses ? "pauses" : "does not pause"} later sends`);
+    now += 60_000;
+    off.open("d");
+    await off.flush();
+    assert.equal(attempts, pauses ? 2 : 3, `sends resume after the recheck time (${code})`);
+  }
 });
 
 test("requests do not carry anonymous tracking headers or post anonymous links on sign-in", async () => {
@@ -220,6 +226,7 @@ test("usePostReading, useReadingProgress and useOpen never fire POST /v1/activit
   const { createRoot } = await import("react-dom/client");
   const { ContentKitContext } = await import("../src/react/context.ts");
   const { usePostReading } = await import("../src/react/post-reads.ts");
+  const { useReadingProgress } = await import("../src/react/use-reading.ts");
   const { useOpen, reporterFor } = await import("../src/react/discovery.ts");
   const { ReadStore } = await import("../src/react/store.ts");
 
@@ -236,6 +243,7 @@ test("usePostReading, useReadingProgress and useOpen never fire POST /v1/activit
     previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
   }
+  let root: ReturnType<typeof createRoot> | undefined;
   try {
     const sent: ActivityEvent[][] = [];
     const client = {
@@ -248,16 +256,17 @@ test("usePostReading, useReadingProgress and useOpen never fire POST /v1/activit
 
     function Probe() {
       const ref = usePostReading("post-anon");
+      useReadingProgress("reader-anon"); // on its own: usePostReading passes it `enabled`
       triggerOpen = useOpen();
       return createElement("div", { ref });
     }
 
     const container = dom.window.document.getElementById("root")!;
-    const root = createRoot(container);
+    root = createRoot(container);
 
     // Signed-out guest (viewer: null)
     await act(async () => {
-      root.render(createElement(ContentKitContext.Provider, { value: { client, viewer: null, readScope: "{}", store } }, createElement(Probe)));
+      root!.render(createElement(ContentKitContext.Provider, { value: { client, viewer: null, readScope: "{}", store } }, createElement(Probe)));
     });
     triggerOpen?.("card-1");
     await reporterFor(client).flush();
@@ -265,7 +274,7 @@ test("usePostReading, useReadingProgress and useOpen never fire POST /v1/activit
 
     // Unresolved viewer (viewer: undefined)
     await act(async () => {
-      root.render(createElement(ContentKitContext.Provider, { value: { client, viewer: undefined, readScope: "{}", store } }, createElement(Probe)));
+      root!.render(createElement(ContentKitContext.Provider, { value: { client, viewer: undefined, readScope: "{}", store } }, createElement(Probe)));
     });
     triggerOpen?.("card-2");
     await reporterFor(client).flush();
@@ -273,18 +282,16 @@ test("usePostReading, useReadingProgress and useOpen never fire POST /v1/activit
 
     // Signed-in viewer (viewer: "user-1")
     await act(async () => {
-      root.render(createElement(ContentKitContext.Provider, { value: { client, viewer: "user-1", readScope: "{}", store } }, createElement(Probe)));
+      root!.render(createElement(ContentKitContext.Provider, { value: { client, viewer: "user-1", readScope: "{}", store } }, createElement(Probe)));
     });
     triggerOpen?.("card-3");
     await reporterFor(client).flush();
     assert.ok(sent.length >= 1, "signed-in viewer should send activity");
     const ids = sent.flat().map((e) => e.content_id);
-    assert.ok(ids.includes("post-anon") && ids.includes("card-3"));
-
-    await act(async () => {
-      root.unmount();
-    });
+    assert.ok(ids.includes("post-anon") && ids.includes("reader-anon") && ids.includes("card-3"));
   } finally {
+    // Also after a failed check: a mounted reader's timer would keep the run alive.
+    await act(async () => root?.unmount());
     for (const [key, descriptor] of previous) {
       if (descriptor) Object.defineProperty(globalThis, key, descriptor);
       else delete (globalThis as Record<string, unknown>)[key];

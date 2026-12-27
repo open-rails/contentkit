@@ -266,7 +266,7 @@ test("useHlsPlayer retry preserves currentTime across terminal fail, awaits refr
   });
 });
 
-test("useHlsPlayer stall watchdog saves currentTime for retry", async (t) => {
+test("useHlsPlayer stall watchdog saves currentTime for retry; a retry pending when src changes is dropped", async (t) => {
   fakeHlsState.instances = [];
   const origSetInterval = globalThis.setInterval;
   const origClearInterval = globalThis.clearInterval;
@@ -357,6 +357,26 @@ test("useHlsPlayer stall watchdog saves currentTime for retry", async (t) => {
       await flush();
     });
     assert.deepEqual(second.startLoadCalls, [88.25], "stall watchdog preserved currentTime for retry");
+
+    // Another video is chosen while a retry waits for its refresh.
+    await act(async () => {
+      second.emit("hlsError", { type: "networkError", details: "fragLoadError", fatal: true, response: { code: 500 } });
+      await flush();
+      latest.retry();
+      await flush();
+    });
+    assert.equal(refreshCalls, 2);
+    await act(async () => {
+      root.render(createElement(Harness, { src: "https://cdn.test/v2/master.m3u8", refresh, stallTimeout: 5_000, qualityKey: null, volumeKey: null, trackKey: null }));
+      await flush();
+    });
+    const sessions = fakeHlsState.instances.length;
+    assert.equal(fakeHlsState.instances.at(-1)!.src, "https://cdn.test/v2/master.m3u8");
+    await act(async () => {
+      resolveRefresh();
+      await flush();
+    });
+    assert.equal(fakeHlsState.instances.length, sessions, "the old video's retry does not restart the new one");
 
     await act(async () => {
       root.unmount();

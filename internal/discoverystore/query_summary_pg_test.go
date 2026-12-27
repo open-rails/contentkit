@@ -457,7 +457,7 @@ func TestSortTitleAndListingSummaryPostgresParity(t *testing.T) {
 	}
 	svc := newTestDiscoveryHarness(t, pool, schema, tenant, cfg, authz, billing, nowFn)
 
-	t.Run("SortTitle_cursor_pagination_and_selective_parity", func(t *testing.T) {
+	sortTitleParity := func(t *testing.T, svc *Service, wantMixed map[string][]string) {
 		ctx := entitlement.WithMemo(t.Context())
 		// Test unselective (UNION ALL indexed path) AND selective (single-pass titleDenormExpr path) across en, de, ja!
 		for _, display := range []string{"en", "de", "ja"} {
@@ -467,6 +467,7 @@ func TestSortTitleAndListingSummaryPostgresParity(t *testing.T) {
 				keywordIn []string
 			}{
 				{"unselective_gallery", Filter{Kind: "gallery"}, nil},
+				{"unselective_article", Filter{Kind: "article"}, nil},
 				{"unselective_mixed", Filter{}, nil},
 				{"selective_entities", Filter{Entities: []string{tagA}}, nil},
 				{"keyword_match_gallery", Filter{Kind: "gallery"}, []string{v1a, v2a, v3a, v4a}},
@@ -530,8 +531,26 @@ SELECT c.content_id FROM (
 				if !slices.Equal(gotIDs, wantIDs) {
 					t.Fatalf("%s/%s order mismatch:\n got  %v\n want %v", tc.name, display, gotIDs, wantIDs)
 				}
+				if want, ok := wantMixed[display]; ok && tc.name == "unselective_mixed" && !slices.Equal(gotIDs, want) {
+					t.Fatalf("%s/%s order:\n got  %v\n want %v", tc.name, display, gotIDs, want)
+				}
 			}
 		}
+	}
+	t.Run("SortTitle_cursor_pagination_and_selective_parity", func(t *testing.T) {
+		sortTitleParity(t, svc, nil)
+	})
+	// Without the domain filter the articles and the German titles are listed:
+	// c5 has no title at all, c1 shows its German edition in de and falls back
+	// to its original title in ja, and c6 has a German title of its own.
+	t.Run("SortTitle_localized_kinds_and_language_overrides", func(t *testing.T) {
+		unfiltered := cfg
+		unfiltered.ContentFilters = kinds.ContentFilters{}
+		sortTitleParity(t, newTestDiscoveryHarness(t, pool, schema, tenant, unfiltered, authz, billing, nowFn), map[string][]string{
+			"en": {c5, c3, c2, c4, c6, c7, c1},
+			"de": {c5, c1, c6, c3, c2, c4, c7},
+			"ja": {c5, c1, c3, c2, c4, c6, c7},
+		})
 	})
 
 	t.Run("sqlListingSummary_exact_parity_against_summaryRows", func(t *testing.T) {
