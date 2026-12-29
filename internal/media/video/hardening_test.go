@@ -287,7 +287,7 @@ func TestRemoteInputOptionsHardened(t *testing.T) {
 func TestMediaToolsRejectTruncatedReads(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
-	const message = "Stream ends prematurely at 4096, should be 8192"
+	messages := []string{"Stream ends prematurely at 4096, should be 8192", "Error during demuxing: Input/output error", "Error during demuxing: Server returned 5XX Server Error reply"}
 	script := `#!/bin/sh
 printf '%s\n' "$TOOL_DIAGNOSTIC" >&2
 if [ "$TOOL_MORE_STDERR" = 1 ]; then
@@ -310,15 +310,19 @@ exit 0
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("TOOL_DIAGNOSTIC", "an ordinary warning")
 			t.Setenv("TOOL_MORE_STDERR", "0")
-			must(t, tc.call())
-			t.Setenv("TOOL_DIAGNOSTIC", message)
-			for _, more := range []string{"0", "1"} {
-				t.Setenv("TOOL_MORE_STDERR", more)
-				err := tc.call()
-				if err == nil || !strings.Contains(err.Error(), message) || !storageRead(err) {
-					t.Errorf("exit 0 with %q (more stderr=%s) returned %v, want a storage read error with the diagnostic", message, more, err)
+			for _, warning := range []string{"an ordinary warning", "Error during demuxing: Invalid data found when processing input"} {
+				t.Setenv("TOOL_DIAGNOSTIC", warning)
+				must(t, tc.call())
+			}
+			for _, message := range messages {
+				t.Setenv("TOOL_DIAGNOSTIC", message)
+				for _, more := range []string{"0", "1"} {
+					t.Setenv("TOOL_MORE_STDERR", more)
+					err := tc.call()
+					if err == nil || !strings.Contains(err.Error(), message) || !storageRead(err) {
+						t.Errorf("exit 0 with %q (more stderr=%s) returned %v, want a storage read error with the diagnostic", message, more, err)
+					}
 				}
 			}
 		})

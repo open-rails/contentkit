@@ -466,15 +466,23 @@ func runTail(ctx context.Context, stdout io.Writer, name string, args ...string)
 	return diagnostics, cpu, nil
 }
 
-const prematureReadMessage = "Stream ends prematurely"
+const (
+	prematureReadMessage = "Stream ends prematurely"
+	failedReadMessage    = "Error during demuxing: "
+)
 
+// prematureReadLine is the logged line of a dropped input: ffmpeg keeps what
+// it read and exits 0. A damaged source logs other errors and still encodes.
 func prematureReadLine(stderr []byte) []byte {
-	start := bytes.Index(stderr, []byte(prematureReadMessage))
-	if start < 0 {
-		return nil
+	for _, message := range []string{prematureReadMessage, failedReadMessage} {
+		if start := bytes.Index(stderr, []byte(message)); start >= 0 {
+			line, _, _ := bytes.Cut(stderr[start:], []byte("\n"))
+			if bytes.Contains(line, []byte("Input/output error")) || storageRead(errors.New(string(line))) {
+				return line
+			}
+		}
 	}
-	line, _, _ := bytes.Cut(stderr[start:], []byte("\n"))
-	return line
+	return nil
 }
 
 // ffmpeg and ffprobe echo failed input URLs. Those URLs can carry a signed

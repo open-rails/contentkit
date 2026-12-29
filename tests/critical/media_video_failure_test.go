@@ -3,6 +3,7 @@ package critical_test
 import (
 	"bytes"
 	"context"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -29,7 +30,7 @@ import (
 // Refuse actual object writes after successful work, then regenerate through
 // the public API. Both queue exhaustion and persisted media state are observed.
 func TestMediaVideoFailureRecovery(t *testing.T) {
-	for _, mode := range []string{"video", "subtitle", "poster", "image-before-video", "shutdown", "source-read", "truncated-source", "unreadable"} {
+	for _, mode := range []string{"video", "subtitle", "poster", "image-before-video", "shutdown", "source-read", "truncated-source", "cut-reads", "unreadable"} {
 		t.Run(mode, func(t *testing.T) {
 			m := newResilientMedia(t, func(c *ck.Config) {
 				k := &c.Media.Config.Kinds[0]
@@ -189,6 +190,75 @@ exec "$REAL_FFPROBE" "$@"
 					return false
 				})
 				awaitVideoRecovery(t, client, ref.Media())
+				return
+			}
+
+			if mode == "cut-reads" {
+				// ffprobe and ffmpeg exit 0 with what they read, so each cut must be retried,
+				// not published. The first packet scan finds nothing; then each file ffmpeg reads is cut once.
+				dir := t.TempDir()
+				probe, err := exec.LookPath("ffprobe")
+				must(t, err)
+				t.Setenv("REAL_FFPROBE", probe)
+				t.Setenv("SCANNED", filepath.Join(dir, "scanned"))
+				t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+				must(t, os.WriteFile(filepath.Join(dir, "ffprobe"), []byte(`#!/bin/sh
+case "$*" in
+*packet=*http*)
+	if [ ! -f "$SCANNED" ]; then
+		: > "$SCANNED"
+		exit 0
+	fi
+	;;
+esac
+case "$*" in
+*http*) exec "$REAL_FFPROBE" -user_agent ffprobe "$@" ;;
+esac
+exec "$REAL_FFPROBE" "$@"
+`), 0o700))
+				cuts := map[string]bool{}
+				m.wire.mu.Lock()
+				m.wire.cutRead = func(r *http.Request) bool {
+					if r.Method != http.MethodGet || !strings.HasPrefix(r.UserAgent(), "Lavf") || cuts[r.URL.Path] {
+						return false
+					}
+					cuts[r.URL.Path] = true
+					return true
+				}
+				m.wire.mu.Unlock()
+				startVideoFailureWorker(t, m)
+				table := pgx.Identifier{m.config.Schema, "river_job"}.Sanitize()
+				waitForWithin(t, 60*time.Second, func() bool {
+					_, err := m.pool.Exec(t.Context(), "UPDATE "+table+" SET scheduled_at=now(),state='available' WHERE state IN ('scheduled','retryable')")
+					must(t, err)
+					read, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Status: true})
+					must(t, err)
+					return read.Status != nil && read.Status.State == media.StateReady
+				})
+				m.wire.mu.Lock()
+				count := len(cuts)
+				m.wire.mu.Unlock()
+				if count != 3 { // the source and one chunk of each rung
+					t.Fatalf("cut %d files, want 3", count)
+				}
+				var spent string
+				must(t, m.pool.QueryRow(t.Context(), "SELECT coalesce(string_agg(errors::text,' '),'') FROM "+table).Scan(&spent))
+				if spent != "" {
+					t.Fatalf("cut reads spent attempts: %s", spent)
+				}
+				read, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Prefix: "streams/", Editor: true})
+				must(t, err)
+				var streams int
+				for _, f := range read.Files {
+					if f.Type == "video/mp4" {
+						if streams++; math.Abs(f.Dur-1) > 0.05 {
+							t.Errorf("%s lasts %.2fs of a 1s source", f.Path, f.Dur)
+						}
+					}
+				}
+				if streams != 2 {
+					t.Fatalf("published %d streams, want 2: %+v", streams, read.Files)
+				}
 				return
 			}
 

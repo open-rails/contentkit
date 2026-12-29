@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -49,6 +51,7 @@ type mediaWire struct {
 	webpPuts            int
 	failManifest        bool
 	refuseOutput        func(*http.Request) bool
+	cutRead             func(*http.Request) bool // reset the connection halfway through the body
 	refusedManifestPuts int
 }
 
@@ -123,6 +126,7 @@ func newMediaWire(t *testing.T) *mediaWire {
 			w.webpPuts++
 		}
 		refuseOutput := w.refuseOutput != nil && w.refuseOutput(r)
+		cut := w.cutRead != nil && w.cutRead(r)
 		hold := w.hold
 		if hold != nil && hold.match(r) {
 			w.hold = nil
@@ -156,6 +160,18 @@ func newMediaWire(t *testing.T) *mediaWire {
 				close(hold.canceled)
 				return
 			}
+		}
+		if cut {
+			full := httptest.NewRecorder()
+			proxy.ServeHTTP(full, r)
+			maps.Copy(out.Header(), full.Header())
+			out.WriteHeader(full.Code)
+			_, _ = out.Write(full.Body.Bytes()[:full.Body.Len()/2])
+			if conn, _, err := http.NewResponseController(out).Hijack(); err == nil {
+				_ = conn.(*net.TCPConn).SetLinger(0)
+				_ = conn.Close()
+			}
+			return
 		}
 		proxy.ServeHTTP(out, r)
 	}))
