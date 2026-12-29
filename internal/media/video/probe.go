@@ -17,6 +17,7 @@ import (
 	"golang.org/x/text/language"
 	"golang.org/x/text/language/display"
 
+	mediastore "github.com/open-rails/contentkit/internal/mediastore"
 	"github.com/open-rails/contentkit/media"
 )
 
@@ -207,6 +208,9 @@ func probeRemote(ctx context.Context, url string) (probeResult, error) {
 // input (an HTTP error status, a dropped connection, -rw_timeout) rather than
 // decoding it: the job retries. The tool's stderr is the only signal.
 func storageRead(err error) bool {
+	if errors.Is(err, mediastore.ErrTruncatedRead) {
+		return true
+	}
 	for _, message := range []string{
 		"Server returned", "Connection refused", "Connection reset", "timed out",
 		"Broken pipe", "Network is unreachable", "No route to host", "Failed to resolve hostname",
@@ -269,6 +273,9 @@ type plan struct {
 	// frame's start (-1 when the scan predates it); both zero unscanned.
 	videoEnd, lastStart float64
 }
+
+// outlasts reports a declared duration well past the video's last frame.
+func (p plan) outlasts(end float64) bool { return p.duration > end+max(1, end/100) }
 
 var errNoVideo = errors.New("source has no video stream")
 
@@ -362,7 +369,7 @@ func planVideoStream(pl *plan, s probeStream, p probeResult) error {
 		if r*span > 1.5*float64(pk.Count) {
 			out = min(out, pl.realFPS)
 		}
-		if end := pk.End - pl.start; pl.duration > end+max(1, end/100) {
+		if end := pk.End - pl.start; pl.outlasts(end) {
 			pl.duration = end
 		}
 		pl.videoEnd, pl.lastStart = pk.End-pl.start, -1

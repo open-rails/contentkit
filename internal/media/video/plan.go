@@ -224,6 +224,13 @@ WHERE ref = $1 AND file_name = $2 AND source_name = $3 AND probe ? 'packets' ORD
 		return pr, err
 	}
 	scan, err := scanPackets(ctx, url, pl.video, remoteInputOptions(sourceDemuxers))
+	if errors.Is(err, errNoVideo) || err == nil && pl.outlasts(scan.End-pl.start) {
+		// ffprobe can miss a dropped read: only a source that really ends early does so twice.
+		first := scan
+		if scan, err = scanPackets(ctx, url, pl.video, remoteInputOptions(sourceDemuxers)); err == nil && scan.Count != first.Count {
+			err = fmt.Errorf("%w: two scans found %d and %d packets", mediastore.ErrTruncatedRead, first.Count, scan.Count)
+		}
+	}
 	switch {
 	case ctx.Err() != nil:
 		return pr, ctx.Err()
@@ -395,6 +402,9 @@ func (e *Encoder) refreshSubs(ctx context.Context, item mediastore.Item, f media
 		if err := ladder(ctx, src, dir, pl, pass{enc: encoding{threads: e.c.Threads}}, nil); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
+			}
+			if storageRead(err) {
+				return err
 			}
 			e.c.Logger.WarnContext(ctx, "media/video: source subtitles unreadable", "ref", item.Ref().String(), "path", f.Path, "error", err)
 			pl.subs = nil
