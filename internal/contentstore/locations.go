@@ -526,7 +526,8 @@ func (rt *Runtime) locationHistory(ctx context.Context, id string, limit, offset
 	rules := make([]content.LocationRule, len(page.Items))
 	for i, h := range page.Items {
 		ids[i] = h.Actor
-		if json.Unmarshal(h.Snapshot, &rules[i]) != nil {
+		if err := json.Unmarshal(h.Snapshot, &rules[i]); err != nil {
+			rt.log.WarnContext(ctx, "content: location rule snapshot unreadable", "history", h.ID, "err", err.Error())
 			rules[i] = content.LocationRule{}
 		}
 	}
