@@ -735,7 +735,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
                 disabled={saving}
                 inputLabel={t("readerEditor.files")}
                 selectedPage={page?.path ?? null}
-                onSelectPage={setPage}
+                onSelectPage={(next) => { cover.setError(null); setPage(next); }}
               />
               {folder.read.error && folder.read.read && <LoadFailed error={folder.read.error} message={t("contentManager.loadFailed")} retry={folder.read.reload} />}
               {(mediaFailed || filesPending || (!folder.read.error && selectedPages === 0)) && (
