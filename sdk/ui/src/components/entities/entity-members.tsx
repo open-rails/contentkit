@@ -357,6 +357,9 @@ function AddContent({ spec, contentKinds, labels, client, onAdd }: { spec: Entit
   const listOpen = text.trim() !== "" && !picked && results.length > 0;
   useEffect(() => setActive(0), [text]);
   const detailed = allowsEntityScope(spec, "version") || takesRoles(spec);
+  const wholeContent = allowsEntityScope(spec, "content");
+  const only = !wholeContent && picked?.versions?.length === 1 ? picked.versions[0]!.id : "";
+  const chosen = version || only;
   const reset = () => {
     setText("");
     setPicked(null);
@@ -367,6 +370,7 @@ function AddContent({ spec, contentKinds, labels, client, onAdd }: { spec: Entit
   const pick = (card: Card) => {
     if (!detailed) return add(card);
     setPicked({ card });
+    setVersion("");
     setText(card.title);
     // A version-level kind links one version: list the picked content's.
     if (allowsEntityScope(spec, "version"))
@@ -437,12 +441,12 @@ function AddContent({ spec, contentKinds, labels, client, onAdd }: { spec: Entit
       {picked && (
         <div className="flex flex-wrap items-end gap-2" data-ckui="add-member-details">
           {allowsEntityScope(spec, "version") && (
-            <Select value={version || NONE} onValueChange={(v) => setVersion(v === NONE ? "" : String(v))}>
+            <Select value={chosen || NONE} onValueChange={(v) => setVersion(v === NONE ? "" : String(v))}>
               <SelectTrigger size="sm" aria-label={t("memberships.version")}>
-                <SelectValue>{(v: string) => (v === NONE ? t("memberships.wholeContent") : (picked.versions?.find((x) => x.id === v)?.title ?? v))}</SelectValue>
+                <SelectValue>{(v: string) => (v === NONE ? t(wholeContent ? "memberships.wholeContent" : "memberships.chooseVersion") : (picked.versions?.find((x) => x.id === v)?.title ?? v))}</SelectValue>
               </SelectTrigger>
               <SelectContent>
-                {allowsEntityScope(spec, "content") && <SelectItem value={NONE}>{t("memberships.wholeContent")}</SelectItem>}
+                {wholeContent && <SelectItem value={NONE}>{t("memberships.wholeContent")}</SelectItem>}
                 {(picked.versions ?? []).map((v, i) => (
                   <SelectItem key={v.id} value={v.id}>
                     {v.title || `#${i + 1}`}
@@ -452,7 +456,7 @@ function AddContent({ spec, contentKinds, labels, client, onAdd }: { spec: Entit
             </Select>
           )}
           <RoleField spec={spec} labels={labels} value={role} label={t("memberships.role")} onChange={setRole} />
-          <Button size="sm" disabled={!allowsEntityScope(spec, "content") && !version} onClick={() => add(picked.card, version)}>
+          <Button size="sm" disabled={!wholeContent && !chosen} onClick={() => add(picked.card, chosen)}>
             {t("memberships.addMember")}
           </Button>
           <Button size="sm" variant="ghost" onClick={reset}>

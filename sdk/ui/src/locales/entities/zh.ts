@@ -106,6 +106,7 @@ export const entities: typeof en = {
     accept: "接受",
     versionOf: "{name}中的版本",
     wholeContent: "所有版本",
+    chooseVersion: "选择版本",
     roleOf: "在{name}中的角色",
     noRole: "无角色",
     role: "角色",

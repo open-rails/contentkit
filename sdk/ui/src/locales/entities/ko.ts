@@ -106,6 +106,7 @@ export const entities: typeof en = {
     accept: "수락",
     versionOf: "{name}의 버전",
     wholeContent: "모든 버전",
+    chooseVersion: "버전 선택",
     roleOf: "{name}에서의 역할",
     noRole: "역할 없음",
     role: "역할",

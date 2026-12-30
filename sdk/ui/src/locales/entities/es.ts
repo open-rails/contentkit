@@ -106,6 +106,7 @@ export const entities: typeof en = {
     accept: "Aceptar",
     versionOf: "Versión en {name}",
     wholeContent: "Todas las versiones",
+    chooseVersion: "Elige una versión",
     roleOf: "Función en {name}",
     noRole: "Sin función",
     role: "Función",

@@ -106,6 +106,7 @@ export const entities: typeof en = {
     accept: "承認",
     versionOf: "{name}のバージョン",
     wholeContent: "すべてのバージョン",
+    chooseVersion: "バージョンを選択",
     roleOf: "{name}での役割",
     noRole: "役割なし",
     role: "役割",

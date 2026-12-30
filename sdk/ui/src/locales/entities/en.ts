@@ -105,6 +105,7 @@ export const entities = {
     accept: "Accept",
     versionOf: "Version in {name}",
     wholeContent: "Every version",
+    chooseVersion: "Choose a version",
     roleOf: "Role in {name}",
     noRole: "No role",
     role: "Role",
