@@ -767,7 +767,7 @@ function Names({ names, languages, language, onLanguage, kind, onKind, text, onT
           {sorted.map((n) => (
             <li key={`${n.language}:${n.kind}:${n.name}`} className="flex flex-wrap items-center gap-2 p-2.5" data-ckui="entity-name" data-kind={n.kind} data-language={n.language}>
               <span className="w-20 shrink-0 text-xs text-muted-foreground">{languageName(n.language)}</span>
-              <span className="min-w-0 flex-1 break-words" lang={n.language}>
+              <span className="min-w-32 flex-1 break-words" lang={n.language}>
                 {n.name}
               </span>
               <span className="text-xs text-muted-foreground">{t(n.kind === "name" ? "entityEditor.canonical" : "entityEditor.alias")}</span>
