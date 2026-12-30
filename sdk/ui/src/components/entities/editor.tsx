@@ -5,7 +5,7 @@ import { useContext, useEffect, useId, useMemo, useState, type ReactNode } from 
 import type { ContentKitUiAppearance } from "../../appearance.js";
 import type { ContentKitClient } from "../../client/client.js";
 import { toContentKitError, type ContentKitError } from "../../client/errors.js";
-import { fold, parseAttributes, slugify } from "../../client/entity-fields.js";
+import { addressName, fold, parseAttributes, slugify } from "../../client/entity-fields.js";
 import type { Entity, EntityCard, EntityDetail, EntityKind, EntityUpdate, EntitiesText as Text, MergeReport, Name } from "../../client/generated/wire.js";
 import { useLanguageName, useMessages } from "../../i18n/context.js";
 import { ContentKitContext, useContentKitClient, type ContentKitErrorHandler } from "../../react/context.js";
@@ -682,7 +682,7 @@ function CreateForm({ kind, spec, languages, labels, g, onCreated, onCancel, onE
             {slug.trim() && (
               <p className="flex min-w-0 items-center gap-2 rounded-md border border-border px-3 py-2 font-mono text-xs">
                 <HugeiconsIcon icon={Link01Icon} strokeWidth={2} className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="truncate">{(address?.prefix ?? "") + (/^[a-z0-9-]+$/.exec(slugify(first))?.[0] ?? "…")}</span>
+                <span className="truncate">{(address?.prefix ?? "") + (addressName(first) || "…")}</span>
               </p>
             )}
             {filledOthers.length > 0 && (

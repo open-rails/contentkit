@@ -155,7 +155,7 @@ func (s *Store) contents(ctx context.Context, v *Viewer, ids []string, vid strin
 			}
 			if !iv.editor {
 				out.Text, out.Access, out.Revision = nil, nil, 0
-				if out.State != "deleted" { // only staff are served a deleted one
+				if out.State != "deleted" { // no reader is served a deleted one
 					out.State = ""
 				}
 				out.Publication = nil

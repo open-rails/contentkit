@@ -15,6 +15,13 @@ export function letterOf(name: string): string {
 export const LETTERS: readonly string[] = [..."abcdefghijklmnopqrstuvwxyz", "#"];
 
 /** A slug from a name: lowercase words joined by dashes. */
+/** The address name the server makes from a name; "" for letters it alone can fold. */
+export function addressName(name: string): string {
+  const plain = name.normalize("NFKD").replace(/[\p{Mn}'‘’ʼ]/gu, "");
+  if (/[^ -~]/.test(plain)) return "";
+  return plain.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
 export function slugify(name: string): string {
   return fold(name)
     .replace(/[\s/]+/g, "-")
