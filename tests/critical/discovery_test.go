@@ -229,6 +229,11 @@ func TestDiscoveryVisibility(t *testing.T) {
 			if len(named) != 1 || named[0].ID != one.ID {
 				t.Fatalf("%s cannot read a content item by its id: %+v", name, named)
 			}
+			mine, err := staff.GetManage(t.Context(), ck.GetManageQuery{})
+			must(t, err)
+			if write := name == "admin"; named[0].Editor != write || (named[0].Versions[0].State != "") != write || (len(mine) > 0) != write {
+				t.Fatalf("%s has the wrong editor rights: %d listed, %+v", name, len(mine), named)
+			}
 		}
 		_, err = public.GetManageSearchSuggestions(t.Context(), ck.GetManageSearchSuggestionsQuery{Q: "HiddenClassificationNeedle", IncludeEntities: &include, EntityKinds: []string{"tag"}})
 		requireError(t, err, 401, "unauthorized")

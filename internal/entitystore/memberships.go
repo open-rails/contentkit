@@ -690,7 +690,8 @@ func memberOf(content, version string) entities.MemberRef {
 
 // versionMembers fills each version membership's ContentID from its version:
 // a version is named by its id alone. An explicit ContentID must be its
-// parent. An unknown version is ErrNotFound, or dropped with skipUnknown.
+// parent. An unknown or deleted version is ErrNotFound; with skipUnknown an
+// unknown one is dropped and a deleted one kept, so its links can be removed.
 func (s *Store) versionMembers(ctx context.Context, q Querier, ms []entities.Membership, skipUnknown bool) ([]entities.Membership, error) {
 	var vids []string
 	for _, m := range ms {
@@ -705,7 +706,7 @@ func (s *Store) versionMembers(ctx context.Context, q Querier, ms []entities.Mem
 		return ms, nil
 	}
 	parents := map[string]string{}
-	rows, err := q.Query(ctx, fmt.Sprintf(`SELECT id, content_id FROM %s WHERE tenant_id = $1 AND id = ANY($2::text[])`, s.table("content_versions")), s.tenant, vids)
+	rows, err := q.Query(ctx, fmt.Sprintf(`SELECT id, content_id FROM %s WHERE tenant_id = $1 AND id = ANY($2::text[]) AND ($3 OR state <> 'deleted')`, s.table("content_versions")), s.tenant, vids, skipUnknown)
 	if err != nil {
 		return nil, err
 	}

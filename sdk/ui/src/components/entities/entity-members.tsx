@@ -375,7 +375,7 @@ function AddContent({ spec, contentKinds, labels, client, onAdd }: { spec: Entit
     // A version-level kind links one version: list the picked content's.
     if (allowsEntityScope(spec, "version"))
       void client.contents.manage({ ids: [card.id], limit: 1 }).then(
-        (r) => setPicked((cur) => (cur?.card.id === card.id ? { card, versions: r[0]?.versions } : cur)),
+        (r) => setPicked((cur) => (cur?.card.id === card.id ? { card, versions: r[0]?.versions?.filter((v) => v.state !== "deleted") } : cur)),
         () => undefined,
       );
   };

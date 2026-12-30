@@ -21,7 +21,7 @@ import (
 )
 
 // ManagementSearch uses current operator text, not public approved snapshots.
-// Write/creator/owner-entity eligibility runs inside every indexed SQL query
+// Staff, creator and owner-entity eligibility runs inside every indexed SQL query
 // before its limit; entity names require the same authority as /manage/entities.
 func (s *Store) ManagementSearch(ctx context.Context, actor access.Actor, q catalog.ManagementSearchQuery) (catalog.ManagementNames, error) {
 	out := catalog.ManagementNames{Contents: []catalog.ManagementName{}, Entities: []entities.EntityCard{}}
