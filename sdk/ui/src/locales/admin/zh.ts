@@ -43,7 +43,7 @@ export const admin: AdminMessages = {
     preview: "预览",
     details: "画廊详情",
     files: "画廊文件",
-    fileHelp: "添加 ZIP 或单独的图片。拖动页面调整顺序，然后保存。之后添加的页面按文件名排列。",
+    fileHelp: "添加 ZIP 或单独的图片。拖动页面调整顺序，然后保存。之后添加的图片按文件名排列。",
     headerText: "页眉文字",
     publication: "发布设置",
     galleryStatus: "画廊 · {status}",

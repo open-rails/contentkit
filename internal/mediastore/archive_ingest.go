@@ -256,10 +256,13 @@ func collectArchivePages(zr *zip.ReadCloser, rule media.Upload, source media.Fil
 		}
 	}
 	slices.SortStableFunc(pages, func(a, b archivePageSource) int {
-		if natLess(a.entry.Name, b.entry.Name) {
+		// Without the extension, "01 (2).png" follows "01.png".
+		before, _ := splitExt(a.entry.Name)
+		after, _ := splitExt(b.entry.Name)
+		if natLess(before, after) {
 			return -1
 		}
-		if natLess(b.entry.Name, a.entry.Name) {
+		if natLess(after, before) {
 			return 1
 		}
 		return strings.Compare(a.entry.Name, b.entry.Name)

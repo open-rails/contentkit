@@ -43,7 +43,7 @@ export const admin: AdminMessages = {
     preview: "プレビュー",
     details: "ギャラリーの詳細",
     files: "ギャラリーファイル",
-    fileHelp: "ZIPまたは画像を追加します。ページをドラッグして並べ替えたら、保存してください。後から追加したページはファイル名の順に入ります。",
+    fileHelp: "ZIPまたは画像を追加します。ページをドラッグして並べ替えたら、保存してください。後から追加した画像はファイル名の順に入ります。",
     headerText: "ヘッダーテキスト",
     publication: "公開設定",
     galleryStatus: "ギャラリー · {status}",

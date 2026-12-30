@@ -43,7 +43,7 @@ export const admin: AdminMessages = {
     preview: "미리보기",
     details: "갤러리 정보",
     files: "갤러리 파일",
-    fileHelp: "ZIP 또는 개별 이미지를 추가하세요. 페이지를 드래그해 순서를 바꾼 다음 저장하세요. 나중에 추가한 페이지는 파일 이름 순서에 맞게 들어갑니다.",
+    fileHelp: "ZIP 또는 개별 이미지를 추가하세요. 페이지를 드래그해 순서를 바꾼 다음 저장하세요. 나중에 추가한 이미지는 파일 이름 순서에 맞게 들어갑니다.",
     headerText: "머리글 텍스트",
     publication: "게시 설정",
     galleryStatus: "갤러리 · {status}",
