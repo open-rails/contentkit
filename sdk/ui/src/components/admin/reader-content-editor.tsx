@@ -722,6 +722,8 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
                   <span className="text-muted-foreground">
                     {t("readerEditor.pageSelected", { name: folder.displayNames?.[page.path] ?? page.path.split("/").at(-1)! })} ({pages.findIndex((f) => f.path === page.path) + 1}/{pages.length})
                   </span>
+                  <Button size="sm" variant="outline" disabled={cover.pending || saving} onClick={() => void cover.run(() => setThumbnail(page))}>{t("readerEditor.setThumbnail")}</Button>
+                  <ErrorLine error={cover.error} />
                 </div>
               )}
               {ref && <MediaReadinessNotice item={ref} client={client} />}
