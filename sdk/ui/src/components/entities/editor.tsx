@@ -564,25 +564,17 @@ function CreateForm({ kind, spec, languages, labels, g, onCreated, onCancel, onE
               {t("entityEditor.slug")}
               <Required />
             </Label>
-            {/* Reads as the page address: the host's route before the slug, the code it gets on creation as "…". */}
-            <div className="flex h-10 min-w-0 items-stretch overflow-hidden rounded-md border border-input bg-transparent focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/30">
-              {address && (
-                <span aria-hidden className="flex max-w-[45%] shrink-0 items-center truncate border-e border-input bg-muted/50 px-3 font-mono text-sm text-muted-foreground">
-                  {address.prefix}
-                </span>
-              )}
-              <input
-                id={`${id}-slug`}
-                className="min-w-0 flex-1 bg-transparent px-3 font-mono text-sm outline-none"
-                required
-                aria-describedby={`${id}-slug-hint`}
-                value={slug}
-                onChange={(e) => {
-                  setSlugEdited(true);
-                  setSlug(e.target.value);
-                }}
-              />
-            </div>
+            <Input
+              id={`${id}-slug`}
+              className="h-10 font-mono text-sm"
+              required
+              aria-describedby={`${id}-slug-hint`}
+              value={slug}
+              onChange={(e) => {
+                setSlugEdited(true);
+                setSlug(e.target.value);
+              }}
+            />
             <p id={`${id}-slug-hint`} className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <HugeiconsIcon icon={Link01Icon} strokeWidth={2} className="size-3.5 shrink-0" />
               {t("entityEditor.slugHint")}
@@ -690,7 +682,7 @@ function CreateForm({ kind, spec, languages, labels, g, onCreated, onCancel, onE
             {slug.trim() && (
               <p className="flex min-w-0 items-center gap-2 rounded-md border border-border px-3 py-2 font-mono text-xs">
                 <HugeiconsIcon icon={Link01Icon} strokeWidth={2} className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="truncate">{(address?.prefix ?? "") + slug.trim()}</span>
+                <span className="truncate">{(address?.prefix ?? "") + (slugify(first) || slug.trim())}</span>
               </p>
             )}
             {filledOthers.length > 0 && (
