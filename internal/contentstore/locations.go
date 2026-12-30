@@ -522,13 +522,20 @@ func (rt *Runtime) locationHistory(ctx context.Context, id string, limit, offset
 	if err := rows.Err(); err != nil {
 		return page, err
 	}
-	ids := make([]string, 0, len(page.Items))
-	for _, h := range page.Items {
-		ids = append(ids, h.Actor)
+	ids := make([]string, len(page.Items))
+	rules := make([]content.LocationRule, len(page.Items))
+	for i, h := range page.Items {
+		ids[i] = h.Actor
+		if err := json.Unmarshal(h.Snapshot, &rules[i]); err != nil {
+			return page, err
+		}
+	}
+	if err := rt.locationTargets(ctx, rt.store.pool, rules); err != nil {
+		return page, err
 	}
 	names := rt.locationActorNames(ctx, ids)
 	for i := range page.Items {
-		page.Items[i].ActorName = names[page.Items[i].Actor]
+		page.Items[i].ActorName, page.Items[i].Targets = names[page.Items[i].Actor], rules[i].Targets
 	}
 	return page, nil
 }

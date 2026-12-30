@@ -15850,7 +15850,13 @@
             "type": "string",
             "format": "date-time"
           },
-          "snapshot": {}
+          "snapshot": {},
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LocationRuleTarget"
+            }
+          }
         },
         "required": [
           "id",
@@ -15859,7 +15865,8 @@
           "actor",
           "actor_name",
           "at",
-          "snapshot"
+          "snapshot",
+          "targets"
         ]
       },
       "LocationRuleHistoryPage": {

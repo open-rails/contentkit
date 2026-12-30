@@ -812,7 +812,7 @@ function HistoryDialog({ rule, client, onClose }: { rule?: LocationRule; client:
                   </p>
                   {was?.locations && (
                     <p className="break-words text-muted-foreground">
-                      {was.locations.map(entryName).join(" · ")} · <RuleTargetSummary rule={was} t={t} /> · {was.domains.join(", ")}
+                      {was.locations.map(entryName).join(" · ")} · <RuleTargetSummary rule={{ ...was, targets: h.targets }} t={t} /> · {was.domains.join(", ")}
                     </p>
                   )}
                   {diff.map((d) => (
