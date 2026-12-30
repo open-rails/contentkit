@@ -83,9 +83,9 @@ func (s *Store) ManagementSearch(ctx context.Context, actor access.Actor, q cata
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	var writeStaff, canEntities bool
+	var seesAll, canEntities bool
 	if !actor.Anonymous && actor.ID != "" {
-		checks := []gate.ScopedCheck{{Permission: string(access.ContentWrite)}}
+		checks := []gate.ScopedCheck{{Permission: string(access.ContentWrite)}, {Permission: string(access.ContentViewRestricted)}}
 		if q.IncludeEntities {
 			checks = append(checks, gate.ScopedCheck{Permission: string(access.EntitiesWrite)})
 		}
@@ -93,12 +93,12 @@ func (s *Store) ManagementSearch(ctx context.Context, actor access.Actor, q cata
 		if err != nil {
 			return out, &catalog.AuthError{Err: err}
 		}
-		writeStaff = res[0]
-		if len(res) > 1 {
-			canEntities = res[1]
+		seesAll = res[0] || res[1]
+		if len(res) > 2 {
+			canEntities = res[2]
 		}
 	}
-	canContents := q.IncludeContents && (writeStaff || actor.Member())
+	canContents := q.IncludeContents && (seesAll || actor.Member())
 	if !canContents && !canEntities {
 		return out, ErrForbidden
 	}
@@ -109,7 +109,7 @@ func (s *Store) ManagementSearch(ctx context.Context, actor access.Actor, q cata
 	if canContents && len(q.ContentKinds) > 0 {
 		editorEntities := []string{}
 		own := ownAccess{entities: []string{}}
-		if !writeStaff {
+		if !seesAll {
 			if app, err := s.ownAppAccess(ctx, actor, false); err != nil {
 				return out, err
 			} else {
@@ -130,7 +130,7 @@ func (s *Store) ManagementSearch(ctx context.Context, actor access.Actor, q cata
 				}
 			}
 		}
-		args := pgx.NamedArgs{"ms_staff": writeStaff, "ms_account": actor.AccountID, "ms_groups": editorEntities, "ms_own_app": own.app, "ms_own_channels": own.entities}
+		args := pgx.NamedArgs{"ms_staff": seesAll, "ms_account": actor.AccountID, "ms_groups": editorEntities, "ms_own_app": own.app, "ms_own_channels": own.entities}
 		allowed := `(@ms_staff OR ` + ownOrEditorSQL("c", "@ms_account", "@ms_own_app", "@ms_own_channels", "@ms_groups") + `)`
 		eligible := &search.Eligibility{SQL: `SELECT 0 AS priority WHERE EXISTS (SELECT 1 FROM ` + s.t.items + ` c
  WHERE c.tenant_id=sd.tenant_id AND c.id=sd.content_id AND c.kind=sd.content_kind AND c.state<>'deleted' AND ` + allowed + `)`, Args: args}
