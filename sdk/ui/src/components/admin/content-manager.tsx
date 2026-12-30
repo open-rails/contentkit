@@ -624,7 +624,7 @@ function List({ loc, open, editHref, client, kind, languages: offered, contentHr
                   {s === "scheduled" && <span className="text-xs">{t("pollManager.goesLive", { date: formatDate(m, new Date(contentOpensAt(c)).toISOString()) })}</span>}
                 </div>
                 <div className="ms-auto flex items-center justify-end gap-1">
-                  {deleted ? hasHiddenVersion ? (
+                  {deleted ? hasHiddenVersion || c.versions.length === 1 ? (
                     <Button size="sm" variant="outline" disabled={del.pending} onClick={() => void del.run(() => restore(c))}>
                       {t("moderation.restore")}
                     </Button>
