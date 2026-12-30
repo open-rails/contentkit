@@ -390,7 +390,7 @@ function List({ loc, open, editHref, client, kind, languages: offered, contentHr
   const allChosen = items.length > 0 && chosen.length === items.length;
   const heading = noun?.other ?? t("contentManager.title");
   const newLabel = noun ? t("contentManager.newNamed", { one: noun.one }) : t("contentManager.new");
-  // From md up the rows line up as a table: select, item, status, access, date, actions.
+  // In a list 56rem wide the rows line up as a table: select, item, status, access, date, actions.
   // Every row is its own grid, so columns are fixed widths: status fits
   // "Publication pending" in every language once it wraps, and the deleted
   // view's actions fit "Manage versions".
@@ -498,12 +498,12 @@ function List({ loc, open, editHref, client, kind, languages: offered, contentHr
           )}
         </div>
       ) : (
-        <ul className="overflow-hidden rounded-lg border border-border" style={{ "--ck-cols": columns } as CSSProperties} aria-busy={loading}>
+        <ul className="@container overflow-hidden rounded-lg border border-border" style={{ "--ck-cols": columns } as CSSProperties} aria-busy={loading}>
           <li
             className={cn(
               "flex min-h-11 items-center gap-3 border-b border-border bg-muted/40 px-3 py-1.5 text-xs font-medium text-muted-foreground",
-              !canSelect && "hidden md:flex",
-              !chosen.length && "md:grid md:grid-cols-(--ck-cols) md:gap-4",
+              !canSelect && "hidden @4xl:flex",
+              !chosen.length && "@4xl:grid @4xl:grid-cols-(--ck-cols) @4xl:gap-4",
             )}
             data-ckui="list-head"
           >
@@ -537,12 +537,12 @@ function List({ loc, open, editHref, client, kind, languages: offered, contentHr
               </div>
             ) : (
               <>
-                {canSelect && <span className="md:hidden">{t("contentManager.selectPage")}</span>}
-                <span className="hidden md:block">{t("contentManager.itemTitle")}</span>
-                <span className="hidden md:block">{t("contentManager.status")}</span>
-                {showEditionAccess && <span className="hidden md:block">{t("contentManager.access")}</span>}
-                <span className="hidden md:block">{t("contentManager.date")}</span>
-                <span className="hidden md:block" />
+                {canSelect && <span className="@4xl:hidden">{t("contentManager.selectPage")}</span>}
+                <span className="hidden @4xl:block">{t("contentManager.itemTitle")}</span>
+                <span className="hidden @4xl:block">{t("contentManager.status")}</span>
+                {showEditionAccess && <span className="hidden @4xl:block">{t("contentManager.access")}</span>}
+                <span className="hidden @4xl:block">{t("contentManager.date")}</span>
+                <span className="hidden @4xl:block" />
               </>
             )}
           </li>
@@ -567,7 +567,7 @@ function List({ loc, open, editHref, client, kind, languages: offered, contentHr
             return (
               <li
                 key={c.id}
-                className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-3 py-2.5 transition-colors last:border-b-0 hover:bg-muted/30 has-checked:bg-muted/40 md:grid md:grid-cols-(--ck-cols) md:gap-4"
+                className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-3 py-2.5 transition-colors last:border-b-0 hover:bg-muted/30 has-checked:bg-muted/40 @4xl:grid @4xl:grid-cols-(--ck-cols) @4xl:gap-4"
                 data-ckui="content-row"
                 data-status={deleted ? "deleted" : s}
               >
