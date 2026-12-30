@@ -429,9 +429,10 @@ function AddContent({ spec, contentKinds, labels, client, onAdd }: { spec: Entit
             ))}
           </ul>
         )}
-        {text.trim() !== "" && !picked && !found.loading && found.query === text.trim() && !results.length && (
+        {text.trim() !== "" && !picked && !found.loading && !found.error && found.query === text.trim() && !results.length && (
           <p className="mt-1 text-xs text-muted-foreground">{t("memberships.noMatches")}</p>
         )}
+        <ErrorLine error={found.error} />
       </div>
       {picked && (
         <div className="flex flex-wrap items-end gap-2" data-ckui="add-member-details">

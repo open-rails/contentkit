@@ -214,6 +214,11 @@ func TestDiscoveryVisibility(t *testing.T) {
 		if len(managed.Entities) != 1 || managed.Entities[0].ID != internal.ID {
 			t.Fatalf("internal name positive control absent: %+v", managed)
 		}
+		managed, err = admin.GetManageSearchSuggestions(t.Context(), ck.GetManageSearchSuggestionsQuery{Q: "allowed one", IncludeContents: &include})
+		must(t, err)
+		if len(managed.Contents) != 1 || managed.Contents[0].ID != one.ID || managed.Contents[0].Code != one.Code {
+			t.Fatalf("a title did not find its content: %+v", managed.Contents)
+		}
 		_, err = public.GetManageSearchSuggestions(t.Context(), ck.GetManageSearchSuggestionsQuery{Q: "HiddenClassificationNeedle", IncludeEntities: &include, EntityKinds: []string{"tag"}})
 		requireError(t, err, 401, "unauthorized")
 	})

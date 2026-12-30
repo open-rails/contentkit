@@ -151,7 +151,8 @@ func (s *Store) ManagementSearch(ctx context.Context, actor access.Actor, q cata
 				}
 			}
 			args["ms_title_kinds"] = titleKinds
-			rows, err := s.pool.Query(ctx, `SELECT c.id,c.kind,c.code,coalesce(vt.title,''),coalesce(vt.language,''),coalesce(vt.label,''),CASE WHEN c.state='published' AND coalesce(vt.released,false) THEN c.published_at END,coalesce(c.attributes,'{}'::jsonb) FROM `+s.t.items+` c
+			rows, err := s.pool.Query(ctx, `SELECT c.id,c.kind,coalesce(cd.code,''),coalesce(vt.title,''),coalesce(vt.language,''),coalesce(vt.label,''),CASE WHEN c.state='published' AND coalesce(vt.released,false) THEN c.published_at END,coalesce(c.attributes,'{}'::jsonb) FROM `+s.t.items+` c
+ LEFT JOIN `+s.qs+`.content_codes cd ON cd.tenant_id=c.tenant_id AND cd.content_kind=c.kind AND cd.content_id=c.id
  LEFT JOIN LATERAL (SELECT coalesce(nullif(t.title,''),CASE WHEN c.kind=ANY(@ms_title_kinds::text[]) THEN nullif(v.original_title,'') END,'') title,
  coalesce(t.language,v.languages[1],'') language,coalesce(v.label,'') label,v.released FROM `+s.t.versions+` v LEFT JOIN `+s.t.versionText+` t ON t.tenant_id=v.tenant_id AND t.version_id=v.id
  WHERE v.tenant_id=c.tenant_id AND v.content_id=c.id AND v.state<>'deleted'
