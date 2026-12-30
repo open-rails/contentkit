@@ -282,14 +282,14 @@ func (rt *Runtime) locationTargets(ctx context.Context, q querier, rules []conte
  WHERE c.tenant_id=$1 AND c.id=ANY($2::text[])`, contents},
 		{entityIDs, `SELECT e.id,e.kind,'',coalesce(label.name,''),e.state='deleted' FROM ` + rt.store.t.entities + ` e
  LEFT JOIN LATERAL (SELECT n.name FROM ` + pgx.Identifier{rt.schema, "content_entity_names"}.Sanitize() + ` n
- WHERE n.tenant_id=e.tenant_id AND n.entity_id=e.id AND n.kind='name'
+ WHERE n.tenant_id=e.tenant_id AND n.entity_id=coalesce(e.merged_into,e.id) AND n.kind='name'
  ORDER BY (n.language=$3) DESC,n.language LIMIT 1) label ON true
  WHERE e.tenant_id=$1 AND e.id=ANY($2::text[])`, entities},
 	} {
 		if len(batch.ids) == 0 {
 			continue
 		}
-		rows, err := q.Query(ctx, batch.sql, rt.tenant, batch.ids, language)
+		rows, err := q.Query(ctx, batch.sql, rt.tenant, dedup(batch.ids), language)
 		if err != nil {
 			return err
 		}
@@ -526,8 +526,8 @@ func (rt *Runtime) locationHistory(ctx context.Context, id string, limit, offset
 	rules := make([]content.LocationRule, len(page.Items))
 	for i, h := range page.Items {
 		ids[i] = h.Actor
-		if err := json.Unmarshal(h.Snapshot, &rules[i]); err != nil {
-			return page, err
+		if json.Unmarshal(h.Snapshot, &rules[i]) != nil {
+			rules[i] = content.LocationRule{}
 		}
 	}
 	if err := rt.locationTargets(ctx, rt.store.pool, rules); err != nil {
