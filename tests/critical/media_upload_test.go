@@ -230,6 +230,7 @@ func TestUploadAcceptanceAndRetry(t *testing.T) {
 		first := 0
 		commit(media.Op{Op: media.OpMove, Path: "pages/03.png", Index: &first})
 		commit(stageFile(t, client, ref.Media(), "pages/02.png", payload))
+		commit(stageFile(t, client, ref.Media(), "pages/01 (2).png", payload))
 		read, err := client.GetMedia(t.Context(), ref.Kind, ref.Version, ck.GetMediaQuery{Editor: true})
 		must(t, err)
 		var order []string
@@ -238,8 +239,8 @@ func TestUploadAcceptanceAndRetry(t *testing.T) {
 				order = append(order, file.Path)
 			}
 		}
-		// 02 follows 01; the page moved to the front stays there.
-		if want := []string{"pages/03.png", "pages/01.png", "pages/02.png"}; !slices.Equal(order, want) {
+		// 01 (2) and 02 follow 01; the page moved to the front stays there.
+		if want := []string{"pages/03.png", "pages/01.png", "pages/01 (2).png", "pages/02.png"}; !slices.Equal(order, want) {
 			t.Fatalf("page order = %v; want %v", order, want)
 		}
 	})

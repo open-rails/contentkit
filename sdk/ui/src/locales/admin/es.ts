@@ -43,7 +43,7 @@ export const admin: AdminMessages = {
     preview: "Vista previa",
     details: "Detalles de la galería",
     files: "Archivos de la galería",
-    fileHelp: "Añade un ZIP o imágenes individuales. Arrastra las páginas para ordenarlas y luego guarda.",
+    fileHelp: "Añade un ZIP o imágenes individuales. Arrastra las páginas para ordenarlas y luego guarda. Una página añadida después se coloca según el nombre de su archivo.",
     headerText: "Texto de cabecera",
     publication: "Publicación",
     galleryStatus: "Galería · {status}",

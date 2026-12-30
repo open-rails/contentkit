@@ -48,7 +48,7 @@ export const readerEditor = {
     preview: "Preview",
     details: "Gallery details",
     files: "Gallery files",
-    fileHelp: "Drop a ZIP or individual images. Drag pages to reorder them, then save.",
+    fileHelp: "Drop a ZIP or individual images. Drag pages to reorder them, then save. A page you add later takes the place of its file name.",
     headerText: "Header text",
     publication: "Publication",
     galleryStatus: "Gallery · {status}",
