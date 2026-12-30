@@ -594,7 +594,7 @@ function List({ loc, open, editHref, client, kind, languages: offered, contentHr
                         {c.title}
                       </button>
                     )}
-                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                       {subtitle && (
                         <>
                           <span className="truncate font-medium text-foreground/80" data-ckui="content-subtitle">{subtitle}</span>
@@ -624,7 +624,7 @@ function List({ loc, open, editHref, client, kind, languages: offered, contentHr
                   {s === "scheduled" && <span className="text-xs">{t("pollManager.goesLive", { date: formatDate(m, new Date(contentOpensAt(c)).toISOString()) })}</span>}
                 </div>
                 <div className="ms-auto flex items-center justify-end gap-1">
-                  {deleted ? hasHiddenVersion || c.versions.length === 1 ? (
+                  {deleted ? hasHiddenVersion || (c.versions.length === 1 && c.versions[0]!.state === "deleted") ? (
                     <Button size="sm" variant="outline" disabled={del.pending} onClick={() => void del.run(() => restore(c))}>
                       {t("moderation.restore")}
                     </Button>
