@@ -347,13 +347,13 @@ function AllComments({ loc, view, client, canBan = true, ...p }: SectionProps & 
             </SelectContent>
           </Select>
           <form
-            className="flex min-w-52 flex-1 items-end gap-2"
+            className="flex min-w-[min(100%,24rem)] flex-1 flex-wrap items-end gap-2"
             onSubmit={(e) => {
               e.preventDefault();
               filter({ q: searchInput.trim(), target: targetInput.trim(), page: undefined });
             }}
           >
-            <div className="grid flex-1 gap-1">
+            <div className="grid min-w-40 flex-1 gap-1">
               <Label htmlFor={`${ids}-search`} className="sr-only">
                 {t("moderation.searchLabel")}
               </Label>
