@@ -280,7 +280,8 @@ func (rt *Runtime) locationTargets(ctx context.Context, q querier, rules []conte
  WHERE v.tenant_id=c.tenant_id AND v.content_id=c.id AND t.title<>''
  ORDER BY (v.state<>'deleted') DESC,(t.language=$3) DESC,v.position,v.id,t.language LIMIT 1) label ON true
  WHERE c.tenant_id=$1 AND c.id=ANY($2::text[])`, contents},
-		{entityIDs, `SELECT e.id,coalesce(e.merged_into,e.id),e.kind,'',coalesce(label.name,''),e.state='deleted' FROM ` + rt.store.t.entities + ` e
+		{entityIDs, `SELECT e.id,coalesce(e.merged_into,e.id),e.kind,'',coalesce(label.name,''),coalesce(survivor.state,e.state)='deleted' FROM ` + rt.store.t.entities + ` e
+ LEFT JOIN ` + rt.store.t.entities + ` survivor ON survivor.tenant_id=e.tenant_id AND survivor.id=e.merged_into
  LEFT JOIN LATERAL (SELECT n.name FROM ` + pgx.Identifier{rt.schema, "content_entity_names"}.Sanitize() + ` n
  WHERE n.tenant_id=e.tenant_id AND n.entity_id=coalesce(e.merged_into,e.id) AND n.kind='name'
  ORDER BY (n.language=$3) DESC,n.language LIMIT 1) label ON true
