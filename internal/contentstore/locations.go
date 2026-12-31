@@ -274,13 +274,13 @@ func (rt *Runtime) locationTargets(ctx context.Context, q querier, rules []conte
 		sql     string
 		targets map[string]content.LocationRuleTarget
 	}{
-		{contentIDs, `SELECT c.id,c.id,c.kind,coalesce(label.title,''),'',c.state='deleted' FROM ` + rt.store.t.items + ` c
+		{contentIDs, `SELECT c.id,c.kind,coalesce(label.title,''),'',c.state='deleted',c.id FROM ` + rt.store.t.items + ` c
  LEFT JOIN LATERAL (SELECT t.title FROM ` + pgx.Identifier{rt.schema, "content_versions"}.Sanitize() + ` v
  JOIN ` + pgx.Identifier{rt.schema, "content_version_text"}.Sanitize() + ` t ON t.tenant_id=v.tenant_id AND t.version_id=v.id
  WHERE v.tenant_id=c.tenant_id AND v.content_id=c.id AND t.title<>''
  ORDER BY (v.state<>'deleted') DESC,(t.language=$3) DESC,v.position,v.id,t.language LIMIT 1) label ON true
  WHERE c.tenant_id=$1 AND c.id=ANY($2::text[])`, contents},
-		{entityIDs, `SELECT e.id,coalesce(e.merged_into,e.id),e.kind,'',coalesce(label.name,''),coalesce(survivor.state,e.state)='deleted' FROM ` + rt.store.t.entities + ` e
+		{entityIDs, `SELECT e.id,e.kind,'',coalesce(label.name,''),coalesce(survivor.state,e.state)='deleted',coalesce(e.merged_into,e.id) FROM ` + rt.store.t.entities + ` e
  LEFT JOIN ` + rt.store.t.entities + ` survivor ON survivor.tenant_id=e.tenant_id AND survivor.id=e.merged_into
  LEFT JOIN LATERAL (SELECT n.name FROM ` + pgx.Identifier{rt.schema, "content_entity_names"}.Sanitize() + ` n
  WHERE n.tenant_id=e.tenant_id AND n.entity_id=coalesce(e.merged_into,e.id) AND n.kind='name'
@@ -297,7 +297,7 @@ func (rt *Runtime) locationTargets(ctx context.Context, q querier, rules []conte
 		for rows.Next() {
 			var id string
 			var target content.LocationRuleTarget
-			if err := rows.Scan(&id, &target.ID, &target.Kind, &target.Title, &target.Name, &target.Deleted); err != nil {
+			if err := rows.Scan(&id, &target.Kind, &target.Title, &target.Name, &target.Deleted, &target.ID); err != nil {
 				rows.Close()
 				return err
 			}
