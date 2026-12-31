@@ -71,7 +71,8 @@ type LocationRuleHistory struct {
 	ActorName string          `json:"actor_name"`
 	At        time.Time       `json:"at"`
 	Snapshot  json.RawMessage `json:"snapshot"`
-	// Targets are the snapshot's targets with their names of today.
+	// Targets are the snapshot's targets with their names of today: a merged
+	// tag is its survivor, a purged target its bare ID.
 	Targets []LocationRuleTarget `json:"targets"`
 }
 

@@ -274,7 +274,7 @@ function Rules({ client, onError }: { client: ContentKitClient; onError?: AdminF
 
 function RuleTargetSummary({ rule, t }: { rule: LocationRule; t: Translator["t"] }) {
   if (rule.target === "site") return <>{t("locationRules.wholeSite")}</>;
-  const names = [...new Set((rule.targets ?? []).map((x) => targetLabel(x, t)))];
+  const names = (rule.targets ?? []).map((x) => targetLabel(x, t));
   const shown = names.slice(0, 5).join(", ");
   const more = names.length > 5 ? ` ${t("locationRules.andMore", { count: names.length - 5 })}` : "";
   return <>{t(rule.target === "content" ? "locationRules.hidesContents" : "locationRules.hidesTags", { names: shown + more })}</>;

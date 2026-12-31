@@ -422,6 +422,9 @@ DELETE FROM content_entities WHERE tenant_id='tenant' AND id='deleted-tag';`); e
 	if err != nil || afterCascade.Total != history.Total || !reflect.DeepEqual(afterCascade.Items[0].Snapshot, history.Items[0].Snapshot) || !reflect.DeepEqual(afterCascade.Items[1].Snapshot, history.Items[1].Snapshot) {
 		t.Fatalf("cascade changed history: %+v, err=%v", afterCascade, err)
 	}
+	if gone := []content.LocationRuleTarget{{ID: "tag", Deleted: true}}; !reflect.DeepEqual(afterCascade.Items[0].Targets, gone) {
+		t.Fatalf("a purged target lost its ID in the history: %+v", afterCascade.Items[0].Targets)
+	}
 	if _, err := rt.saveLocationRule(ctx, "staff", created.ID, nil, nil, true); err != nil {
 		t.Fatal(err)
 	}
