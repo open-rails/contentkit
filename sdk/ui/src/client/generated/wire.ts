@@ -1216,6 +1216,7 @@ export interface LocationRuleHistory {
   actor_name: string;
   at: string;
   snapshot: unknown;
+  targets: LocationRuleTarget[];
 }
 
 export interface LocationRuleHistoryPage {
