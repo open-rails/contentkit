@@ -57,7 +57,7 @@ var routes = []httpapi.Route[*Store]{
 		Query: []httpapi.Param{languageParam}, Responses: []httpapi.Reply{httpapi.OK(catalog.Content{})}, Errors: []string{httpapi.CodeNotFound}},
 		Serve: httpapi.H((*Store).handleLookupVersion)},
 	{Spec: httpapi.Spec{Method: httpapi.GET, Path: "/manage", Resource: "contents", Auth: httpapi.Editor, Perm: access.ContentWrite.String(), Management: true,
-		Doc: "Content items to manage, newest first: drafts, scheduled, held and live ones; deleted ones on their own. App content:write holders see all; others see their own posts with current edit-own permission, or a channel's original posts when they currently edit that channel.",
+		Doc: "Content items to manage, newest first: drafts, scheduled, held and live ones; deleted ones on their own. App content:write holders see all, and content:view-restricted holders see the ids they name; others see their own posts with current edit-own permission, or a channel's original posts when they currently edit that channel.",
 		Query: append([]httpapi.Param{httpapi.Text("state", "draft, scheduled, published (live) or deleted; every state but deleted by default"),
 			httpapi.Text("channel_id", "only this primary channel's content, which the caller edits"),
 			httpapi.Text("access", "only items whose own rule has this level: public, tier, group, ppv or group_ppv"), httpapi.Text("tier", "only items whose rule names this configured tier"),
@@ -628,13 +628,15 @@ func (s *Store) manageSelection(ctx context.Context, actor access.Actor, q catal
 	if !textValue(q.Channel) {
 		return "", nil, invalid("channel_id must be valid UTF-8 without NUL")
 	}
-	writeStaff, err := s.staffWrite(ctx, actor)
+	rights, err := s.viewerRootRights(ctx, actor)
 	if err != nil {
 		return "", nil, err
 	}
+	// Staff who see every item may read the ones they name.
+	seesAll := rights.staff.write || rights.staff.view && len(q.IDs) > 0
 	own := ownAccess{entities: []string{}}
 	entity := false
-	if !writeStaff {
+	if !seesAll {
 		if q.Channel != "" {
 			editors, err := s.entityEditor(ctx, s.pool, actor, []string{q.Channel})
 			if err != nil {
@@ -698,7 +700,7 @@ func (s *Store) manageSelection(ctx context.Context, actor access.Actor, q catal
  OR strpos(lower(coalesce(t.description,'')),lower($7))>0 OR strpos(lower(coalesce(t.body,'')),lower($7))>0)))
  AND ($10 = '' OR EXISTS (SELECT 1 FROM ` + s.qs + `.content_codes k WHERE k.tenant_id = c.tenant_id AND k.content_kind = c.kind AND k.content_id = c.id AND k.code = $10))
  AND (cardinality($11::text[]) = 0 OR c.id = ANY($11::text[]))`,
-		[]any{s.tenant, q.Kind, q.Channel, writeStaff, entity, viewerID(actor), strings.TrimSpace(q.Text), q.Limit, q.Offset, code, orEmpty(q.IDs), own.app, own.entities}, nil
+		[]any{s.tenant, q.Kind, q.Channel, seesAll, entity, viewerID(actor), strings.TrimSpace(q.Text), q.Limit, q.Offset, code, orEmpty(q.IDs), own.app, own.entities}, nil
 }
 
 // manageCountBound caps a count: no numbered list needs an exact total past it.

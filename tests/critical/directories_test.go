@@ -491,7 +491,7 @@ func TestVersionDirectories(t *testing.T) {
 		inside := uuid.NewString()
 		var wrapped bytes.Buffer
 		zw := zip.NewWriter(&wrapped)
-		for _, entry := range []string{"My Title/01.png", "My Title/Omake/01.png", "My Title/omake/02.png"} {
+		for _, entry := range []string{"My Title/01 (2).png", "My Title/01.png", "My Title/Omake/01.png", "My Title/omake/02.png"} {
 			w, err := zw.Create(entry)
 			must(t, err)
 			_, err = w.Write(page("upload/" + entry))
@@ -508,7 +508,7 @@ func TestVersionDirectories(t *testing.T) {
 		archive := media.Op{Op: media.OpPut, Path: staged.Path, Blob: staged.Blob, Dir: in(inside)}
 		_, err = commit(upload, media.Op{Op: media.OpDirectory, Directory: &media.Directory{ID: inside, Name: "Uploads"}}, archive)
 		must(t, err)
-		expect(t, awaitMediaReady(t, admin, upload.Media()), []string{"Uploads/01", "Uploads/Omake/01", "Uploads/Omake/02"}, []string{"Uploads", "Uploads/Omake"})
+		expect(t, awaitMediaReady(t, admin, upload.Media()), []string{"Uploads/01", "Uploads/01 (2)", "Uploads/Omake/01", "Uploads/Omake/02"}, []string{"Uploads", "Uploads/Omake"})
 	})
 
 	t.Run("CK-J42-S10_a_zip_whose_folders_leave_it_or_nest_too_deep_is_refused", func(t *testing.T) {

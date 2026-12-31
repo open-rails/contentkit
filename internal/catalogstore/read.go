@@ -154,7 +154,10 @@ func (s *Store) contents(ctx context.Context, v *Viewer, ids []string, vid strin
 				out.Body = ""
 			}
 			if !iv.editor {
-				out.Text, out.State, out.Access, out.Revision = nil, "", nil, 0
+				out.Text, out.Access, out.Revision = nil, nil, 0
+				if out.State != "deleted" { // no reader is served a deleted one
+					out.State = ""
+				}
 				out.Publication = nil
 				out.Segments = append([]catalog.Segment{}, reader[out.ID]...)
 				for i := range out.Segments {
@@ -185,7 +188,7 @@ func (s *Store) contents(ctx context.Context, v *Viewer, ids []string, vid strin
 	if err := s.fillCovers(ctx, built); err != nil {
 		return nil, err
 	}
-	names, err := s.entitySummaries(ctx, entityIDs, v.language, v.management && v.staff)
+	names, err := s.entitySummaries(ctx, entityIDs, v.language, v.management && v.staffWrite)
 	if err != nil {
 		return nil, err
 	}
@@ -251,7 +254,7 @@ func (s *Store) contents(ctx context.Context, v *Viewer, ids []string, vid strin
 	if err := s.fillOwners(ctx, v.language, built); err != nil {
 		return nil, err
 	}
-	if !v.management || !v.staff {
+	if !v.management || !v.staffWrite {
 		if err := s.redactInternalEntities(ctx, built); err != nil {
 			return nil, err
 		}

@@ -3,7 +3,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { cn } from "cn";
 import { useEffect, useId, useMemo, useState } from "react";
 import type { ContentKitClient } from "../../client/client.js";
-import type { ContentKitError } from "../../client/errors.js";
+import { toContentKitError, type ContentKitError } from "../../client/errors.js";
 import type { LocationCheck, LocationEntry, LocationRule, LocationRuleHistory, LocationRuleInput, LocationRuleTarget } from "../../client/generated/wire.js";
 import { useMessages } from "../../i18n/context.js";
 import type { Translator } from "../../i18n/messages.js";
@@ -673,6 +673,7 @@ function TargetPicker({ client, contents, exclude, label, onPick }: { client: Co
   const id = useId();
   const [text, setText] = useState("");
   const [found, setFound] = useState<Picked[]>([]);
+  const [error, setError] = useState<ContentKitError>();
   const [active, setActive] = useState(0);
   const q = text.trim();
   useEffect(() => {
@@ -685,14 +686,19 @@ function TargetPicker({ client, contents, exclude, label, onPick }: { client: Co
     const timer = setTimeout(() => {
       client.discovery
         .adminSuggestions({ q, display_language: language, include_contents: contents, include_entities: !contents, limit: 10 }, ctl.signal)
-        .then((r) =>
+        .then((r) => {
+          setError(undefined);
           setFound(
             contents
               ? r.contents.map((c) => ({ id: c.id, label: c.title || c.code }))
               : r.entities.map((g) => ({ id: g.id, label: `${g.name || g.slug} · ${g.kind}` })),
-          ),
-        )
-        .catch(() => !ctl.signal.aborted && setFound([]));
+          );
+        })
+        .catch((e) => {
+          if (ctl.signal.aborted) return;
+          setFound([]);
+          setError(toContentKitError(e));
+        });
     }, 200);
     return () => {
       clearTimeout(timer);
@@ -752,7 +758,8 @@ function TargetPicker({ client, contents, exclude, label, onPick }: { client: Co
           ))}
         </ul>
       )}
-      {q && !open && <p className="text-muted-foreground">{t("locationRules.noMatches")}</p>}
+      {q && !open && !error && <p className="text-muted-foreground">{t("locationRules.noMatches")}</p>}
+      {q && <ErrorLine error={error} />}
     </div>
   );
 }
