@@ -13438,6 +13438,9 @@
           "selected_version_id": {
             "type": "string"
           },
+          "views": {
+            "type": "integer"
+          },
           "viewer": {
             "$ref": "#/components/schemas/ViewerState"
           },
@@ -13920,6 +13923,9 @@
             "type": "integer"
           },
           "favorites": {
+            "type": "integer"
+          },
+          "views": {
             "type": "integer"
           }
         }

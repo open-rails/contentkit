@@ -77,11 +77,14 @@ type Chip struct {
 	Position *int   `json:"position,omitempty"`
 }
 
-// Counts are explicit reactions and favorites; reading quality is not a public open counter.
+// Counts are a content's reactions, favorites and views. A count its kind's
+// locked view hides from the reader is absent, as are the views of a content
+// whose host sent none (Engine.PutViewCounts).
 type Counts struct {
-	Likes     *int `json:"likes,omitempty"`
-	Dislikes  *int `json:"dislikes,omitempty"`
-	Favorites *int `json:"favorites,omitempty"`
+	Likes     *int   `json:"likes,omitempty"`
+	Dislikes  *int   `json:"dislikes,omitempty"`
+	Favorites *int   `json:"favorites,omitempty"`
+	Views     *int64 `json:"views,omitempty"`
 }
 
 // CardAccess is the reader's access decision on the card's version.

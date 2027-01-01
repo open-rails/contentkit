@@ -49,6 +49,7 @@ type cardRow struct {
 	bodyExcerpt string
 	counts      struct {
 		likes, dislikes, favorites int
+		views                      *int64
 	}
 }
 
@@ -69,6 +70,9 @@ func (s *Service) lock(rows []cardRow) {
 		}
 		if s.shows(c, kinds.ShowFavorites) {
 			c.Counts.Favorites = &n.favorites
+		}
+		if s.shows(c, kinds.ShowViews) {
+			c.Counts.Views = n.views
 		}
 		if !s.shows(c, kinds.ShowAttributes) {
 			c.Attributes = map[string]any{}
@@ -144,7 +148,7 @@ func (s *Service) cardRows(ctx context.Context, q *sel, picks []pick, withStatus
  CASE WHEN v.pages_added_at > coalesce(v.published_at, f.published_at) THEN v.pages_added_at END)`, s.t.versions)
 	}
 	ownPred := q.viewer.OwnAuthorSQL("c", "@d_user", "@d_own_app", "@d_own_channels")
-	rows, err := s.readPool().Query(ctx, fmt.Sprintf(`SELECT c.id, c.kind, c.access, CASE WHEN v.released THEN v.released_access ELSE v.access END, f.languages, f.traits, f.entity_ids, coalesce(counts.likes, 0), coalesce(counts.dislikes, 0), coalesce(counts.favorites, 0),
+	rows, err := s.readPool().Query(ctx, fmt.Sprintf(`SELECT c.id, c.kind, c.access, CASE WHEN v.released THEN v.released_access ELSE v.access END, f.languages, f.traits, f.entity_ids, coalesce(counts.likes, 0), coalesce(counts.dislikes, 0), coalesce(counts.favorites, 0), vc.legacy_views + vc.measured_views,
  f.published_at, f.attributes, v.id, v.code, v.label, v.pages, v.duration_ms, v.has_audio, coalesce(v.cover->>'image', ''),
  coalesce(cd.code, ''), coalesce(cd.slugs->>@d_display, cd.slug, ''), coalesce(nullif(vt.title, ''), CASE WHEN c.kind=ANY(@d_title_kinds::text[]) THEN nullif(v.original_title,'') END, ''),
  coalesce(vt.language,v.languages[1],''),
@@ -158,11 +162,12 @@ JOIN %[1]s f ON f.tenant_id = @d_tenant AND f.version_id = p.vid
 JOIN %[2]s c ON c.tenant_id = f.tenant_id AND c.id = f.content_id
 JOIN %[3]s v ON v.tenant_id = f.tenant_id AND v.id = f.version_id
 LEFT JOIN %[10]s counts ON counts.tenant_id = f.tenant_id AND counts.content_kind = f.kind AND counts.content_id = f.content_id AND counts.content_version_id IS NULL
+LEFT JOIN %[12]s vc ON vc.tenant_id = f.tenant_id AND vc.content_id = f.content_id
 LEFT JOIN %[4]s cd ON cd.tenant_id = c.tenant_id AND cd.content_kind = c.kind AND cd.content_id = c.id
 LEFT JOIN LATERAL (SELECT x.title,left(x.description,600) description,x.language,x.body_excerpt FROM %[5]s x
  WHERE x.tenant_id=v.tenant_id AND x.version_id=v.id
  ORDER BY x.language=@d_display DESC,array_position(v.languages,x.language),x.language LIMIT 1) vt ON true
-ORDER BY p.ord`, s.t.facets, s.t.items, s.t.versions, s.t.codes, s.t.versionText, s.t.versionText, ownPred, listed, edition.Order("g", "@d_display::text"), s.t.counts, statusCols),
+ORDER BY p.ord`, s.t.facets, s.t.items, s.t.versions, s.t.codes, s.t.versionText, s.t.versionText, ownPred, listed, edition.Order("g", "@d_display::text"), s.t.counts, statusCols, s.t.views),
 		args)
 	if err != nil {
 		return nil, err
@@ -174,7 +179,7 @@ ORDER BY p.ord`, s.t.facets, s.t.items, s.t.versions, s.t.codes, s.t.versionText
 		var isDefault, deleted bool
 		var updated *time.Time
 		err := r.Scan(&c.ID, &c.Kind, &c.contentRule, &c.override, &c.Version.Languages, &c.Version.Traits, &c.entityIDs, &c.counts.likes,
-			&c.counts.dislikes, &c.counts.favorites, &c.PublishedAt, &c.Attributes, &c.Version.ID, &c.Version.Code, &c.Version.Label, &c.Version.Pages, &c.Version.DurationMS,
+			&c.counts.dislikes, &c.counts.favorites, &c.counts.views, &c.PublishedAt, &c.Attributes, &c.Version.ID, &c.Version.Code, &c.Version.Label, &c.Version.Pages, &c.Version.DurationMS,
 			&c.Version.HasAudio, &c.coverImage, &code, &c.slug, &c.Title, &c.Language, &c.description, &c.bodyExcerpt, &c.owner, &c.creator, &isDefault, &deleted, &updated)
 		if err != nil {
 			return c, err
