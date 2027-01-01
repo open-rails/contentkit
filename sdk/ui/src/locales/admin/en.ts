@@ -60,7 +60,7 @@ export const readerEditor = {
     filesFailed: "Some files need attention. Retry or remove the failed uploads before publishing.",
     processing: "Files are uploading or processing. You can keep editing the details.",
     addPages: "Add at least one page before publishing.",
-    fixSection: "Check and save {section} before publishing.",
+    fixSection: "Something in “{section}” is missing or not valid. Check it and save again.",
     accessRequired: "Complete the access settings before saving.",
     changedDuringSave: "There are newer unsaved edits. Save them before publishing.",
   },

@@ -55,7 +55,7 @@ export const admin: AdminMessages = {
     filesFailed: "Hay archivos que requieren atención. Reintenta o elimina las subidas fallidas antes de publicar.",
     processing: "Los archivos se están subiendo o procesando. Puedes seguir editando los detalles.",
     addPages: "Añade al menos una página antes de publicar.",
-    fixSection: "Revisa y guarda {section} antes de publicar.",
+    fixSection: "Falta algo en «{section}» o no es válido. Revísalo y vuelve a guardar.",
     accessRequired: "Completa los ajustes de acceso antes de guardar.",
     changedDuringSave: "Hay cambios nuevos sin guardar. Guárdalos antes de publicar.",
   },

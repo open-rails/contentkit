@@ -28,6 +28,8 @@ export const content: typeof en = {
     releaseAt: "Datum der Freigabe {n}",
     releaseFrom: "{audience} ab {date}.",
     releases: "Zielgruppenfreigaben",
+    releasesHint: "Eine Zielgruppenfreigabe öffnet dies zu einem späteren Datum für mehr Personen.",
+    releaseDateRequired: "Datum und Uhrzeit dieser Freigabe wählen.",
     addRelease: "Zielgruppenfreigabe hinzufügen",
     removeRelease: "Freigabe entfernen",
     chapterRange: "Seiten {from}–{to}",

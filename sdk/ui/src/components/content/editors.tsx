@@ -360,10 +360,11 @@ export function RuleFields({ value, onChange, model, kind, owner, labels, client
       )}
       {value.level !== "public" && <fieldset className="grid gap-3">
         <legend>{t("contentEditor.releases")}</legend>
+        <p className="text-sm text-muted-foreground">{t("contentEditor.releasesHint")}</p>
         {(value.releases ?? []).map((release, index) => {
           const change = (patch: Partial<typeof release>) => set({ releases: value.releases!.map((entry, i) => i === index ? { ...entry, ...patch } : entry) });
           return <div key={index} className="flex flex-wrap items-center gap-2">
-            <Input required type="datetime-local" aria-label={t("contentEditor.releaseAt", { n: index + 1 })} value={toLocalInput(release.at)} onChange={(e) => change({ at: fromLocalInput(e.target.value) ?? "" })} />
+            <Input required type="datetime-local" aria-label={t("contentEditor.releaseAt", { n: index + 1 })} aria-invalid={!release.at || undefined} aria-describedby={release.at ? undefined : `${id}-release-${index}`} value={toLocalInput(release.at)} onChange={(e) => change({ at: fromLocalInput(e.target.value) ?? "" })} />
             <Select value={release.level} onValueChange={(v) => change({ level: v as typeof release.level, tiers: v === "tier" ? tiers.slice(0, 1) : undefined, group_id: undefined })}>
               <SelectTrigger size="sm" aria-label={t("contentEditor.releaseAudience", { n: index + 1 })}><SelectValue>{(v: string) => t(`contentEditor.level_${v as Rule["level"]}`)}</SelectValue></SelectTrigger>
               <SelectContent>{releaseLevels.map((level) => <SelectItem key={level} value={level}>{t(`contentEditor.level_${level as Rule["level"]}`)}</SelectItem>)}</SelectContent>
@@ -371,6 +372,7 @@ export function RuleFields({ value, onChange, model, kind, owner, labels, client
             {release.level === "tier" && tiers.map((tier) => <label key={tier} className="flex items-center gap-1"><Switch aria-label={labelOf(labels, tier)} checked={release.tiers?.includes(tier) ?? false} onCheckedChange={(on) => change({ tiers: on ? [...(release.tiers ?? []), tier] : release.tiers?.filter((t) => t !== tier) })} />{labelOf(labels, tier)}</label>)}
             {release.level === "group" && <><span>{release.group_id}</span><ChannelPicker label={t("channels.channel")} client={client} onPick={(channel) => change({ group_id: channel.id })} /></>}
             <Button type="button" variant="ghost" size="sm" onClick={() => set({ releases: value.releases!.filter((_, i) => i !== index) })}>{t("contentEditor.removeRelease")}</Button>
+            {!release.at && <p id={`${id}-release-${index}`} className="w-full text-sm text-destructive">{t("contentEditor.releaseDateRequired")}</p>}
           </div>;
         })}
         <Button type="button" variant="outline" size="sm" disabled={!releaseLevels.length || (value.releases?.length ?? 0) >= 32} onClick={() => { const level = releaseLevels[0] ?? "public"; set({ releases: [...(value.releases ?? []), { at: "", level, tiers: level === "tier" ? tiers.slice(0, 1) : undefined }] }); }}>{t("contentEditor.addRelease")}</Button>
@@ -790,7 +792,7 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
     if(!out)return false;
     const clean=settle(seed(out));setSaved(clean);return clean;
   };
-  useEditorSaveTask(`version:${v.id}`,{label:t("contentEditor.versions"),dirty:v.state!=="deleted"&&fields.dirty.length>0,pending:save.pending||remove.pending,valid,save:submit,order:10});
+  useEditorSaveTask(`version:${v.id}`,{label:t("readerEditor.versionDetails"),dirty:v.state!=="deleted"&&fields.dirty.length>0,pending:save.pending||remove.pending,valid,save:submit,order:10});
   // A schedule whose date was emptied has one action: publish now.
   const opening = scheduled && !at;
   const hint = !at && (coordinated || opening);

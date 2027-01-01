@@ -55,7 +55,7 @@ export const admin: AdminMessages = {
     filesFailed: "확인이 필요한 파일이 있습니다. 실패한 업로드를 다시 시도하거나 제거하세요.",
     processing: "파일을 업로드하거나 처리하고 있습니다. 정보를 계속 편집할 수 있습니다.",
     addPages: "게시하기 전에 페이지를 하나 이상 추가하세요.",
-    fixSection: "게시하기 전에 {section}을(를) 확인하고 저장하세요.",
+    fixSection: "“{section}”에 비어 있거나 올바르지 않은 항목이 있습니다. 확인한 후 다시 저장하세요.",
     accessRequired: "저장하기 전에 접근 설정을 완료하세요.",
     changedDuringSave: "저장 중에 새 변경 사항이 생겼습니다. 게시하기 전에 저장하세요.",
   },

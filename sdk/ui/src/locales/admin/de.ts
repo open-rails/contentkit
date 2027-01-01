@@ -55,7 +55,7 @@ export const admin: AdminMessages = {
     filesFailed: "Einige Dateien benötigen Aufmerksamkeit. Fehlgeschlagene Uploads erneut versuchen oder entfernen.",
     processing: "Dateien werden hochgeladen oder verarbeitet. Die Details können weiter bearbeitet werden.",
     addPages: "Vor dem Veröffentlichen mindestens eine Seite hinzufügen.",
-    fixSection: "Vor dem Veröffentlichen {section} prüfen und speichern.",
+    fixSection: "In „{section}“ fehlt etwas oder ist etwas ungültig. Bitte prüfen und erneut speichern.",
     accessRequired: "Vor dem Speichern die Zugriffseinstellungen vervollständigen.",
     changedDuringSave: "Es gibt neuere ungespeicherte Änderungen. Vor dem Veröffentlichen speichern.",
   },
