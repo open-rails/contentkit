@@ -7,14 +7,29 @@ import { planFileRenames } from "../client/media/rename-plan.js";
 import { useDraft } from "./use-draft.js";
 import type { UseMediaFolder } from "./folder.js";
 
+const same = (before: FileInfo, now: FileInfo) => before.path === now.path && (!before.page_id || before.page_id === now.page_id);
+
+/** Whether now still has every file of before in the same order; files added between them are fine. */
+function holds(now: readonly FileInfo[], before: readonly FileInfo[]): boolean {
+  const known = new Set(before.map((f) => f.path));
+  const kept = now.filter((f) => known.has(f.path));
+  return kept.length === before.length && before.every((f, i) => same(f, kept[i]!));
+}
+
 /** Page order, removal and filenames stay local until the containing editor saves. */
 export function useReaderFileDraft(source: UseMediaFolder, client: ContentKitClient) {
   const key = source.ref?.id ?? "";
-  const orderKey = JSON.stringify(Object.fromEntries(source.groups.filter((g) => g.rule?.page).map((g) => [g.path, g.files.map((f) => f.path)])));
-  const seed = useMemo(() => ({ key, order: JSON.parse(orderKey) as Record<string, string[]>, removed: [] as string[], names: {} as Record<string, string> }), [key, orderKey]);
+  // Page ids too: another page under a saved name must not inherit that save's edits.
+  const pagesKey = JSON.stringify(source.groups.filter((g) => g.rule?.page).map((g) => [g.path, g.files.map((f) => [f.path, f.page_id])]));
+  const seed = useMemo(() => {
+    const pages = JSON.parse(pagesKey) as [string, [string, string?][]][];
+    return { key, order: Object.fromEntries(pages.map(([path, files]) => [path, files.map(([p]) => p)])) as Record<string, string[]>, removed: [] as string[], names: {} as Record<string, string> };
+  }, [key, pagesKey]);
   const draft = useDraft(seed);
   const [error, setError] = useState<ContentKitError>();
   const basis = useRef<{ key: string; groups: Record<string, FileInfo[]> } | null>(null);
+  // Files the last save removed or renamed: a read that still lists one is older than the save.
+  const gone = useRef<FileInfo[]>([]);
   const awaitingRead = useRef(false);
   const [waitingForRead, setWaitingForRead] = useState(false);
   const requireFreshRead = () => {
@@ -26,10 +41,12 @@ export function useReaderFileDraft(source: UseMediaFolder, client: ContentKitCli
   };
   useEffect(() => {
     if (!awaitingRead.current || basis.current?.key !== key) return;
-    if (Object.entries(basis.current.groups).every(([path, files]) => {
-      const read = source.groups.find((g) => g.path === path)?.files ?? [];
-      return files.length <= read.length && files.every((file, index) => file.path === read[index]?.path && (!file.page_id || file.page_id === read[index]?.page_id));
-    })) { awaitingRead.current = false; setWaitingForRead(false); }
+    const listed = source.groups.flatMap((g) => g.files);
+    if (gone.current.some((f) => listed.some((now) => same(f, now)))) return;
+    if (Object.entries(basis.current.groups).every(([path, files]) => holds(source.groups.find((g) => g.path === path)?.files ?? [], files))) {
+      awaitingRead.current = false;
+      setWaitingForRead(false);
+    }
   }, [key, source.groups, waitingForRead]);
   const priorKey = useRef(key);
   useEffect(() => {
@@ -93,13 +110,11 @@ export function useReaderFileDraft(source: UseMediaFolder, client: ContentKitCli
     const state = draft.get();
     // A read lists every file; offset and limit only choose which get URLs.
     const read = await client.media.read(source.ref, { editor: true, limit: 1 });
-    const files = read.files.filter((f) => f.upload);
+    const files = read.files.filter((f) => f.upload && !f.unattached);
     // The API has no caller-supplied manifest revision. Refuse a stale draft
-    // before issuing mutations; appended files can safely remain appended.
+    // before issuing mutations; files added since keep their place.
     for (const g of source.groups.filter((g) => g.rule?.page)) {
-      const before = basis.current?.groups[g.path] ?? [];
-      const fresh = files.filter((f) => ruleFor([g.rule!], f.path));
-      if (fresh.length < before.length || before.some((file, i) => file.path !== fresh[i]?.path || file.page_id && file.page_id !== fresh[i]?.page_id)) {
+      if (!holds(files.filter((f) => ruleFor([g.rule!], f.path)), basis.current?.groups[g.path] ?? [])) {
         throw new ContentKitError("conflict", "The gallery files changed on the server. Reload before saving these edits.");
       }
     }
@@ -111,7 +126,8 @@ export function useReaderFileDraft(source: UseMediaFolder, client: ContentKitCli
     ops.push(...planFileRenames(survivors, renames));
     for (const g of source.groups.filter((g) => g.rule?.page)) {
       const current = files.filter((f) => ruleFor([g.rule!], f.path) && !state.removed.includes(f.path)).map((f) => target(f.path));
-      const desired = [...(state.order[g.path] ?? []).filter((p) => !state.removed.includes(p)).map(target).filter((p) => current.includes(p)), ...current.filter((p) => !(state.order[g.path] ?? []).map(target).includes(p))];
+      const order = draft.dirty.includes("order") ? state.order[g.path] ?? [] : [];
+      const desired = [...order.filter((p) => !state.removed.includes(p)).map(target).filter((p) => current.includes(p)), ...current.filter((p) => !order.map(target).includes(p))];
       desired.forEach((path, index) => {
         const from = current.indexOf(path);
         if (from === index) return;
@@ -121,7 +137,8 @@ export function useReaderFileDraft(source: UseMediaFolder, client: ContentKitCli
       });
     }
     if (ops.length) {
-      const committed = await client.media.commit(source.ref, ops);
+      const committed = (await client.media.commit(source.ref, ops)).filter((f) => !f.unattached);
+      gone.current = files.filter((f) => !committed.some((now) => same(f, now)));
       basis.current = { key, groups: Object.fromEntries(source.groups.filter((g) => g.rule?.page).map((g) => [g.path, committed.filter((f) => ruleFor([g.rule!], f.path))])) };
       awaitingRead.current = true;
       setWaitingForRead(true);
