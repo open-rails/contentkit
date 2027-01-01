@@ -19,7 +19,10 @@ export interface EntityBannerProps {
   /** The entity the host already read; or give id. */
   entity?: EntityDetail;
   id?: string;
+  /** Text and counts in this language; default the provider's unless displayLanguage is set. */
   language?: string;
+  /** Text and paths in this language while summing counts across every language (unless language is also set). */
+  displayLanguage?: string;
   /** Section titles of scoped entities (e.g. "characters"); default humanized. */
   labels?: Labels;
   /** A entity's link (scope, scoped entities); default its canonical path. */
@@ -37,10 +40,10 @@ export interface EntityBannerProps {
 export function EntityBanner(p: EntityBannerProps) {
   const entityDisplayName = useEntityName();
   const m = useMessages();
-  const read = useEntity(p.entity ? null : p.id, { language: p.language, client: p.client });
+  const read = useEntity(p.entity ? null : p.id, { language: p.language, displayLanguage: p.displayLanguage, client: p.client });
   const g = p.entity ?? read.entity;
   if (!g) return read.error ? <ErrorLine>{contentError(m, read.error)}</ErrorLine> : <Skeleton className="h-48 w-full" />;
-  const text = g.text.find((x) => x.language === (p.language ?? g.name_language)) ?? g.text.find((x) => x.description);
+  const text = g.text.find((x) => x.language === (p.displayLanguage ?? p.language ?? g.name_language)) ?? g.text.find((x) => x.description);
   const count = g.counts.filter((c) => c.language === (p.language ?? "")).reduce((n, c) => n + c.count, 0);
   const cover = p.cover !== false && !!g.cover?.renditions?.length;
   // Inset under a cover, where the avatar overlaps its edge; otherwise flush with the host's page edge.
@@ -66,7 +69,7 @@ export function EntityBanner(p: EntityBannerProps) {
         </div>
       </div>
       {text?.description && <p className={cn("break-words whitespace-pre-line", inset)}>{text.description}</p>}
-      <ScopedEntities entity={g} language={p.language} labels={p.labels} href={p.href} client={p.client} className={inset} />
+      <ScopedEntities entity={g} language={p.language} displayLanguage={p.displayLanguage} labels={p.labels} href={p.href} client={p.client} className={inset} />
     </ContentKitUiRoot>
   );
 }
