@@ -298,6 +298,12 @@ type releaseView struct {
 	Served   map[string]bool // upload paths released
 }
 
+// withheld reports that m has nothing to release: a required upload is missing or failed.
+// Pages that fail keep what they served before; any other kind has nothing left to serve.
+func withheld(k *mediastore.RegisteredKind, m *mediastore.Manifest) bool {
+	return len(k.Missing(m)) > 0 || k.Publish == nil && len(k.Unusable(m)) > 0
+}
+
 // planRelease decides the area of every file m references. Public preset
 // outputs (covers) are always public. A live version releases each due
 // chapter's ready pages and, once anything is released, its other ready
@@ -313,11 +319,7 @@ func (s *Service) planRelease(ctx context.Context, q querier, k *mediastore.Regi
 	itemDue := st.due(now)
 	live := st.published() && m.Deleted == nil && !itemDue.After(now)
 	// A release without a required upload is withdrawn before planning pages or chapters.
-	if live && len(k.Missing(m)) > 0 {
-		live = false
-	}
-	// Pages that fail keep what they served before; any other kind has nothing left to serve.
-	if live && k.Publish == nil && len(k.Unusable(m)) > 0 {
+	if live && withheld(k, m) {
 		live = false
 	}
 	area := layout.AreaPrivate
@@ -948,9 +950,9 @@ func (s *Service) releasedView(ctx context.Context, k *mediastore.RegisteredKind
 }
 
 // WakeRequiredReleases wakes the release of every released version whose
-// kind requires an upload: after a deploy made an upload required, the next
-// run withdraws a release without it. client only inserts. It returns the
-// versions woken and any per-version errors encountered during the sweep.
+// kind requires an upload that is missing or failed: the next run withdraws
+// it. client only inserts. It returns the versions woken and any per-version
+// errors encountered during the sweep.
 func (s *Service) WakeRequiredReleases(ctx context.Context, client *river.Client[pgx.Tx]) (int, error) {
 	if s.reg == nil {
 		return 0, nil
@@ -992,7 +994,7 @@ func (s *Service) WakeRequiredReleases(ctx context.Context, client *river.Client
 			continue
 		}
 		k, _ := s.reg.Kind(ref.ContentKind)
-		if len(k.Missing(m)) == 0 {
+		if !withheld(k, m) {
 			continue
 		}
 		if err := mediastore.Wake(ctx, client, nil, releaseArgs{Version: t.Version},

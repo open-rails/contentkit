@@ -51,8 +51,9 @@ Each River queue schema is its own: `New` refuses a `Database.RiverSchema`, `Med
 `contentkit-media-worker` image's ([Media worker schema](#media-worker-schema)).
 `Engine.Reconcile` repairs derived catalog state (facets, access snapshots,
 search marks and content paths) after a model change; the server CLI runs it as
-`contentkit reconcile`. It also queues the withdrawal of live releases that
-lack an upload a kind marks `Required`; run it after adding one.
+`contentkit reconcile`. It also queues the withdrawal of live releases whose
+`Required` upload is missing or, for a kind without `Publish`, failed; run it
+after adding one, and once after the upgrade to v0.174.17.
 
 ## Host references
 
@@ -1110,7 +1111,7 @@ worker, _ := cfg.MediaRegistry() // the stock worker's MEDIA_KINDS_FILE
   its own media without the engine authorizes the kind in `CanUpload`: a
   person their own, staff anyone's (exempt).
 
-- **Uploads** are paths: a literal (`cover`) or a pattern (`originals/{name}`); a file's path adds its extension (`cover.png`), and a put to the same stem replaces it. `Max` caps an Upload's files, frames included, `MaxPixels` lowers the image processor's decoded-pixel bound for its images (avatars: 25 MP), `Frames` lets the `frame` op grab the upload from a video upload (it must accept `image/png`; no other upload takes frames), `Named` lets the server name it (`i-{uuid}`, inline images; it needs a `Max`). `Required` holds a version back until it has an attached upload there: its media state reads `missing` and its publication waits, and a live release without one is withdrawn when it is re-planned.
+- **Uploads** are paths: a literal (`cover`) or a pattern (`originals/{name}`); a file's path adds its extension (`cover.png`), and a put to the same stem replaces it. `Max` caps an Upload's files, frames included, `MaxPixels` lowers the image processor's decoded-pixel bound for its images (avatars: 25 MP), `Frames` lets the `frame` op grab the upload from a video upload (it must accept `image/png`; no other upload takes frames), `Named` lets the server name it (`i-{uuid}`, inline images; it needs a `Max`). `Required` holds a version back until it has an attached upload there: its media state reads `missing` and its publication waits, and a live release without one is withdrawn when it is re-planned. For a kind without `Publish` a failed upload does the same; its state reads `failed`.
 - **Private presets** have one producer: `Image` (with `Shapes`, below),
   `HLS` (byte-range fMP4 ladder, audio and subtitle tracks, seek sprite; each
   track's segment table is its own blob) or `Subtitles` (clean WebVTT; a

@@ -91,6 +91,9 @@ func TestRequiredUploadHoldsRelease(t *testing.T) {
 	source := func() ck.MediaFile {
 		return ck.MediaFile{Path: "source.mp4", Type: "video/mp4", Body: bytes.NewReader(video)}
 	}
+	unreadable := func() ck.MediaFile {
+		return ck.MediaFile{Path: "source.mp4", Type: "video/mp4", Body: strings.NewReader("not a video")}
+	}
 	poster := func() ck.MediaFile {
 		return ck.MediaFile{Path: "poster.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}
 	}
@@ -165,13 +168,14 @@ func TestRequiredUploadHoldsRelease(t *testing.T) {
 	// data an import leaves behind.
 	kept := clip("Encoded before the rule", source(), poster())
 	legacy := clip("Released without a source", poster())
+	broken := clip("Released with a broken source", unreadable())
 	paged := gallery("Pages before the rule", ck.MediaFile{Path: "pages/01.png", Type: "image/png", Body: bytes.NewReader(imageBytes(t))}, cover())
 	pageless := gallery("Released without pages", cover())
-	for _, ref := range []versionRef{kept, legacy, paged, pageless} {
+	for _, ref := range []versionRef{kept, legacy, broken, paged, pageless} {
 		awaitEditionPublication(t, m.app, admin, ref.ID, ref.Version)
 	}
 	waitForWithin(t, 20*time.Second, func() bool {
-		return slices.Equal(listed("clip"), ids(kept, legacy)) && slices.Equal(listed("gallery"), ids(paged, pageless))
+		return itemState(broken) == media.StateFailed && slices.Equal(listed("clip"), ids(kept, legacy, broken)) && slices.Equal(listed("gallery"), ids(paged, pageless))
 	})
 	stopWorker()
 	m.app.server.Close()
@@ -202,15 +206,15 @@ func TestRequiredUploadHoldsRelease(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), kept.Version) {
 		t.Errorf("Reconcile reported %v for the failed manifest read of %s", err, kept.Version)
 	}
-	if reconciled.Releases != 2 {
-		t.Fatalf("Reconcile queued %d releases, want the clip without a source and the gallery without pages", reconciled.Releases)
+	if reconciled.Releases != 3 {
+		t.Fatalf("Reconcile queued %d releases, want the clips without a usable source and the gallery without pages", reconciled.Releases)
 	}
 	must(t, m.app.engine.StartJobs(t.Context()))
 	startVideoFailureWorker(t, m)
 
 	waitForWithin(t, 45*time.Second, func() bool {
 		wakeDuePublicationJobs(t, m.app)
-		return !version(legacy).Live && publication(legacy) == "pending" && !version(pageless).Live && publication(pageless) == "pending"
+		return !version(legacy).Live && publication(legacy) == "pending" && !version(broken).Live && !version(pageless).Live && publication(pageless) == "pending"
 	})
 	waitForWithin(t, 20*time.Second, func() bool {
 		return slices.Equal(listed("clip"), ids(kept)) && slices.Equal(listed("gallery"), ids(paged))
@@ -229,7 +233,7 @@ func TestRequiredUploadHoldsRelease(t *testing.T) {
 	// A version published without its source, or with one that failed, never activates a release.
 	for state, ref := range map[string]versionRef{
 		media.StateMissing: clip("Published without a source", poster()),
-		media.StateFailed:  clip("Published with a broken source", ck.MediaFile{Path: "source.mp4", Type: "video/mp4", Body: strings.NewReader("not a video")}),
+		media.StateFailed:  clip("Published with a broken source", unreadable()),
 	} {
 		waitForWithin(t, 45*time.Second, func() bool {
 			wakeDuePublicationJobs(t, m.app)

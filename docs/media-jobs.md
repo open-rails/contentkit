@@ -35,10 +35,10 @@ ready outputs, into `private/` (`public/` when free), writes the manifest naming
 them, and retires the `internal/` copies. What an earlier release served of a
 page stays served while its replacement processes.
 A video becoming partially playable does not complete publication. An upload a
-kind marks `Required` counts as a required output: without it the release
-waits, and an existing release that lacks it is withdrawn rather than kept.
-`Engine.Reconcile` queues that withdrawal for releases made before the upload
-was required.
+kind marks `Required` counts as a required output: while it is missing (or
+failed, for a kind without `Publish`) the release waits, and an existing
+release is withdrawn rather than kept. `Engine.Reconcile` queues that
+withdrawal for releases made before the rule applied to them.
 
 There is no standalone playable flag, daily playable scan, version preparation
 worker, body-image-copy worker or version-fork operation. New versions have their

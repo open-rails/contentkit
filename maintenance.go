@@ -17,19 +17,18 @@ type Reconciled struct {
 	Facets int
 	// Paths: decorative content paths re-derived from their path entities.
 	Paths int
-	// Releases: released versions that lack a required upload
-	// (media.Upload.Required), whose release was woken to withdraw them.
+	// Releases: released versions whose required upload
+	// (media.Upload.Required) is missing or failed, woken to withdraw them.
 	Releases int
 }
 
 // Reconcile repairs the catalog's derived state from canonical content,
 // versions and entities: listing facets, current access snapshots,
 // search-document marks and content paths. It also wakes the release of
-// released versions that lack a required upload, which withdraws them; the
-// process running StartJobs does that work. It starts no workers and may run
-// before Start. It is an explicit
-// maintenance operation; it must not run on an engine opened for erasure
-// recovery.
+// released versions whose required upload is missing or failed, which withdraws
+// them; the process running StartJobs does that work. It starts no workers and
+// may run before Start. It is an explicit maintenance operation; it must not
+// run on an engine opened for erasure recovery.
 func (e *Engine) Reconcile(ctx context.Context) (Reconciled, error) {
 	var out Reconciled
 	if e.erasureRecovery {

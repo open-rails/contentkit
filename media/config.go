@@ -127,7 +127,7 @@ type Upload struct {
 	// nil or zero fields take the defaults (DefaultVideoLimits).
 	Video *VideoLimits `json:"video,omitempty"`
 	// Required: a version is not ready, so never released, until it holds
-	// an attached upload at Path.
+	// an attached upload at Path, which for a kind without Publish has not failed.
 	Required bool `json:"required,omitempty"`
 }
 
