@@ -528,7 +528,10 @@ func (u *Uploads) Commit(ctx context.Context, actor access.Actor, ref contentref
 				job.Preset, job.Force = op.Preset, op.Force
 			}
 		}
-		if job.Place || job.Force || item.Kind().NeedsProcessing(man) {
+		// Only a derivative attempt remakes the automatic cover, and moving or
+		// removing a page leaves nothing else to process.
+		_, _, coverStale := item.Kind().AutoCover(man)
+		if job.Place || job.Force || coverStale || item.Kind().NeedsProcessing(man) {
 			if err := u.o.Processes.Enqueue(ctx, job); err != nil {
 				return nil, err
 			}

@@ -513,7 +513,7 @@ func (w *ingestWorker) Work(ctx context.Context, job *river.Job[workqueue.Ingest
 		if err != nil {
 			return err
 		}
-		if !item.Kind().NeedsProcessing(m) {
+		if _, _, coverStale := item.Kind().AutoCover(m); !coverStale && !item.Kind().NeedsProcessing(m) {
 			return nil // Placed audio needs no image/video job; staged images still do.
 		}
 	}

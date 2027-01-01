@@ -1,7 +1,6 @@
 package versionstore
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -11,7 +10,6 @@ import (
 	mediastore "github.com/open-rails/contentkit/internal/mediastore"
 	"github.com/open-rails/contentkit/internal/pglock"
 	"github.com/open-rails/contentkit/media"
-	"github.com/open-rails/contentkit/media/layout"
 	versions "github.com/open-rails/contentkit/media/versions"
 )
 
@@ -164,11 +162,4 @@ func LockSource(ctx context.Context, locks *pglock.Locks, tenant, version string
 		return nil, ErrInvalid
 	}
 	return LockSources(ctx, locks, tenant, []string{version})
-}
-
-// sameBlob reports two allocations of the same bytes.
-func sameBlob(a, b string) bool {
-	da, okA := layout.BlobDigest(a)
-	db, okB := layout.BlobDigest(b)
-	return a == b || okA && okB && bytes.Equal(da, db)
 }

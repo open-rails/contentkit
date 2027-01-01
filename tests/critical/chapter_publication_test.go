@@ -228,6 +228,40 @@ func TestChapterPlacementReconciliation(t *testing.T) {
 		response.Body.Close()
 		return response.StatusCode == http.StatusNotFound
 	})
+	// The cover follows the first page: a removed one must not stay on the cards.
+	cover := func() string {
+		read, _, err := readPaths()
+		if err != nil || len(read.Public) != 1 || len(read.Public[0].Renditions) == 0 {
+			return ""
+		}
+		return read.Public[0].Renditions[0].URL
+	}
+	_, err = admin.PutVersionSegments(t.Context(), ref.Version, catalog.SegmentsInput{Segments: []catalog.SegmentInput{
+		{Position: 0, Title: "One", StartPage: "pages/17.png"},
+		{Position: 1, Title: "Two", StartPage: "pages/20.png", ReleaseAt: &future},
+	}})
+	must(t, err)
+	note := uploadPlan(t, admin, ref.Media(), "attachments/note.txt", "text/plain", []byte("note"))
+	if code, body := transfer(t, *note.Put, []byte("note")); code != http.StatusOK {
+		t.Fatalf("S3 PUT: %d %s", code, body)
+	}
+	index = 0
+	for _, ops := range [][]media.Op{
+		{{Op: media.OpRemove, Path: "pages/01.png"}},
+		// A file without renditions of its own goes through placement only.
+		{{Op: media.OpMove, Path: "pages/19b.png", Index: &index}, {Op: media.OpPut, Path: note.Path, Blob: note.Blob}},
+	} {
+		before := cover()
+		if before == "" {
+			t.Fatal("released gallery has no cover")
+		}
+		_, err = admin.PostMediaUploadCommit(t.Context(), media.CommitBody{Ref: ref.Media(), OperationID: uuid.NewString(), Ops: ops})
+		must(t, err)
+		waitForWithin(t, 15*time.Second, func() bool {
+			now := cover()
+			return now != "" && now != before
+		})
+	}
 }
 
 // hiddenStartGallery publishes pages with chapters and returns helpers that
