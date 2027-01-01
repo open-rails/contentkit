@@ -253,6 +253,8 @@ export const admin: AdminMessages = {
     empty: "아직 동영상이 없습니다",
     regenerate: "다시 처리",
     failedFile: "{name} 처리 실패: {reason}",
+    unreadable: "이 파일을 읽을 수 없습니다. 다시 업로드하거나 다른 파일을 선택하세요.",
+    unprocessed: "처리하지 못했습니다. '다시 처리'을(를) 선택하세요. 다시 실패하면 다른 파일을 업로드하세요.",
     source: "동영상 파일",
     noSource: "업로드된 동영상이 없습니다.",
     replace: "동영상 교체",

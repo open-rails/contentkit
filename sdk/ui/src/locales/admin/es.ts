@@ -253,6 +253,8 @@ export const admin: AdminMessages = {
     empty: "Aún no hay vídeo",
     regenerate: "Volver a procesar",
     failedFile: "{name} falló: {reason}",
+    unreadable: "No se puede leer este archivo. Súbelo de nuevo o elige otro archivo.",
+    unprocessed: "No se pudo procesar. Pulsa «Volver a procesar». Si vuelve a fallar, sube otro archivo.",
     source: "Archivo de vídeo",
     noSource: "No se ha subido ningún vídeo.",
     replace: "Reemplazar vídeo",

@@ -279,6 +279,8 @@ export const mediaPanel = {
     empty: "No video yet",
     regenerate: "Regenerate",
     failedFile: "{name} failed: {reason}",
+    unreadable: "This file can't be read. Upload it again or choose another file.",
+    unprocessed: "It couldn't be processed. Select Regenerate. If it fails again, upload another file.",
     source: "Video file",
     noSource: "No video uploaded.",
     replace: "Replace video",

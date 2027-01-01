@@ -253,6 +253,8 @@ export const admin: AdminMessages = {
     empty: "还没有视频",
     regenerate: "重新处理",
     failedFile: "{name} 处理失败：{reason}",
+    unreadable: "无法读取此文件。请重新上传或选择其他文件。",
+    unprocessed: "无法处理。请选择“重新处理”。如果再次失败，请上传其他文件。",
     source: "视频文件",
     noSource: "尚未上传视频。",
     replace: "替换视频",
