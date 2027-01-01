@@ -80,7 +80,7 @@ type Service struct {
 }
 
 type tables struct {
-	facets, items, versions, versionText, codes, memberships, entities, prefs, favorites, reactions, counts, erased, creators, comments, reposts, reading string
+	facets, items, versions, versionText, codes, memberships, entities, prefs, favorites, reactions, counts, views, erased, creators, comments, reposts, reading string
 }
 
 // New validates o.
@@ -111,6 +111,7 @@ func New(o Options) (*Service, error) {
 	s := &Service{o: o, appID: app, t: tables{facets: q("content_facets"), items: q("content_items"), versions: q("content_versions"),
 		versionText: q("content_version_text"), codes: q("content_codes"), memberships: q("content_memberships"),
 		entities: q("content_entities"), prefs: q("content_filter_prefs"), favorites: q("content_favorites"), reactions: q("content_reactions"), counts: q("content_interaction_counts"),
+		views:  q("content_view_counts"),
 		erased: q("content_erased_subjects"), creators: q("content_creators"),
 		comments: q("content_comments"),
 		reposts:  q("content_channel_reposts"), reading: q("reading_state")}}

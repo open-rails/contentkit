@@ -1363,6 +1363,10 @@ Every item's current public images are cached in Postgres (`content_media_items`
 - Configure the S3 adapter's lifecycle policy and allow `x-amz-tagging` in upload CORS. Worker credentials also need `s3:PutObjectTagging` and `s3:DeleteObjectTagging`. `Store.Configure` preserves unrelated lifecycle rules, expires what is left in `tmp/` (staged uploads, a killed encode's video chunks) and aborts multipart uploads after seven days. Use equivalent server settings where multipart lifecycle is unsupported.
 - Soft deletion records the deletion in the manifest and writes the item's gateway fence; restoring removes it. Erasure (`Jobs.Erase`) writes the permanent fence and an empty manifest whose files are all retired and due, then deletes everything else in the item's folder; restoring is refused from the tombstone on.
 
+## Upgrading to 0.174.16
+
+Migration `0016` (Postgres) adds `content_view_counts`. Cards (`counts.views`) and content detail (`views`) show a content's all-time views once the host sends them: ContentKit counts none itself. `Engine.PutViewCounts(ctx, discovery.LegacyViews, …)` sets an earlier system's totals and `discovery.MeasuredViews` the site's own, such as User Intelligence's after each rollup; a content shows their sum. They are display only and never rank a list. Without a push the fields stay absent. A kind with a `locked` view shows views to locked readers only when its `show` names `views`.
+
 ## Upgrading to 0.161
 
 No migration. Behavior hosts may notice:

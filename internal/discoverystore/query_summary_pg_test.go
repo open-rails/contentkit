@@ -170,6 +170,7 @@ func openDiscoveryTestPG(t *testing.T) (*pgxpool.Pool, string) {
 	applyFile("0002_eventlog_flush_linear.up.sql", false)
 	applyFile("0003_entity_lookup_indexes.up.sql", false)
 	applyFile("0004_entities_rollup_and_sort_key.up.sql", false)
+	applyFile("0016_content_view_counts.up.sql", false)
 	return pool, schema
 }
 
@@ -233,6 +234,7 @@ func newTestDiscoveryHarness(t *testing.T, pool *pgxpool.Pool, schema string, te
 			favorites:   q("content_favorites"),
 			reactions:   q("content_reactions"),
 			counts:      q("content_interaction_counts"),
+			views:       q("content_view_counts"),
 			erased:      q("content_erased_subjects"),
 			creators:    q("content_creators"),
 			comments:    q("content_comments"),
@@ -456,6 +458,56 @@ func TestSortTitleAndListingSummaryPostgresParity(t *testing.T) {
 		},
 	}
 	svc := newTestDiscoveryHarness(t, pool, schema, tenant, cfg, authz, billing, nowFn)
+
+	t.Run("View_counts_add_their_sources_and_hide_when_locked", func(t *testing.T) {
+		ctx := entitlement.WithMemo(t.Context())
+		put := func(source discovery.ViewSource, counts ...discovery.ViewCount) {
+			t.Helper()
+			if err := svc.PutViewCounts(ctx, source, counts); err != nil {
+				t.Fatal(err)
+			}
+		}
+		put(discovery.LegacyViews, discovery.ViewCount{ContentID: c1, Views: 1000}, discovery.ViewCount{ContentID: c2, Views: 70},
+			discovery.ViewCount{ContentID: uuid.NewString(), Views: 5})
+		put(discovery.MeasuredViews, discovery.ViewCount{ContentID: c1, Views: 9})
+		put(discovery.MeasuredViews, discovery.ViewCount{ContentID: c1, Views: 41})
+		if err := svc.PutViewCounts(ctx, discovery.MeasuredViews, []discovery.ViewCount{{ContentID: c1, Views: -1}}); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("negative views: %v, want ErrInvalid", err)
+		}
+		store := svc.o.Visibility.(*catalogstore.Store)
+		for user, want := range map[string]map[string]int64{"": {c1: 1041}, "user-gold": {c1: 1041, c2: 70}} {
+			actor := access.Actor{Anonymous: true}
+			if user != "" {
+				actor = access.Actor{ID: user, AccountID: user, Verified: pgSummaryVerified{id: user}}
+			}
+			q, err := svc.compile(ctx, discovery.Reader{Actor: actor, Host: "main.invalid", DisplayLanguage: "en", Mode: access.Lock}, Filter{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows, err := svc.cardRows(ctx, q, []pick{{c1, v1a}, {c2, v2a}, {c6, v6a}}, false)
+			if err != nil || len(rows) != 3 {
+				t.Fatalf("cards for %q = %d, %v", user, len(rows), err)
+			}
+			details, err := store.Contents(ctx, q.viewer, []string{c1, c2, c6})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cards, pages := map[string]int64{}, map[string]int64{}
+			for _, r := range rows {
+				if r.Counts.Views != nil {
+					cards[r.ID] = *r.Counts.Views
+				}
+			}
+			for _, c := range details {
+				if c.Views != nil {
+					pages[c.ID] = *c.Views
+				}
+			}
+			if !reflect.DeepEqual(cards, want) || !reflect.DeepEqual(pages, want) {
+				t.Fatalf("views for %q: cards %v, detail %v, want %v", user, cards, pages, want)
+			}
+		}
+	})
 
 	t.Run("SortTitle_cursor_pagination_and_selective_parity", func(t *testing.T) {
 		ctx := entitlement.WithMemo(t.Context())
