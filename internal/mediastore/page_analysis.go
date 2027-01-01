@@ -1,12 +1,14 @@
 package mediastore
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"maps"
 
 	media "github.com/open-rails/contentkit/media"
+	"github.com/open-rails/contentkit/media/layout"
 )
 
 // PageAnalyzer examines original bytes, before any edit or rendition. A failed
@@ -28,6 +30,40 @@ func (k *RegisteredKind) IsPageUpload(f media.File) bool {
 	stem, _ := splitExt(f.Path)
 	_, matched := p.match(stem)
 	return ok && matched
+}
+
+// AutoCover is m's automatic cover and its source, the first page readers see.
+// stale: the cover shows something else. An editor's cover is never stale.
+func (k *RegisteredKind) AutoCover(m *Manifest) (auto, page *media.File, stale bool) {
+	cover := k.public(media.CoverPreset)
+	if m == nil || cover == nil || !k.Versions || k.Publish == nil {
+		return nil, nil, false
+	}
+	pattern, _ := parsePattern(cover.From)
+	for i, f := range m.Files {
+		if !f.IsUpload() || f.Unattached {
+			continue
+		}
+		stem, _ := splitExt(f.Path)
+		if _, ok := pattern.match(stem); ok {
+			if f.Meta[media.MetaAutoCover] != true {
+				return nil, nil, false
+			}
+			auto = &m.Files[i]
+		} else if page == nil && k.IsPageUpload(f) && media.PageIncluded(f) && f.Blob != "" && f.Fail() == nil {
+			page = &m.Files[i]
+		}
+	}
+	if auto == nil || page == nil {
+		return auto, page, auto != page
+	}
+	return auto, page, !sameBlob(auto.Blob, page.Blob)
+}
+
+func sameBlob(a, b string) bool {
+	da, okA := layout.BlobDigest(a)
+	db, okB := layout.BlobDigest(b)
+	return a == b || okA && okB && bytes.Equal(da, db)
 }
 
 func pageMetadata(meta map[string]any) (map[string]any, error) {
