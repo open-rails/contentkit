@@ -350,8 +350,11 @@ function List({ loc, open, editHref, client, kind, languages: offered, contentHr
   const del = useAction("content.save", onError);
   const { confirm, dialog } = useConfirm();
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  useEffect(() => setSelected(new Set()), [kind, query, state, page, size]);
   const [bulk, setBulk] = useState<{ pending: boolean; summary?: string }>({ pending: false });
+  useEffect(() => {
+    setSelected(new Set());
+    setBulk((b) => ({ pending: b.pending }));
+  }, [kind, query, state, page, size]);
   const removeItem = async (c: Content) => {
     const active = c.versions.filter((v) => v.state !== "deleted");
     if (!active.length) throw new Error("contentkit-ui: the item has no undeleted version");
@@ -366,25 +369,32 @@ function List({ loc, open, editHref, client, kind, languages: offered, contentHr
       await client.contents.restore(c.id);
     }
   };
+  const restoreOne = async (c: Content) => {
+    const done = await del.run(async () => {
+      await restore(c);
+      return true;
+    });
+    if (done) setBulk({ pending: false, summary: hasHiddenVersion ? m.plural("contentManager.bulkDone", 1) : t("contentManager.restoredDraft", { title: c.title }) });
+  };
   const remove = async (c: Content) => {
     if (await confirm({ title: t("contentManager.deleteTitle", { title: c.title }), description: t("contentManager.deleteBody"), confirm: t("contentManager.delete") })) {
       await del.run(() => removeItem(c));
     }
   };
   const chosen = items.filter((c) => selected.has(c.id));
-  const runBulk = async (targets: Content[], fn: (c: Content) => Promise<unknown>) => {
+  const runBulk = async (targets: Content[], fn: (c: Content) => Promise<unknown>, doneKey: "bulkDone" | "bulkDeleted" = "bulkDone") => {
     setBulk({ pending: true });
     const failed = await eachLimited(targets, fn);
     const done = targets.length - failed;
     setSelected(new Set());
     setBulk({
       pending: false,
-      summary: failed ? t("contentManager.bulkPartial", { done, total: targets.length, failed }) : m.plural("contentManager.bulkDone", done),
+      summary: failed ? t("contentManager.bulkPartial", { done, total: targets.length, failed }) : m.plural(`contentManager.${doneKey}`, done),
     });
   };
   const bulkDelete = async () => {
     if (await confirm({ title: m.plural("contentManager.bulkDeleteTitle", chosen.length), description: t("contentManager.bulkDeleteBody"), confirm: t("contentManager.delete") })) {
-      await runBulk(chosen, (c) => removeItem(c));
+      await runBulk(chosen, (c) => removeItem(c), "bulkDeleted");
     }
   };
   const allChosen = items.length > 0 && chosen.length === items.length;
@@ -625,7 +635,7 @@ function List({ loc, open, editHref, client, kind, languages: offered, contentHr
                 </div>
                 <div className="ms-auto flex items-center justify-end gap-1">
                   {deleted ? hasHiddenVersion || (c.versions.length === 1 && c.versions[0]!.state === "deleted") ? (
-                    <Button size="sm" variant="outline" disabled={del.pending} onClick={() => void del.run(() => restore(c))}>
+                    <Button size="sm" variant="outline" disabled={del.pending} onClick={() => void restoreOne(c)}>
                       {t("moderation.restore")}
                     </Button>
                   ) : itemEditHref ? (
