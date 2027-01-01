@@ -209,6 +209,8 @@ export const admin: AdminMessages = {
     titleRequired: "请输入标题。",
     fileRequired: "发布前请先上传文件。",
     noFile: "尚无文件",
+    failedFile: "文件出错",
+    failedFileRequired: "无法处理该文件。请在发布前重新处理或替换它。",
     cover: "封面",
     noCover: "无封面",
     addCover: "添加封面",

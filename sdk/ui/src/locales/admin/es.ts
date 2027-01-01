@@ -209,6 +209,8 @@ export const admin: AdminMessages = {
     titleRequired: "Escribe un título.",
     fileRequired: "Sube el archivo antes de publicar.",
     noFile: "Sin archivo",
+    failedFile: "Error en el archivo",
+    failedFileRequired: "No se pudo procesar el archivo. Vuelve a procesarlo o reemplázalo antes de publicar.",
     cover: "Portada",
     noCover: "Sin portada",
     addCover: "Añadir portada",

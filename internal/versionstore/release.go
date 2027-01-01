@@ -316,6 +316,10 @@ func (s *Service) planRelease(ctx context.Context, q querier, k *mediastore.Regi
 	if live && len(k.Missing(m)) > 0 {
 		live = false
 	}
+	// Pages that fail keep what they served before; any other kind has nothing left to serve.
+	if live && k.Publish == nil && len(k.Unusable(m)) > 0 {
+		live = false
+	}
 	area := layout.AreaPrivate
 	if st.Rule.Free(now) {
 		area = layout.AreaPublic

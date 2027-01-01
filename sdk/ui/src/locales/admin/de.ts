@@ -209,6 +209,8 @@ export const admin: AdminMessages = {
     titleRequired: "Gib einen Titel ein.",
     fileRequired: "Vor dem Veröffentlichen die Datei hochladen.",
     noFile: "Noch keine Datei",
+    failedFile: "Datei fehlerhaft",
+    failedFileRequired: "Die Datei konnte nicht verarbeitet werden. Vor dem Veröffentlichen neu verarbeiten oder ersetzen.",
     cover: "Titelbild",
     noCover: "Kein Titelbild",
     addCover: "Titelbild hinzufügen",

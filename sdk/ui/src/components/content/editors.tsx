@@ -10,6 +10,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { ratio } from "../../client/aspect.js";
 import type { ContentKitClient } from "../../client/client.js";
 import { fromLocalInput, futurePublishInput, parseAttributes, parseFuturePublishAt, toLocalInput } from "../../client/entity-fields.js";
+import { filesFor, uploadRules } from "../../client/media/rules.js";
 import { processing } from "../../client/media/windows.js";
 import type { Content, ContentModel, Rule, SegmentInput, Version, VersionState } from "../../client/generated/wire.js";
 import { useLanguageName, useMessages } from "../../i18n/context.js";
@@ -494,29 +495,33 @@ export function useNotice(notice: Notice, kind: string, content: Content | null 
   return t(processing(read) ? "contentManager.preparingNotice" : "contentManager.publishingNotice");
 }
 
-/** Whether a version lacks an upload its kind requires: publishing it would wait for that file. */
-export function useFileMissing(kind: string, version: Version | null | undefined, enabled: boolean, client: ContentKitClient): boolean {
+export type FileProblem = "missing" | "failed";
+
+/** What keeps a version from going live: a file its kind requires is missing, or its video failed. */
+export function useFileProblem(kind: string, version: Version | null | undefined, enabled: boolean, client: ContentKitClient): FileProblem | undefined {
   const item = useMemo(() => ({ kind, id: version?.id ?? "none" }), [kind, version?.id]);
   const { read } = useMediaRead(item, { editor: true, read: enabled && version ? undefined : null, client });
-  return read?.state === "missing";
+  const { source } = videoPaths(uploadRules(read));
+  if (source && filesFor(read, { path: source }).some((f) => f.failed)) return "failed";
+  return read?.state === "missing" ? "missing" : undefined;
 }
 
 function MediaVersionStatus({ content, version, client }: { content: Content; version: Version; client: ContentKitClient }) {
-  const missing = useFileMissing(content.kind, version, content.state === "draft" && version.state === "published", client);
-  return <VersionStatus content={content} version={version} fileMissing={missing} />;
+  const problem = useFileProblem(content.kind, version, content.state === "draft" && version.state === "published", client);
+  return <VersionStatus content={content} version={version} fileProblem={problem} />;
 }
 
-export function VersionStatus({ content, version, fileMissing = false }: { content: Pick<Content, "state">; version: Version; fileMissing?: boolean }) {
+export function VersionStatus({ content, version, fileProblem }: { content: Pick<Content, "state">; version: Version; fileProblem?: FileProblem }) {
   const { t } = useMessages(WORDS);
   if (version.state === "deleted") {
     return <span className="text-sm text-muted-foreground" data-ckui="version-status" data-state="deleted">{t("contentManager.deleted")}</span>;
   }
   const draft = content.state === "draft";
   const phase = draft ? null : publicationPhase(version);
-  const color = version.live ? "bg-success" : version.state === "draft" || fileMissing ? "bg-muted-foreground/50" : "bg-sky-500";
+  const color = version.live ? "bg-success" : fileProblem === "failed" ? "bg-destructive" : version.state === "draft" || fileProblem ? "bg-muted-foreground/50" : "bg-sky-500";
   const label = version.live ? t("contentEditor.live") : version.state === "draft" ? t("contentManager.draft")
     : phase ? phase === "scheduled" ? t("contentManager.scheduled") : t(`contentEditor.publication_${phase}`)
-      : !draft && version.publish_at && Date.parse(version.publish_at) > Date.now() ? t("contentManager.scheduled") : t(fileMissing ? "contentManager.noFile" : "readerEditor.ready");
+      : !draft && version.publish_at && Date.parse(version.publish_at) > Date.now() ? t("contentManager.scheduled") : t(fileProblem ? fileProblem === "failed" ? "contentManager.failedFile" : "contentManager.noFile" : "readerEditor.ready");
   return (
     <span className="inline-flex items-center gap-1.5 text-sm text-foreground" data-ckui="version-status" data-state={version.live ? "live" : version.state}>
       <span aria-hidden className={cn("size-2 shrink-0 rounded-full", color)} />
@@ -794,8 +799,8 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
   // A schedule whose date was emptied has one action: publish now.
   const opening = scheduled && !at;
   const hint = !at && (coordinated || opening);
-  const fileMissing = useFileMissing(content.kind, v, media && !coordinated && !v.live && v.state !== "deleted", client);
-  const needsFile = fileMissing && !parseFuturePublishAt(at) && (!released || opening);
+  const fileProblem = useFileProblem(content.kind, v, media && !coordinated && !v.live && v.state !== "deleted", client);
+  const needsFile = !!fileProblem && !parseFuturePublishAt(at) && (!released || opening);
   const schedule = !v.live && <div className="grid min-w-0 gap-1.5">
     <Label htmlFor={`${id}-at`}>{t("contentEditor.versionPublishAt")}</Label>
     <Input id={`${id}-at`} className="h-8 w-full max-w-full sm:w-56" type="datetime-local" value={at} onChange={(e)=>edit({at:e.target.value})} disabled={save.pending || scheduleDisabled} aria-describedby={hint ? `${id}-at-hint` : undefined} />
@@ -890,7 +895,7 @@ function VersionForm({ content, version: v, model, media, chapters = true, befor
               <Button type="button" size="sm" variant="outline" disabled={save.pending || !valid || !released && needsFile} onClick={() => void submit(released ? "draft" : "published")}>
                 {t(scheduled ? "contentManager.cancelSchedule" : released ? "contentManager.unpublish" : parseFuturePublishAt(at) ? "contentManager.schedule" : "contentManager.publish")}
               </Button>
-              {needsFile && <span className="text-xs text-muted-foreground">{t("contentManager.fileRequired")}</span>}
+              {needsFile && <span className="text-xs text-muted-foreground">{t(fileProblem === "failed" ? "contentManager.failedFileRequired" : "contentManager.fileRequired")}</span>}
               <Saved show={saved} />
             </>}
             {actionsTarget === undefined ? destructive : actionsTarget && createPortal(destructive, actionsTarget)}

@@ -209,6 +209,8 @@ export const admin: AdminMessages = {
     titleRequired: "제목을 입력하세요.",
     fileRequired: "게시하기 전에 파일을 업로드하세요.",
     noFile: "파일 없음",
+    failedFile: "파일 오류",
+    failedFileRequired: "파일을 처리하지 못했습니다. 게시하기 전에 다시 처리하거나 교체하세요.",
     cover: "표지",
     noCover: "표지 없음",
     addCover: "표지 추가",

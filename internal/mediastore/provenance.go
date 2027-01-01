@@ -83,11 +83,20 @@ func (k *RegisteredKind) readiness(m *Manifest, includeUnattached bool) media.Re
 
 // Missing are the paths of the required uploads m holds no attached file of.
 func (k *RegisteredKind) Missing(m *Manifest) []string {
+	return k.without(m, func(media.File) bool { return true })
+}
+
+// Unusable are the Missing paths and those whose attached files all failed.
+func (k *RegisteredKind) Unusable(m *Manifest) []string {
+	return k.without(m, func(f media.File) bool { return f.Fail() == nil })
+}
+
+func (k *RegisteredKind) without(m *Manifest, counts func(media.File) bool) []string {
 	var out []string
 	for i, u := range k.Uploads {
 		if u.Required && (m == nil || !slices.ContainsFunc(m.Files, func(f media.File) bool {
 			j, _, _, _, ok := k.upload(f.Path)
-			return ok && j == i && f.IsUpload() && k.attached(m, f)
+			return ok && j == i && f.IsUpload() && k.attached(m, f) && counts(f)
 		})) {
 			out = append(out, u.Path)
 		}

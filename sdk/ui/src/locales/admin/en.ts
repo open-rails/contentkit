@@ -232,6 +232,8 @@ export const contentManager = {
     titleRequired: "Write a title.",
     fileRequired: "Upload the file before publishing.",
     noFile: "No file yet",
+    failedFile: "File failed",
+    failedFileRequired: "The file couldn't be processed. Regenerate or replace it before publishing.",
     cover: "Cover",
     noCover: "No cover",
     addCover: "Add cover",

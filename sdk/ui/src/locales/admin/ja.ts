@@ -209,6 +209,8 @@ export const admin: AdminMessages = {
     titleRequired: "タイトルを入力してください。",
     fileRequired: "公開する前に、ファイルをアップロードしてください。",
     noFile: "ファイルなし",
+    failedFile: "ファイルエラー",
+    failedFileRequired: "ファイルを処理できませんでした。公開する前に再処理するか差し替えてください。",
     cover: "カバー",
     noCover: "カバーなし",
     addCover: "カバーを追加",

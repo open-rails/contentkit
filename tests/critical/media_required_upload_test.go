@@ -67,7 +67,7 @@ func TestRequiredUploadReadiness(t *testing.T) {
 	}
 }
 
-// A version never releases without its required upload. Releases made before
+// A version never releases without its required upload, or with a failed one. Releases made before
 // the upload was required (a clip's source, a gallery's pages) are withdrawn by
 // Reconcile, those holding it stay, and a withdrawn version returns once its
 // source is uploaded and encoded.
@@ -226,17 +226,21 @@ func TestRequiredUploadHoldsRelease(t *testing.T) {
 		}
 	}
 
-	// A version published without its source never activates a release.
-	fresh := clip("Published without a source", poster())
-	waitForWithin(t, 45*time.Second, func() bool {
-		wakeDuePublicationJobs(t, m.app)
-		return publication(fresh) == "pending" && itemState(fresh) == media.StateMissing
-	})
-	var released bool
-	must(t, m.pool.QueryRow(t.Context(), `SELECT released FROM `+pgx.Identifier{m.schema, "content_versions"}.Sanitize()+` WHERE tenant_id=$1 AND id=$2`,
-		publicationTenant(m.app), fresh.Version).Scan(&released))
-	if v := version(fresh); released || v.Live || v.PublishedAt != nil {
-		t.Fatalf("a version without its source was released: released=%v live=%v published_at=%v", released, v.Live, v.PublishedAt)
+	// A version published without its source, or with one that failed, never activates a release.
+	for state, ref := range map[string]versionRef{
+		media.StateMissing: clip("Published without a source", poster()),
+		media.StateFailed:  clip("Published with a broken source", ck.MediaFile{Path: "source.mp4", Type: "video/mp4", Body: strings.NewReader("not a video")}),
+	} {
+		waitForWithin(t, 45*time.Second, func() bool {
+			wakeDuePublicationJobs(t, m.app)
+			return publication(ref) == "pending" && itemState(ref) == state && currentPublicationJob(t, m.app, ref.Version).ID == 0
+		})
+		var released bool
+		must(t, m.pool.QueryRow(t.Context(), `SELECT released FROM `+pgx.Identifier{m.schema, "content_versions"}.Sanitize()+` WHERE tenant_id=$1 AND id=$2`,
+			publicationTenant(m.app), ref.Version).Scan(&released))
+		if v := version(ref); released || v.Live || v.PublishedAt != nil {
+			t.Fatalf("a version whose source is %s was released: released=%v live=%v published_at=%v", state, released, v.Live, v.PublishedAt)
+		}
 	}
 
 	// The withdrawn version's source arrives: it stays unreleased while its
