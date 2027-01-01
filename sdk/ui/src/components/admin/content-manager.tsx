@@ -49,7 +49,7 @@ export interface BodyEditorProps {
   /** The body as HTML, its images at URLs that show them now. */
   value: string;
   onChange: (html: string) => void;
-  /** Uploads an image to the item and resolves with a URL that shows it; absent until the item exists. */
+  /** Uploads an image to the item and resolves with a URL that shows it; absent until the item exists. A new function means a new target: the editor drops an image still uploading to the old one. */
   uploadImage?: (file: File) => Promise<string>;
   disabled?: boolean;
   placeholder?: string;
@@ -1046,7 +1046,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
   const editor: BodyEditorProps = {
     value: shown,
     onChange: (html) => set({ body: ed.storedBody(html) }),
-    uploadImage: item ? (file) => ed.uploadImage(file) : undefined,
+    uploadImage: item ? ed.uploadImage : undefined,
     disabled: ed.saving,
     placeholder: t("contentManager.bodyPlaceholder"),
     "aria-label": t("contentManager.body"),

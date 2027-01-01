@@ -16,6 +16,7 @@ import {
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import Image from "@tiptap/extension-image";
 import { Placeholder } from "@tiptap/extensions";
+import { Selection } from "@tiptap/pm/state";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { cn } from "cn";
@@ -41,6 +42,26 @@ const content =
   "[&_a]:text-primary [&_a]:underline [&_img]:my-2 [&_img]:max-h-96 [&_img]:max-w-full [&_img]:rounded-md [&_img.ProseMirror-selectednode]:ring-2 [&_img.ProseMirror-selectednode]:ring-ring " +
   "[&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_pre]:my-2 [&_pre]:rounded-md [&_pre]:bg-muted [&_pre]:p-3 " +
   "[&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:float-left [&_p.is-editor-empty:first-child]:before:h-0 [&_p.is-editor-empty:first-child]:before:text-muted-foreground [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]";
+
+/** Adds a picture at pos, or after the selection, and puts the cursor below it: a selected picture would be replaced by the next one or by typing. */
+function insertImage(editor: Editor, src: string, pos?: number) {
+  editor.chain().focus().command(({ tr, state }) => {
+    const at = Math.min(Math.max(0, pos ?? tr.selection.to), tr.doc.content.size);
+    tr.replaceRangeWith(at, at, state.schema.nodes.image!.create({ src, alt: "" }));
+    let end = at;
+    tr.mapping.maps.at(-1)?.forEach((_from, _to, _start, to) => { end = to; });
+    const $end = tr.doc.resolve(end);
+    if (!$end.parent.isTextblock && !$end.nodeAfter?.isTextblock) tr.insert(end, state.schema.nodes.paragraph!.create());
+    tr.setSelection(Selection.near(tr.doc.resolve(end)));
+    return true;
+  }).run();
+}
+
+/** The address a typed link points to: without a scheme the browser would open it below the post's own page. */
+function linkHref(typed: string): string {
+  if (!typed || /^((mailto|tel|sms):|[a-z][a-z0-9+.-]*:(?!\d)|[/#?.])/i.test(typed)) return typed;
+  return /^[^\s/@:]+@[^\s/@]+$/.test(typed) ? `mailto:${typed}` : `https://${typed}`;
+}
 
 /**
  * A rich-text field over Tiptap: headings, emphasis, lists, quotes, links
@@ -81,9 +102,8 @@ export function RichTextEditor({ value, onChange, uploadImage, disabled, placeho
       try {
         const src = await uploadFn(file);
         if (!mounted.current || ed.isDestroyed || editorRef.current !== ed || docGeneration.current !== gen || upload.current !== uploadFn) continue;
-        const chain = ed.chain().focus();
-        const clamped = pos === undefined ? undefined : Math.min(Math.max(0, pos), ed.state.doc.content.size);
-        (clamped === undefined ? chain : chain.setTextSelection(clamped)).setImage({ src, alt: "" }).run();
+        insertImage(ed, src, pos);
+        pos = undefined;
       } catch (e) {
         if (mounted.current) setError(toContentKitError(e));
       } finally {
@@ -218,7 +238,7 @@ function Toolbar({ editor, disabled, canUpload, uploading, onImages }: { editor:
   );
   const c = () => editor.chain().focus();
   const saveLink = () => {
-    const href = linking?.trim();
+    const href = linkHref(linking?.trim() ?? "");
     if (href) c().extendMarkRange("link").setLink({ href }).run();
     else c().extendMarkRange("link").unsetLink().run();
     setLinking(null);
@@ -270,8 +290,8 @@ function Toolbar({ editor, disabled, canUpload, uploading, onImages }: { editor:
             {t("editor.linkUrl")}
           </label>
           <Input id={`${id}-href`} className="h-8 min-w-48 flex-1" type="url" placeholder="https://" value={linking} autoFocus onChange={(e) => setLinking(e.target.value)} />
-          <Button type="button" size="sm" onClick={() => saveLink()}>
-            {t(linking.trim() ? "editor.applyLink" : "editor.removeLink")}
+          <Button type="button" size="sm" disabled={!linking.trim() && !state.href} onClick={() => saveLink()}>
+            {t(linking.trim() || !state.href ? "editor.applyLink" : "editor.removeLink")}
           </Button>
           <Button type="button" size="sm" variant="ghost" onClick={() => setLinking(null)}>
             {t("common.cancel")}
