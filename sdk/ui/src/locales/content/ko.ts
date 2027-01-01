@@ -28,6 +28,8 @@ export const content: typeof en = {
     releaseAt: "공개 {n} 날짜",
     releaseFrom: "{date}부터 {audience}에게 공개.",
     releases: "대상별 공개 일정",
+    releasesHint: "대상별 공개를 추가하면 이후 날짜에 더 많은 사람에게 공개됩니다.",
+    releaseDateRequired: "이 공개의 날짜와 시간을 선택하세요.",
     addRelease: "대상별 공개 추가",
     removeRelease: "공개 일정 삭제",
     chapterRange: "{from}–{to}페이지",

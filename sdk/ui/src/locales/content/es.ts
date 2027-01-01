@@ -28,6 +28,8 @@ export const content: typeof en = {
     releaseAt: "Fecha de la publicación {n}",
     releaseFrom: "{audience} desde {date}.",
     releases: "Publicaciones por audiencia",
+    releasesHint: "Una publicación por audiencia abre esto a más personas en una fecha posterior.",
+    releaseDateRequired: "Elige la fecha y la hora de esta publicación.",
     addRelease: "Añadir publicación por audiencia",
     removeRelease: "Eliminar publicación",
     chapterRange: "Páginas {from}–{to}",

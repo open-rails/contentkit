@@ -55,7 +55,7 @@ export const admin: AdminMessages = {
     filesFailed: "部分文件需要处理。发布前请重试或移除上传失败的文件。",
     processing: "正在上传或处理文件，你可以继续编辑详情。",
     addPages: "发布前请至少添加一页。",
-    fixSection: "发布前请检查并保存{section}。",
+    fixSection: "“{section}”中有内容缺失或无效。请检查后重新保存。",
     accessRequired: "保存前请完善访问设置。",
     changedDuringSave: "保存期间有新的修改。请先保存再发布。",
   },

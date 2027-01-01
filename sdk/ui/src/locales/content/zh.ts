@@ -28,6 +28,8 @@ export const content: typeof en = {
     releaseAt: "发布时间 {n} 的日期",
     releaseFrom: "从 {date} 起向{audience}开放。",
     releases: "按受众发布时间",
+    releasesHint: "按受众发布时间可让内容在之后的日期向更多人开放。",
+    releaseDateRequired: "请选择此发布时间的日期和时间。",
     addRelease: "添加受众发布时间",
     removeRelease: "删除发布时间",
     chapterRange: "第 {from}–{to} 页",

@@ -27,6 +27,8 @@ export const content = {
     releaseAt: "Release {n} date",
     releaseFrom: "{audience} from {date}.",
     releases: "Audience releases",
+    releasesHint: "An audience release opens this to more people on a later date.",
+    releaseDateRequired: "Choose the date and time of this release.",
     addRelease: "Add audience release",
     removeRelease: "Remove release",
     chapterRange: "Pages {from}–{to}",

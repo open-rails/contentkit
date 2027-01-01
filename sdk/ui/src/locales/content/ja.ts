@@ -28,6 +28,8 @@ export const content: typeof en = {
     releaseAt: "公開 {n} の日時",
     releaseFrom: "{audience}：{date}から。",
     releases: "対象者ごとの公開",
+    releasesHint: "対象者ごとの公開を追加すると、指定した日時からより多くの人に公開されます。",
+    releaseDateRequired: "この公開の日時を選択してください。",
     addRelease: "対象者別の公開を追加",
     removeRelease: "公開を削除",
     chapterRange: "{from}–{to}ページ",

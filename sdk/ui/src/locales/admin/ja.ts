@@ -55,7 +55,7 @@ export const admin: AdminMessages = {
     filesFailed: "確認が必要なファイルがあります。失敗したアップロードを再試行するか削除してください。",
     processing: "ファイルをアップロードまたは処理中です。詳細の編集は続けられます。",
     addPages: "公開する前に、ページを1枚以上追加してください。",
-    fixSection: "公開する前に、{section}を確認して保存してください。",
+    fixSection: "「{section}」に未入力または正しくない項目があります。確認してもう一度保存してください。",
     accessRequired: "保存する前にアクセス設定を完成させてください。",
     changedDuringSave: "保存中に新しい変更がありました。公開する前に保存してください。",
   },
