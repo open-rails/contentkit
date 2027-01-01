@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
 import type { ContentKitClient } from "../../client/client.js";
-import { toContentKitError, type ContentKitError } from "../../client/errors.js";
+import { ContentKitError, toContentKitError } from "../../client/errors.js";
 import type { FileInfo, RefBody, UploadRule } from "../../client/generated/wire.js";
 import { isSubtitleType, isVideoType } from "../../client/gallery.js";
 import { acceptOf, isPattern, ruleFor, withMediaType } from "../../client/media/rules.js";
@@ -24,10 +24,10 @@ import { SlotImage } from "../slot-image.js";
 import { VideoPosterPicker } from "../video-poster-picker.js";
 import { ErrorLine, useAction } from "../social/parts.js";
 import { AdminRoot, LoadFailed, NoAccess, Rows, useConfirm, type AdminFlowProps } from "./shell.js";
-import { mediaPanel } from "../../locales/admin/en.js";
+import { contentManager, mediaPanel } from "../../locales/admin/en.js";
 
 // The admin namespaces this module shows, as English defaults.
-const WORDS = { ...mediaPanel };
+const WORDS = { ...mediaPanel, ...contentManager };
 
 type Choice = string | { value: string; label: string };
 
@@ -108,8 +108,11 @@ export function VideoMediaEditor({ item, client: own, source: givenSource, subti
   };
   const uploads = r.read.files.filter((f) => f.upload && !f.unattached);
   const video = source ? uploads.find((f) => samePath(f.path, source)) : undefined;
-  const failed = uploads.filter((f) => f.failed);
-  const state: ItemState = !video ? "empty" : failed.length ? "failed" : uploads.some(isProcessing) ? "processing" : "ready";
+  // Covers keep every upload under a time-ordered name; only the newest one's failure matters.
+  const coverOf = (f: FileInfo) => /(?:^|\/)(i-[0-9a-f-]{36})(?:\.|$)/.exec(f.path)?.[1];
+  const newestCover = uploads.map(coverOf).filter((name) => name !== undefined).sort().at(-1);
+  const failed = uploads.filter((f) => f.failed && coverOf(f) === (coverOf(f) && newestCover));
+  const state: ItemState = !video ? "empty" : failed.some((f) => !coverOf(f)) ? "failed" : uploads.some(isProcessing) ? "processing" : "ready";
   const matchesSubtitle = (f: FileInfo): boolean => {
     if (!subtitles) return false;
     if ((source && samePath(f.path, source)) || (poster && samePath(f.path, poster))) return false;
@@ -119,6 +122,16 @@ export function VideoMediaEditor({ item, client: own, source: givenSource, subti
     return f.path.startsWith(prefix) && !f.path.slice(prefix.length).includes("/") && isSubtitleType(f.type);
   };
   const subs = subtitles ? uploads.filter(matchesSubtitle) : [];
+  const nameOf = (f: FileInfo) => {
+    if (source && samePath(f.path, source)) return t("mediaPanel.source");
+    if (poster && samePath(f.path, poster)) return t("mediaPanel.poster");
+    if (coverOf(f)) return t("contentManager.cover");
+    const file = f.path.split("/").pop()!;
+    return subs.includes(f) ? `${t("mediaPanel.subtitles")} (${String(f.meta?.label || f.meta?.lang || file)})` : file;
+  };
+  // Without a code of its own the message is a tool's diagnostics.
+  const reasonOf = ({ code, message }: NonNullable<FileInfo["failed"]>) =>
+    !code ? t("mediaPanel.unprocessed") : code === "invalid_request" ? t("mediaPanel.unreadable") : m.error({ code, message, status: 422 });
   return (
     <div className="grid gap-4" data-ckui="video-media">
       <div className="flex flex-wrap items-center gap-2">
@@ -138,7 +151,7 @@ export function VideoMediaEditor({ item, client: own, source: givenSource, subti
       {failed.map((f) => (
         <Alert key={f.path} variant="destructive" data-ckui="media-failure">
           <AlertDescription>
-            {t("mediaPanel.failedFile", { name: f.path.split("/").pop()!, reason: m.error({ code: f.failed!.code, message: f.failed!.message, status: 422 }) })}
+            {t("mediaPanel.failedFile", { name: nameOf(f), reason: reasonOf(f.failed!) })}
           </AlertDescription>
         </Alert>
       ))}
@@ -253,6 +266,14 @@ function PosterSection({ item, path, video, preset, client, onError }: { item: R
   );
 }
 
+// What the server needs to read subtitles of each type.
+const SUBTITLE_TEXT: Record<string, RegExp> = {
+  "text/vtt": /^WEBVTT\s[^]*-->/,
+  "application/x-subrip": /\d[ \t]*-->/,
+  "text/x-ass": /^[ \t]*Dialogue:/m,
+  "text/x-ssa": /^[ \t]*Dialogue:/m,
+};
+
 function Subtitles({ item, pattern, accept, allowed, files, languages: offered, client, onError }: { item: RefBody; pattern: string; accept?: string; allowed?: readonly string[]; files: FileInfo[]; languages?: readonly Choice[] } & Inner) {
   const { t } = useMessages(WORDS);
   const ids = useId();
@@ -269,14 +290,18 @@ function Subtitles({ item, pattern, accept, allowed, files, languages: offered, 
     if (!file || !lang.trim()) return;
     const code = lang.trim();
     const name = `${code}${forced ? "-forced" : ""}`;
-    const done = await add.run(() =>
-      client.media.put(withMediaType(file, allowed), {
+    const done = await add.run(async () => {
+      // An unreadable file would replace the subtitles viewers have now.
+      const typed = withMediaType(file, allowed);
+      const text = new TextDecoder().decode(await file.arrayBuffer()).replace(/[\0\uFEFF\uFFFD]/g, "");
+      if (SUBTITLE_TEXT[typed.type]?.test(text) === false) throw new ContentKitError("invalid_request", t("mediaPanel.unreadable"), { status: 400 });
+      return client.media.put(typed, {
         ref: item,
         path: pattern.replace("{name}", name),
         wait: false,
         meta: { lang: code, label: label.trim() || (languages.find((l) => l.value === code)?.label ?? code), forced },
-      }),
-    );
+      });
+    });
     if (done) {
       setFile(null);
       if (input.current) input.current.value = "";

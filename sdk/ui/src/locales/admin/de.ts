@@ -250,6 +250,8 @@ export const admin: AdminMessages = {
     empty: "Noch kein Video",
     regenerate: "Neu verarbeiten",
     failedFile: "{name} ist fehlgeschlagen: {reason}",
+    unreadable: "Diese Datei kann nicht gelesen werden. Lade sie erneut hoch oder wähle eine andere Datei.",
+    unprocessed: "Die Verarbeitung ist fehlgeschlagen. Wähle „Neu verarbeiten“. Wenn es erneut fehlschlägt, lade eine andere Datei hoch.",
     source: "Videodatei",
     noSource: "Kein Video hochgeladen.",
     replace: "Video ersetzen",

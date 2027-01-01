@@ -250,6 +250,8 @@ export const admin: AdminMessages = {
     empty: "まだ動画がありません",
     regenerate: "再処理",
     failedFile: "{name} の処理に失敗しました: {reason}",
+    unreadable: "このファイルを読み取れません。もう一度アップロードするか、別のファイルを選んでください。",
+    unprocessed: "処理できませんでした。「再処理」を選択してください。もう一度失敗する場合は、別のファイルをアップロードしてください。",
     source: "動画ファイル",
     noSource: "動画はアップロードされていません。",
     replace: "動画を差し替え",
