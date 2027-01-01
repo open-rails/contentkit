@@ -231,8 +231,15 @@ func TestDiscoveryVisibility(t *testing.T) {
 			}
 			mine, err := staff.GetManage(t.Context(), ck.GetManageQuery{})
 			must(t, err)
-			if write := name == "admin"; named[0].Editor != write || (named[0].Versions[0].State != "") != write || (len(mine) > 0) != write {
+			if write := name == "admin"; named[0].Editor != write || named[0].Versions[0].State != catalog.StatePublished || (len(mine) > 0) != write {
 				t.Fatalf("%s has the wrong editor rights: %d listed, %+v", name, len(mine), named)
+			}
+		}
+		for name, client := range map[string]*ck.Client{"reader": viewer, "auditor": reader("restricted.invalid", token)} {
+			got, err := client.GetContent(t.Context(), one.ID, ck.GetContentQuery{})
+			must(t, err)
+			if got.Versions[0].State != "" {
+				t.Fatalf("a public read told the %s a version's state: %+v", name, got.Versions)
 			}
 		}
 		_, err = public.GetManageSearchSuggestions(t.Context(), ck.GetManageSearchSuggestionsQuery{Q: "HiddenClassificationNeedle", IncludeEntities: &include, EntityKinds: []string{"tag"}})
