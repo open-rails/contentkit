@@ -35,7 +35,7 @@ export function ScopedEntities(p: ScopedEntitiesProps) {
   const scoped = Object.entries(kinds?.entity_kinds ?? {}).filter(([, k]) => k.scoped_by === p.entity.kind);
   if (scoped.length === 0) return null;
   return (
-    <div className={cn("grid gap-4", p.className)} data-ckui="scoped-entitys">
+    <div className={cn("grid gap-4 empty:hidden", p.className)} data-ckui="scoped-entitys">
       {scoped.map(([kind, spec]) => (
         <ScopedSection key={kind} {...p} kind={kind} title={labelOf(p.labels, spec.route ?? kind, "other")} />
       ))}
