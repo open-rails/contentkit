@@ -85,6 +85,16 @@ try {
   assert.equal(status.presets.find(p => p.name === "thumb").completed, 25);
   assert.equal(await page.evaluate(id => window.mediaClient.contents.get(id).then(item => item.state), ref.id), "draft");
   await page.screenshot({ path: path.join(fixture.results, "zip-draft-ready.png"), fullPage: true });
+  // A new page that sorts first shifts the others while a removal waits for the save.
+  const images = editor.getByRole("list", { name: "Images", exact: true });
+  const cover = await images.locator("img").first().screenshot();
+  await images.getByRole("button", { name: "Remove", exact: true }).last().click();
+  await expect(images.locator("img")).toHaveCount(24);
+  await editor.getByLabel("Gallery files").and(editor.locator('input[type="file"]')).setInputFiles({ name: "000.png", mimeType: "image/png", buffer: cover });
+  await expect(images.locator("img")).toHaveCount(25, { timeout: 30000 });
+  await editor.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect.poll(() => page.evaluate(ref => window.mediaClient.media.read({ kind: ref.kind, id: ref.version }, { editor: true }).then(read => read.files.filter(f => f.upload && f.path.startsWith("pages/")).map(f => f.path)), ref), { timeout: 30000 })
+    .toEqual(Array.from({ length: 25 }, (_, i) => `pages/${String(i).padStart(3, "0")}.png`));
   assert.ok(streams >= 2, `expected authenticated SSE before and after editor reopen; observed ${streams}`);
   assert.equal(created, 1, "only the ZIP made a draft");
   assert.deepEqual(errors, []);
