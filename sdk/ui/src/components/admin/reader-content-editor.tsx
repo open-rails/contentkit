@@ -518,6 +518,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
   const released = edition !== "draft", scheduled = edition === "scheduled";
   // A schedule whose date was emptied has one action: publish now.
   const opening = scheduled && unsaved && !versionSchedule;
+  const heading = (originalAndVersion ? displayTitle : text.title) || versions.find((v) => v.title && v.state !== "deleted")?.title || t("readerEditor.new");
   const withdraw = t(scheduled ? "contentManager.cancelSchedule" : "contentManager.unpublish");
   const changeDetails = (patch: Partial<typeof details.value>) => details.edit((d) => ({ ...d, ...patch }));
   // The host's label for a language, unless it is only the code.
@@ -588,13 +589,14 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
           </button>
           <div className="grid min-w-40 flex-1 gap-1.5">
             <PageHeading className="line-clamp-2 text-lg font-semibold tracking-tight break-words sm:text-xl">
-              {(originalAndVersion ? displayTitle : text.title) || t("readerEditor.new")}
+              {heading}
             </PageHeading>
             <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <Badge variant="outline" className="gap-1.5" data-status={status}>
                 <span aria-hidden className={cn("size-2 shrink-0 rounded-full", statusDot[status])} />
                 {t("readerEditor.galleryStatus", { status: t(`contentManager.${status}`) })}
               </Badge>
+              {version && !editionDeleted && edition !== status && <Badge variant="outline">{t("readerEditor.versionStatus", { status: t(`contentManager.${edition}`) })}</Badge>}
               {version && <span>{m.plural("contentEditor.pageCount", folder.read.read ? selectedPages : version.pages ?? 0)}</span>}
               {allocating && <span role="status">{t("common.saving")}</span>}
             </div>
@@ -617,7 +619,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
         </div>
         {/* Only the actions stay pinned while editing, below any host header that sets --ckui-sticky-top. */}
         <div className="sticky top-[var(--ckui-sticky-top,0px)] z-10 flex flex-wrap items-center justify-end gap-3 rounded-xl border border-border bg-background px-4 py-3 shadow-sm transition-[top] duration-300 motion-reduce:transition-none" data-ckui="editor-toolbar">
-          <p className="me-auto min-w-0 truncate text-sm font-medium max-sm:hidden" aria-hidden>{(originalAndVersion ? displayTitle : text.title) || t("readerEditor.new")}</p>
+          <p className="me-auto min-w-0 truncate text-sm font-medium max-sm:hidden" aria-hidden>{heading}</p>
           <div ref={setVersionRestoreTarget} data-ckui="version-restore-header" />
           {!editionDeleted && (item && !unsaved && !saving ? (
             <span role="status" className="text-sm text-muted-foreground" data-ckui="editor-saved">
@@ -720,6 +722,8 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
                   <span className="text-muted-foreground">
                     {t("readerEditor.pageSelected", { name: folder.displayNames?.[page.path] ?? page.path.split("/").at(-1)! })} ({pages.findIndex((f) => f.path === page.path) + 1}/{pages.length})
                   </span>
+                  <Button size="sm" variant="outline" disabled={cover.pending || saving} onClick={() => void cover.run(() => setThumbnail(page))}>{t("readerEditor.setThumbnail")}</Button>
+                  <ErrorLine error={cover.error} />
                 </div>
               )}
               {ref && <MediaReadinessNotice item={ref} client={client} />}
@@ -731,7 +735,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
                 disabled={saving}
                 inputLabel={t("readerEditor.files")}
                 selectedPage={page?.path ?? null}
-                onSelectPage={setPage}
+                onSelectPage={(next) => { cover.setError(null); setPage(next); }}
               />
               {folder.read.error && folder.read.read && <LoadFailed error={folder.read.error} message={t("contentManager.loadFailed")} retry={folder.read.reload} />}
               {(mediaFailed || filesPending || (!folder.read.error && selectedPages === 0)) && (
@@ -780,7 +784,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
             )}
             {item && version && (
               <Panel title={t("readerEditor.versionDetails")}>
-                <VersionEditor key={`${version.id}:${draftGeneration}`} content={item} version={version} client={client} labels={p.labels} onError={p.onError} media={false} chapters={false} showTraits={false} actionsTarget={versionActionsTarget} readerToolsTarget={versionReaderTarget} layoutTrait={p.layoutTrait} restoreTarget={versionRestoreTarget} onRestored={() => { history.clear(); ed.reload(); }}
+                <VersionEditor key={`${version.id}:${draftGeneration}`} content={item} version={version} client={client} labels={p.labels} onError={p.onError} media={false} chapters={false} showTraits={false} actionsTarget={versionActionsTarget} readerToolsTarget={versionReaderTarget} layoutTrait={p.layoutTrait} restoreTarget={versionRestoreTarget} onRestored={() => { history.clear(); ed.reload(); void sourceFolder.read.reload(); }}
                   scheduleTarget={versionScheduleTarget} onScheduleChange={setVersionSchedule} onLanguagesChange={onVersionLanguagesChange} scheduleDisabled={saving}
                   beforeDelete={async () => {
                     if (!current()) return false;
@@ -887,7 +891,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
             <AddVersion heading={false} languages={model.languages} many={spec.versions.languages === "many"} pending={addVersion.pending}
               onAdd={(input) => {
                 if (!item) return;
-                void addVersion.run(() => client.contents.addVersion(item.id, { ...input, ...(item.channel_id ? {} : { access: version?.access ?? item.access }) })).then((v) => {
+                void addVersion.run(() => client.contents.addVersion(item.id, { ...input, original_title: version?.original_title, original_language: version?.original_language, ...(item.channel_id ? {} : { access: version?.access ?? item.access }) })).then((v) => {
                   if (v && current()) openVersion(v);
                 });
               }} />

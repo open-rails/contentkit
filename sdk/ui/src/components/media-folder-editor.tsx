@@ -649,7 +649,8 @@ function PageGrid({
                   <TileImage url={previewUrls.get(i.path)} busy />
                   {value !== null && <Progress value={value} aria-label={queueLabel(t, errorText, i, auto)} className="h-1" />}
                   <span className={cn("truncate px-0.5 text-xs tabular-nums", i.status === "failed" ? "text-destructive" : "text-muted-foreground")} title={i.file.name}>
-                    {i.file.name} · {pages.length + pending.length + n + 1}/{total} · {queueLabel(t, errorText, i, auto)}
+                    {i.file.name}
+                    {!i.byName && ` · ${pages.length + pending.length + n + 1}/${total}`} · {queueLabel(t, errorText, i, auto)}
                   </span>
                   <RemoveTile label={t("common.remove")} onRemove={() => folder.queue.remove(i.id)} />
                 </li>

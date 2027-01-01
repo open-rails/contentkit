@@ -59,7 +59,7 @@ export class ContentsClient {
     if (!v) throw new ContentKitError("not_found", `no version ${version}`);
     return v;
   }
-  /** Items the caller manages, newest first: all for root:content:write holders, else theirs or an owner group's. */
+  /** Items the caller manages, newest first: all for root:content:write holders, else theirs or an owner group's. Staff who may see hidden content also read items named by `ids`. */
   manage(q: ManageQuery = {}, signal?: AbortSignal): Promise<Content[]> {
     const { kind, ...query } = q;
     return kind

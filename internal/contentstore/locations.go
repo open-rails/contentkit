@@ -274,32 +274,34 @@ func (rt *Runtime) locationTargets(ctx context.Context, q querier, rules []conte
 		sql     string
 		targets map[string]content.LocationRuleTarget
 	}{
-		{contentIDs, `SELECT c.id,c.kind,coalesce(label.title,''),'',c.state='deleted' FROM ` + rt.store.t.items + ` c
+		{contentIDs, `SELECT c.id,c.kind,coalesce(label.title,''),'',c.state='deleted',c.id FROM ` + rt.store.t.items + ` c
  LEFT JOIN LATERAL (SELECT t.title FROM ` + pgx.Identifier{rt.schema, "content_versions"}.Sanitize() + ` v
  JOIN ` + pgx.Identifier{rt.schema, "content_version_text"}.Sanitize() + ` t ON t.tenant_id=v.tenant_id AND t.version_id=v.id
  WHERE v.tenant_id=c.tenant_id AND v.content_id=c.id AND t.title<>''
  ORDER BY (v.state<>'deleted') DESC,(t.language=$3) DESC,v.position,v.id,t.language LIMIT 1) label ON true
  WHERE c.tenant_id=$1 AND c.id=ANY($2::text[])`, contents},
-		{entityIDs, `SELECT e.id,e.kind,'',coalesce(label.name,''),e.state='deleted' FROM ` + rt.store.t.entities + ` e
+		{entityIDs, `SELECT e.id,e.kind,'',coalesce(label.name,''),coalesce(survivor.state,e.state)='deleted',coalesce(e.merged_into,e.id) FROM ` + rt.store.t.entities + ` e
+ LEFT JOIN ` + rt.store.t.entities + ` survivor ON survivor.tenant_id=e.tenant_id AND survivor.id=e.merged_into
  LEFT JOIN LATERAL (SELECT n.name FROM ` + pgx.Identifier{rt.schema, "content_entity_names"}.Sanitize() + ` n
- WHERE n.tenant_id=e.tenant_id AND n.entity_id=e.id AND n.kind='name'
+ WHERE n.tenant_id=e.tenant_id AND n.entity_id=coalesce(e.merged_into,e.id) AND n.kind='name'
  ORDER BY (n.language=$3) DESC,n.language LIMIT 1) label ON true
  WHERE e.tenant_id=$1 AND e.id=ANY($2::text[])`, entities},
 	} {
 		if len(batch.ids) == 0 {
 			continue
 		}
-		rows, err := q.Query(ctx, batch.sql, rt.tenant, batch.ids, language)
+		rows, err := q.Query(ctx, batch.sql, rt.tenant, dedup(batch.ids), language)
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
+			var id string
 			var target content.LocationRuleTarget
-			if err := rows.Scan(&target.ID, &target.Kind, &target.Title, &target.Name, &target.Deleted); err != nil {
+			if err := rows.Scan(&id, &target.Kind, &target.Title, &target.Name, &target.Deleted, &target.ID); err != nil {
 				rows.Close()
 				return err
 			}
-			batch.targets[target.ID] = target
+			batch.targets[id] = target
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
@@ -314,7 +316,11 @@ func (rt *Runtime) locationTargets(ctx context.Context, q querier, rules []conte
 			ids, targets = r.EntityIDs, entities
 		}
 		for _, id := range ids {
-			if target, ok := targets[id]; ok {
+			target, ok := targets[id]
+			if !ok { // purged since: only a history entry still names it
+				target = content.LocationRuleTarget{ID: id, Deleted: true}
+			}
+			if !slices.ContainsFunc(r.Targets, func(x content.LocationRuleTarget) bool { return x.ID == target.ID }) {
 				r.Targets = append(r.Targets, target)
 			}
 		}
@@ -522,13 +528,21 @@ func (rt *Runtime) locationHistory(ctx context.Context, id string, limit, offset
 	if err := rows.Err(); err != nil {
 		return page, err
 	}
-	ids := make([]string, 0, len(page.Items))
-	for _, h := range page.Items {
-		ids = append(ids, h.Actor)
+	ids := make([]string, len(page.Items))
+	rules := make([]content.LocationRule, len(page.Items))
+	for i, h := range page.Items {
+		ids[i] = h.Actor
+		if err := json.Unmarshal(h.Snapshot, &rules[i]); err != nil {
+			rt.log.WarnContext(ctx, "content: location rule snapshot unreadable", "history", h.ID, "err", err.Error())
+			rules[i] = content.LocationRule{}
+		}
+	}
+	if err := rt.locationTargets(ctx, rt.store.pool, rules); err != nil {
+		return page, err
 	}
 	names := rt.locationActorNames(ctx, ids)
 	for i := range page.Items {
-		page.Items[i].ActorName = names[page.Items[i].Actor]
+		page.Items[i].ActorName, page.Items[i].Targets = names[page.Items[i].Actor], rules[i].Targets
 	}
 	return page, nil
 }

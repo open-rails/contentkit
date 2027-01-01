@@ -110,7 +110,7 @@ type Version struct {
 	Images           map[string]string `json:"images,omitempty"`
 	OriginalTitle    string            `json:"original_title,omitempty"`
 	OriginalLanguage string            `json:"original_language,omitempty"`
-	// State is the editors' to see.
+	// State is the editors' to see; whoever is served a deleted version sees that it is.
 	State       string     `json:"state,omitempty"`
 	PublishAt   *time.Time `json:"publish_at,omitempty"`
 	PublishedAt *time.Time `json:"published_at,omitempty"`
@@ -279,6 +279,9 @@ type Content struct {
 	// SelectedVersionID is the edition selected for this response: the direct
 	// version lookup's edition, or the default among the visible versions.
 	SelectedVersionID string `json:"selected_version_id,omitempty"`
+	// Views is its all-time view total, as cards' counts.views; absent when
+	// its host sent none or its kind's locked view hides views from this viewer.
+	Views *int64 `json:"views,omitempty"`
 	// Viewer is the signed-in reader's standing with the item, to resume
 	// it; each version carries its own.
 	Viewer *ViewerState `json:"viewer,omitempty"`

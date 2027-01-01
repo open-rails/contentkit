@@ -122,7 +122,7 @@ type Store struct {
 type tables struct {
 	items, creators, versions, versionText, segments, facets    string
 	entities, entityNames, memberships, prefs, counts, recounts string
-	reactions, favorites, comments, accessHistory               string
+	reactions, favorites, comments, accessHistory, views        string
 }
 
 func catalogTables(schema string) tables {
@@ -131,7 +131,8 @@ func catalogTables(schema string) tables {
 		versionText: q("content_version_text"), segments: q("content_segments"), facets: q("content_facets"),
 		entities: q("content_entities"), entityNames: q("content_entity_names"), memberships: q("content_memberships"),
 		prefs: q("content_filter_prefs"), counts: q("content_interaction_counts"), recounts: q("content_import_recounts"),
-		reactions: q("content_reactions"), favorites: q("content_favorites"), comments: q("content_comments"), accessHistory: q("content_access_history")}
+		reactions: q("content_reactions"), favorites: q("content_favorites"), comments: q("content_comments"), accessHistory: q("content_access_history"),
+		views: q("content_view_counts")}
 }
 
 // New validates opts and checks the schema has the catalog tables.

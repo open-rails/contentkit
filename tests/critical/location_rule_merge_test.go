@@ -74,6 +74,11 @@ func TestLocationRulesFollowEntityMerges(t *testing.T) {
 		if !slices.Equal(merged.EntityIDs, []string{string(into)}) {
 			t.Fatalf("the merge's history snapshot names %v", merged.EntityIDs)
 		}
+		for _, h := range history.Items {
+			if len(h.Targets) != 1 || h.Targets[0].Name != "Survivor" {
+				t.Fatalf("the history does not name the rule's target: %+v", h.Targets)
+			}
+		}
 		// A form saved from before the merge names the merged tag: it targets the survivor.
 		stale := []string{string(from)}
 		updated, err := admin.PatchModerationLocationRule(t.Context(), rule.ID, content.LocationRuleUpdate{EntityIDs: &stale})

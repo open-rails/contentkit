@@ -154,7 +154,10 @@ func (s *Store) contents(ctx context.Context, v *Viewer, ids []string, vid strin
 				out.Body = ""
 			}
 			if !iv.editor {
-				out.Text, out.State, out.Access, out.Revision = nil, "", nil, 0
+				out.Text, out.Access, out.Revision = nil, nil, 0
+				if out.State != "deleted" { // no reader is served a deleted one
+					out.State = ""
+				}
 				out.Publication = nil
 				out.Segments = append([]catalog.Segment{}, reader[out.ID]...)
 				for i := range out.Segments {
@@ -180,12 +183,15 @@ func (s *Store) contents(ctx context.Context, v *Viewer, ids []string, vid strin
 		if s.shows(it.kind, disclose, kinds.ShowAttributes) {
 			c.Attributes = it.attributes
 		}
+		if s.shows(it.kind, disclose, kinds.ShowViews) {
+			c.Views = it.views
+		}
 		built[id] = c
 	}
 	if err := s.fillCovers(ctx, built); err != nil {
 		return nil, err
 	}
-	names, err := s.entitySummaries(ctx, entityIDs, v.language, v.management && v.staff)
+	names, err := s.entitySummaries(ctx, entityIDs, v.language, v.management && v.staffWrite)
 	if err != nil {
 		return nil, err
 	}
@@ -251,7 +257,7 @@ func (s *Store) contents(ctx context.Context, v *Viewer, ids []string, vid strin
 	if err := s.fillOwners(ctx, v.language, built); err != nil {
 		return nil, err
 	}
-	if !v.management || !v.staff {
+	if !v.management || !v.staffWrite {
 		if err := s.redactInternalEntities(ctx, built); err != nil {
 			return nil, err
 		}
@@ -400,13 +406,15 @@ type itemRow struct {
 	publishAt, publishedAt, deletedAt *time.Time
 	createdAt, updatedAt              *time.Time
 	revision                          int64
+	views                             *int64
 }
 
 func (s *Store) readItems(ctx context.Context, ids []string) (map[string]*itemRow, error) {
 	rows, err := s.reader(ctx).Query(ctx, `SELECT c.id, c.kind, c.state, coalesce(c.owner_entity_id, ''),
  c.access, c.restrictions, c.attributes, c.publish_at, c.published_at, c.deleted_at, c.created_at, c.updated_at,
- c.revision, c.comments
- FROM `+s.t.items+` c WHERE c.tenant_id = $1 AND c.id = ANY($2)`, s.tenant, ids)
+ c.revision, c.comments, vc.legacy_views + vc.measured_views
+ FROM `+s.t.items+` c LEFT JOIN `+s.t.views+` vc ON vc.tenant_id = c.tenant_id AND vc.content_id = c.id
+ WHERE c.tenant_id = $1 AND c.id = ANY($2)`, s.tenant, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -417,7 +425,7 @@ func (s *Store) readItems(ctx context.Context, ids []string) (map[string]*itemRo
 		var r itemRow
 		var access, attrs []byte
 		if err := rows.Scan(&id, &r.kind, &r.state, &r.ownerEntity, &access, &r.restrictions,
-			&attrs, &r.publishAt, &r.publishedAt, &r.deletedAt, &r.createdAt, &r.updatedAt, &r.revision, &r.comments); err != nil {
+			&attrs, &r.publishAt, &r.publishedAt, &r.deletedAt, &r.createdAt, &r.updatedAt, &r.revision, &r.comments, &r.views); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(access, &r.access); err != nil {

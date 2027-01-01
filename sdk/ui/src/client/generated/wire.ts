@@ -502,6 +502,7 @@ export interface Content {
   entities: EntitySummary[];
   versions: Version[];
   selected_version_id?: string;
+  views?: number;
   viewer?: ViewerState;
   editor: boolean;
   revision: number;
@@ -637,6 +638,7 @@ export interface Counts {
   likes?: number;
   dislikes?: number;
   favorites?: number;
+  views?: number;
 }
 
 export interface Creator {
@@ -1216,6 +1218,7 @@ export interface LocationRuleHistory {
   actor_name: string;
   at: string;
   snapshot: unknown;
+  targets: LocationRuleTarget[];
 }
 
 export interface LocationRuleHistoryPage {

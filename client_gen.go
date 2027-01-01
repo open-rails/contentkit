@@ -1151,7 +1151,7 @@ func (q GetManageQuery) values() url.Values {
 	return v
 }
 
-// GetManage is GET /v1/manage (editor). Content items to manage, newest first: drafts, scheduled, held and live ones; deleted ones on their own. App content:write holders see all; others see their own posts with current edit-own permission, or a channel's original posts when they currently edit that channel.
+// GetManage is GET /v1/manage (editor). Content items to manage, newest first: drafts, scheduled, held and live ones; deleted ones on their own. App content:write holders see all, and content:view-restricted holders see the ids they name; others see their own posts with current edit-own permission, or a channel's original posts when they currently edit that channel.
 func (c *Client) GetManage(ctx context.Context, q GetManageQuery) ([]catalog.Content, error) {
 	var out []catalog.Content
 	err := c.call(ctx, http.MethodGet, "/v1/manage", q.values(), nil, &out)

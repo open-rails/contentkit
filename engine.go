@@ -651,6 +651,16 @@ func (e *Engine) PutRankingSnapshot(ctx context.Context, key string, items []dis
 	return e.discover.PutRankingSnapshot(ctx, key, items)
 }
 
+// PutViewCounts sets the listed contents' all-time view totals from source;
+// cards and detail show the sum of a content's sources. Contents not listed
+// keep theirs and unknown ones are skipped. Popularity never reads them.
+func (e *Engine) PutViewCounts(ctx context.Context, source discovery.ViewSource, counts []discovery.ViewCount) error {
+	if e.erasureRecovery {
+		return ErrErasureReplayRequired
+	}
+	return e.discover.PutViewCounts(ctx, source, counts)
+}
+
 // Start makes the engine ready to serve. It builds ContentKit's own River
 // client on Deps.Postgres in Config.Database.RiverSchema, through which
 // requests enqueue background work, and works none of it: StartJobs does,

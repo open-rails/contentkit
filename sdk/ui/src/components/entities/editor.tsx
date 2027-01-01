@@ -5,7 +5,7 @@ import { useContext, useEffect, useId, useMemo, useState, type ReactNode } from 
 import type { ContentKitUiAppearance } from "../../appearance.js";
 import type { ContentKitClient } from "../../client/client.js";
 import { toContentKitError, type ContentKitError } from "../../client/errors.js";
-import { fold, parseAttributes, slugify } from "../../client/entity-fields.js";
+import { addressName, fold, parseAttributes, slugify } from "../../client/entity-fields.js";
 import type { Entity, EntityCard, EntityDetail, EntityKind, EntityUpdate, EntitiesText as Text, MergeReport, Name } from "../../client/generated/wire.js";
 import { useLanguageName, useMessages } from "../../i18n/context.js";
 import { ContentKitContext, useContentKitClient, type ContentKitErrorHandler } from "../../react/context.js";
@@ -564,25 +564,17 @@ function CreateForm({ kind, spec, languages, labels, g, onCreated, onCancel, onE
               {t("entityEditor.slug")}
               <Required />
             </Label>
-            {/* Reads as the page address: the host's route before the slug, the code it gets on creation as "…". */}
-            <div className="flex h-10 min-w-0 items-stretch overflow-hidden rounded-md border border-input bg-transparent focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/30">
-              {address && (
-                <span aria-hidden className="flex max-w-[45%] shrink-0 items-center truncate border-e border-input bg-muted/50 px-3 font-mono text-sm text-muted-foreground">
-                  {address.prefix}
-                </span>
-              )}
-              <input
-                id={`${id}-slug`}
-                className="min-w-0 flex-1 bg-transparent px-3 font-mono text-sm outline-none"
-                required
-                aria-describedby={`${id}-slug-hint`}
-                value={slug}
-                onChange={(e) => {
-                  setSlugEdited(true);
-                  setSlug(e.target.value);
-                }}
-              />
-            </div>
+            <Input
+              id={`${id}-slug`}
+              className="h-10 font-mono text-sm"
+              required
+              aria-describedby={`${id}-slug-hint`}
+              value={slug}
+              onChange={(e) => {
+                setSlugEdited(true);
+                setSlug(e.target.value);
+              }}
+            />
             <p id={`${id}-slug-hint`} className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <HugeiconsIcon icon={Link01Icon} strokeWidth={2} className="size-3.5 shrink-0" />
               {t("entityEditor.slugHint")}
@@ -690,7 +682,7 @@ function CreateForm({ kind, spec, languages, labels, g, onCreated, onCancel, onE
             {slug.trim() && (
               <p className="flex min-w-0 items-center gap-2 rounded-md border border-border px-3 py-2 font-mono text-xs">
                 <HugeiconsIcon icon={Link01Icon} strokeWidth={2} className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="truncate">{(address?.prefix ?? "") + slug.trim()}</span>
+                <span className="truncate">{(address?.prefix ?? "") + (addressName(first) || "…")}</span>
               </p>
             )}
             {filledOthers.length > 0 && (
@@ -775,7 +767,7 @@ function Names({ names, languages, language, onLanguage, kind, onKind, text, onT
           {sorted.map((n) => (
             <li key={`${n.language}:${n.kind}:${n.name}`} className="flex flex-wrap items-center gap-2 p-2.5" data-ckui="entity-name" data-kind={n.kind} data-language={n.language}>
               <span className="w-20 shrink-0 text-xs text-muted-foreground">{languageName(n.language)}</span>
-              <span className="min-w-0 flex-1 break-words" lang={n.language}>
+              <span className="min-w-32 flex-1 break-words" lang={n.language}>
                 {n.name}
               </span>
               <span className="text-xs text-muted-foreground">{t(n.kind === "name" ? "entityEditor.canonical" : "entityEditor.alias")}</span>

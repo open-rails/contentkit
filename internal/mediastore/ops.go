@@ -1075,7 +1075,7 @@ func (o *opRun) insert(g int, f media.File, index *int, attached bool) {
 	} else if len(members) > 0 {
 		at = members[len(members)-1] + 1
 	}
-	name := path.Base(f.Path)
+	name, _ := splitExt(path.Base(f.Path))
 	switch {
 	case len(members) == 0:
 	case index != nil:
@@ -1085,7 +1085,7 @@ func (o *opRun) insert(g int, f media.File, index *int, attached bool) {
 	case len(members) > 0:
 		at = members[0]
 		for _, i := range members {
-			if natLess(path.Base(m.Files[i].Path), name) {
+			if before, _ := splitExt(path.Base(m.Files[i].Path)); natLess(before, name) {
 				at = i + 1
 			}
 		}
