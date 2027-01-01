@@ -436,7 +436,7 @@ function ReaderContentWorkspace(p: ContentEditorProps & { model: ContentModel })
       });
       if (!current()) return;
       const blocked = await coordinator.save(current);
-      if (blocked) throw new ValidationError(t("readerEditor.fixSection", { section: blocked }));
+      if (blocked) throw new ValidationError(t("contentManager.sectionNotSaved", { section: blocked }));
       if (!current()) return;
       // Edition sections can save their own policy. Checkpoint the latest
       // edition rule instead of restoring the earlier details snapshot.

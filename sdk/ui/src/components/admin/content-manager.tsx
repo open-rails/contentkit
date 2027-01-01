@@ -987,7 +987,7 @@ function StandardContentEditor({ id, client: own, kind, languages: offered, rend
       // Publishing makes the stored text public, so unsaved edits are saved first.
       if (live) {
         const blocked = await coordinator.save(() => true);
-        if (blocked) return setError(t("readerEditor.fixSection", { section: blocked }));
+        if (blocked) return setError(t("contentManager.sectionNotSaved", { section: blocked }));
       }
       if (live && textDirty) {
         const submitted = { title: f.title, description: f.description, body: f.body };
