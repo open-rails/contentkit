@@ -110,7 +110,7 @@ type Version struct {
 	Images           map[string]string `json:"images,omitempty"`
 	OriginalTitle    string            `json:"original_title,omitempty"`
 	OriginalLanguage string            `json:"original_language,omitempty"`
-	// State is the editors' to see; whoever is served a deleted version sees that it is.
+	// State is for editors and, in management reads, staff who may see hidden content; whoever is served a deleted version sees that it is.
 	State       string     `json:"state,omitempty"`
 	PublishAt   *time.Time `json:"publish_at,omitempty"`
 	PublishedAt *time.Time `json:"published_at,omitempty"`
